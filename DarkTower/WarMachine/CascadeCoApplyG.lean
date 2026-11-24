@@ -45,14 +45,21 @@ inductive Refusal where
   | cyclicContainment
   deriving DecidableEq, Repr
 
-/-- A candidate supplies its interpreted patterns, state prior, and class
-observation kernel.  `none` preserves `CascadeEFE.scoreCascade`'s explicit
-missing-interpretation refusal. -/
-structure Candidate (ι V : Type*) [Fintype ι] [DecidableEq ι]
+/-- A candidate supplies its interpreted patterns, state prior, and observation
+kernel onto an outcome type `O`.  `none` preserves `CascadeEFE.scoreCascade`'s
+explicit missing-interpretation refusal.
+
+The outcome type is a parameter, as it is in `CascadeEFE.Model`: Da Costa et al.
+define risk as a divergence over the outcomes a policy predicts
+(`refs/dacosta2020.txt:1403`, equation 42), and Parr et al. index outcomes and
+preferences by modality (`refs/parr2022.txt:13534-13560`).  It defaults to the
+ending class, which is one such outcome space; fixing it there was a narrowing of
+the cited form, not part of it. -/
+structure Candidate (ι V : Type*) (O : Type := EndingClass) [Fintype ι] [DecidableEq ι]
     [Fintype V] [DecidableEq V] where
   patterns : Option (ι → InterpretedPattern V)
   initial : ProbabilityKernel Unit (Finset V)
-  observation : ProbabilityKernel (Finset V) EndingClass
+  observation : ProbabilityKernel (Finset V) O
 
 def coKernel {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
     (pat : ι → InterpretedPattern V) : ProbabilityKernel (Finset V) (Finset V) :=
@@ -88,11 +95,11 @@ def classKernel (H : ℕ) (t : Fin H) : ProbabilityKernel Unit EndingClass :=
       intro _ ending h
       cases ending <;> simp_all }
 
-def scoreWithKernel {V : Type*} [Fintype V] [DecidableEq V]
+def scoreWithKernel {V O : Type*} [Fintype V] [DecidableEq V] [Fintype O]
     (initial : ProbabilityKernel Unit (Finset V))
-    (observation : ProbabilityKernel (Finset V) EndingClass)
+    (observation : ProbabilityKernel (Finset V) O)
     (transition : ProbabilityKernel (Finset V) (Finset V)) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) : Except Refusal ℝ := by
+    (c : Fin H → ProbabilityKernel Unit O) : Except Refusal ℝ := by
   classical
   exact if h : ∀ t : Fin H, PreferenceRiskSeparation.riskAdmissible
       (push (prediction initial transition (t.val + 1)) observation) (c t) then
@@ -101,9 +108,10 @@ def scoreWithKernel {V : Type*} [Fintype V] [DecidableEq V]
 
 /-- Co-application scoring with exactly the legacy refusal meanings plus the
 new `cyclicContainment` refusal. -/
-def scoreCascadeCo {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
-    (candidate : Candidate ι V) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) : Except Refusal ℝ := by
+def scoreCascadeCo {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι] [Fintype V]
+    [DecidableEq V] [Fintype O]
+    (candidate : Candidate ι V O) (H : ℕ)
+    (c : Fin H → ProbabilityKernel Unit O) : Except Refusal ℝ := by
   classical
   exact match candidate.patterns with
   | none => .error .missingInterpretation
@@ -113,9 +121,10 @@ def scoreCascadeCo {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [Dec
 
 /-- The old first-enabled comparison, retained only to state the chain
 agreement theorem; it is not the canonical score for non-chains. -/
-def scoreCascadeList {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
-    (candidate : Candidate ι V) (precedence : List ι) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) : Except Refusal ℝ := by
+def scoreCascadeList {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι] [Fintype V]
+    [DecidableEq V] [Fintype O]
+    (candidate : Candidate ι V O) (precedence : List ι) (H : ℕ)
+    (c : Fin H → ProbabilityKernel Unit O) : Except Refusal ℝ := by
   classical
   exact match candidate.patterns with
   | none => .error .missingInterpretation
@@ -130,9 +139,10 @@ theorem coKernel_eq_listKernel_of_chain {ι V : Type*} [Fintype ι] [DecidableEq
   funext s s'
   exact coApplyKernel_eq_cascadeKernel_of_chain hchain s s'
 
-theorem scoreCascadeCo_eq_scoreCascadeList_of_chain {ι V : Type*} [Fintype ι] [DecidableEq ι]
-    [Fintype V] [DecidableEq V] (candidate : Candidate ι V) (precedence : List ι) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) (pat : ι → InterpretedPattern V)
+theorem scoreCascadeCo_eq_scoreCascadeList_of_chain {ι V : Type*} {O : Type} [Fintype ι]
+    [DecidableEq ι] [Fintype V] [DecidableEq V] [Fintype O]
+    (candidate : Candidate ι V O) (precedence : List ι) (H : ℕ)
+    (c : Fin H → ProbabilityKernel Unit O) (pat : ι → InterpretedPattern V)
     (hp : candidate.patterns = some pat) (hacyclic : acyclicDescent (containmentOrder pat))
     (hchain : chainCondition pat (containmentOrder pat) (precedence.map pat)) :
     scoreCascadeCo candidate H c = scoreCascadeList candidate precedence H c := by

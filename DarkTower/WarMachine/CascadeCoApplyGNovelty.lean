@@ -37,8 +37,8 @@ open DarkTower.WarMachine.Proof2.CoApplicationKernel
 noncomputable section
 
 /-- A co-application candidate plus one positive Beta pair per pattern. -/
-structure CandidateN (ι V : Type*) [Fintype ι] [DecidableEq ι]
-    [Fintype V] [DecidableEq V] extends Candidate ι V where
+structure CandidateN (ι V : Type*) (O : Type := EndingClass) [Fintype ι] [DecidableEq ι]
+    [Fintype V] [DecidableEq V] extends Candidate ι V O where
   counts : ι → ℝ × ℝ
   counts_pos : ∀ p, 0 < (counts p).1 ∧ 0 < (counts p).2
 
@@ -59,9 +59,9 @@ def totalNovelty {ι V : Type*} [Fintype ι] [DecidableEq ι]
   ∑ tau : Fin H, expectedNovelty pat counts initial tau.val
 
 /-- The co-application score minus expected pattern-parameter novelty. -/
-def scoreCascadeCoN {ι V : Type*} [Fintype ι] [DecidableEq ι]
-    [Fintype V] [DecidableEq V] (candidate : CandidateN ι V) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) : Except CascadeCoApplyG.Refusal ℝ :=
+def scoreCascadeCoN {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
+    [Fintype V] [DecidableEq V] [Fintype O] (candidate : CandidateN ι V O) (H : ℕ)
+    (c : Fin H → ProbabilityKernel Unit O) : Except CascadeCoApplyG.Refusal ℝ :=
   match scoreCascadeCo candidate.toCandidate H c with
   | .error e => .error e
   | .ok g => match candidate.patterns with
@@ -88,9 +88,9 @@ theorem totalNovelty_nonneg {ι V : Type*} [Fintype ι] [DecidableEq ι]
   exact Finset.sum_nonneg fun tau _ => expectedNovelty_nonneg pat counts counts_pos initial tau.val
 
 /-- (a) On every successful score, novelty can only lower G. -/
-theorem scoreCascadeCoN_le_scoreCascadeCo {ι V : Type*} [Fintype ι] [DecidableEq ι]
-    [Fintype V] [DecidableEq V] (candidate : CandidateN ι V) (H : ℕ)
-    (c : Fin H → ProbabilityKernel Unit EndingClass) {gN : ℝ}
+theorem scoreCascadeCoN_le_scoreCascadeCo {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
+    [Fintype V] [DecidableEq V] [Fintype O] (candidate : CandidateN ι V O) (H : ℕ)
+    (c : Fin H → ProbabilityKernel Unit O) {gN : ℝ}
     (hN : scoreCascadeCoN candidate H c = .ok gN) :
     ∃ g, scoreCascadeCo candidate.toCandidate H c = .ok g ∧ gN ≤ g := by
   unfold scoreCascadeCoN at hN
