@@ -40,22 +40,22 @@ noncomputable section
 
 /-- A candidate uses one Beta posterior consistently: each transition theta is
 the mean of the same positive concentrations supplied to novelty. -/
-def Coherent {ι V : Type*} [Fintype ι] [DecidableEq ι]
-    [Fintype V] [DecidableEq V] (candidate : CandidateN ι V) : Prop :=
+def Coherent {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
+    [Fintype V] [DecidableEq V] (candidate : CandidateN ι V O) : Prop :=
   ∃ pat, candidate.patterns = some pat ∧ ∀ p,
     (pat p).theta = (candidate.counts p).1 /
       ((candidate.counts p).1 + (candidate.counts p).2)
 
 /-- Build both transition means and novelty concentrations from the same
 published readings and admitted histories. -/
-def ofReadings {ι V : Type*} [Fintype ι] [DecidableEq ι]
+def ofReadings {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
     [Fintype V] [DecidableEq V]
     (consumes produces forbids : ι → Finset V)
     (reading : ι → PatternTheta.ThetaReading)
     (history : ι → List Bool)
     (initial : ProbabilityKernel Unit (Finset V))
-    (observation : ProbabilityKernel (Finset V) CTauClassPreference.EndingClass) :
-    CandidateN ι V where
+    (observation : ProbabilityKernel (Finset V) O) :
+    CandidateN ι V O where
   patterns := some fun p => PatternTheta.interpretWithTheta
     (consumes p) (produces p) (forbids p) (reading p) (history p)
   initial := initial
@@ -73,13 +73,13 @@ def ofReadings {ι V : Type*} [Fintype ι] [DecidableEq ι]
       exact_mod_cast Nat.lt_of_lt_of_le (reading p).failure_positive
         (Nat.le_add_right (reading p).priorF (PatternTheta.failures (history p)))
 
-theorem ofReadings_coherent {ι V : Type*} [Fintype ι] [DecidableEq ι]
+theorem ofReadings_coherent {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
     [Fintype V] [DecidableEq V]
     (consumes produces forbids : ι → Finset V)
     (reading : ι → PatternTheta.ThetaReading)
     (history : ι → List Bool)
     (initial : ProbabilityKernel Unit (Finset V))
-    (observation : ProbabilityKernel (Finset V) CTauClassPreference.EndingClass) :
+    (observation : ProbabilityKernel (Finset V) O) :
     Coherent (ofReadings consumes produces forbids reading history initial observation) := by
   refine ⟨fun p => PatternTheta.interpretWithTheta
     (consumes p) (produces p) (forbids p) (reading p) (history p), rfl, ?_⟩
