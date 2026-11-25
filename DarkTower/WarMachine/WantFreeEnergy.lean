@@ -1,0 +1,212 @@
+import DarkTower.WarMachine.CascadeCoApplyGNovelty
+import DarkTower.WarMachine.PreferenceSurpriseUncertain
+import DarkTower.WarMachine.SelectionGainModality
+
+/-!
+# G′: planning by the chance the wants are met
+
+Proposal: `~/notes/claude-14/P-planning-objective-2026-11-25.md` (Joe, 2026-11-25: "let's develop the
+lean side fully"). This module states the replacement for the pragmatic (risk) term of G beside the
+existing one, so the two can be compared before anything in the machine changes.
+
+**Wants as effects.** `WantEffect O`: a value `c(o) ∈ (0, 1]` per outcome, 1 for an outcome that
+meets every want clause, smaller for outcomes the wants count as worse. Not a distribution (see
+`PreferenceSurpriseUncertain.rankings_disagree` for why the distribution reading misleads once
+reliabilities are below 1).
+
+**The pragmatic term.** `wantTerm q c := −log Σ_o q(o)·c(o)`: minus the log of the (soft) chance
+that the wants are met under the prediction `q`. Literature: the surprise of the preferences
+(Tull, Kleiner & St Clere Smithe 2023, Cor. 38, Prop. 37); Parr & Friston 2019's generalised free
+energy (preferences as the prior over future outcomes).
+
+**The epistemic term stays explicit.** `stepG' q a c := wantTerm (q pushed through a) c + ambiguity
+q a`, the same split as `CascadeEFE.stepG` (risk + ambiguity) with risk replaced; novelty is
+subtracted at the cascade level exactly as in `CascadeCoApplyGNovelty.scoreCascadeCoN`. Millidge,
+Tschantz & Buckley 2021: the epistemic part is a design choice, so it is kept by statement, not by
+derivation.
+
+Theorems:
+* `wantTerm_nonneg`: G′'s pragmatic term is never negative (values are at most 1).
+* `wantTerm_zero_of_certain`: it is 0 when the prediction puts all mass on outcomes meeting every
+  want.
+* `wantTerm_point_eq_risk`: on a certain prediction it equals the risk of that prediction against the
+  same values read as a distribution, `−log c(o)` — so for θ = 1 the machine's ranking is unchanged
+  wherever the values sum to one.
+* `stepG'_eq_stepG_of_point`: the step-level agreement.
+* `wantTerm_prod`: G′'s pragmatic term composes over independent parts.
+* `reliability_helps`: for one clause, a more reliable pattern has a smaller pragmatic term whenever
+  meeting the clause is preferred (general form of `surprise_prefers_reliable`).
+* No want-based refusal: because every want value is positive, every plan has a positive chance and
+  a finite G′ (`chance_pos`, `scoreCascadeCo'_ok`). G's `.inadmissibleRisk` refusal (a prediction
+  outside the preference's support) has no counterpart; a plan that cannot meet a want is ranked
+  low, not refused. Whether a want may take the value 0 (a hard constraint) is left open.
+* `scoreCascadeCo'`, `scoreCascadeCoN'`: G′ over a candidate cascade, with the same refusals as G
+  and the same novelty subtraction.
+-/
+
+namespace DarkTower.WarMachine.WantFreeEnergy
+
+open DarkTower.WarMachine.Holes
+open DarkTower.WarMachine.CascadeEFE
+open DarkTower.WarMachine.OutcomeModalities
+open DarkTower.WarMachine.CascadeTransition
+open DarkTower.WarMachine.CascadeCoApplyG
+open DarkTower.WarMachine.CascadeCoApplyGNovelty
+open DarkTower.WarMachine.PreferenceSurprise
+open DarkTower.WarMachine.Proof2.ContainmentOrder
+
+noncomputable section
+
+/-- Wants as an effect on outcomes: each value in `(0, 1]`. -/
+structure WantEffect (O : Type*) where
+  c : O → ℝ
+  pos : ∀ o, 0 < c o
+  le_one : ∀ o, c o ≤ 1
+
+variable {X : Type*} {O : Type} [Fintype X] [Fintype O]
+
+/-- The (soft) chance that the wants are met under prediction `q`. -/
+def chance (q : ProbabilityKernel Unit O) (w : WantEffect O) : ℝ := ∑ o, q.mass () o * w.c o
+
+theorem chance_pos (q : ProbabilityKernel Unit O) (w : WantEffect O) : 0 < chance q w := by
+  have hsum : ∑ o, q.mass () o = 1 := kernel_sum q ()
+  obtain ⟨o, -, ho⟩ : ∃ o ∈ Finset.univ, 0 < q.mass () o := by
+    by_contra h
+    simp only [not_exists, not_and, not_lt] at h
+    have : ∑ o, q.mass () o ≤ 0 := Finset.sum_nonpos (fun o _ => h o (Finset.mem_univ o))
+    linarith
+  calc 0 < q.mass () o * w.c o := mul_pos ho (w.pos o)
+    _ ≤ chance q w := by
+      unfold chance
+      exact Finset.single_le_sum (fun i _ => mul_nonneg (q.nonnegative () i) (w.pos i).le)
+        (Finset.mem_univ o)
+
+theorem chance_le_one (q : ProbabilityKernel Unit O) (w : WantEffect O) : chance q w ≤ 1 := by
+  unfold chance
+  calc ∑ o, q.mass () o * w.c o ≤ ∑ o, q.mass () o :=
+        Finset.sum_le_sum fun o _ =>
+          mul_le_of_le_one_right (q.nonnegative () o) (w.le_one o)
+    _ = 1 := kernel_sum q ()
+
+/-- The pragmatic term of G′. -/
+def wantTerm (q : ProbabilityKernel Unit O) (w : WantEffect O) : ℝ := - Real.log (chance q w)
+
+theorem wantTerm_eq_prefSurprise (q : ProbabilityKernel Unit O) (w : WantEffect O) :
+    wantTerm q w = prefSurprise q w.c := rfl
+
+theorem wantTerm_nonneg (q : ProbabilityKernel Unit O) (w : WantEffect O) : 0 ≤ wantTerm q w := by
+  unfold wantTerm
+  have := Real.log_nonpos (chance_pos q w).le (chance_le_one q w)
+  linarith
+
+/-- If every outcome the plan can produce meets every want, the pragmatic term is 0. -/
+theorem wantTerm_zero_of_certain (q : ProbabilityKernel Unit O) (w : WantEffect O)
+    (h : ∀ o, q.mass () o ≠ 0 → w.c o = 1) : wantTerm q w = 0 := by
+  unfold wantTerm chance
+  have : ∑ o, q.mass () o * w.c o = ∑ o, q.mass () o := by
+    apply Finset.sum_congr rfl; intro o _
+    by_cases hq : q.mass () o = 0
+    · simp [hq]
+    · rw [h o hq, mul_one]
+  rw [this, kernel_sum q (), Real.log_one, neg_zero]
+
+/-- **Agreement with risk on a certain prediction.** -/
+theorem wantTerm_point_eq_risk [DecidableEq O] (o : O) (w : WantEffect O) :
+    wantTerm (point o) w = - Real.log (w.c o) := by
+  rw [wantTerm_eq_prefSurprise, surprise_point]
+
+/-- Two independent want parts as one want: values multiply. -/
+def WantEffect.prod {A B : Type*} (w₁ : WantEffect A) (w₂ : WantEffect B) : WantEffect (A × B) where
+  c := fun ab => w₁.c ab.1 * w₂.c ab.2
+  pos := fun ab => mul_pos (w₁.pos ab.1) (w₂.pos ab.2)
+  le_one := fun ab => by
+    have := w₁.le_one ab.1; have := w₂.le_one ab.2
+    have := (w₂.pos ab.2).le
+    nlinarith [w₁.pos ab.1]
+
+/-- **G′'s pragmatic term composes over independent parts** (`PreferenceSurprise.prefSurprise_prod`). -/
+theorem wantTerm_prod {A B : Type} [Fintype A] [Fintype B] (q₁ : ProbabilityKernel Unit A)
+    (q₂ : ProbabilityKernel Unit B) (w₁ : WantEffect A) (w₂ : WantEffect B) :
+    wantTerm (prodKernel q₁ q₂) (w₁.prod w₂) = wantTerm q₁ w₁ + wantTerm q₂ w₂ := by
+  rw [wantTerm_eq_prefSurprise, wantTerm_eq_prefSurprise, wantTerm_eq_prefSurprise]
+  exact prefSurprise_prod q₁ q₂ w₁.c w₂.c (chance_pos q₁ w₁) (chance_pos q₂ w₂)
+
+/-- G′ for one step: the want term of the predicted outcome, plus ambiguity. -/
+def stepG' (q : ProbabilityKernel Unit X) (a : ProbabilityKernel X O) (w : WantEffect O) : ℝ :=
+  wantTerm (push q a) w + CascadeEFE.ambiguity q a
+
+/-- G′ over a horizon. -/
+def totalG' (q : ProbabilityKernel Unit X) (b : ProbabilityKernel X X) (a : ProbabilityKernel X O)
+    (T : ℕ) (w : Fin T → WantEffect O) : ℝ :=
+  ∑ t : Fin T, stepG' (prediction q b (t.val + 1)) a (w t)
+
+/-- **Step-level agreement**: when the predicted outcome is certain and the risk is taken against the
+want values as a distribution, G′ and G coincide at that step. -/
+theorem stepG'_eq_stepG_of_point [DecidableEq O] (q : ProbabilityKernel Unit X)
+    (a : ProbabilityKernel X O) (w : WantEffect O) (C : ProbabilityKernel Unit O) (o : O)
+    (hpt : push q a = point o) (hC : C.mass () o = w.c o)
+    (h : PreferenceRiskSeparation.riskAdmissible (push q a) C) :
+    stepG' q a w = stepG q a C h := by
+  unfold stepG' stepG
+  congr 1
+  rw [riskSum_eq_risk (push q a) C h]
+  rw [hpt, wantTerm_point_eq_risk, SelectionGainModality.riskSum_point, hC]
+
+/-- **More reliable is better** for a clause whose being met is preferred. -/
+theorem reliability_helps (θ₁ θ₂ : ℝ) (h0 : 0 ≤ θ₁) (h12 : θ₁ < θ₂) (h2 : θ₂ ≤ 1)
+    (w : WantEffect Bool) (hpref : w.c false < w.c true) :
+    wantTerm (PreferenceSurpriseUncertain.bern θ₂ (by linarith) h2) w <
+      wantTerm (PreferenceSurpriseUncertain.bern θ₁ h0 (by linarith)) w := by
+  unfold wantTerm chance PreferenceSurpriseUncertain.bern
+  simp only [finiteKernel, Fintype.sum_bool, if_true, Bool.false_eq_true, if_false]
+  have hpos : 0 < θ₁ * w.c true + (1 - θ₁) * w.c false := by
+    have := w.pos false; have := w.pos true
+    nlinarith
+  have hlt : θ₁ * w.c true + (1 - θ₁) * w.c false < θ₂ * w.c true + (1 - θ₂) * w.c false := by
+    nlinarith
+  have := Real.log_lt_log hpos hlt
+  linarith
+
+/-! ## G′ over a candidate cascade, with G's refusals -/
+
+/-- G′ with the transition supplied, refusing nothing here: every plan has a positive chance under
+`WantEffect` (values are positive). -/
+def scoreWithKernel' {V : Type*} [Fintype V] [DecidableEq V]
+    (initial : ProbabilityKernel Unit (Finset V)) (observation : ProbabilityKernel (Finset V) O)
+    (transition : ProbabilityKernel (Finset V) (Finset V)) (H : ℕ)
+    (w : Fin H → WantEffect O) : Except CascadeCoApplyG.Refusal ℝ :=
+  .ok (totalG' initial transition observation H w)
+
+/-- G′ over a co-application candidate, with G's structural refusals. -/
+def scoreCascadeCo' {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
+    (candidate : Candidate ι V O) (H : ℕ) (w : Fin H → WantEffect O) : Except CascadeCoApplyG.Refusal ℝ := by
+  classical
+  exact match candidate.patterns with
+  | none => .error .missingInterpretation
+  | some pat => if _ : acyclicDescent (containmentOrder pat) then
+      scoreWithKernel' candidate.initial candidate.observation (coKernel pat) H w
+    else .error .cyclicContainment
+
+/-- G′ minus expected parameter novelty, as `scoreCascadeCoN` does for G. -/
+def scoreCascadeCoN' {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
+    (candidate : CandidateN ι V O) (H : ℕ) (w : Fin H → WantEffect O) :
+    Except CascadeCoApplyG.Refusal ℝ :=
+  match scoreCascadeCo' candidate.toCandidate H w with
+  | .error e => .error e
+  | .ok g => match candidate.patterns with
+    | none => .error .missingInterpretation
+    | some pat => .ok (g - totalNovelty pat candidate.counts candidate.initial H)
+
+/-- G′ never refuses a well-formed candidate on its wants: the chance is always positive. -/
+theorem scoreCascadeCo'_ok {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
+    (candidate : Candidate ι V O) (pat : ι → InterpretedPattern V)
+    (hpat : candidate.patterns = some pat) (hacyc : acyclicDescent (containmentOrder pat))
+    (H : ℕ) (w : Fin H → WantEffect O) :
+    scoreCascadeCo' candidate H w = .ok (totalG' candidate.initial (coKernel pat)
+      candidate.observation H w) := by
+  classical
+  unfold scoreCascadeCo'
+  simp [hpat, hacyc, scoreWithKernel']
+
+end
+end DarkTower.WarMachine.WantFreeEnergy
