@@ -16,6 +16,18 @@ Precision follows Friston 2017 equation 2.7's fixed-count numerical iteration;
 valence follows the update cited by `R20Run` from Hesp et al. 2021, pp. 286–288.
 The candidate field and Giraffe facts arrive as observations; `Click` records
 only the selection computed from them.
+
+**Retired in the running code (2026-11-25, Joe: "retire the special-track selection").**
+futon2 no longer computes the outer model: `outerModel`, `outerScore`, `outerNovelty`,
+the abstention model and the carried counts (`advanceStateCounts`, `advanceC`,
+`advanceGainCounts`, `outerStateLikelihood`/`Posterior`) were deleted (futon2 c69a9df91,
+cbebb69bd). Task selection now uses the shared canonical G
+(`SelectionGOverCascades.selectionG`), groups policies on the shared scorer's predicted
+trajectory, and starts from R1 (`SelectionR1`). What this module still specifies for the
+running code: the types, `SelectionStep`/`SelectionCascade` and `cascadePick` (futon2
+`selection-cascade`). The rest of `step` is no longer the War Machine's selection; its
+removal, with `SelectionArgument`, `ReadingRefusalReselection` and `RefusalLegality`
+repointed at the kept part, is a separate change (claude-14).
 -/
 
 namespace DarkTower.WarMachine.R20Step

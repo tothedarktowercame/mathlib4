@@ -27,6 +27,10 @@ task can begin (`canBegin`); before that the ending is `notYetEvaluated`; with n
 pick it is `stopTheLine`. A cascade therefore enters G through the token
 trajectory its patterns produce and through the novelty of the patterns that can
 fire, which `cascadeGrainG` sums over one horizon (da Costa et al. 2020 eq. 42).
+
+Since 2026-11-25 the initial state is no longer a point mass when the pick is linked to a
+benefit: `SelectionR1` reads R1 (mass below CAPABILITY), and `R20Step.outerModel` is
+retired from the running code (futon2 cbebb69bd).
 -/
 
 namespace DarkTower.WarMachine.SelectionGOverCascades
