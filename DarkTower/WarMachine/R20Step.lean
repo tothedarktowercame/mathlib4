@@ -17,17 +17,46 @@ valence follows the update cited by `R20Run` from Hesp et al. 2021, pp. 286–28
 The candidate field and Giraffe facts arrive as observations; `Click` records
 only the selection computed from them.
 
-**Retired in the running code (2026-11-25, Joe: "retire the special-track selection").**
-futon2 no longer computes the outer model: `outerModel`, `outerScore`, `outerNovelty`,
-the abstention model and the carried counts (`advanceStateCounts`, `advanceC`,
-`advanceGainCounts`, `outerStateLikelihood`/`Posterior`) were deleted (futon2 c69a9df91,
-cbebb69bd). Task selection now uses the shared canonical G
-(`SelectionGOverCascades.selectionG`), groups policies on the shared scorer's predicted
-trajectory, and starts from R1 (`SelectionR1`). What this module still specifies for the
-running code: the types, `SelectionStep`/`SelectionCascade` and `cascadePick` (futon2
-`selection-cascade`). The rest of `step` is no longer the War Machine's selection; its
-removal, with `SelectionArgument`, `ReadingRefusalReselection` and `RefusalLegality`
-repointed at the kept part, is a separate change (claude-14).
+**Feature ledger (2026-11-25; Joe: "retirement continues to be OK but for R20 we should
+either do a hot swap where relevant or mark the pending improvements so we can easily add
+them in").** Each feature of `step`, what the running code (futon2) does now, and what
+replaces it. Grep `PENDING-IMPROVEMENT` for the ones still to add. "Reachable" means on the
+click's require graph (claude-5's `reach.py`), not that it decides anything.
+
+* outer model: `outerModel`, `outerScore`, `outerNovelty`, `stoppedOuterKernel`,
+  abstention. HOT-SWAPPED: deleted from futon2 (c69a9df91, cbebb69bd); selection uses the
+  shared canonical G (`SelectionGOverCascades.selectionG`) and groups policies on the shared
+  scorer's predicted trajectory.
+* `stateCounts`, `gainCounts`, `advanceStateCounts`, `advanceGainCounts`,
+  `outerStateLikelihood`/`Posterior`. HOT-SWAPPED: deleted (cbebb69bd); the belief selection
+  starts from is R1 read from Cascade Live (`SelectionR1`, futon3c `live-r1/item-r1`).
+* `c`, `advanceC`, `learnedClassPreference` (Smith, Friston & Whyte 2022 Eq. 37).
+  Deleted from futon2 (cbebb69bd). PENDING-IMPROVEMENT (R19, C): preferences as want
+  sentences (`WantFreeEnergy`), with Joe's Gauntlet prioritisation as a candidate source
+  (Joe 2026-11-24); until then selection's terminal class preference is the fixed schedule.
+* `d` (evidence concentration, Friston 2017 eq. 2.7). Not carried by futon2's outer-state.
+  PENDING-IMPROVEMENT (R1): the slow belief from Cascade Live records (`R1ThreeAxes`,
+  update order-free by `update_cons`) is the replacement for benefits; the process hidden
+  state `R20Certificate.Hidden` has no record channel yet.
+* `habit` (E, `etaHabit`/`omegaHabit`). futon2 `beta-habit`, `cascade-habit-store`
+  reachable. PENDING-IMPROVEMENT (R17, habits learned): habit counts from Cascade Live
+  records of which cascades were used; the benefit ladder's HABIT axis (`R1ThreeAxes`) is
+  the use-side reading.
+* `theta` (pattern reliability, `PatternThetaNovelty`). Selection uses θ = 1 and
+  Beta(1, 1) (`SelectionGOverCascades`). PENDING-IMPROVEMENT (R1-cause): θ per causal link
+  learned from the record log (`R1Records.creditLink`, `creditOrdered`: cause before effect).
+* precision (`iteratePrecision`, Friston 2017 eq. 2.7). futon2 `policy-precision`,
+  `precision` reachable (R14). PENDING-IMPROVEMENT: check whether γ reaches selection's
+  canonical G; if not, wire R14's γ there rather than reviving this iteration.
+* valence (Hesp et al. 2021). futon2 `affective-level` reachable. PENDING-IMPROVEMENT:
+  unchanged by this retirement; to be read against the paper's R-pattern when the
+  walk-through reaches it.
+* `SelectionStep`, `SelectionCascade`, `applySelectionCascade`, `cascadePick`, the types.
+  KEPT: futon2 `selection-cascade` (moved unchanged, cbebb69bd).
+
+`step` itself is no longer the War Machine's selection. Removing it, with
+`SelectionArgument`, `ReadingRefusalReselection` and `RefusalLegality` repointed at the kept
+part, waits until the PENDING items above are either added or declined.
 -/
 
 namespace DarkTower.WarMachine.R20Step
