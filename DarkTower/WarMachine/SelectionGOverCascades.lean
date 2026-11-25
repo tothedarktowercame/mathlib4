@@ -51,6 +51,7 @@ inductive SelectionPattern where
 inductive SelectionToken where
   | ready | undetermined | unblocks | cone | placedWork | unmetNeed
   | namedLaterItem | nonWorkPlacement
+  | benefitBelow  -- the pick's linked benefit is below CAPABILITY (SelectionR1)
   | canBegin | readyCountRises | laterItemReshaped | designDecided | reasonNamesWay
   deriving DecidableEq, Repr, Fintype
 
