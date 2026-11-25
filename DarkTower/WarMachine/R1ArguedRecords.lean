@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.R1DeepTemporal
+import DarkTower.WarMachine.R1DeepTemporalB17
 
 /-!
 # Argued records as Pearl virtual evidence
@@ -82,6 +82,34 @@ theorem reading_raises_claimed (s : SlowBelief) (k₀ : Rung) (r : ℝ) (h0 : 0 
     simp [lik, says_mass]
   rw [hl, lt_div_iff₀ hZ, hev]
   nlinarith [mul_pos (mul_pos hpos (sub_pos.mpr hnc)) (by linarith : (0:ℝ) < 2 * r - 1)]
+
+end
+end DarkTower.WarMachine.R1ArguedRecords
+
+namespace DarkTower.WarMachine.R1ArguedRecords
+
+open DarkTower.WarMachine.Holes
+open DarkTower.WarMachine.CascadeEFE
+open DarkTower.WarMachine.BenefitBelief
+open DarkTower.WarMachine.R1DeepTemporal
+
+noncomputable section
+
+/-- Witness for the Clojure readback: from the uniform belief, a reader with reliability 3/4
+claiming REALISED moves it from 1/5 to 3/7. -/
+theorem witness_three_quarters_realised :
+    (update R1DeepTemporalB17.uniform (readingChannel .realised (3 / 4) (by norm_num) (by norm_num))
+      [true] (by
+        unfold evid lik; rw [sum_rung]
+        simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, says_mass]
+        simp [R1DeepTemporalB17.uniform]; norm_num)).p .realised = 3 / 7 := by
+  show R1DeepTemporalB17.uniform.p .realised *
+      lik (readingChannel .realised (3 / 4) (by norm_num) (by norm_num)) [true] .realised /
+      evid R1DeepTemporalB17.uniform.p (readingChannel .realised (3 / 4) (by norm_num) (by norm_num))
+        [true] = 3 / 7
+  unfold evid lik; rw [sum_rung]
+  simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, says_mass]
+  simp [R1DeepTemporalB17.uniform]; norm_num
 
 end
 end DarkTower.WarMachine.R1ArguedRecords
