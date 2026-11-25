@@ -1,5 +1,6 @@
 import DarkTower.WarMachine.SelectionGOverCascades
 import DarkTower.WarMachine.R1ThreeAxes
+import DarkTower.WarMachine.CascadeInertToken
 
 /-!
 # Selection reads R1 (evidence bar E4)
@@ -28,8 +29,10 @@ risk than one certain it is not (`risk_certain_below_lt`), so changing R1 change
 pick with no linked benefit keeps the point mass (q = 1 gives today's observation;
 `predEnding_class_q_one`).
 
-Not proved here: that `cascadeGrainG` over the full horizon inherits this ordering (the
-trajectory lemma that patterns preserve `benefitBelow` membership step by step).
+The step lemma is proved (`benefitBelow_inert_all` with `CascadeInertToken`): the patterns
+carry each branch of the mixture separately, so the predicted ending at every step is the
+mixture of the branches' endings. Not proved here: the resulting ordering of the summed
+`cascadeGrainG` (risk per step plus ambiguity and novelty) as a single theorem.
 -/
 
 namespace DarkTower.WarMachine.SelectionR1
@@ -46,6 +49,21 @@ theorem interpret_ignores_benefitBelow (p : SelectionPattern) :
     benefitBelow ∉ (interpret p).consumes ∧ benefitBelow ∉ (interpret p).forbids ∧
       benefitBelow ∉ (interpret p).produces := by
   cases p <;> simp [interpret, mkPattern]
+
+/-- So `benefitBelow` is inert for every task-selection pattern, and by
+`CascadeInertToken` the cascade kernel moves the R1 mixture's two branches separately at
+every step: with the token, exactly as without it plus the token
+(`cascadeKernel_insert_insert`); no mass crosses between them
+(`cascadeKernel_insert_lost`, `cascadeKernel_gain`). -/
+theorem benefitBelow_inert (p : SelectionPattern) :
+    CascadeInertToken.Inert benefitBelow (interpret p) :=
+  interpret_ignores_benefitBelow p
+
+theorem benefitBelow_inert_all (ps : List SelectionPattern) :
+    ∀ q ∈ ps.map interpret, CascadeInertToken.Inert benefitBelow q := by
+  intro q hq
+  obtain ⟨p, _, rfl⟩ := List.mem_map.mp hq
+  exact benefitBelow_inert p
 
 /-- The mass R1 puts below CAPABILITY. -/
 def belowMass (b : Belief BenefitState) : ℝ := 1 - availMarginal b .capability
