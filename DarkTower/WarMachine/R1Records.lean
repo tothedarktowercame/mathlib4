@@ -3,6 +3,12 @@ import DarkTower.WarMachine.BenefitBelief
 /-!
 # R1 re-described: beliefs about hidden states, updated from observed records
 
+**Superseded in part (2026-11-25, literature check):** carrying the *current* state in
+Dirichlet counts is not the literature's form (counts are `d`, the prior over a trial's
+initial state, Da Costa 2020 App. A.1). The state belief is now the slow level of a deep
+temporal model, `R1DeepTemporal`. Still used from here: `Rung`, `climb`, `predictRung`,
+`withRung`, `risk_with_rung`. See `~/notes/claude-14/causal/R1-literature-alignment-2026-11-25.md`.
+
 The B17 worked example (futon3c `holes/missions/M-cascade-live-causal.md`, "B17 as a
 cookie-jar case", Joe 2026-11-25) keeps three things apart:
 

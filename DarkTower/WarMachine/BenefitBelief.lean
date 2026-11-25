@@ -3,6 +3,12 @@ import DarkTower.WarMachine.OutcomeModalities
 /-!
 # R1 as a belief over benefit rungs, carried and updated, entering G as a modality
 
+**Superseded in part (2026-11-25, literature check):** carrying the *current* state in
+Dirichlet counts is not the literature's form (counts are `d`, the prior over a trial's
+initial state, Da Costa 2020 App. A.1). The state belief is now the slow level of a deep
+temporal model, `R1DeepTemporal`. Still used from here: `Rung`, `climb`, `predictRung`,
+`withRung`, `risk_with_rung`. See `~/notes/claude-14/causal/R1-literature-alignment-2026-11-25.md`.
+
 Contract R1 (futon2 `docs/futon-aif-completeness.md`): "a belief distribution over
 hidden state, carried across ticks, with mean *and* precision ... updated
 tick-over-tick rather than recomputed."
