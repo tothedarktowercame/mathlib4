@@ -55,17 +55,30 @@ nonemptiness as a hypothesis.
 
 ## The counting, at the code's own grain
 
-* `increment` (`:66-98`): `:delta 1` exactly when the W_c verdict is an EMPTY
-  VECTOR. A fail gives `:delta 0` with the failures; a map carrying a `:status`
-  is check-c's typed non-verdict, counted `0` with its status kept; anything
-  else is `{:status :absent}` — "no verdict is not a pass". An attempt at a
-  pattern outside the candidate REFUSES the receipt outright.
+* `increment` (`:66-98`) supplies the checker result; this model gates its
+  count through the operator answer and independent-use evidence described
+  below. An attempt at a pattern outside the candidate REFUSES the receipt
+  outright.
 * `fold` (`:99-118`): a `:delta 1` receipt counts once per `[click, candidate]`;
   a later one with the same id goes to `:duplicates`. **`:delta 0` receipts are
   skipped WITHOUT registering their id**, so a failing record does not block a
   later passing one at the same occurrence — `zeroDeltaDoesNotClaimTheOccurrence`
   states that, and it is the kind of thing a dedup written from the prose alone
   would get wrong.
+
+## The operator answer and evidence of use (2026-11-30)
+
+Joe: "the verdict should come via a Field Desk / Morning Briefing that the
+operator uses to review the work (we can be generous and say anything *not*
+rejected is accepted by default ...)"; and "the Morning Brief's answer should
+feed the verdict. We could go a little further and score on whether the QA was
+indeed ever done or some other interaction with the feature was ever logged."
+
+The source row (`friston2016`, refs line 437) says habits are learned by
+"simply counting the number of times they occur". It does not define what
+observes that a policy was enacted successfully. Requiring either the
+operator's acceptance or an unrejected checker pass plus a logged independent
+use is this stack's rule, not a claim attributed to that literature.
 
 ## What this module does not claim
 
@@ -97,6 +110,13 @@ inductive WcVerdict where
   | absent
   deriving DecidableEq
 
+/-- The operator's own answer from review. An answer written by an agent on
+the operator's behalf is not an `OperatorAnswer`. -/
+inductive OperatorAnswer where
+  | accepted
+  | rejected
+  deriving DecidableEq
+
 /-- One enactment record. `occurrence` is the `[click, candidate]` pair the
 fold deduplicates by. -/
 structure Record (M P : Type*) where
@@ -105,6 +125,10 @@ structure Record (M P : Type*) where
   key : Except KeyAbsence (PolicyKey M P)
   provenance : KeyProvenance
   wcVerdict : WcVerdict
+  /-- The operator's own answer; `none` means the operator has not answered. -/
+  operatorAnswer : Option OperatorAnswer
+  /-- Some use or QA by someone other than the built thing's author is logged. -/
+  useLogged : Bool
   /-- Patterns the attempts named. An attempt outside the candidate refuses the
   receipt (`increment`). -/
   attemptedPatterns : List P
@@ -119,12 +143,21 @@ def Record.attemptsInside (r : Record M P) : Bool :=
   | .ok k => r.attemptedPatterns.all (fun p => k.shown.contains p)
   | .error _ => false
 
+/-- Whether this enactment earns a habit count. Operator rejection has highest
+precedence; operator acceptance outranks the checker; without an operator
+answer, only a checker pass accompanied by an independently logged use counts. -/
+def Record.counts (r : Record M P) : Bool :=
+  match r.operatorAnswer with
+  | some .rejected => false
+  | some .accepted => true
+  | none => r.wcVerdict == .pass && r.useLogged
+
 /-- `increment`'s `:delta`: one exactly when the key resolved, every attempt is
-inside the candidate, and the W_c verdict is a PASS. -/
+inside the candidate, and the review/use rule `counts` holds. -/
 def Record.delta (r : Record M P) : ℕ :=
-  match r.key, r.wcVerdict with
-  | .ok _, .pass => if r.attemptsInside then 1 else 0
-  | _, _ => 0
+  match r.key with
+  | .ok _ => if r.attemptsInside && r.counts then 1 else 0
+  | .error _ => 0
 
 /-- **A3, stated.** Every key this module builds has an empty semilattice,
 because no reader maps the edges. -/
@@ -159,27 +192,63 @@ section BadCases
 def k0 : PolicyKey String String := ⟨"m", [], []⟩
 
 def mkRecord (click candidate : String) (key : Except KeyAbsence (PolicyKey String String))
-    (v : WcVerdict) : Record String String :=
-  ⟨click, candidate, key, ⟨true, true, true⟩, v, []⟩
+    (v : WcVerdict) (answer : Option OperatorAnswer) (used : Bool) : Record String String :=
+  ⟨click, candidate, key, ⟨true, true, true⟩, v, answer, used, []⟩
 
-/-- A passing record at its own occurrence. -/
-def passing : Record String String := mkRecord "c1" "a" (.ok k0) .pass
+/-- A passing record at its own occurrence. This fixture counts by explicit
+operator acceptance, independently of the checker. -/
+def passing : Record String String :=
+  mkRecord "c1" "a" (.ok k0) .pass (some .accepted) false
 
 /-- The same occurrence again. -/
-def passingAgain : Record String String := mkRecord "c1" "a" (.ok k0) .pass
+def passingAgain : Record String String :=
+  mkRecord "c1" "a" (.ok k0) .pass (some .accepted) false
 
 /-- The same candidate at a DIFFERENT click. -/
-def passingElsewhere : Record String String := mkRecord "c2" "a" (.ok k0) .pass
+def passingElsewhere : Record String String :=
+  mkRecord "c2" "a" (.ok k0) .pass (some .accepted) false
 
 /-- A W_c fail. -/
-def failing : Record String String := mkRecord "c1" "a" (.ok k0) (.fail ["G_c"])
+def failing : Record String String :=
+  mkRecord "c1" "a" (.ok k0) (.fail ["G_c"]) none true
 
 /-- No verdict at all. -/
-def unverdicted : Record String String := mkRecord "c1" "a" (.ok k0) .absent
+def unverdicted : Record String String :=
+  mkRecord "c1" "a" (.ok k0) .absent none false
 
 /-- The key refused: the enactment names a candidate the click does not carry. -/
 def keyless : Record String String :=
-  mkRecord "c1" "a" (.error .candidateNotInClick) .pass
+  mkRecord "c1" "a" (.error .candidateNotInClick) .pass (some .accepted) false
+
+/-- Operator rejection wins even when the checker passed and an independent
+use was logged. -/
+theorem delta_rejected_is_zero :
+    (mkRecord "c" "a" (.ok k0) .pass (some .rejected) true).delta = 0 := by decide
+
+/-- Silence is not a pass: an untouched checker pass earns no count. -/
+theorem delta_untouched_is_zero :
+    (mkRecord "c" "a" (.ok k0) .pass none false).delta = 0 := by decide
+
+/-- Without an operator answer, a checker pass plus independent use counts. -/
+theorem delta_unanswered_used_pass_is_one :
+    (mkRecord "c" "a" (.ok k0) .pass none true).delta = 1 := by decide
+
+/-- Logged use cannot turn a checker failure into a count. -/
+theorem delta_unanswered_used_fail_is_zero :
+    (mkRecord "c" "a" (.ok k0) (.fail ["G_c"]) none true).delta = 0 := by decide
+
+/-- The operator's acceptance outranks every checker verdict. -/
+theorem delta_accepted_is_one (v : WcVerdict) :
+    (mkRecord "c" "a" (.ok k0) v (some .accepted) false).delta = 1 := by
+  cases v <;> simp [mkRecord, Record.delta, Record.attemptsInside, Record.counts]
+
+/-- Every record's contribution remains a Bernoulli count. -/
+theorem delta_le_one (r : Record M P) : r.delta ≤ 1 := by
+  cases h : r.key with
+  | error _ => simp [Record.delta, h]
+  | ok _ =>
+      by_cases hc : r.attemptsInside = true ∧ r.counts = true <;>
+        simp [Record.delta, h, hc]
 
 /-- **`oneRecordOneCount`.** -/
 theorem oneRecordOneCount : habitCounts [passing] k0 = 1 := by decide
@@ -331,6 +400,12 @@ theorem habitPrior_uniform_of_noRecords (c : Concentration)
 #print axioms Record.occurrence
 #print axioms Record.attemptsInside
 #print axioms Record.delta
+#print axioms delta_rejected_is_zero
+#print axioms delta_untouched_is_zero
+#print axioms delta_unanswered_used_pass_is_one
+#print axioms delta_unanswered_used_fail_is_zero
+#print axioms delta_accepted_is_one
+#print axioms delta_le_one
 #print axioms semilatticeIsAlwaysEmpty
 #print axioms countedFrom
 #print axioms counted
