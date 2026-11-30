@@ -1,5 +1,6 @@
 import DarkTower.WarMachine.ObservationProcess
 import DarkTower.WarMachine.Proof2.ActionAtMachine
+import DarkTower.WarMachine.Proof2.KernelAtCounts
 
 /-!
 # The observation law after the machine's own action (W3, registry `:observe`, R16→R2)
@@ -80,10 +81,90 @@ theorem machineObservationLaw_isDistribution (M : ForwardModel S O U)
     obtain ⟨_, rfl⟩ := h
     exact ⟨observationAfter_nonneg M world v, observationAfter_sum M world v⟩
 
+/-! ## The law at the counted kernel: A bound at token grain
+
+The forward model's `A` at the machine's own grain is the kernel counted from
+the adjudication records (`KernelAtCounts.withKernel`, which sets `A :=
+tokenLikelihood k.rates`). `machineObservationLawAtCounts` is
+`machineObservationLaw` at that model: the observation law at the machine's own
+likelihood, not an abstract `M` handed in. The registry's `:observe` row keeps
+`:lean` at `machineObservationLaw` while `B` (the transition model at the
+machine's grain) is still an open ruling, so this declaration binds the A term
+of the R4→R2 join only; the join itself stays half made until B is ruled.
+-/
+
+section AtCounts
+
+open DarkTower.WarMachine.Proof2.KernelAtCounts
+open DarkTower.WarMachine.TokenObservation
+
+variable {κ V U PolicyIndex : Type*} [DecidableEq κ] [Fintype V] [DecidableEq V] [LinearOrder U]
+
+/-- The counted kernel's likelihood IS the model's `A` after `withKernel`. -/
+theorem withKernel_likelihood (M : ForwardModel (Finset V) (Finset V) U) (k : CountedKernel V) :
+    (withKernel M k).A = tokenLikelihood k.rates := rfl
+
+/-- Why there is no law at the counted rates. Each arm names what is missing. -/
+inductive ObservationAtCountsAbsence (V PolicyIndex : Type*) where
+  | kernel (a : KernelAbsence V)
+  | law (a : Absence PolicyIndex)
+
+/-- **`machineObservationLaw` at the counted kernel.** The machine's own
+likelihood, the machine's action and the process's law for it from the world. A
+refused kernel gives no law. -/
+def machineObservationLawAtCounts (records : List (AdjudicationCounts.Record κ V))
+    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
+    (M : ForwardModel (Finset V) (Finset V) U)
+    (I : PolicyInputs PolicyIndex U) (world : Finset V) :
+    Except (ObservationAtCountsAbsence V PolicyIndex) (U × (Finset V → ℝ)) :=
+  match machineKernel records classOf kindOf with
+  | .error a => .error (.kernel a)
+  | .ok k =>
+    match machineObservationLaw (withKernel M k) I world with
+    | .error a => .error (.law a)
+    | .ok r => .ok r
+
+/-- **The instantiation.** On the ok arm the law IS `machineObservationLaw` at
+the model whose likelihood is the counted kernel. -/
+theorem machineObservationLawAtCounts_eq (records : List (AdjudicationCounts.Record κ V))
+    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
+    (M : ForwardModel (Finset V) (Finset V) U)
+    (I : PolicyInputs PolicyIndex U) (world : Finset V) (u : U) (law : Finset V → ℝ)
+    (h : machineObservationLawAtCounts records classOf kindOf M I world = .ok (u, law)) :
+    ∃ k, machineKernel records classOf kindOf = .ok k ∧
+      machineObservationLaw (withKernel M k) I world = .ok (u, law) := by
+  unfold machineObservationLawAtCounts at h
+  cases hk : machineKernel records classOf kindOf with
+  | error a => simp only [hk] at h; cases h
+  | ok k =>
+    simp only [hk] at h
+    cases hl : machineObservationLaw (withKernel M k) I world with
+    | error a => simp only [hl] at h; cases h
+    | ok r =>
+      simp only [hl] at h
+      exact ⟨k, rfl, by rw [hl, Except.ok.inj h]⟩
+
+/-- **A refused kernel gives no law**, carrying the kernel's own absence: no
+default likelihood is ever substituted for an unmeasured one. -/
+theorem machineObservationLawAtCounts_absentKernel (records : List (AdjudicationCounts.Record κ V))
+    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
+    (M : ForwardModel (Finset V) (Finset V) U)
+    (I : PolicyInputs PolicyIndex U) (world : Finset V)
+    (a : KernelAbsence V) (h : machineKernel records classOf kindOf = .error a) :
+    machineObservationLawAtCounts records classOf kindOf M I world = .error (.kernel a) := by
+  simp [machineObservationLawAtCounts, h]
+
+end AtCounts
+
 end
 
 #print axioms PolicyInputs
 #print axioms actionAt
+#print axioms withKernel_likelihood
+#print axioms ObservationAtCountsAbsence
+#print axioms machineObservationLawAtCounts
+#print axioms machineObservationLawAtCounts_eq
+#print axioms machineObservationLawAtCounts_absentKernel
 #print axioms machineObservationLaw
 #print axioms machineObservationLaw_ok
 #print axioms machineObservationLaw_absent
