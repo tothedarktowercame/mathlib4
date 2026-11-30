@@ -18,6 +18,9 @@ open DarkTower.WarMachine.Proof2.ObservedInterpretation
 
 variable {ι V W : Type*} [Fintype V] [DecidableEq V]
 
+/-- **The containment order `r` at the machine.** C1's `containmentOrder`, taken at the
+interpretation the machine received (`ob.pat`): unit `a` is above unit `b` exactly when `a`
+produces a token `b`'s guard needs, and `a` is not `b`. It is not an order supplied separately. -/
 def machineContainmentOrder (ob : ObservedInterpretation ι V) (a b : ι) : Prop :=
   containmentOrder ob.pat a b
 

@@ -13,6 +13,9 @@ structure Label (κ V : Type*) where
   record : Record κ V
   mechanism : Option Mechanism
 variable {κ V : Type*}
+/-- **The current population.** The labels the rates are measured from: those whose recorded
+check mechanism (its name and loaded source) is the one now loaded for the label's token class.
+A label made under another name or an earlier source of the check is left out. -/
 def currentPopulation (loaded : κ → Mechanism) (labels : List (Label κ V)) :
     List (Label κ V) :=
   labels.filter fun l => decide (l.mechanism = some (loaded l.record.tokenClass))
