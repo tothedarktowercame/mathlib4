@@ -131,6 +131,34 @@ theorem machineRolloutAtCandidate_absentKernel
       inputsAt world obs t T π plan = .error (.kernel a) := by
   simp [machineRolloutAtCandidate, h]
 
+/-- **The rollout is the predicted outcome from the candidate-model trajectory.**
+`machineRolloutAtCandidate_startsAtTrajectory` says only that a trajectory exists;
+this keeps the rest: every entry of a successful rollout is `predictedOutcome` of
+the machine's model started at that same trajectory belief `μ`
+(review of 837280d23a). -/
+theorem machineRolloutAtCandidate_fromTrajectory
+    (records : List (AdjudicationCounts.Record κ V))
+    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
+    (M : ForwardModel (Finset V) (Finset V) U)
+    (patternsOf : U → ι → InterpretedPattern V)
+    (inputsAt : ℕ → (Finset V → ℝ) → PolicyInputs PolicyIndex U)
+    (world obs : ℕ → Finset V) (t T : ℕ) (π : PolicyIndex)
+    (plan : PolicyIndex → ℕ → U) (f : Fin (T + 1) → Finset V → ℝ)
+    (h : machineRolloutAtCandidate records classOf kindOf M patternsOf
+      inputsAt world obs t T π plan = .ok f) :
+    ∃ k μ, ∃ hd : (∀ s, 0 ≤ μ s) ∧ ∑ s, μ s = 1,
+      machineKernel records classOf kindOf = .ok k ∧
+      machineTrajectoryAtCandidate records classOf kindOf M patternsOf
+        inputsAt world obs t = .ok μ ∧
+      ∀ τ o, f τ o = predictedOutcome
+        (withBelief (machineModel M k patternsOf) μ hd.1 hd.2) (plan π) τ o := by
+  obtain ⟨k, hk, hr⟩ := machineRolloutAtCandidate_eq records classOf kindOf M
+    patternsOf inputsAt world obs t T π plan f h
+  obtain ⟨μ, hd, hμ, -, -, hf⟩ := machineRollout_eq_predictedOutcome
+    (machineModel M k patternsOf) inputsAt world obs t T π plan f hr
+  exact ⟨k, μ, hd, hk, by simp [machineTrajectoryAtCandidate, hk, hμ], hf⟩
+
+#print axioms machineRolloutAtCandidate_fromTrajectory
 #print axioms machineRolloutAtCandidate
 #print axioms machineRolloutAtCandidate_eq
 #print axioms machineRolloutAtCandidate_startsAtTrajectory
