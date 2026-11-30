@@ -250,6 +250,18 @@ theorem delta_le_one (r : Record M P) : r.delta ≤ 1 := by
       by_cases hc : r.attemptsInside = true ∧ r.counts = true <;>
         simp [Record.delta, h, hc]
 
+/-- For every record, not only the fixture: a rejection by the operator gives no count,
+whatever the checker said and whatever use is logged. -/
+theorem delta_zero_of_rejected (r : Record M P)
+    (h : r.operatorAnswer = some .rejected) : r.delta = 0 := by
+  cases hk : r.key <;> simp [Record.delta, Record.counts, h, hk]
+
+/-- For every record: with no answer from the operator and no logged use there is no count,
+whatever the checker said. Silence is not a pass. -/
+theorem delta_zero_of_untouched (r : Record M P)
+    (h : r.operatorAnswer = none) (hu : r.useLogged = false) : r.delta = 0 := by
+  cases hk : r.key <;> simp [Record.delta, Record.counts, h, hu, hk]
+
 /-- **`oneRecordOneCount`.** -/
 theorem oneRecordOneCount : habitCounts [passing] k0 = 1 := by decide
 
