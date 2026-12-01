@@ -130,14 +130,17 @@ theorem machineTrialAtCandidate_succ_ok
         inputsAt world obs (T + 1) = .ok μ ∧
       t = rest ++ [(oneHotObs (obs (T + 1)), μ)] := by
   unfold machineTrialAtCandidate at h
-  split at h
-  · cases h
-  · rename_i rest hrest
-    split at h
-    · cases h
-    · rename_i μ hμ
-      simp only [Except.ok.injEq] at h
-      exact ⟨rest, μ, hrest, hμ, h.symm⟩
+  cases hrest : machineTrialAtCandidate records classOf kindOf M patternsOf
+      inputsAt world obs T with
+  | error a => simp only [hrest] at h; cases h
+  | ok rest =>
+    simp only [hrest] at h
+    cases hμ : machineTrajectoryAtCandidate records classOf kindOf M patternsOf
+        inputsAt world obs (T + 1) with
+    | error a => simp only [hμ] at h; cases h
+    | ok μ =>
+      simp only [hμ, Except.ok.injEq] at h
+      exact ⟨rest, μ, rfl, rfl, h.symm⟩
 
 /-- Every tick of a successful trial has a nonnegative one-hot outcome vector
 and a nonnegative candidate-model belief: `TrialNonneg`. -/
