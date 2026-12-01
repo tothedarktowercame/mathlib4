@@ -1116,6 +1116,15 @@ theorem whatOthersWaitOnFirst_pick {facts : Target → GiraffeFacts}
     simp [ready, other_field, other_ready]
   have other_in_ranked : other ∈ ranked := by
     simp [ranked, coned, List.mem_insertionSort, other_in_ready]
+  letI : Std.Total
+      (fun a b : Candidate => (facts b.target).unblocks ≤ (facts a.target).unblocks) :=
+    ⟨fun a b => le_total (facts b.target).unblocks (facts a.target).unblocks⟩
+  letI : Std.Refl
+      (fun a b : Candidate => (facts b.target).unblocks ≤ (facts a.target).unblocks) :=
+    ⟨fun a => le_refl (facts a.target).unblocks⟩
+  letI : IsTrans Candidate
+      (fun a b : Candidate => (facts b.target).unblocks ≤ (facts a.target).unblocks) :=
+    ⟨fun _ _ _ hab hbc => le_trans hbc hab⟩
   have sorted : ranked.Pairwise
       (fun a b => (facts b.target).unblocks ≤ (facts a.target).unblocks) := by
     exact List.pairwise_insertionSort _ _
@@ -2561,29 +2570,62 @@ theorem ambiguityChoiceModelY (positive :
     ambiguityChoiceAY, cascadePick, applySelectionCascade, applySelectionStep,
     readyGain, R15StrategicTarget.outcomeClass, CTauClassPreference.scorerClass]
 
+private theorem ambiguityChoicePreference_pos (ending : CTauClassPreference.EndingClass)
+    (gain : ReadyGain) (positive : 0 < normalizeC ambiguityChoiceC ending) :
+    0 < ambiguityChoicePreference.mass () (ending, gain) := by
+  unfold ambiguityChoicePreference outerPreferenceKernel outerCountKernel
+  dsimp only [finiteKernel]
+  apply mul_pos
+  · exact_mod_cast positive
+  · norm_num [ambiguityChoiceGainCounts, sum_readyGain, card_readyGain]
+
+private theorem ambiguityChoiceX_zero (ending : CTauClassPreference.EndingClass)
+    (gain : ReadyGain)
+    (zero : ending = .unrelated ∨ ending = .notYetEvaluated) :
+    (push ambiguityChoiceQ ambiguityChoiceAX).mass () (ending, gain) = 0 := by
+  rcases zero with rfl | rfl <;>
+    fin_cases gain <;>
+    simp [ambiguityChoiceQ, ambiguityChoiceAX, outerCountKernel, pickedOuterKernel,
+      finiteKernel, CascadeEFE.push, ambiguityChoiceStateCounts, boundedReach,
+      sum_taskState, card_taskState]
+
+private theorem ambiguityChoiceY_zero (ending : CTauClassPreference.EndingClass)
+    (gain : ReadyGain)
+    (zero : ending = .unrelated ∨ ending = .notYetEvaluated) :
+    (push ambiguityChoiceQ ambiguityChoiceAY).mass () (ending, gain) = 0 := by
+  rcases zero with rfl | rfl <;>
+    fin_cases gain <;>
+    simp [ambiguityChoiceQ, ambiguityChoiceAY, outerCountKernel, pickedOuterKernel,
+      finiteKernel, CascadeEFE.push, ambiguityChoiceStateCounts, boundedReach,
+      sum_taskState, card_taskState]
+
 theorem ambiguityChoiceX_admissible : PreferenceRiskSeparation.riskAdmissible
     (push ambiguityChoiceQ ambiguityChoiceAX) ambiguityChoicePreference := by
-  intro _ outcome positive zero
+  intro _ outcome _ nonzero
   rcases outcome with ⟨ending, gain⟩
-  fin_cases ending <;> fin_cases gain <;>
-    simp [ambiguityChoiceQ, ambiguityChoiceAX, ambiguityChoicePreference,
-      outerPreferenceKernel, outerCountKernel, pickedOuterKernel, finiteKernel,
-      CascadeEFE.push, ambiguityChoiceC, ambiguityChoiceStateCounts,
-      ambiguityChoiceGainCounts, boundedReach, sum_taskState, card_taskState,
-      card_readyGain, normalizeC, CTauClassPreference.totalMass] at positive zero ⊢ <;>
-    norm_num at *
+  by_cases zero : ending = .unrelated ∨ ending = .notYetEvaluated
+  · exact (nonzero (ambiguityChoiceX_zero ending gain zero)).elim
+  · apply ambiguityChoicePreference_pos
+    fin_cases ending
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · exact (zero (Or.inl rfl)).elim
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · exact (zero (Or.inr rfl)).elim
 
 theorem ambiguityChoiceY_admissible : PreferenceRiskSeparation.riskAdmissible
     (push ambiguityChoiceQ ambiguityChoiceAY) ambiguityChoicePreference := by
-  intro _ outcome positive zero
+  intro _ outcome _ nonzero
   rcases outcome with ⟨ending, gain⟩
-  fin_cases ending <;> fin_cases gain <;>
-    simp [ambiguityChoiceQ, ambiguityChoiceAY, ambiguityChoicePreference,
-      outerPreferenceKernel, outerCountKernel, pickedOuterKernel, finiteKernel,
-      CascadeEFE.push, ambiguityChoiceC, ambiguityChoiceStateCounts,
-      ambiguityChoiceGainCounts, boundedReach, sum_taskState, card_taskState,
-      card_readyGain, normalizeC, CTauClassPreference.totalMass] at positive zero ⊢ <;>
-    norm_num at *
+  by_cases zero : ending = .unrelated ∨ ending = .notYetEvaluated
+  · exact (nonzero (ambiguityChoiceY_zero ending gain zero)).elim
+  · apply ambiguityChoicePreference_pos
+    fin_cases ending
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · exact (zero (Or.inl rfl)).elim
+    · norm_num [normalizeC, CTauClassPreference.totalMass, ambiguityChoiceC]
+    · exact (zero (Or.inr rfl)).elim
 
 /-- Risk alone chooses the uncertain focused task X, but its ambiguity cost
 reverses full outer G, so `step` chooses the certain related task Y. -/
@@ -3175,6 +3217,11 @@ theorem novelty_decides_outer_choice :
 
 #print axioms learned_selection_click_zero
 #print axioms learned_selection_click_one
+#print axioms ambiguityChoicePreference_pos
+#print axioms ambiguityChoiceX_zero
+#print axioms ambiguityChoiceY_zero
+#print axioms ambiguityChoiceX_admissible
+#print axioms ambiguityChoiceY_admissible
 #print axioms ambiguity_changes_outer_choice
 #print axioms state_learning_moves_belief
 
