@@ -132,7 +132,7 @@ all (half and half), the surprise of the conjunction is not the sum of the claus
 /-- Half on (met, met), half on (unmet, unmet). -/
 def correlated : ProbabilityKernel Unit (Bool × Bool) :=
   finiteKernel (fun _ ab => if ab.1 = ab.2 then 1 / 2 else 0)
-    (by intro _ ab; split_ifs <;> norm_num)
+    (by intro _ ab; by_cases h : ab.1 = ab.2 <;> simp [h])
     (by intro _; simp [Fintype.sum_prod_type])
 
 /-- Its marginal on either clause: met with probability one half. -/

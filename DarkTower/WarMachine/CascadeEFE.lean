@@ -37,7 +37,7 @@ def finiteKernel [Fintype Y] (m : X → Y → ℝ)
 
 def point [Fintype X] [DecidableEq X] (x : X) : ProbabilityKernel Unit X :=
   finiteKernel (fun _ y => if y = x then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro _ y; by_cases h : y = x <;> simp [h]) (by intro; simp)
 
 def push [Fintype X] [Fintype Y] (q : ProbabilityKernel Unit X)
     (b : ProbabilityKernel X Y) : ProbabilityKernel Unit Y :=

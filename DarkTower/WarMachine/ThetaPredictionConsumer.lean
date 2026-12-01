@@ -34,7 +34,7 @@ unchanged empty state. -/
 def observation : ProbabilityKernel (Finset Bool) EndingClass :=
   finiteKernel
     (fun s ending => if ending = (if true ∈ s then .focused else .stopTheLine) then 1 else 0)
-    (by intros; split_ifs <;> norm_num)
+    (by intro s ending; by_cases h : ending = (if true ∈ s then .focused else .stopTheLine) <;> simp [h])
     (by intro s; by_cases h : true ∈ s <;> simp [h])
 
 /-- The actual canonical one-step class prediction for this occurrence. -/

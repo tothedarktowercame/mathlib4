@@ -199,7 +199,7 @@ def onePattern : Unit → InterpretedPattern Bool := fun _ =>
 
 def oneObservation : ProbabilityKernel (Finset Bool) EndingClass :=
   finiteKernel (fun _ ending => if ending = .focused then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro _ ending; by_cases h : ending = .focused <;> simp [h]) (by intro; simp)
 
 def baseOne : Candidate Unit Bool where
   patterns := some onePattern

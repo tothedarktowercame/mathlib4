@@ -71,7 +71,7 @@ def observationKernel2 (ending : CTauClassPreference.EndingClass) (unblocks : â„
     ProbabilityKernel (Finset SelectionToken) OuterOutcome :=
   finiteKernel
     (fun s o => if (observedClass ending s, observedGain unblocks s) = o then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro s; simp)
+    (by intro s o; by_cases h : (observedClass ending s, observedGain unblocks s) = o <;> simp [h]) (by intro s; simp)
 
 /-- The canonical candidate for one selection policy, observed in two modalities. -/
 def selectionCandidate2 (policy : SelectionPolicy) (facts : Target â†’ SelectionFacts)

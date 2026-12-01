@@ -106,7 +106,7 @@ def uniformBool : ProbabilityKernel Unit Bool :=
 
 def correlated : ProbabilityKernel Unit (Bool × Bool) :=
   finiteKernel (fun _ ab => if ab.1 = ab.2 then 1 / 2 else 0)
-    (by intro _ ab; split_ifs <;> norm_num)
+    (by intro _ ab; by_cases h : ab.1 = ab.2 <;> simp [h])
     (by intro; simp [Fintype.sum_prod_type])
 
 def fstMarginal (q : ProbabilityKernel Unit (A × B)) : ProbabilityKernel Unit A :=

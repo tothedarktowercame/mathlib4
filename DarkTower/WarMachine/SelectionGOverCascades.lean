@@ -121,7 +121,7 @@ def observedClass (ending : CTauClassPreference.EndingClass) (s : Finset Selecti
 def observationKernel (ending : CTauClassPreference.EndingClass) :
     ProbabilityKernel (Finset SelectionToken) CTauClassPreference.EndingClass :=
   finiteKernel (fun s e => if observedClass ending s = e then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro s; simp)
+    (by intro s e; by_cases h : observedClass ending s = e <;> simp [h]) (by intro s; simp)
 
 /-- The canonical candidate for one selection policy on one field. -/
 def selectionCandidate (policy : SelectionPolicy) (facts : Target → SelectionFacts)

@@ -185,7 +185,7 @@ def cyclicCandidate : Candidate Bool (Fin 2) where
   patterns := some Proof2.ContainmentOrder.cyclePat
   initial := point ∅
   observation := finiteKernel (fun _ ending => if ending = .focused then 1 else 0)
-    (by intro _ ending; split_ifs <;> norm_num)
+    (by intro _ ending; by_cases h : ending = .focused <;> simp [h])
     (by intro; simp)
 
 theorem cyclic_order_refused (H : ℕ) (c : Fin H → ProbabilityKernel Unit EndingClass) :

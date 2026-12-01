@@ -69,7 +69,7 @@ def patK (p : InterpretedPattern V) : ProbabilityKernel (Finset V) (Finset V) :=
 /-- The outcome: whether the goal token is established. -/
 def obsK (goal : V) : ProbabilityKernel (Finset V) Bool :=
   finiteKernel (fun s b => if b = decide (goal ∈ s) then 1 else 0)
-    (by intros; split_ifs <;> norm_num)
+    (by intro s b; by_cases h : b = decide (goal ∈ s) <;> simp [h])
     (by intro s; cases decide (goal ∈ s) <;> simp [Fintype.sum_bool])
 
 /-- The preference: `c` on reaching the goal, `1 - c` otherwise. -/

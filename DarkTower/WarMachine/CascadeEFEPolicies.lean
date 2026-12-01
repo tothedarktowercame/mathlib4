@@ -125,7 +125,7 @@ theorem twoPolicy_same_nodes : (twoPolicy true).cascade.nodes = (twoPolicy false
 
 def deterministic {S : Type*} [Fintype S] [DecidableEq S] (f : S → S) : ProbabilityKernel S S :=
   finiteKernel (fun s t => if t = f s then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro s t; by_cases h : t = f s <;> simp [h]) (by intro; simp)
 
 /-- State is (has-applied-p, has-applied-q, shared-bit). Both patterns write
 shared-bit: p sets it true, q negates it. Each guard prevents repeat execution. -/
@@ -137,7 +137,7 @@ def sharedUpdate (p : Bool) (s : SharedState) : SharedState :=
 def sharedModel : Model Bool SharedState Bool where
   initial := point (false, false, false)
   observation := finiteKernel (fun s o => if o = s.2.2 then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro s o; by_cases h : o = s.2.2 <;> simp [h]) (by intro; simp)
   guard := fun p s => if p then !s.1 else !s.2.1
   interpretation := fun p => some (deterministic (sharedUpdate p))
 
@@ -264,7 +264,7 @@ theorem independent_transition_product (s t : Bool × Bool) :
 def independentModel : Model Bool (Bool × Bool) Bool where
   initial := point (false,false)
   observation := finiteKernel (fun s o => if o = Bool.xor s.1 s.2 then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro s o; by_cases h : o = Bool.xor s.1 s.2 <;> simp [h]) (by intro; simp)
   guard := fun p s => if p then !s.1 else !s.2
   interpretation := fun p => some (deterministic (independentUpdate p))
 

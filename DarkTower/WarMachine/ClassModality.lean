@@ -97,7 +97,7 @@ def classObservation [Fintype V] [DecidableEq V]
     ProbabilityKernel (Finset V) EndingClass :=
   finiteKernel
     (fun o c => if classFromTokenSet target acceptance o = c then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by intro o c; by_cases h : classFromTokenSet target acceptance o = c <;> simp [h]) (by intro; simp)
 
 theorem classObservation_mass [Fintype V] [DecidableEq V]
     (target : EndingClass) (acceptance o : Finset V) (c : EndingClass) :
