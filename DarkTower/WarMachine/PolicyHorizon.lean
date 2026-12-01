@@ -60,7 +60,7 @@ noncomputable def stepTerm (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) (
 /-- `G(π) = Σ_{τ=1}^{T} G(π, τ)` for a depth-`T` policy and a step-indexed preference. -/
 noncomputable def horizonEFE (M : ForwardModel S O U) {T : ℕ} (hT : 0 < T) (π : Fin T → U)
     (C : ℕ → O → ℝ) : EReal :=
-  ∑ i : Fin T, stepTerm M (policySeq hT π) (i.val + 1) C
+  ∑ τ : Fin T, stepTerm M (policySeq hT π) (τ.val + 1) C
 
 /-! ## Each term depends only on the actions before its step -/
 
