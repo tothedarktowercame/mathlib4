@@ -25,7 +25,9 @@ open DarkTower.WarMachine.Proof2.PolicyPosteriorAtMachine
 open DarkTower.WarMachine.Proof2.PrefixFreeEnergyAtMachine
 open DarkTower.WarMachine.Proof2.PrefixFreeEnergyAtCandidate
 open DarkTower.WarMachine.Proof2.ActionAtMachine
+open DarkTower.WarMachine.Proof2.PrefixFreeEnergyPosterior
 open DarkTower.WarMachine.Proof2.PrefixFreeEnergyPosteriorAtCandidate
+open DarkTower.WarMachine.Proof2.ObservationAtMachine
 
 noncomputable section
 
@@ -166,6 +168,111 @@ theorem differentStrictMaximizers_changeAction
   rw [ha₁, ha₂, ha₁u, ha₂u]
   exact fun hsome => hne (Option.some.inj hsome)
 
+/-! ## Agreement with the generic action selector -/
+
+open Classical
+
+/-- The free-energy function computed by the candidate prefix posterior once
+the counted kernel has been obtained.  A contradictory prefix has infinite
+free energy, exactly as in `machineWeightsAtPrefixF`. -/
+def candidateF (k : CountedKernel V)
+    (patternsOf : U → ι → InterpretedPattern V)
+    (data : PolicyKey M P → List (MachineStepData M P V U)) :
+    PolicyKey M P → EReal :=
+  fun π => match prefixF π ((data π).map (machineStepRecord k patternsOf)) with
+    | .ok f => f
+    | .error _ => ⊤
+
+/-- The generic selector and the candidate-prefix selector have the same
+successful action on their common domain.  The admitted-prefix premise keeps
+the candidate selector from refusing information which the generic selector
+would otherwise encode as infinite `F`; the bottom and finite-menu premises
+are the two explicit domain guards of `machinePosterior`.
+
+The temperature equation is essential: the two selectors normalize the same
+scores only when the temperature extracted from `I.opts` is the candidate
+selector's `tau`. -/
+theorem actionAt_iff_machineActionAtCandidate_ok
+    (records : List (Record κ V))
+    (classOf : V → κ) (kindOf : κ → ClassKind)
+    (patternsOf : U → ι → InterpretedPattern V)
+    (I : PolicyInputs (PolicyKey M P) Action)
+    (habit : PolicyKey M P → ℝ)
+    (grade : PolicyKey M P → Holes.ExpectedFreeEnergyValue)
+    (data : PolicyKey M P → List (MachineStepData M P V U))
+    (tau : ℝ) (policies : List (PolicyKey M P))
+    (head : PolicyKey M P → Action) (u : Action) (k : CountedKernel V)
+    (hkernel : machineKernel records classOf kindOf = .ok k)
+    (hF : I.F = candidateF k patternsOf data)
+    (hpolicies : I.policies = policies)
+    (hhead : I.head = head)
+    (hhabit : I.habit = habit)
+    (hgrade : I.grade = grade)
+    (htauPos : 0 < tau)
+    (htemperature : machineTau I.opts = .ok ⟨tau, htauPos⟩)
+    (hadmitted : ∀ π ∈ policies,
+      prefixF π ((data π).map (machineStepRecord k patternsOf)) ≠
+        .error .noAdmittedSteps)
+    (hnoBot : firstBot (candidateF k patternsOf data) policies = none)
+    (hfinite : finitePolicies (candidateF k patternsOf data) policies ≠ []) :
+    actionAt I = .ok u ↔
+      machineActionAtCandidate records classOf kindOf patternsOf habit grade data
+        tau policies head = .ok u := by
+  have hfind : policies.find? (fun π => decide
+      (prefixF π ((data π).map (machineStepRecord k patternsOf)) =
+        .error .noAdmittedSteps)) = none := by
+    rw [List.find?_eq_none]
+    intro π hπ
+    simpa using hadmitted π hπ
+  unfold actionAt machineAction machineActionAtCandidate
+  unfold machineWeightsAtCandidatePrefixF machineWeightsAtPrefixF
+  unfold machinePosterior
+  rw [hhabit, hgrade, hF, hpolicies, hhead]
+  unfold candidateF at hnoBot hfinite ⊢
+  simp only [hkernel, hfind, htemperature, hnoBot, hfinite, if_false]
+  change
+    (match chooseAction
+        (machineActionMass (machineWeights habit grade (candidateF k patternsOf data)
+          tau policies) policies head) (policies.map head) with
+      | some v => .ok v
+      | none => Except.error (Absence.allFreeEnergiesInfinite)) = Except.ok u ↔
+    (match chooseAction
+        (machineActionMass (machineWeights habit grade (candidateF k patternsOf data)
+          tau policies) policies head) (policies.map head) with
+      | none => Except.error (CandidateActionAbsence.noAction)
+      | some v => Except.ok v) = Except.ok u
+  split <;> simp_all
+
+/-- On the common domain of the bridge, a candidate weight refusal is
+impossible.  Thus there is no refusal cause to translate into the generic
+selector's unrelated temperature/bottom/all-infinite absence type. -/
+theorem machineActionAtCandidate_not_refusedWeights_on_bridge_domain
+    (records : List (Record κ V))
+    (classOf : V → κ) (kindOf : κ → ClassKind)
+    (patternsOf : U → ι → InterpretedPattern V)
+    (habit : PolicyKey M P → ℝ)
+    (grade : PolicyKey M P → Holes.ExpectedFreeEnergyValue)
+    (data : PolicyKey M P → List (MachineStepData M P V U))
+    (tau : ℝ) (policies : List (PolicyKey M P))
+    (head : PolicyKey M P → Action) (k : CountedKernel V)
+    (hkernel : machineKernel records classOf kindOf = .ok k)
+    (hadmitted : ∀ π ∈ policies,
+      prefixF π ((data π).map (machineStepRecord k patternsOf)) ≠
+        .error .noAdmittedSteps) :
+    ∀ a, machineActionAtCandidate records classOf kindOf patternsOf habit grade data
+      tau policies head ≠ .error (.weights a) := by
+  intro a
+  have hfind : policies.find? (fun π => decide
+      (prefixF π ((data π).map (machineStepRecord k patternsOf)) =
+        .error .noAdmittedSteps)) = none := by
+    rw [List.find?_eq_none]
+    intro π hπ
+    simpa using hadmitted π hπ
+  unfold machineActionAtCandidate machineWeightsAtCandidatePrefixF
+    machineWeightsAtPrefixF
+  simp only [hkernel, hfind]
+  split <;> simp_all
+
 end
 
 
@@ -175,5 +282,8 @@ end
 #print axioms machineActionAtCandidate_isBayesAction
 #print axioms machineActionAtCandidate_refusedWeights
 #print axioms differentStrictMaximizers_changeAction
+#print axioms candidateF
+#print axioms actionAt_iff_machineActionAtCandidate_ok
+#print axioms machineActionAtCandidate_not_refusedWeights_on_bridge_domain
 
 end DarkTower.WarMachine.Proof2.ActionAtCandidate
