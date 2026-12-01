@@ -89,22 +89,6 @@ theorem machineHorizonEFEAtCandidate_absentKernel
       μ h0 h1 hT π C = .error a := by
   simp [machineHorizonEFEAtCandidate, h]
 
-/-- A successful candidate trajectory is a normalized distribution. -/
-theorem machineTrajectoryAtCandidate_isDistribution
-    (records : List (AdjudicationCounts.Record κ V))
-    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
-    (M : ForwardModel (Finset V) (Finset V) U)
-    (patternsOf : U → ι → InterpretedPattern V)
-    (inputsAt : ℕ → (Finset V → ℝ) → PolicyInputs PolicyIndex U)
-    (world obs : ℕ → Finset V) (t : ℕ) (μ : Finset V → ℝ)
-    (h : machineTrajectoryAtCandidate records classOf kindOf M patternsOf
-      inputsAt world obs t = .ok μ) :
-    (∀ s, 0 ≤ μ s) ∧ ∑ s, μ s = 1 := by
-  obtain ⟨k, _, hμ⟩ := machineTrajectoryAtCandidate_eq records classOf kindOf M
-    patternsOf inputsAt world obs t μ h
-  exact machineTrajectory_isDistribution (machineModel M k patternsOf)
-    inputsAt world obs t μ hμ
-
 /-- Why trajectory-bound horizon EFE has no value. -/
 inductive HorizonEFEAtTrajectoryAbsence (V PolicyIndex : Type*) where
   | kernel (cause : KernelAbsence V)
@@ -258,7 +242,6 @@ theorem machineHorizonEFEAtCandidate_preference_congr
 #print axioms machineHorizonEFEAtCandidate
 #print axioms machineHorizonEFEAtCandidate_eq
 #print axioms machineHorizonEFEAtCandidate_absentKernel
-#print axioms machineTrajectoryAtCandidate_isDistribution
 #print axioms HorizonEFEAtTrajectoryAbsence
 #print axioms machineHorizonEFEAtTrajectory
 #print axioms machineHorizonEFEAtTrajectory_eq

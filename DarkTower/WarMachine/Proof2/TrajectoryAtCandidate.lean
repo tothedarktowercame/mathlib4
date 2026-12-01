@@ -115,6 +115,23 @@ theorem machineTrajectoryAtCandidate_absentKernel
       .error (.kernel a) := by
   simp [machineTrajectoryAtCandidate, h]
 
+/-- A successful candidate trajectory belief is a distribution
+(nonnegative, summing to one). -/
+theorem machineTrajectoryAtCandidate_isDistribution
+    (records : List (AdjudicationCounts.Record κ V))
+    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
+    (M : ForwardModel (Finset V) (Finset V) U)
+    (patternsOf : U → ι → InterpretedPattern V)
+    (inputsAt : ℕ → (Finset V → ℝ) → PolicyInputs PolicyIndex U)
+    (world obs : ℕ → Finset V) (t : ℕ) (μ : Finset V → ℝ)
+    (h : machineTrajectoryAtCandidate records classOf kindOf M patternsOf
+      inputsAt world obs t = .ok μ) :
+    (∀ s, 0 ≤ μ s) ∧ ∑ s, μ s = 1 := by
+  obtain ⟨k, _, htraj⟩ := machineTrajectoryAtCandidate_eq records classOf kindOf
+    M patternsOf inputsAt world obs t μ h
+  exact machineTrajectory_isDistribution (machineModel M k patternsOf)
+    inputsAt world obs t μ htraj
+
 end
 
 
@@ -123,5 +140,6 @@ end
 #print axioms machineTrajectoryAtCandidate_succ_ok
 #print axioms machineTrajectoryAtCandidate_succ_observation
 #print axioms machineTrajectoryAtCandidate_absentKernel
+#print axioms machineTrajectoryAtCandidate_isDistribution
 
 end DarkTower.WarMachine.Proof2.TrajectoryAtCandidate

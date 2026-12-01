@@ -98,23 +98,6 @@ theorem beliefKernel_observedBelief (s₀ : Finset V)
     (hnonneg : ∀ s, 0 ≤ observedBelief s₀ s) (hsum : ∑ s, observedBelief s₀ s = 1) :
     beliefKernel (observedBelief s₀) hnonneg hsum = startingKernel s₀ := rfl
 
-/-- A successful candidate trajectory belief is a distribution, so it can be
-the starting belief of G′. -/
-theorem machineTrajectoryAtCandidate_isDistribution
-    (records : List (AdjudicationCounts.Record κ V))
-    (classOf : V → κ) (kindOf : κ → AdjudicationCounts.ClassKind)
-    (M : ForwardModel (Finset V) (Finset V) U)
-    (patternsOf : U → ι → InterpretedPattern V)
-    (inputsAt : ℕ → (Finset V → ℝ) → PolicyInputs PolicyIndex U)
-    (world obs : ℕ → Finset V) (t : ℕ) (μ : Finset V → ℝ)
-    (h : machineTrajectoryAtCandidate records classOf kindOf M patternsOf
-      inputsAt world obs t = .ok μ) :
-    (∀ s, 0 ≤ μ s) ∧ ∑ s, μ s = 1 := by
-  obtain ⟨k, _, htraj⟩ := machineTrajectoryAtCandidate_eq records classOf kindOf
-    M patternsOf inputsAt world obs t μ h
-  exact machineTrajectory_isDistribution (machineModel M k patternsOf)
-    inputsAt world obs t μ htraj
-
 /-- **G′ with all three model inputs supplied by the machine.** The starting
 belief is the machine's candidate trajectory belief at `t`, the transition is
 candidate `u`'s co-application kernel, and the likelihood is the counted
@@ -277,7 +260,6 @@ theorem machineTotalG'AtCandidate_zero
 #print axioms transitionKernel_mass
 #print axioms likelihoodKernel
 #print axioms likelihoodKernel_mass
-#print axioms machineTrajectoryAtCandidate_isDistribution
 #print axioms machineTotalG'AtCandidate
 #print axioms machineTotalG'AtCandidate_eq
 #print axioms machineTotalG'AtCandidate_absentKernel
