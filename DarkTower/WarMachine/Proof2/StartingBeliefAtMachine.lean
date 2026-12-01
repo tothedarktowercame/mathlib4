@@ -117,7 +117,7 @@ theorem startingKernel_ne {s₀ s₁ : Finset V} (h : s₀ ≠ s₁) :
     startingKernel s₀ ≠ startingKernel s₁ := by
   intro heq
   have hm := congrArg (fun q : ProbabilityKernel Unit (Finset V) => q.mass () s₀) heq
-  rw [startingKernel_mass, startingKernel_mass] at hm
+  change observedBelief s₀ s₀ = observedBelief s₁ s₀ at hm
   simp [observedBelief, h] at hm
 
 #print axioms ownModel

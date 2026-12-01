@@ -166,9 +166,11 @@ theorem advance_ne_before (before : SlowState Key) (outcome : FastOutcome Key) :
     advance before outcome ≠ before := by
   intro unchanged
   have observed := congrArg (fun state => countsFor state outcome.policy) unchanged
-  unfold advance at observed
-  rw [countsFor_setCounts_same] at observed
-  exact updatedCounts_ne (countsFor before outcome.policy) outcome.succeeded observed
+  have advanced : countsFor (advance before outcome) outcome.policy =
+      updatedCounts (countsFor before outcome.policy) outcome.succeeded := by
+    exact countsFor_setCounts_same before outcome.policy _
+  exact updatedCounts_ne (countsFor before outcome.policy) outcome.succeeded
+    (advanced.symm.trans observed)
 
 /-- Every accepted record changes the slow state; the certificate's inequality
 is derived from the one-count update rather than trusted as an extra flag. -/

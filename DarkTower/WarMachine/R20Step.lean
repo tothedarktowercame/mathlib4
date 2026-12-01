@@ -392,9 +392,22 @@ noncomputable def pickedOuterKernel (landing : OuterOutcome) (rawReach : ℚ) :
       else if outcome = (.stopTheLine, .none) then (1 - reach : ℚ) else 0)
     (by
       intro state outcome
-      cases state <;> split_ifs <;> norm_num
-      all_goals first | exact_mod_cast boundedReach_nonnegative rawReach |
-        exact_mod_cast boundedReach_le_one rawReach)
+      cases state with
+      | blocked =>
+          by_cases h : outcome = (.stopTheLine, .none) <;> simp [h]
+      | doable =>
+          by_cases hlanding : landing = (.stopTheLine, .none)
+          · by_cases houtcome : outcome = (.stopTheLine, .none) <;>
+              simp [hlanding, houtcome]
+          · by_cases hlanded : outcome = landing
+            · simp [hlanding, hlanded]
+              exact_mod_cast boundedReach_nonnegative rawReach
+            · by_cases hstopped : outcome = (.stopTheLine, .none)
+              · subst outcome
+                have hreverse : (.stopTheLine, .none) ≠ landing := Ne.symm hlanding
+                simp [hlanding, hreverse]
+                exact_mod_cast boundedReach_le_one rawReach
+              · simp [hlanding, hlanded, hstopped])
     (by
       intro state
       cases state with
@@ -424,7 +437,10 @@ noncomputable def pickedOuterKernel (landing : OuterOutcome) (rawReach : ℚ) :
 
 noncomputable def stoppedOuterKernel : ProbabilityKernel TaskState OuterOutcome :=
   finiteKernel (fun _ outcome => if outcome = (.stopTheLine, .none) then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro; simp)
+    (by
+      intro _ outcome
+      by_cases h : outcome = (.stopTheLine, .none) <;> simp [h])
+    (by intro; simp)
 
 /-- Product of two learned marginals.  No Q9 factorisation claim is made here. -/
 noncomputable def outerPreferenceKernel (C : CTauClassPreference.Distribution)
