@@ -214,9 +214,12 @@ theorem machineTrialAtCandidate_get
       t[i] = (oneHotObs (obs (i + 1)), μ) := by
   induction T generalizing t with
   | zero =>
-    rw [machineTrialAtCandidate_zero] at h
-    simp only [Except.ok.injEq] at h
-    subst h; simp at hi
+    have ht : t = [] := by
+      rw [machineTrialAtCandidate_zero] at h
+      simpa only [Except.ok.injEq] using h.symm
+    have hlen : t.length = 0 := by simp [ht]
+    rw [hlen] at hi
+    exact (Nat.not_lt_zero i hi).elim
   | succ T ihT =>
     obtain ⟨rest, μT, hrest, hμT, rfl⟩ := machineTrialAtCandidate_succ_ok
       records classOf kindOf M patternsOf inputsAt world obs T t h
