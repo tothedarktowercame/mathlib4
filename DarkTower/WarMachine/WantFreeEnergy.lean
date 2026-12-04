@@ -19,6 +19,21 @@ that the wants are met under the prediction `q`. Literature: the surprise of the
 (Tull, Kleiner & St Clere Smithe 2023, Cor. 38, Prop. 37); Parr & Friston 2019's generalised free
 energy (preferences as the prior over future outcomes).
 
+*What the two planning papers do and do not supply* (read in full 2026-12-04; quotations and
+locations in futon `storage/cascade-live/literature/aif/R1-L1-reading.md`). Neither Parr & Friston
+2019 nor Millidge, Tschantz & Buckley 2021 states the formula `−log Σ_o q(o)·c(o)`; the form is this
+module's, with Tull et al. as its source. The two papers are cited for where preferences are
+placed, and they place them differently. Parr & Friston put preferred outcomes inside the
+generative model ("priors over outcomes become an explicit component of the generative model",
+abstract) and note that this bends predictions: "hidden state beliefs in the future are biased
+towards these preferred outcomes". Millidge et al. (p. 10) instead compare two models, "the
+agent's veridicial generative model of what is likely to happen, and a biased generative model of
+what it desires to happen". `wantTerm` follows the second placement in one respect only: the
+prediction `q` is taken as given and is not altered by the wants. A `WantEffect` is not Millidge
+et al.'s biased generative model; it is a value in (0, 1] per outcome and not a distribution.
+Neither paper includes beliefs about parameters in its objective; the novelty subtracted at the
+cascade level is cited from Da Costa et al. 2020 in `PatternThetaNovelty`.
+
 **The epistemic term stays explicit.** `stepG' q a c := wantTerm (q pushed through a) c + ambiguity
 q a`, the same split as `CascadeEFE.stepG` (risk + ambiguity) with risk replaced; novelty is
 subtracted at the cascade level exactly as in `CascadeCoApplyGNovelty.scoreCascadeCoN`. Millidge,
@@ -32,6 +47,9 @@ Theorems:
 * `wantTerm_point_eq_risk`: on a certain prediction it equals the risk of that prediction against the
   same values read as a distribution, `−log c(o)` — so for θ = 1 the machine's ranking is unchanged
   wherever the values sum to one.
+  This is a bridge in the special case of a certain prediction, not an identity with the
+  literature's risk term in general: generalised free energy's pragmatic term takes the expectation
+  of the log preference, where `wantTerm` takes the log after averaging.
 * `stepG'_eq_stepG_of_point`: the step-level agreement.
 * `wantTerm_prod`: G′'s pragmatic term composes over independent parts.
 * `reliability_helps`: for one clause, a more reliable pattern has a smaller pragmatic term whenever
