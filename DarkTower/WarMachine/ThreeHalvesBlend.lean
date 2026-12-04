@@ -2077,7 +2077,7 @@ theorem RequiredCycleEdgeWitness.canonicalPath_nonempty
     {p : Policy} {k : Nat} (w : RequiredCycleEdgeWitness p k)
     (hne : w.source ≠ w.target) : ¬ w.canonicalPath.1.Nil := by
   intro hn
-  exact hne ((w.canonicalPath.2.nil_iff_eq).mp hn)
+  exact hne hn.eq
 
 theorem RequiredCycleEdgeWitness.canonicalPathInfo
     {p : Policy} {k : Nat} (w : RequiredCycleEdgeWitness p k)
@@ -2137,7 +2137,16 @@ theorem GluingCycleObligation.Valid_not_typed_selfLoop
     apply List.eq_nil_of_length_eq_zero
     unfold RequiredCycleEdgeWitness.canonicalSteps
     rw [Policy.orientedStepsOfPath_length]
-    exact (w.canonicalPath.2.nil_iff_eq.mpr heq).length_eq_zero
+    have hlen : ∀ {a b : _} (q : p.typedGluingForestGraph.Walk a b),
+        q.IsPath → a = b → q.length = 0 := by
+      intro a b q hq h
+      subst h
+      cases q with
+      | nil => rfl
+      | cons hadj q' =>
+        exact absurd q'.end_mem_support
+          ((SimpleGraph.Walk.cons_isPath_iff hadj q').mp hq).2
+    exact hlen _ w.canonicalPath.2 heq
   have hnonempty : o.forestPath ≠ [] := by
     have hv := h.1
     unfold GluingCycleObligation.valid at hv
