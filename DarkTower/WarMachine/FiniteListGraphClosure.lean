@@ -275,7 +275,11 @@ theorem forestInvariant_step [Fintype V] {processed forest : List (V × V)}
       exact List.mem_append_left [e] (h.selected x hx)
   · constructor
     · rw [graph_append, graph_singleton]
-      exact h.acyclic.sup_edge_of_not_reachable hre
+      -- the lemma was renamed in Mathlib on 2026-03-18; the older name is
+      -- tried second so the file also builds on the Lean 4.29 pin
+      first
+        | exact h.acyclic.sup_edge_of_not_reachable hre
+        | exact h.acyclic.isAcyclic_sup_fromEdgeSet_of_not_reachable hre
     · rw [graph_append, graph_append, graph_singleton]
       exact reachable_sup_edge_congr _ _ h.reachability
     · intro x hx
