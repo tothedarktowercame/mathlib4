@@ -117,7 +117,7 @@ def climb (θ : ℝ) (h0 : 0 ≤ θ) (h1 : θ ≤ 1) : ProbabilityKernel Rung Ru
   finiteKernel
     (fun k k' => if k = .realised then (if k' = .realised then 1 else 0)
       else if k' = k.up then θ else if k' = k then 1 - θ else 0)
-    (by intro k k'; split_ifs <;> linarith)
+    (by intro k k'; show (0 : ℝ) ≤ ite _ _ _; split_ifs <;> linarith)
     (by intro k; cases k <;> simp [sum_rung, Rung.up])
 
 /-- The predicted rung of benefit `b` under a policy that serves it with reliability θ. -/
