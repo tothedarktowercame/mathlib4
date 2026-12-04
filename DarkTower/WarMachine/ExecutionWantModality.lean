@@ -59,7 +59,7 @@ def observationKernelW {V : Type*} [Fintype V] [DecidableEq V]
   finiteKernel
     (fun s o => if (observedEnding target acceptance s, observedCompletion wants s) = o
       then 1 else 0)
-    (by intros; split_ifs <;> norm_num) (by intro s; simp)
+    (by intros; show (0 : ℝ) ≤ ite _ _ _; split_ifs <;> norm_num) (by intro s; simp)
 
 /-- A reading policy for a selected mission, with θ the posterior mean of its
 counts, observed in ending class and want completion. -/
