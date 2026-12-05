@@ -32,9 +32,17 @@ order is introduced (`feeds_iff_containmentOrder`). A family of fitted squares i
 token has two makers and the joins have no cycle. These are the two combinatorial conditions that
 single out string diagrams among hypergraph cospans: acyclicity (Fritz and Liang 2022,
 Definition 3.5, `refs/fritzliang2022.txt:492-495`) and left monogamy (Definition 3.6,
-`refs/fritzliang2022.txt:506-514`). Composition of open causal models along shared variables is
-Lorenz and Tull 2023, section 5 (arXiv:2304.07638; not among `refs/`, cited from
-`futon3c/src/futon3c/diagramprover/causal/open_theory.clj`, whose `glue` checks these conditions).
+`refs/fritzliang2022.txt:506-514`). The causal reading is Lorenz and Tull 2023 (arXiv:2304.07638):
+an open causal model is a causal model in which the input variables have no mechanism
+(Definition 50, `refs/lorenztull2023.txt:2098-2114`), and two are composed in sequence "by
+plugging them together whenever the outputs O of D match the inputs I of D′"
+(`refs/lorenztull2023.txt:2211-2216`), which on the underlying graphs is identification of
+outputs with inputs, "formally, via pushout" (Remark 59, `refs/lorenztull2023.txt:2268-2272`).
+Read this way a fitted square is a small open model: what its IF and HOWEVER say holds are its
+inputs, its THEN's tokens are its outputs, and `feeds` says an output of one is an input of
+another. The gluing in `futon3c/src/futon3c/diagramprover/causal/open_theory.clj` joins any number
+at once along shared names and refuses on a second maker or a cycle; it is not their binary
+composition, and this module claims no more than the two conditions above.
 
 **The want.** A want is a set of tokens. It is named by a family of fitted squares when every one
 of its tokens is among the tokens some square's THEN makes. A token that is neither held already
