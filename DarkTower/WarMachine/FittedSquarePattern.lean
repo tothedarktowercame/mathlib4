@@ -6,7 +6,9 @@ import DarkTower.WarMachine.Proof2.ContainmentOrder
 DRAFT for Joe's reading (claude-27, 2026-12-05). Nothing is built on this module yet.
 
 **What it states.** A design pattern is a square (`ThreeHalvesBlend.Square`): a ground and two
-inputs with a blend (Goguen 1999, Appendix B; the computational form is Eppe et al. 2018,
+inputs with a blend (Goguen 1999, Appendix B, Definitions 6 and 7, `refs/goguen1999.txt:1505-1514`;
+houseboat and boathouse as two blends of one pair of inputs, `refs/goguen1999.txt:982-985`; the
+computational form is Eppe et al. 2018,
 `refs/eppe2018.txt:332-336`, the blend as a colimit over maps "between the generic space and the
 input concepts"). Joe's reading (2026-10-16, 2026-12-02, 2026-12-05): IF and HOWEVER are the two
 inputs, two conditions that hold together and trace a tension; BECAUSE is the ground, a regularity,
