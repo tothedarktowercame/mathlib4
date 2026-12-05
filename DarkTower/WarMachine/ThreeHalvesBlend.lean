@@ -400,7 +400,7 @@ theorem inconsistencyWitness_none_iff (s : Span) (c : Cone s)
       (by simp [PMap.join, hy]) rfl
 
 /-- K1' coverage: the literal Definition 7 on this carrier (discovery note
-§2), not Goguen's optimality distinction (`Cone.quality`). Auxiliary flags
+§2), not the optimality distinction of Goguen 1999, Appendix B (`Cone.quality`). Auxiliary flags
 remove span triangles from consistency; both surviving cone legs cover B. -/
 def Cone.isPushout {s : Span} (c : Cone s) : Bool :=
   c.consistent && decide (c.B.elems ⊆
@@ -704,7 +704,7 @@ def pastedDiamond (d₁ d₂ : Square) : Option Square :=
         aux₂ := d₁.aux₂ || d₂.aux₂ }
   else none
 
-/-- Goguen's Proposition 8 on this carrier: vertically pasted pushouts remain
+/-- Goguen 1999, Appendix B, Proposition 8 on this carrier: vertically pasted pushouts remain
 pushouts when the second square commutes on the nose and all seven constituent
 maps are hom-set members. Without the last condition the second leg may be
 non-functional away from the part tested by the second square. -/

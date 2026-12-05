@@ -16,7 +16,7 @@ reliabilities are below 1).
 
 **The pragmatic term.** `wantTerm q c := −log Σ_o q(o)·c(o)`: minus the log of the (soft) chance
 that the wants are met under the prediction `q`. Literature: the surprise of the preferences
-(Tull, Kleiner & St Clere Smithe 2023, Cor. 38, Prop. 37); Parr & Friston 2019's generalised free
+(Tull, Kleiner & St Clere Smithe 2023, Cor. 38 `refs/tull2023.txt:1894`, Prop. 37 `refs/tull2023.txt:1880`); Parr & Friston 2019's generalised free
 energy (preferences as the prior over future outcomes).
 
 *What the two planning papers do and do not supply* (read in full 2026-12-04; quotations and

@@ -27,10 +27,13 @@ structure InterpretedPattern (V : Type*) [Fintype V] [DecidableEq V] where
   theta_nonneg : 0 ≤ theta
   theta_le_one : theta ≤ 1
 
-/-- The guard of `p` holds at `s` iff `p.consumes ⊆ s` (the IF / present
-tokens), `p.forbids` is disjoint from `s` (the HOWEVER / "not X" part), and
+/-- The guard of `p` holds at `s` iff `p.consumes ⊆ s` (tokens that must be present),
+`p.forbids` is disjoint from `s` (tokens that must be absent when it fires), and
 `p.produces` is not already established (a completed pattern does not keep
-winning precedence; guards are re-evaluated at every step). -/
+winning precedence; guards are re-evaluated at every step).
+
+`forbids` is not the pattern's HOWEVER. In a square (`ThreeHalvesBlend.Square`) IF and
+HOWEVER are the two inputs and both hold (Joe, 2026-10-16 and 2026-12-05). -/
 def guard (p : InterpretedPattern V) (s : Finset V) : Prop :=
   p.consumes ⊆ s ∧ Disjoint p.forbids s ∧ ¬ (p.produces ⊆ s)
 
