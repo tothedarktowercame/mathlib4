@@ -54,7 +54,10 @@ def expectedInfoGain (a b : ℝ) : ℝ≥0∞ :=
     InformationTheory.klDiv (ProbabilityTheory.betaMeasure a (b + 1))
       (ProbabilityTheory.betaMeasure a b)
 
-/-- For two outcomes the approximation depends only on total concentration. -/
+/-- For two outcomes the approximation depends only on total concentration.
+The War Machine's click computes this closed form in `beta-novelty`
+(futon2, namespace `futon2.aif.cascade-coapply-g`); futon2's
+`scripts/wm_alignment_novelty.clj` compares the two on exact inputs. -/
 theorem novelty_eq (a b : ℝ) (ha : 0 < a) (hb : 0 < b) :
     novelty a b = 1 / (2 * (a + b)) := by
   unfold novelty

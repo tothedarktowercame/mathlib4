@@ -43,7 +43,9 @@ structure CandidateN (ι V : Type*) (O : Type := EndingClass) [Fintype ι] [Deci
   counts_pos : ∀ p, 0 < (counts p).1 ∧ 0 < (counts p).2
 
 /-- Expected novelty at epoch `tau + 1`: expectation under the state at
-`tau`, followed by the sum over precisely that state's enabled frontier. -/
+`tau`, followed by the sum over precisely that state's enabled frontier.
+The War Machine's click computes this in `expected-novelty` (futon2,
+namespace `futon2.aif.cascade-coapply-g`). -/
 def expectedNovelty {ι V : Type*} [Fintype ι] [DecidableEq ι]
     [Fintype V] [DecidableEq V] (pat : ι → InterpretedPattern V)
     (counts : ι → ℝ × ℝ) (initial : ProbabilityKernel Unit (Finset V))
