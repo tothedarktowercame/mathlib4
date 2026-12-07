@@ -72,7 +72,9 @@ section
 variable {S O U PolicyIndex : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
   [LinearOrder U] [DecidableEq PolicyIndex]
 
-/-- **The precision of the machine's state prediction errors over a window.** The window is
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.MachinePrecision.machinePrecision`. The successor exactly states production's bounded window, prior-regularised uncentred squared error and floor/cap; the old centred sample variance is genuinely different. Kept because other modules use it and it remains a true statement about its own model.
+
+**The precision of the machine's state prediction errors over a window.** The window is
 the errors at steps `τ₀ + i`, `i = 0..n`, read at state `x`; `eps0` and its positivity are
 the row's floor. -/
 def machineChannelPrecision (eps0 : ℝ) (h0 : 0 < eps0) (M : ForwardModel S O U)

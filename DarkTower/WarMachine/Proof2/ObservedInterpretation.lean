@@ -32,7 +32,12 @@ inductive InterpretationAbsence (W : Type*) where
   | rejected (want : W) (reasons : List String)
   | askThrew (want : W) (failure : String)
 
-/-- Published interpretations for every candidate unit index, with the reading's
+/-- **RETIRED 2026-12-07 — about code no click runs.** Its Agency ask/settle
+carrier belonged to the retired interpreted-supply route; live
+`wm.cascade-decision/cascade-lane` consumes target readings and occurrence
+squares. No statement replaces it. Kept because other modules use it.
+
+Published interpretations for every candidate unit index, with the reading's
 recorded attestation. This type makes coverage an explicit caller obligation. -/
 structure ObservedInterpretation (ι V : Type*) [Fintype V] [DecidableEq V] where
   pat : ι → InterpretedPattern V
@@ -42,7 +47,11 @@ namespace ObservedInterpretation
 
 variable {ι V W : Type*} [Fintype V] [DecidableEq V]
 
-/-- Receive a published supply or its non-publication outcome unchanged.
+/-- **RETIRED 2026-12-07 — about code no click runs.** This is only the
+identity boundary for that retired carrier and has no live caller. No statement
+replaces it. Kept because other modules use it.
+
+Receive a published supply or its non-publication outcome unchanged.
 In particular, an absent want is never replaced by an interpreted pattern. -/
 def observedInterpretation
     (supply : Except (InterpretationAbsence W) (ObservedInterpretation ι V)) :

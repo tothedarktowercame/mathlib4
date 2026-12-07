@@ -37,7 +37,15 @@ inductive CandidatePrefixWeightsAbsence (V M P : Type*) where
   | kernel (cause : KernelAbsence V)
   | prefix (cause : PrefixWeightsAbsence M P)
 
-/-- The machine's policy weights with every policy's `F` computed from its
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced
+for that purpose by
+`DarkTower.WarMachine.Proof2.PrefixFreeEnergyPosterior.machineWeightsAtPrefixF`.
+The successor takes the flight-ledger prefix-F values used by the click; this
+candidate-counted model is a genuinely different F source, and no theorem
+identifies them. Kept because other modules use it and it remains a true
+statement about its own model.
+
+The machine's policy weights with every policy's `F` computed from its
 counted, candidate-indexed prefix.  No likelihood or transition is a free
 parameter, and a refused counted kernel refuses the weights by name. -/
 def machineWeightsAtCandidatePrefixF (records : List (Record κ V))

@@ -2,6 +2,10 @@ import DarkTower.WarMachine.PolicyHorizon
 import DarkTower.WarMachine.TokenPreferenceSchedule
 
 /-!
+**RETIRED 2026-12-07 — about code no click runs.** The token
+terminal/every-step scheduler is not called by class-emission comparison. No
+statement replaces it. Kept because other modules use it.
+
 # Horizon expected free energy at the token preference schedule
 
 Friston et al. 2017 index preferences by future time,

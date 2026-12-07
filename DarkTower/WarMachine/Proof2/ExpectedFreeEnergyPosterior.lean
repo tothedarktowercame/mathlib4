@@ -32,7 +32,15 @@ variable (model : GenerativeModel Obs State Action PolicyIndex)
 def machineG (π : PolicyIndex) : EReal :=
   ((machineExpectedFreeEnergy model reading belief Cdist positivePreference π).value : EReal)
 
-/-- The existing consumer instantiated at the source declaration, not a free G. -/
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced
+for that purpose by
+`DarkTower.WarMachine.Proof2.PrefixFreeEnergyPosterior.machineWeightsAtPrefixF`.
+The successor consumes the click's supplied canonical co-application G and
+prefix F; this declaration instead computes G from a `QReading`, and no
+existing theorem equates those inputs. Kept because other modules use it and
+it remains a true statement about its own model.
+
+The existing consumer instantiated at the source declaration, not a free G. -/
 def machinePosteriorAtG (habit : PolicyIndex → ℝ) (F : PolicyIndex → EReal)
     (opts : MachineTemperature.TemperatureOpts) (policies : List PolicyIndex) :
     Except (Absence PolicyIndex) (List ℝ) :=

@@ -134,7 +134,9 @@ def paired (c : κ) (k : TruthKind) (records : List (Record κ V)) : List (Recor
     decide (r.tokenClass = c) && r.recorded.isSome &&
       decide (r.admitted = some k.conditionsOn)
 
-/-- **The cell.** Denominator = the paired records; numerator = those of them
+/-- **RETIRED 2026-12-07 — about code no click runs.** It describes raw paired-record counts consumed by the retired interpreted cascade lane; the current reading-family selector reads labels only for a certificate. No statement replaces it. Kept because other modules use it.
+
+**The cell.** Denominator = the paired records; numerator = those of them
 that are the error; `unobserved` at a zero denominator. -/
 def cellOf (c : κ) (k : TruthKind) (records : List (Record κ V)) : Cell :=
   if (paired c k records).isEmpty then .unobserved
@@ -328,7 +330,9 @@ noncomputable def rateAt (records : List (Record κ V)) (classOf : V → κ)
     (k : TruthKind) (v : V) : ℝ :=
   ((cellOf (classOf v) k records).rate.getD 0 : ℚ)
 
-/-- **`adjudicationRatesOf`.** With every token's class counted on both cells,
+/-- **RETIRED 2026-12-07 — about code no click runs.** The rate agrees with `observation-rates/rates-by-class`, but no live click scorer consumes it. No statement replaces it. Kept because other modules use it.
+
+**`adjudicationRatesOf`.** With every token's class counted on both cells,
 the records produce the kernel's rate table, bounds and all. -/
 noncomputable def adjudicationRatesOf (records : List (Record κ V)) (classOf : V → κ)
     (h : FullyMeasured records classOf) : AdjudicationRates V where

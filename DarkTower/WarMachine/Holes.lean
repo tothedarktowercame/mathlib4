@@ -7140,7 +7140,9 @@ structure BeliefState where
 structure ObservationVector where
   value : Channel → ℝ
 
-/-- CLOSED-BY-RECORD · owner: sec-glossary.tex:15 · P-glossary-mathematics · holder: by-record · evidence: PredictionErrorWitness · falsifier: prediction error equals either operand or uses the reversed sign · Prediction error is the signed difference ε_k := o_k - μ_k. -/
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.MachinePredictionError.machineChannelPredictionError`. The successor states the live typed eight-channel computation and predicted-readout mean; the old total fourteen-channel belief-mean subtraction is a different carrier. Kept because other modules use it and it remains a true statement about its own model.
+
+CLOSED-BY-RECORD · owner: sec-glossary.tex:15 · P-glossary-mathematics · holder: by-record · evidence: PredictionErrorWitness · falsifier: prediction error equals either operand or uses the reversed sign · Prediction error is the signed difference ε_k := o_k - μ_k. -/
 def predictionError (observation : ObservationVector)
     (beliefMean : Channel → ℝ) : Channel → ℝ :=
   fun k => observation.value k - beliefMean k

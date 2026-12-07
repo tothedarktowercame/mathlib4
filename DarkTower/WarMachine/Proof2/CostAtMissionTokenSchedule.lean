@@ -2,6 +2,10 @@ import DarkTower.WarMachine.Proof2.CostAtTokenSchedule
 import DarkTower.WarMachine.Proof2.TokenPreferenceAtMission
 
 /-!
+**RETIRED 2026-12-07 — about code no click runs.** Its mission-derived token
+schedule was replaced by the authorised class schedule. No statement replaces
+it. Kept as a record.
+
 # Outcome risk at the preference read from the mission's record
 
 Friston et al. 2017 give the preference at future time τ as `U_τ = ln P(o_τ)`

@@ -153,7 +153,16 @@ theorem wantTerm_prod {A B : Type} [Fintype A] [Fintype B] (q₁ : ProbabilityKe
 def stepG' (q : ProbabilityKernel Unit X) (a : ProbabilityKernel X O) (w : WantEffect O) : ℝ :=
   wantTerm (push q a) w + CascadeEFE.ambiguity q a
 
-/-- G′ over a horizon. -/
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced
+for that purpose by
+`DarkTower.WarMachine.WantFreeEnergyIndexed.totalGIndexed'`. The successor
+accepts the click's step-indexed observation family;
+`WantFreeEnergyClocked.totalG_clocked_eq_indexed` proves the indexed total
+equals a fixed likelihood on clock-extended state, while this unclocked
+single-kernel function genuinely differs for `H > 1`. Kept because other
+modules use it and it remains a true statement about its own model.
+
+G′ over a horizon. -/
 def totalG' (q : ProbabilityKernel Unit X) (b : ProbabilityKernel X X) (a : ProbabilityKernel X O)
     (T : ℕ) (w : Fin T → WantEffect O) : ℝ :=
   ∑ t : Fin T, stepG' (prediction q b (t.val + 1)) a (w t)
@@ -205,7 +214,15 @@ def scoreCascadeCo' {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [De
       scoreWithKernel' candidate.initial candidate.observation (coKernel pat) H w
     else .error .cyclicContainment
 
-/-- G′ minus expected parameter novelty, as `scoreCascadeCoN` does for G. -/
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced
+for that purpose by
+`DarkTower.WarMachine.WantFreeEnergyIndexed.scoreCascadeCoNIndexed'`. The
+matching indexed scorer states the click's step-varying observation family;
+`scoreCascadeCoNIndexed_const` proves it reduces to this older function for a
+constant observation kernel. Kept because other modules use it and it remains
+a true statement about its own model.
+
+G′ minus expected parameter novelty, as `scoreCascadeCoN` does for G. -/
 def scoreCascadeCoN' {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
     (candidate : CandidateN ι V O) (H : ℕ) (w : Fin H → WantEffect O) :
     Except CascadeCoApplyG.Refusal ℝ :=

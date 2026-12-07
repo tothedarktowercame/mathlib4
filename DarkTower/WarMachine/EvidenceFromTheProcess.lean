@@ -211,6 +211,7 @@ inductive ObservationSource | process | agentOutput deriving DecidableEq
 structure EvidenceRecord where
   source : ObservationSource
 
+/-- **RETIRED 2026-12-07 — about code no click runs.** The process-sourced-evidence condition belonged to the retired full `cascade-lane` R9 arm and has no live quantity-producing counterpart. No statement replaces it. Kept because its retained theorem uses it. -/
 def NoSelfCertification (r : EvidenceRecord) : Prop :=
   r.source = .process
 

@@ -56,7 +56,9 @@ inductive PrecisionAtCandidateAbsence (V PolicyIndex : Type*) where
   | kernel (cause : KernelAbsence V)
   | trial (cause : TrialAtCandidateAbsence V PolicyIndex)
 
-/-- B.19 at the counted likelihood and the machine's own candidate-model
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.MachinePrecision.machinePrecisionMap`. The row is evidence-channel precision; this declaration is a counted candidate-likelihood posterior at another grain. The successor states the live channel map; the functions are not identified by a theorem. Kept because other modules use it and it remains a true statement about its own model.
+
+B.19 at the counted likelihood and the machine's own candidate-model
 trial of length `T`. -/
 def machinePrecisionAtCandidate
     (records : List (Record κ V))

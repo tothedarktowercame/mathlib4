@@ -76,7 +76,9 @@ def CertainOf (belief : GoalBelief Agent Part) (goal : JointGoal Agent Part) : P
 def SelectsFrom (belief : GoalBelief Agent Part) (selected : JointGoal Agent Part) : Prop :=
   0 < belief selected
 
-/-- The composed action has no coordinator argument: each agent contributes
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.EngineeringBudgetArbiter.arbitrate`. The successor explicitly states the Clojure engineering invariant (hierarchical budgets, exhaustive portfolios, utility/cost and tie rule); joint-goal projection is genuinely different and no theorem relates them. Kept because other modules use it and it remains a true statement about its own model.
+
+The composed action has no coordinator argument: each agent contributes
 the component of the goal it selected locally. -/
 def jointAction (selected : Agent → JointGoal Agent Part) : JointGoal Agent Part :=
   fun agent => selected agent agent
@@ -93,7 +95,9 @@ theorem certain_selects_goal (belief : GoalBelief Agent Part)
   unfold SelectsFrom at selects
   linarith
 
-/-- Agreement composes: when every agent is certain of the same coherent goal
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.EngineeringBudgetArbiter.arbitrate`. Agreement of already-certain goals neither budgets nor selects; the engineering successor is the row's matching click-side quantity. Kept because other modules use it and it remains a true statement about its own model.
+
+Agreement composes: when every agent is certain of the same coherent goal
 and acts on a goal it believes in, the joint action is that goal. -/
 theorem agreement_composes (coherent : Set (JointGoal Agent Part))
     (goal : JointGoal Agent Part) (hg : goal ∈ coherent)
@@ -124,6 +128,7 @@ def disagreeingSelection : TwoAgents → JointGoal TwoAgents Colour
   | 0 => redGoal
   | 1 => blueGoal
 
+/-- **RETIRED 2026-12-07 — does not describe what a click computes.** Replaced for that purpose by `DarkTower.WarMachine.EngineeringBudgetArbiter.arbitrate`. The witness detects incoherence but does not resolve it; the successor returns the feasible optimum or typed refusal. Kept because other modules use it and it remains a true statement about its own model. -/
 theorem disagreement_can_conflict :
     redGoal ∈ colourCoherent ∧ blueGoal ∈ colourCoherent ∧
       ¬ CoherentAction colourCoherent (jointAction disagreeingSelection) := by

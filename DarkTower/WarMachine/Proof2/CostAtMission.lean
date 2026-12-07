@@ -3,6 +3,10 @@ import DarkTower.WarMachine.Proof2.MissionPreference
 import DarkTower.WarMachine.Proof2.TargetUniverse
 
 /-!
+**RETIRED 2026-12-07 — about code no click runs.** Mission-reading preference
+extraction is retired; live scoring reads the preference registry/class model.
+No statement replaces it. Kept because other modules use it.
+
 # Cost at the mission (R19 → R5)
 
 This module closes the receiving side of the R19 → R5 join.  The
