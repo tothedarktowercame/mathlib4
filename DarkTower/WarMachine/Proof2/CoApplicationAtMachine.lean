@@ -42,7 +42,10 @@ open DarkTower.WarMachine.Proof2.CoApplicationKernel
 
 variable {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype V] [DecidableEq V]
 
-/-- **The machine's co-application kernel**: the co-application kernel at the
+/-- **RETIRED 2026-12-07 — derives the order from containment; a click reads
+the order from the construction receipt.** Use `machineCoApplyKernelWithOrder`.
+
+**The machine's co-application kernel**: the co-application kernel at the
 containment order built from the same patterns. This is the registry row
 `:co-application-kernel`'s new `:lean` target. -/
 noncomputable def machineCoApplyKernel (pat : ι → InterpretedPattern V)
@@ -53,6 +56,46 @@ noncomputable def machineCoApplyKernel (pat : ι → InterpretedPattern V)
 theorem machineCoApplyKernel_eq (pat : ι → InterpretedPattern V) (s s' : Finset V) :
     machineCoApplyKernel pat s s' = coApplyKernel pat (containmentOrder pat) s s' := rfl
 
+/-- The click-grain kernel with the construction receipt's declared descent
+order as an explicit input. No containment relation is recomputed here. -/
+noncomputable def machineCoApplyKernelWithOrder
+    (pat : ι → InterpretedPattern V) (order : ι → ι → Prop)
+    (s s' : Finset V) : ℝ :=
+  coApplyKernel pat order s s'
+
+/-- Supplying the derived containment order recovers the retired definition
+exactly. -/
+theorem machineCoApplyKernelWithOrder_containment
+    (pat : ι → InterpretedPattern V) (s s' : Finset V) :
+    machineCoApplyKernelWithOrder pat (containmentOrder pat) s s' =
+      machineCoApplyKernel pat s s' := rfl
+
+/-- Typed refusals of the receipt-order boundary. A well-typed `some order`
+already carries valid units and pattern interpretations; `none` is the
+Clojure `:invalid-co-application` branch, and cyclicity is its
+`:cyclic-containment` branch. -/
+inductive DeclaredOrderRefusal where
+  | invalidCoApplication
+  | cyclicContainment
+  deriving DecidableEq, Repr
+
+open Classical in
+/-- The Clojure receipt boundary as a value: no order refuses, and a supplied
+cyclic order refuses; there is no containment-derived default. -/
+noncomputable def machineCoApplicationWithDeclaredOrder
+    (pat : ι → InterpretedPattern V) (order : Option (ι → ι → Prop))
+    (s s' : Finset V) : Except DeclaredOrderRefusal ℝ :=
+  match order with
+  | none => .error .invalidCoApplication
+  | some r => if acyclicDescent r
+      then .ok (machineCoApplyKernelWithOrder pat r s s')
+      else .error .cyclicContainment
+
+theorem machineCoApplicationWithDeclaredOrder_none
+    (pat : ι → InterpretedPattern V) (s s' : Finset V) :
+    machineCoApplicationWithDeclaredOrder pat none s s' =
+      .error .invalidCoApplication := rfl
+
 /-- W9-2: apply the kernel at the received supply and its machine order.
 The legacy pat-parameter API above remains unchanged; no attestation is
 invented for it. This adapter records the exact composition at observed input. -/
@@ -61,6 +104,10 @@ noncomputable def machineCoApplyKernelAtObservedInterpretation
     (s s' : Finset V) : ℝ :=
   coApplyKernel ob.pat (ContainmentOrderAtMachine.machineContainmentOrder ob) s s'
 
+/-- **RETIRED 2026-12-07 — derives the order from containment; a click reads
+the order from the construction receipt.** Use `machineCoApplyKernelWithOrder`.
+
+The observed-interpretation adapter agrees with the retired kernel. -/
 theorem machineCoApplyKernelAtObservedInterpretation_eq
     (ob : ObservedInterpretation ι V) (s s' : Finset V) :
     machineCoApplyKernelAtObservedInterpretation ob s s' =
@@ -223,6 +270,37 @@ theorem machineKernel_differs_at_other_order :
     if_neg (by decide : ({Tok.a, Tok.b} : Finset Tok) ≠ ∅)]
   norm_num
 
+/-- Empty receipt descent gives independent firing of both enabled patterns:
+the mass of reaching both produced tokens is `(4/5)² = 16/25`. -/
+theorem machineKernelWithOrder_empty_both :
+    machineCoApplyKernelWithOrder fixturePat ConflictFixture.r
+      ∅ {Tok.a, Tok.b} = 16 / 25 := by
+  change coApplyKernel fixturePat ConflictFixture.r ∅ {Tok.a, Tok.b} = 16 / 25
+  rw [ConflictFixture.coApply_both]
+  norm_num
+
+/-- Declaring `p` above `q` leaves only `q` on the frontier, so the one-step
+mass of reaching both tokens is zero. -/
+theorem machineKernelWithOrder_pAboveQ_both :
+    machineCoApplyKernelWithOrder fixturePat pAboveQ
+      ∅ {Tok.a, Tok.b} = 0 := by
+  change coApplyKernel fixturePat pAboveQ ∅ {Tok.a, Tok.b} = 0
+  rw [coApplyKernel_of_singletonFrontier frontier_pAboveQ]
+  have hp : (fixturePat Idx.q).produces = {Tok.b} := rfl
+  rw [patternKernel, hp, Finset.empty_union,
+    if_neg (by decide : ({Tok.a, Tok.b} : Finset Tok) ≠ {Tok.b}),
+    if_neg (by decide : ({Tok.a, Tok.b} : Finset Tok) ≠ ∅)]
+  norm_num
+
+/-- The counterexample restated entirely through the explicit-order API. -/
+theorem machineKernelWithOrder_differs :
+    machineCoApplyKernelWithOrder fixturePat ConflictFixture.r
+        ∅ {Tok.a, Tok.b} ≠
+      machineCoApplyKernelWithOrder fixturePat pAboveQ
+        ∅ {Tok.a, Tok.b} := by
+  rw [machineKernelWithOrder_empty_both, machineKernelWithOrder_pAboveQ_both]
+  norm_num
+
 end BadCase
 
 #print axioms machineCoApplyKernelAtObservedInterpretation
@@ -245,5 +323,12 @@ end BadCase
 #print axioms reach_pAboveQ
 #print axioms frontier_pAboveQ
 #print axioms machineKernel_differs_at_other_order
+#print axioms machineCoApplyKernelWithOrder
+#print axioms machineCoApplyKernelWithOrder_containment
+#print axioms machineCoApplicationWithDeclaredOrder
+#print axioms machineCoApplicationWithDeclaredOrder_none
+#print axioms machineKernelWithOrder_empty_both
+#print axioms machineKernelWithOrder_pAboveQ_both
+#print axioms machineKernelWithOrder_differs
 
 end DarkTower.WarMachine.Proof2.CoApplicationAtMachine
