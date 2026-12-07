@@ -343,6 +343,143 @@ theorem familiesForField_computeFamily_targets (graph : GraphLoad Failure)
       declarations.map Declaration.targetId :=
   familiesForField_targets graph declarations compute
 
+/-! ## The complete family row and ordered failure ledger -/
+
+inductive FamilyStatus where
+  | failed
+  | computed
+  deriving DecidableEq, Repr
+
+/-- The common carrier returned per target by Clojure `policy-family`.
+`distinctCount` and `failureCount` below are derived, rather than stored, so
+they cannot disagree with their lists. The production `reported-count` is not
+present here because the reported policy list is an input to the next packet. -/
+structure FamilyRow (Target Policy Failure RetractionId : Type*) where
+  status : FamilyStatus
+  targetId : Target
+  policies : List Policy
+  failures : List Failure
+  excludedRetractionIds : List RetractionId
+  deriving DecidableEq, Repr
+
+def FamilyRow.distinctCount (row : FamilyRow Target Policy Failure RetractionId) : Nat :=
+  row.policies.length
+
+def FamilyRow.failureCount (row : FamilyRow Target Policy Failure RetractionId) : Nat :=
+  row.failures.length
+
+@[simp] theorem FamilyRow.distinctCount_eq (row : FamilyRow Target Policy Failure RetractionId) :
+    row.distinctCount = row.policies.length := rfl
+
+@[simp] theorem FamilyRow.failureCount_eq (row : FamilyRow Target Policy Failure RetractionId) :
+    row.failureCount = row.failures.length := rfl
+
+/-- Adapter for the single-result carrier used by packets a/b. Those packets
+have one failure or a computed payload and no retraction ledger. The caller
+states how a computed payload exposes its policy list. -/
+def FamilyResult.toFamilyRow (policiesOf : Payload → List Policy) :
+    FamilyResult Target Failure Payload →
+      FamilyRow Target Policy (FieldFailure Failure) RetractionId
+  | .failed target failure =>
+      { status := .failed, targetId := target, policies := [], failures := [failure],
+        excludedRetractionIds := [] }
+  | .computed target payload =>
+      { status := .computed, targetId := target, policies := policiesOf payload, failures := [],
+        excludedRetractionIds := [] }
+
+/-- The ordered ledger part of Clojure `target-policy-family/policy-family`.
+The kept policies and every failure group are inputs: their construction is
+R6c2. An absent reading has its single registry failure and bypasses every
+present-reading group. For a present reading the order is void citations,
+retained-revision failures, seed-not-in-graph, isolated-seed, the supplied
+retraction failures, and finally `emptyPolicyFailure` exactly when no policy
+is kept. -/
+def policyFamilyLedger (target : Target) (readingAbsent : Option Failure)
+    (kept : List Policy) (voidFailures retainedFailures : List Failure)
+    (seedNotInGraph isolatedSeed : Option Failure) (retractionFailures : List Failure)
+    (emptyPolicyFailure : Failure) (excludedRetractionIds : List RetractionId) :
+    FamilyRow Target Policy Failure RetractionId :=
+  match readingAbsent with
+  | some failure =>
+    { status := .failed, targetId := target, policies := [], failures := [failure],
+      excludedRetractionIds := [] }
+  | none =>
+    let failures := voidFailures ++ retainedFailures ++ seedNotInGraph.toList ++
+      isolatedSeed.toList ++ retractionFailures ++
+      (if kept.isEmpty then [emptyPolicyFailure] else [])
+    { status := if kept.isEmpty then .failed else .computed
+      targetId := target
+      policies := kept
+      failures := failures
+      excludedRetractionIds := excludedRetractionIds }
+
+theorem stale_reading_ledger_instance :
+    policyFamilyLedger 1 (some "stale-target-reading") ([] : List Nat) [] [] none none []
+      "empty-policy-family" ([] : List Nat) =
+      { status := .failed, targetId := 1, policies := [],
+        failures := ["stale-target-reading"], excludedRetractionIds := [] } := rfl
+
+theorem no_current_reading_ledger_instance :
+    policyFamilyLedger 1 (some "no-current-target-reading") ([] : List Nat) [] [] none none []
+      "empty-policy-family" ([] : List Nat) =
+      { status := .failed, targetId := 1, policies := [],
+        failures := ["no-current-target-reading"], excludedRetractionIds := [] } := rfl
+
+theorem void_failure_group_instance :
+    policyFamilyLedger 1 none [10] ["void-pattern-citation"] [] none none []
+      "empty-policy-family" ([] : List Nat) =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["void-pattern-citation"], excludedRetractionIds := [] } := rfl
+
+theorem retained_failure_group_instance :
+    policyFamilyLedger 1 none [10] [] ["retained-failure"] none none []
+      "empty-policy-family" ([] : List Nat) =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["retained-failure"], excludedRetractionIds := [] } := rfl
+
+theorem seed_failure_group_instance :
+    policyFamilyLedger 1 none [10] [] [] (some "seed-not-in-graph")
+      (some "isolated-seed") [] "empty-policy-family" ([] : List Nat) =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["seed-not-in-graph", "isolated-seed"], excludedRetractionIds := [] } := rfl
+
+theorem retraction_failure_group_instance :
+    policyFamilyLedger 1 none [10] [] [] none none ["retraction-failure"]
+      "empty-policy-family" ([] : List Nat) =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["retraction-failure"], excludedRetractionIds := [] } := rfl
+
+theorem empty_failure_group_instance :
+    policyFamilyLedger 1 none ([] : List Nat) [] [] none none []
+      "empty-policy-family" ([] : List Nat) =
+      { status := .failed, targetId := 1, policies := [],
+        failures := ["empty-policy-family"], excludedRetractionIds := [] } := rfl
+
+theorem two_failure_groups_order_instance :
+    policyFamilyLedger 1 none [10] ["void"] ["retained"] none none []
+      "empty" ([] : List Nat) =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["void", "retained"], excludedRetractionIds := [] } := rfl
+
+theorem all_five_failure_groups_order_instance :
+    policyFamilyLedger 1 none ([] : List Nat) ["void"] ["retained"] (some "unknown")
+      (some "isolated") ["retraction"] "empty" ([] : List Nat) =
+      { status := .failed, targetId := 1, policies := [],
+        failures := ["void", "retained", "unknown", "isolated", "retraction", "empty"],
+        excludedRetractionIds := [] } := rfl
+
+theorem empty_with_other_failures_instance :
+    policyFamilyLedger 1 none ([] : List Nat) ["void"] [] none none ["retraction"]
+      "empty" ([] : List Nat) =
+      { status := .failed, targetId := 1, policies := [],
+        failures := ["void", "retraction", "empty"], excludedRetractionIds := [] } := rfl
+
+theorem computed_with_failures_instance :
+    policyFamilyLedger 1 none [10] ["void"] [] none none ["retraction"]
+      "empty" [77] =
+      { status := .computed, targetId := 1, policies := [10],
+        failures := ["void", "retraction"], excludedRetractionIds := [77] } := rfl
+
 #print axioms PolicyKey
 #print axioms KeyProvenance
 #print axioms KeyAbsence
