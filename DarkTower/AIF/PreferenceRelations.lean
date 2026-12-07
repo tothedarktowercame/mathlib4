@@ -80,6 +80,14 @@ theorem class_waiting_example {H t : ℕ} (h : t ≠ H) :
     (ofClassPreference H).log t .notYetEvaluated = 0 := by
   simp [ofClassPreference, classPreference, h, waitingPreference]
 
+/-- The log adapter is lossy on zero masses: before the terminal step `focused` has mass 0 and
+`notYetEvaluated` has mass 1, and both are stored as log value 0 (`Real.log 0 = 0`). The census
+carrier `AIF.Preference` therefore cannot tell a ruled-zero outcome from a certain one. -/
+theorem ofClassPreference_loses_zero {H t : ℕ} (h : t ≠ H) :
+    (ofClassPreference H).log t .focused = (ofClassPreference H).log t .notYetEvaluated ∧
+      (classPreference H t .focused : ℝ) ≠ (classPreference H t .notYetEvaluated : ℝ) := by
+  simp [ofClassPreference, classPreference, h, waitingPreference]
+
 /-- At the terminal step the click want effect has exactly the class-preference masses. -/
 theorem clickTerminalWant_eq_classPreference (H : ℕ) (o : EndingClass) :
     clickTerminalWant.c o = (classPreference H H o : ℝ) := by
