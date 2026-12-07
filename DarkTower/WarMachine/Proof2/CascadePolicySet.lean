@@ -42,8 +42,11 @@ inductive KeyAbsence where
   | noPolicyIdentity
   deriving DecidableEq
 
-/-- **PARTIAL 2026-12-07 — the set of keys only; the click's field keeps one
-family row per declaration, with failures.** See `familiesForField`.
+/-- **The set of keys of the click's policy field.** The field itself (one
+family row per declaration, kept policies, ordered failures, excluded
+retraction ids) is stated by `familiesForField`, `computeFamily` and
+`policyFamily`; this set is its projection (`cascadePolicySet_fieldKeys`),
+which forgets rows, order, duplicates across rows and failures.
 
 The extensional set of cascade keys in the supplied policy menu. -/
 def cascadePolicySet (menu : List (PolicyKey M P)) : Set (PolicyKey M P) :=
@@ -629,6 +632,104 @@ theorem retraction_equal_reported_has_no_excluded_id_instance :
 theorem empty_reported_one_retained_instance :
     keptPolicies identityNat [] [2] =
       [{ policy := 2, twinProvenanceAttached := false }] := by decide
+
+/-! ## Status, whole-family composition, and key projection -/
+
+theorem policyFamilyLedger_computed_iff (target : Target) (kept : List Policy)
+    (void retained : List Failure) (unknown isolated : Option Failure)
+    (retraction : List Failure) (empty : Failure) (excluded : List RetractionId) :
+    (policyFamilyLedger target none kept void retained unknown isolated retraction empty excluded).status =
+        .computed ↔ kept ≠ [] := by
+  cases kept <;> simp [policyFamilyLedger]
+
+theorem policyFamilyLedger_empty_failure_last_iff (target : Target) (kept : List Policy)
+    (void retained : List Failure) (unknown isolated : Option Failure)
+    (retraction : List Failure) (empty : Failure) (excluded : List RetractionId)
+    (hfresh : empty ∉ void ++ retained ++ unknown.toList ++ isolated.toList ++ retraction) :
+    (policyFamilyLedger target none kept void retained unknown isolated retraction empty excluded).failures.getLast? =
+        some empty ↔ kept = [] := by
+  cases kept with
+  | nil => simp [policyFamilyLedger]
+  | cons policy rest =>
+    simp only [policyFamilyLedger, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+    have hnot : (void ++ retained ++ unknown.toList ++ isolated.toList ++ retraction).getLast? ≠
+        some empty := by
+      intro hlast
+      obtain ⟨ys, heq⟩ := List.getLast?_eq_some_iff.mp hlast
+      apply hfresh
+      rw [heq]
+      simp
+    simp only [List.append_nil]
+    constructor
+    · intro hlast
+      exact (hnot hlast).elim
+    · intro himpossible
+      cases himpossible
+
+theorem policyFamilyLedger_failureCount (target : Target) (kept : List Policy)
+    (void retained : List Failure) (unknown isolated : Option Failure)
+    (retraction : List Failure) (empty : Failure) (excluded : List RetractionId) :
+    (policyFamilyLedger target none kept void retained unknown isolated retraction empty excluded).failureCount =
+      void.length + retained.length + unknown.toList.length + isolated.toList.length +
+        retraction.length + (if kept.isEmpty then 1 else 0) := by
+  cases kept <;>
+    simp [policyFamilyLedger, FamilyRow.failureCount, List.length_append] <;> omega
+
+/-- The present/absent family boundary composed from c1's ledger and c2's
+structural construction. Failure groups remain explicit inputs. -/
+def policyFamily [DecidableEq Identity] (identity : Policy → Identity)
+    (stableId : Target → Identity → PolicyId) (target : Target)
+    (readingAbsent : Option Failure) (reported retained retractions : List Policy)
+    (voidFailures retainedFailures : List Failure)
+    (seedNotInGraph isolatedSeed : Option Failure) (retractionFailures : List Failure)
+    (emptyPolicyFailure : Failure) :
+    FamilyRow Target (KeptPolicy Policy) Failure PolicyId :=
+  policyFamilyLedger target readingAbsent (keptPolicies identity reported retained)
+    voidFailures retainedFailures seedNotInGraph isolatedSeed retractionFailures
+    emptyPolicyFailure
+    (excludedRetractionIds identity stableId target reported retractions)
+
+theorem policyFamily_whole_row_instance :
+    policyFamily identityNat stableIdNat 9 none [1, 1] [1] [2]
+      ["void"] [] none none [] "empty" =
+      { status := .computed, targetId := 9,
+        policies := [{ policy := 1, twinProvenanceAttached := true }],
+        failures := ["void"], excludedRetractionIds := [902] } := by decide
+
+def fieldKeys (key : Policy → PolicyKey M P)
+    (field : List (FamilyRow Target Policy Failure RetractionId)) : List (PolicyKey M P) :=
+  field.flatMap fun row => row.policies.map key
+
+theorem cascadePolicySet_fieldKeys (key : Policy → PolicyKey M P)
+    (field : List (FamilyRow Target Policy Failure RetractionId)) :
+    cascadePolicySet (fieldKeys key field) =
+      { k | ∃ row ∈ field, ∃ policy ∈ row.policies, key policy = k } := by
+  ext k
+  simp [cascadePolicySet, fieldKeys]
+
+def FamilyRow.WellFormed (row : FamilyRow Target Policy Failure RetractionId) : Prop :=
+  row.status = .failed → row.policies = []
+
+theorem failed_row_contributes_no_keys (key : Policy → PolicyKey M P)
+    (row : FamilyRow Target Policy Failure RetractionId) (hwell : row.WellFormed)
+    (hfailed : row.status = .failed) : fieldKeys key [row] = [] := by
+  simp [fieldKeys, hwell hfailed]
+
+def duplicateFixtureKey (_policy : Nat) : PolicyKey Unit Nat :=
+  { mission := (), shown := [1], semilattice := [] }
+
+def duplicateFixtureRow : FamilyRow Nat Nat String Nat :=
+  { status := .computed, targetId := 1, policies := [7], failures := [],
+    excludedRetractionIds := [] }
+
+theorem duplicate_rows_projection_loss_instance :
+    (fieldKeys duplicateFixtureKey [duplicateFixtureRow, duplicateFixtureRow]).length = 2 ∧
+    cascadePolicySet (fieldKeys duplicateFixtureKey [duplicateFixtureRow, duplicateFixtureRow]) =
+      { duplicateFixtureKey 7 } := by
+  constructor
+  · rfl
+  · ext key
+    simp [cascadePolicySet, fieldKeys, duplicateFixtureKey, duplicateFixtureRow]
 
 #print axioms PolicyKey
 #print axioms KeyProvenance
