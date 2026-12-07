@@ -86,8 +86,16 @@ variable {X : Type*} {O : Type} [Fintype X] [Fintype O]
 /-- The (soft) chance that the wants are met under prediction `q`. -/
 def chance (q : ProbabilityKernel Unit O) (w : WantEffect O) : ℝ := ∑ o, q.mass () o * w.c o
 
+/-- The chance is positive as soon as one outcome has positive predicted mass and a positive
+want value. -/
 theorem chance_pos (q : ProbabilityKernel Unit O) (w : WantEffect O)
-    (h : 0 < chance q w) : 0 < chance q w := h
+    (h : ∃ o, 0 < q.mass () o ∧ 0 < w.c o) : 0 < chance q w := by
+  obtain ⟨o, ho, hw⟩ := h
+  calc 0 < q.mass () o * w.c o := mul_pos ho hw
+    _ ≤ chance q w := by
+      unfold chance
+      exact Finset.single_le_sum (fun i _ => mul_nonneg (q.nonnegative () i) (w.nonneg i))
+        (Finset.mem_univ o)
 
 theorem chance_le_one (q : ProbabilityKernel Unit O) (w : WantEffect O) : chance q w ≤ 1 := by
   unfold chance
