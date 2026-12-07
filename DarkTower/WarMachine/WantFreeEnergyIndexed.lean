@@ -196,7 +196,7 @@ def alignmentQ2 : ProbabilityKernel Unit (Finset AlignmentToken) :=
     (by
       intro u
       rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
-        {∅, {x}, {y}, {x, y}} by native_decide]
+        {∅, {x}, {y}, {x, y}} by decide]
       rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
         Finset.sum_insert (by decide), Finset.sum_singleton]
       have h₁ : ({y} : Finset AlignmentToken) ≠ {x, y} := by decide
@@ -222,7 +222,7 @@ theorem alignment_predicted_class_mass (c : CTauClassPreference.EndingClass) :
   simp only [finiteKernel]
   simp_rw [alignment_terminal_mass]
   rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
-    {∅, {x}, {y}, {x, y}} by native_decide]
+    {∅, {x}, {y}, {x, y}} by decide]
   rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
     Finset.sum_insert (by decide), Finset.sum_singleton]
   have h₁ : ({y} : Finset AlignmentToken) ≠ {x, y} := by decide
@@ -236,7 +236,7 @@ theorem alignment_last_chance :
   unfold chance clickWantSchedule clickTerminalWant
   simp_rw [alignment_predicted_class_mass]
   rw [show (Finset.univ : Finset CTauClassPreference.EndingClass) =
-    {.focused, .related, .unrelated, .stopTheLine, .notYetEvaluated} by native_decide]
+    {.focused, .related, .unrelated, .stopTheLine, .notYetEvaluated} by decide]
   simp [finiteKernel]
   norm_num
 
@@ -247,7 +247,7 @@ theorem alignment_last_ambiguity :
   unfold CascadeEFE.ambiguity CascadeEFE.entropy alignmentQ2
   simp_rw [alignment_terminal_mass]
   rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
-    {∅, {x}, {y}, {x, y}} by native_decide]
+    {∅, {x}, {y}, {x, y}} by decide]
   rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
     Finset.sum_insert (by decide), Finset.sum_singleton]
   simp [finiteKernel]
