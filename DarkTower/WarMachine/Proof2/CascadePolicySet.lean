@@ -480,6 +480,150 @@ theorem computed_with_failures_instance :
       { status := .computed, targetId := 1, policies := [10],
         failures := ["void", "retraction"], excludedRetractionIds := [77] } := rfl
 
+/-! ## Structural first-occurrence deduplication -/
+
+def deduplicateBy [DecidableEq Identity] (identity : Policy → Identity)
+    (policies : List Policy) : List Policy :=
+  (policies.reverse.pwFilter fun left right => identity left ≠ identity right).reverse
+
+theorem mem_deduplicateBy [DecidableEq Identity] (identity : Policy → Identity)
+    {policy : Policy} {policies : List Policy}
+    (h : policy ∈ deduplicateBy identity policies) : policy ∈ policies := by
+  have hpw : policy ∈ policies.reverse.pwFilter
+      (fun left right => identity left ≠ identity right) := by
+    simpa [deduplicateBy] using h
+  have hrev : policy ∈ policies.reverse := List.pwFilter_subset _ hpw
+  simpa using hrev
+
+theorem identities_nodup_deduplicateBy [DecidableEq Identity] (identity : Policy → Identity)
+    (policies : List Policy) : (deduplicateBy identity policies).map identity |>.Nodup := by
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_map]
+  simp only [deduplicateBy, List.pairwise_reverse]
+  simpa [ne_comm] using
+    (List.pairwise_pwFilter (R := fun left right : Policy => identity left ≠ identity right)
+      policies.reverse)
+
+structure KeptPolicy (Policy : Type*) where
+  policy : Policy
+  twinProvenanceAttached : Bool
+  deriving DecidableEq, Repr
+
+inductive PolicyOrigin where
+  | reported
+  | retraction
+  deriving DecidableEq, Repr
+
+structure OriginPolicy (Policy : Type*) where
+  policy : Policy
+  origin : PolicyOrigin
+  deriving DecidableEq, Repr
+
+/-- The Clojure kept list: first reported policy per identity; a retained twin
+marks the base entry as carrying retained provenance; retained non-twins enter
+after the base; a final first-occurrence dedup matches the production code. -/
+def keptPolicies [DecidableEq Identity] (identity : Policy → Identity)
+    (reported retained : List Policy) : List (KeptPolicy Policy) :=
+  let base := deduplicateBy identity reported
+  let retainedUnique := deduplicateBy identity retained
+  let baseIds := base.map identity
+  let markedBase := base.map fun policy =>
+    { policy := policy
+      twinProvenanceAttached := decide (identity policy ∈ retainedUnique.map identity) }
+  let newRetained := retainedUnique.filter fun policy => decide (identity policy ∉ baseIds)
+  deduplicateBy (fun entry => identity entry.policy)
+    (markedBase ++ newRetained.map fun policy =>
+      { policy := policy, twinProvenanceAttached := false })
+
+/-- Retraction ids are taken from the first-occurrence dedup of reported rows
+followed by retraction rows. Thus a retraction sharing a reported identity has
+no excluded id. `stableId` is the production hash, supplied rather than
+restated. -/
+def excludedRetractionIds [DecidableEq Identity] (identity : Policy → Identity)
+    (stableId : Target → Identity → PolicyId) (target : Target)
+    (reported retractions : List Policy) : List PolicyId :=
+  let oldRoute := deduplicateBy (fun entry : OriginPolicy Policy => identity entry.policy)
+    (reported.map (fun policy => { policy := policy, origin := .reported }) ++
+      retractions.map (fun policy => { policy := policy, origin := .retraction }))
+  (oldRoute.filter fun entry => entry.origin = .retraction).map fun entry =>
+    stableId target (identity entry.policy)
+
+theorem excludedRetractionIds_eq_first_retraction_origins [DecidableEq Identity]
+    (identity : Policy → Identity) (stableId : Target → Identity → PolicyId)
+    (target : Target) (reported retractions : List Policy) :
+    excludedRetractionIds identity stableId target reported retractions =
+      ((deduplicateBy (fun entry : OriginPolicy Policy => identity entry.policy)
+        (reported.map (fun policy => { policy := policy, origin := .reported }) ++
+         retractions.map (fun policy => { policy := policy, origin := .retraction }))).filter
+        fun entry => entry.origin = .retraction).map
+          (fun entry => stableId target (identity entry.policy)) := rfl
+
+theorem kept_identities_nodup [DecidableEq Identity] (identity : Policy → Identity)
+    (reported retained : List Policy) :
+    ((keptPolicies identity reported retained).map fun entry => identity entry.policy).Nodup := by
+  exact identities_nodup_deduplicateBy (fun entry : KeptPolicy Policy => identity entry.policy) _
+
+theorem kept_identity_origin [DecidableEq Identity] (identity : Policy → Identity)
+    (reported retained : List Policy) (entry : KeptPolicy Policy)
+    (h : entry ∈ keptPolicies identity reported retained) :
+    (∃ policy ∈ reported, identity policy = identity entry.policy) ∨
+      ∃ policy ∈ retained, identity policy = identity entry.policy := by
+  have hsource := mem_deduplicateBy (fun e : KeptPolicy Policy => identity e.policy) h
+  rcases List.mem_append.mp hsource with hbase | hretained
+  · obtain ⟨policy, hpolicy, rfl⟩ := List.mem_map.mp hbase
+    left
+    exact ⟨policy, mem_deduplicateBy identity hpolicy, rfl⟩
+  · obtain ⟨policy, hpolicy, rfl⟩ := List.mem_map.mp hretained
+    right
+    exact ⟨policy, mem_deduplicateBy identity (List.mem_of_mem_filter hpolicy), rfl⟩
+
+theorem retraction_only_identity_not_kept [DecidableEq Identity] (identity : Policy → Identity)
+    (reported retained : List Policy) (retraction : Policy)
+    (hr : ∀ policy ∈ reported, identity policy ≠ identity retraction)
+    (ht : ∀ policy ∈ retained, identity policy ≠ identity retraction) :
+    identity retraction ∉ (keptPolicies identity reported retained).map
+      (fun entry => identity entry.policy) := by
+  intro h
+  obtain ⟨entry, hentry, heq⟩ := List.mem_map.mp h
+  rcases kept_identity_origin identity reported retained entry hentry with ho | ho
+  · obtain ⟨policy, hp, hid⟩ := ho
+    exact hr policy hp (hid.trans heq)
+  · obtain ⟨policy, hp, hid⟩ := ho
+    exact ht policy hp (hid.trans heq)
+
+def identityNat (n : Nat) := n
+def stableIdNat (target identity : Nat) := target * 100 + identity
+
+theorem duplicate_reported_first_kept_instance :
+    keptPolicies identityNat [1, 1, 2] [] =
+      [{ policy := 1, twinProvenanceAttached := false },
+       { policy := 2, twinProvenanceAttached := false }] := by decide
+
+theorem retained_twin_attaches_instance :
+    keptPolicies identityNat [1] [1] =
+      [{ policy := 1, twinProvenanceAttached := true }] := by decide
+
+theorem retained_non_twin_appends_instance :
+    keptPolicies identityNat [1] [2] =
+      [{ policy := 1, twinProvenanceAttached := false },
+       { policy := 2, twinProvenanceAttached := false }] := by decide
+
+theorem duplicate_new_retained_first_kept_instance :
+    keptPolicies identityNat [1] [2, 2] =
+      [{ policy := 1, twinProvenanceAttached := false },
+       { policy := 2, twinProvenanceAttached := false }] := by decide
+
+theorem retraction_only_excluded_instance :
+    keptPolicies identityNat [1] [] =
+      [{ policy := 1, twinProvenanceAttached := false }] ∧
+    excludedRetractionIds identityNat stableIdNat 9 [1] [2] = [902] := by decide
+
+theorem retraction_equal_reported_has_no_excluded_id_instance :
+    excludedRetractionIds identityNat stableIdNat 9 [1] [1] = [] := by decide
+
+theorem empty_reported_one_retained_instance :
+    keptPolicies identityNat [] [2] =
+      [{ policy := 2, twinProvenanceAttached := false }] := by decide
+
 #print axioms PolicyKey
 #print axioms KeyProvenance
 #print axioms KeyAbsence
