@@ -55,6 +55,37 @@ inductive Transition where
   | start | «end»
   deriving DecidableEq, Repr
 
+inductive Phase where
+  | opportunity | other
+  deriving DecidableEq, Repr
+
+structure Attempt where
+  selectedStopLine : Option String
+  freshCommit : Option String
+  deriving DecidableEq, Repr
+
+structure Finding where
+  repairId : String
+  kind : String
+  target : Option String
+  failedCommit : Option String
+  openedAtMs : Option Nat
+  deriving DecidableEq, Repr
+
+structure FindingSignature where
+  kind : String
+  target : Option String
+  failedCommit : Option String
+  deriving DecidableEq, Repr
+
+structure RunRecord where
+  readable : Bool
+  target : Option String
+  exactAbsentRunOutput : Bool
+  exactAbsentTerminalCommit : Bool
+  groundedCommitReference : Option Bool
+  deriving DecidableEq, Repr
+
 structure Timestamp where
   value : String
   parsed : Bool
@@ -74,6 +105,14 @@ structure Observation where
   phaseBudgetMs : Option Nat := none
   stalledJob : Bool := false
   jobs : List JobSnapshot := []
+  phase : Phase := .other
+  forced : Bool := false
+  cohortHistory : List Attempt := []
+  closedRepairIds : List String := []
+  findings : List Finding := []
+  nowMs : Nat := 0
+  runHistory : List RunRecord := []
+  t12WindowSize : Option Nat := none
   deriving DecidableEq, Repr
 
 inductive Witness where
@@ -82,6 +121,9 @@ inductive Witness where
   | phaseBudgetExceeded (duration budget : Nat)
   | unknownJobState (jobId : String) (state : Option String)
   | unparseableJobTime (jobId : String) (timestamps : List Timestamp)
+  | consecutiveStopLineWedge
+  | duplicateFindingLivelock
+  | zeroGroundingTargetWedge
   deriving DecidableEq, Repr
 
 /-! ## Shared evaluation and action rule -/
@@ -279,5 +321,301 @@ example : evalT11
     { jobs := [{ jobId := "j1", state := none, timestamps := [] }] } =
       [Witness.unknownJobState "j1" none, Witness.unparseableJobTime "j1" []] := by
   decide
+
+/-! ## Shared history-window phase gate -/
+
+def historyGate (o : Observation) : Prop :=
+  o.forced = true ∨ (o.phase = .opportunity ∧ o.transition = some .start)
+
+def historyGateB (o : Observation) : Bool :=
+  o.forced || (o.phase == .opportunity && o.transition == some .start)
+
+theorem historyGate_iff (o : Observation) :
+    historyGate o ↔
+      o.forced = true ∨ (o.phase = .opportunity ∧ o.transition = some .start) := by
+  rfl
+
+theorem historyGateB_eq_true_iff (o : Observation) :
+    historyGateB o = true ↔ historyGate o := by
+  simp [historyGateB, historyGate, Bool.or_eq_true, Bool.and_eq_true]
+
+def takeLast (n : Nat) (xs : List α) : List α :=
+  xs.drop (xs.length - n)
+
+/-! ## T7 — consecutive stop-line wedge -/
+
+def T7Condition (o : Observation) : Bool :=
+  let recent := takeLast 3 o.cohortHistory
+  match recent with
+  | [a, b, c] =>
+      historyGateB o && a.selectedStopLine.isSome &&
+      (b.selectedStopLine == a.selectedStopLine) &&
+      (c.selectedStopLine == a.selectedStopLine) &&
+      !((o.closedRepairIds.map some).contains a.selectedStopLine) &&
+      a.freshCommit.isNone && b.freshCommit.isNone && c.freshCommit.isNone
+  | _ => false
+
+def evalT7 (o : Observation) : Evaluation :=
+  if T7Condition o then [Witness.consecutiveStopLineWedge] else []
+
+theorem evalT7_nonempty_iff (o : Observation) :
+    evalT7 o ≠ [] ↔ T7Condition o = true := by
+  simp [evalT7]
+
+theorem evalT7_inactive_clears (o : Observation) (inactive : ¬ historyGate o) :
+    evalT7 o = [] := by
+  by_contra tripped
+  have condition := (evalT7_nonempty_iff o).mp tripped
+  rw [T7Condition] at condition
+  generalize recentEq : takeLast 3 o.cohortHistory = recent at condition
+  cases recent with
+  | nil => simp at condition
+  | cons a rest =>
+      cases rest with
+      | nil => simp at condition
+      | cons b rest =>
+          cases rest with
+          | nil => simp at condition
+          | cons c rest =>
+              cases rest with
+              | nil =>
+                  have active : historyGateB o = true := by aesop
+                  exact inactive ((historyGateB_eq_true_iff o).mp active)
+              | cons d rest => simp at condition
+
+theorem evalT7_short_history_clears (o : Observation)
+    (short : o.cohortHistory.length < 3) : evalT7 o = [] := by
+  by_contra tripped
+  have condition := (evalT7_nonempty_iff o).mp tripped
+  rw [T7Condition] at condition
+  have recentShort : (takeLast 3 o.cohortHistory).length < 3 := by
+    simp [takeLast]
+    omega
+  generalize recentEq : takeLast 3 o.cohortHistory = recent at condition recentShort
+  rcases recent with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩
+  · simp at condition
+  · simp at condition
+  · simp at condition
+  · cases rest
+    · simp at recentShort
+    · simp at condition
+
+theorem evalT7_missing_selected_clears (o : Observation)
+    (missing : ∀ attempt ∈ takeLast 3 o.cohortHistory,
+      attempt.selectedStopLine = none) : evalT7 o = [] := by
+  by_contra tripped
+  have condition := (evalT7_nonempty_iff o).mp tripped
+  rw [T7Condition] at condition
+  generalize recentEq : takeLast 3 o.cohortHistory = recent at condition
+  cases recent with
+  | nil => simp at condition
+  | cons a rest =>
+      have aMissing : a.selectedStopLine = none := missing a (by simp [recentEq])
+      cases rest with
+      | nil => simp at condition
+      | cons b rest =>
+          cases rest with
+          | nil => simp at condition
+          | cons c rest =>
+              cases rest <;> simp [aMissing] at condition
+
+example : evalT7
+    { forced := true,
+      cohortHistory :=
+        [{ selectedStopLine := some "r", freshCommit := none },
+         { selectedStopLine := some "r", freshCommit := none },
+         { selectedStopLine := some "r", freshCommit := none }] } =
+    [Witness.consecutiveStopLineWedge] := by decide
+
+example : evalT7
+    { forced := true,
+      cohortHistory :=
+        [{ selectedStopLine := some "r", freshCommit := none },
+         { selectedStopLine := some "r", freshCommit := none }] } = [] := by decide
+
+example : evalT7
+    { forced := true,
+      cohortHistory :=
+        [{ selectedStopLine := some "r", freshCommit := none },
+         { selectedStopLine := some "r", freshCommit := some "abc" },
+         { selectedStopLine := some "r", freshCommit := none }] } = [] := by decide
+
+/-! ## T8 — duplicate-finding livelock -/
+
+def livelockWindowMs : Nat := 24 * 60 * 60 * 1000
+
+def Finding.signature (finding : Finding) : FindingSignature :=
+  { kind := finding.kind, target := finding.target, failedCommit := finding.failedCommit }
+
+def findingEligible (closedIds : List String) (finding : Finding) : Bool :=
+  !closedIds.contains finding.repairId &&
+    (finding.target.isSome || finding.failedCommit.isSome)
+
+def groupFor (o : Observation) (signature : FindingSignature) : List Finding :=
+  o.findings.filter fun finding =>
+    findingEligible o.closedRepairIds finding && finding.signature == signature
+
+def newestOpenedMs : List Finding → Option Nat
+  | [] => none
+  | finding :: rest =>
+      match finding.openedAtMs, newestOpenedMs rest with
+      | none, newest => newest
+      | some opened, none => some opened
+      | some opened, some newest => some (max opened newest)
+
+def groupIsLive (nowMs : Nat) (group : List Finding) : Bool :=
+  match newestOpenedMs group with
+  | none => true
+  | some newest => decide (nowMs - newest ≤ livelockWindowMs)
+
+def T8Condition (o : Observation) : Bool :=
+  historyGateB o && o.findings.any fun anchor =>
+    findingEligible o.closedRepairIds anchor &&
+      decide (2 < (groupFor o anchor.signature).length) &&
+      groupIsLive o.nowMs (groupFor o anchor.signature)
+
+def evalT8 (o : Observation) : Evaluation :=
+  if T8Condition o then [Witness.duplicateFindingLivelock] else []
+
+theorem evalT8_nonempty_iff (o : Observation) :
+    evalT8 o ≠ [] ↔
+      historyGate o ∧
+        ∃ anchor ∈ o.findings,
+          findingEligible o.closedRepairIds anchor = true ∧
+          2 < (groupFor o anchor.signature).length ∧
+          groupIsLive o.nowMs (groupFor o anchor.signature) = true := by
+  simp [evalT8, T8Condition, historyGateB, historyGate, Bool.or_eq_true,
+    Bool.and_eq_true, List.any_eq_true]
+
+theorem groupFor_characterisation (o : Observation) (signature : FindingSignature)
+    (finding : Finding) :
+    finding ∈ groupFor o signature ↔
+      finding ∈ o.findings ∧ finding.repairId ∉ o.closedRepairIds ∧
+      (finding.target.isSome ∨ finding.failedCommit.isSome) ∧
+      finding.signature = signature := by
+  simp [groupFor, findingEligible, Bool.or_eq_true, and_assoc]
+
+theorem evalT8_inactive_clears (o : Observation) (inactive : ¬ historyGate o) :
+    evalT8 o = [] := by
+  by_contra tripped
+  exact inactive ((evalT8_nonempty_iff o).mp tripped).1
+
+theorem evalT8_no_findings_clears (o : Observation) (absent : o.findings = []) :
+    evalT8 o = [] := by
+  by_contra tripped
+  obtain ⟨_, anchor, member, _⟩ := (evalT8_nonempty_iff o).mp tripped
+  simp [absent] at member
+
+theorem evalT8_missing_discriminator_clears (o : Observation)
+    (missing : ∀ finding ∈ o.findings,
+      finding.target = none ∧ finding.failedCommit = none) : evalT8 o = [] := by
+  by_contra tripped
+  obtain ⟨_, anchor, member, eligible, _⟩ := (evalT8_nonempty_iff o).mp tripped
+  obtain ⟨target, failed⟩ := missing anchor member
+  simp [findingEligible, target, failed] at eligible
+
+def finding (id : String) (openedAtMs : Option Nat) : Finding :=
+  { repairId := id, kind := "same", target := some "target",
+    failedCommit := none, openedAtMs := openedAtMs }
+
+example : evalT8
+    { forced := true, nowMs := livelockWindowMs,
+      findings := [finding "a" (some 0), finding "b" (some 0)] } = [] := by decide
+
+example : evalT8
+    { forced := true, nowMs := livelockWindowMs,
+      findings := [finding "a" (some 0), finding "b" (some 0), finding "c" (some 0)] } =
+    [Witness.duplicateFindingLivelock] := by decide
+
+example : evalT8
+    { forced := true, nowMs := livelockWindowMs + 1,
+      findings := [finding "a" (some 0), finding "b" (some 0), finding "c" (some 0)] } = [] := by
+  decide
+
+example : evalT8
+    { forced := true, findings := [finding "a" none, finding "b" none, finding "c" none] } =
+    [Witness.duplicateFindingLivelock] := by decide
+
+/-! ## T12 — zero-grounding target wedge -/
+
+def zeroGrounding (record : RunRecord) : Bool :=
+  record.readable && record.target.isSome && record.exactAbsentRunOutput &&
+    record.exactAbsentTerminalCommit && record.groundedCommitReference == some false
+
+def samePresentTargets : List RunRecord → Bool
+  | [] => false
+  | first :: rest => first.target.isSome && rest.all (fun record => record.target == first.target)
+
+def T12Condition (o : Observation) : Bool :=
+  let window := o.t12WindowSize.getD 4
+  let recent := takeLast window o.runHistory
+  historyGateB o && decide (0 < window) && decide (recent.length = window) &&
+    recent.all zeroGrounding && samePresentTargets recent
+
+def evalT12 (o : Observation) : Evaluation :=
+  if T12Condition o then [Witness.zeroGroundingTargetWedge] else []
+
+theorem evalT12_nonempty_iff (o : Observation) :
+    evalT12 o ≠ [] ↔
+      let window := o.t12WindowSize.getD 4
+      let recent := takeLast window o.runHistory
+      historyGate o ∧ 0 < window ∧ recent.length = window ∧
+        (∀ record ∈ recent, zeroGrounding record = true) ∧
+        samePresentTargets recent = true := by
+  simp [evalT12, T12Condition, historyGateB, historyGate, Bool.or_eq_true,
+    Bool.and_eq_true]
+
+theorem evalT12_inactive_clears (o : Observation) (inactive : ¬ historyGate o) :
+    evalT12 o = [] := by
+  by_contra tripped
+  exact inactive ((evalT12_nonempty_iff o).mp tripped).1
+
+theorem evalT12_zero_window_clears (o : Observation) (zero : o.t12WindowSize = some 0) :
+    evalT12 o = [] := by
+  by_contra tripped
+  have positive := ((evalT12_nonempty_iff o).mp tripped).2.1
+  simp [zero] at positive
+
+theorem evalT12_short_history_clears (o : Observation)
+    (short : o.runHistory.length < o.t12WindowSize.getD 4) : evalT12 o = [] := by
+  by_contra tripped
+  have count := ((evalT12_nonempty_iff o).mp tripped).2.2.1
+  have recentLength : (takeLast (o.t12WindowSize.getD 4) o.runHistory).length =
+      o.runHistory.length := by simp [takeLast, Nat.sub_eq_zero_of_le (Nat.le_of_lt short)]
+  omega
+
+theorem evalT12_missing_target_clears (o : Observation)
+    (missing : ∃ record ∈ takeLast (o.t12WindowSize.getD 4) o.runHistory,
+      record.target = none) : evalT12 o = [] := by
+  by_contra tripped
+  obtain ⟨record, member, targetNone⟩ := missing
+  have allZero := ((evalT12_nonempty_iff o).mp tripped).2.2.2.1
+  have := allZero record member
+  simp [zeroGrounding, targetNone] at this
+
+theorem evalT12_missing_grounded_reference_clears (o : Observation)
+    (missing : ∃ record ∈ takeLast (o.t12WindowSize.getD 4) o.runHistory,
+      record.groundedCommitReference = none) : evalT12 o = [] := by
+  by_contra tripped
+  obtain ⟨record, member, referenceNone⟩ := missing
+  have allZero := ((evalT12_nonempty_iff o).mp tripped).2.2.2.1
+  have := allZero record member
+  simp [zeroGrounding, referenceNone] at this
+
+def zeroRun (target : String) : RunRecord :=
+  { readable := true, target := some target, exactAbsentRunOutput := true,
+    exactAbsentTerminalCommit := true, groundedCommitReference := some false }
+
+example : evalT12
+    { forced := true, runHistory := [zeroRun "x", zeroRun "x", zeroRun "x"] } = [] := by decide
+
+example : evalT12
+    { forced := true,
+      runHistory := [zeroRun "x", zeroRun "x", zeroRun "x", zeroRun "x"] } =
+    [Witness.zeroGroundingTargetWedge] := by decide
+
+example : evalT12
+    { forced := true,
+      runHistory := [zeroRun "x", zeroRun "x", zeroRun "y", zeroRun "x"] } = [] := by decide
 
 end DarkTower.WarMachine.EngineeringTripwires
