@@ -523,6 +523,72 @@ theorem alignmentCandidate_score :
 #print axioms alignmentCandidate_totalNovelty
 #print axioms alignmentCandidate_score
 
+/-! ## Named refusal instances for the R5 same-value boundary -/
+
+/-- The alignment candidate with its interpretation removed. -/
+def missingInterpretationCandidate : CandidateN AlignmentPattern AlignmentToken
+    CTauClassPreference.EndingClass :=
+  { alignmentCandidate with patterns := none }
+
+theorem missingInterpretationCandidate_refuses :
+    scoreCascadeCoNIndexed' missingInterpretationCandidate 2
+        (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
+      .error .missingInterpretation := by
+  rfl
+
+def cycleInputs : Inputs Unit (Fin 2) where
+  target := ()
+  tokenTarget := fun _ => ()
+  acceptance := {0}
+  targetClass := some .focused
+  benefitBelowToken := none
+  terminal := true
+
+/-- The established two-pattern containment cycle, packaged as a scored
+candidate.  Its transition is never run because structural refusal precedes
+scoring. -/
+def cyclicCandidate : CandidateN Bool (Fin 2) CTauClassPreference.EndingClass where
+  patterns := some Proof2.ContainmentOrder.cyclePat
+  initial := point ∅
+  observation := clickEndingObservation cycleInputs
+  counts := fun _ => (1, 1)
+  counts_pos := by intro; norm_num
+
+theorem cyclicCandidate_refuses :
+    scoreCascadeCoNIndexed' cyclicCandidate 2
+        (clickObservationFamily 2 cycleInputs) (clickWantSchedule 2) =
+      .error .cyclicContainment := by
+  unfold scoreCascadeCoNIndexed' scoreCascadeCoIndexed'
+  simp only [cyclicCandidate]
+  rw [if_neg Proof2.ContainmentOrder.twoPatternCycleIsNotAcyclic]
+
+/-- A deliberately non-production schedule used to reach the scorer's
+inadmissible-risk branch. -/
+def zeroWantSchedule (H : ℕ) (_ : Fin H) : WantEffect CTauClassPreference.EndingClass where
+  c := fun _ => 0
+  nonneg := by simp
+  le_one := by simp
+
+theorem alignmentCandidate_zeroWant_refuses :
+    scoreCascadeCoNIndexed' alignmentCandidate 2
+        (clickObservationFamily 2 alignmentInputs) (zeroWantSchedule 2) =
+      .error .inadmissibleRisk := by
+  unfold scoreCascadeCoNIndexed' scoreCascadeCoIndexed'
+  simp only [alignmentCandidate]
+  rw [if_pos alignment_acyclic]
+  unfold scoreWithKernelIndexed'
+  rw [if_neg (by
+    push_neg
+    exact ⟨0, by simp [chance, zeroWantSchedule]⟩)]
+
+/-- Structural absence wins before the scorer can inspect a zero-chance
+schedule. -/
+theorem missingInterpretation_precedes_zeroChance :
+    scoreCascadeCoNIndexed' missingInterpretationCandidate 2
+        (clickObservationFamily 2 alignmentInputs) (zeroWantSchedule 2) =
+      .error .missingInterpretation := by
+  rfl
+
 #print axioms totalGIndexed_const
 #print axioms scoreWithKernelIndexed_const
 #print axioms scoreCascadeCoIndexed_const
