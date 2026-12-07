@@ -14,10 +14,9 @@ whose matrix itself changes with the planning epoch.
 The family `a t` below is therefore not taken from a passage. It is written
 to follow the click's ending-class emission, which differs at the last scored
 step (futon2 `observation_model.clj`, `class-predictive`). A family indexed by
-step can be read as one fixed likelihood on a state extended by a clock; that
-equivalence is NOT proved in this file, and until it is, nothing here shows
-the indexed scorer is an instance of the literature's fixed-A model. The
-existing fixed-kernel scorer is unchanged.
+step can be read as one fixed likelihood on a state extended by a clock;
+`WantFreeEnergyClocked.totalG_clocked_eq_indexed` proves that equivalence for
+every nonempty horizon. The existing fixed-kernel scorer is unchanged.
 
 The fixture at the end proves the last-step term for a state law supplied
 directly (`alignmentQ2`); it does not derive that law from `coKernel`, and it
