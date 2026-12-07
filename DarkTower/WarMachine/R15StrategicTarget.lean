@@ -91,7 +91,9 @@ def outcomeClass (focus : Target) (relation : Target → Target → TargetRelati
   | none => some .stopTheLine
   | some target => scorerClass (relation focus target)
 
-/-- The C mass against which the tactical outcome is scored. The strategic
+/-- **RETIRED 2026-12-07 — about code no click runs.** The path from strategic focus to the tactical C has no live producer or consumer; the judge receives one already-selected task. No statement replaces it. Kept because other modules use it.
+
+The C mass against which the tactical outcome is scored. The strategic
 focus affects this mass only by changing the outcome's terminal class. -/
 def tacticalPreference (focus : Target)
     (relation : Target → Target → TargetRelation) (horizon tau : Nat)

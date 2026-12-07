@@ -190,7 +190,9 @@ structure Reading (Obs : Vertex → Type*) where
   outcomes : List CuedOutcome
   weighting : Option (StatedWeighting Obs)
 
-/-- **C as a preference distribution**, or the typed absence. With a stated
+/-- **RETIRED 2026-12-07 — about code no click runs.** It belongs to the mission-text outcome-weighting path, which no click reaches; live preference scoring reads the preference registry and class model. No statement replaces it. Kept because other modules use it.
+
+**C as a preference distribution**, or the typed absence. With a stated
 weighting this IS `Holes.PreferenceDistribution`; with none it refuses. -/
 def missionPreference {Obs : Vertex → Type*} (r : Reading Obs) :
     Except ReadAbsence (PreferenceDistribution Obs) :=

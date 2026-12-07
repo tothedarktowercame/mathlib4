@@ -36,7 +36,9 @@ structure TemperatureOpts where
 than falling back to `1/g` (`futon2:src/futon2/aif/policy.clj:135-141`). -/
 inductive TemperatureError | invalidVariationalBeta deriving DecidableEq, Repr
 
-/-- The machine's three-law, partially defined selection temperature. The gain
+/-- **RETIRED 2026-12-07 — about code no click runs.** The three-mode effective-temperature dispatcher is no longer in futon2 `src`; a click computes one β posterior (`cascade-selection/iterate-precision`) and enacts the strict minimum of G. No statement replaces it. Kept because other modules use it.
+
+The machine's three-law, partially defined selection temperature. The gain
 floor belongs only to the two engineering modes; β is validated but not floored
 (`futon2:src/futon2/aif/policy.clj:118-141`). -/
 noncomputable def machineTemperature (opts : TemperatureOpts) : Except TemperatureError ℝ :=

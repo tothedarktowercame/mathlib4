@@ -266,7 +266,9 @@ structure Makeup (Policy : Type) where
   relation : Target → Target → TargetRelation
   initialFocus : Nat
 
-/-- State carried from one click to the next.  `d` is the concentration from
+/-- **RETIRED 2026-12-07 — about code no click runs.** No click constructs this outer computed-state machine and nothing live consumes it. No statement replaces it. Kept because other modules use it.
+
+State carried from one click to the next.  `d` is the concentration from
 Friston 2017, equation 2.7; `c` is the learned preference concentration from
 Smith, Friston & Whyte 2022. -/
 structure State (Policy : Type) where
