@@ -97,8 +97,11 @@ def totalUtility (ps : List Proposal) : ℚ := (ps.map fun p => p.utility.value)
 def usageAt (ps : List Proposal) (nodeId : Nat) : ℚ :=
   ((ps.filter fun p => nodeId ∈ p.path).map fun p => p.cost.value).sum
 
+/-- Exact rational form of the Clojure `epsilon = 1.0e-9`. -/
+def epsilon : ℚ := 1 / 1000000000
+
 def withinNodeBudget (ps : List Proposal) (n : BudgetNode) : Bool :=
-  usageAt ps n.id.value ≤ n.budget.value
+  usageAt ps n.id.value ≤ n.budget.value + epsilon
 
 def respectsSelectionLimit (ps : List Proposal) (n : BudgetNode) : Bool :=
   match n.selectionLimit with
@@ -231,7 +234,7 @@ theorem root_nine_two_agent_result :
         nodeUsage := [(10, 9), (20, 3), (30, 6)] } := by
   norm_num [arbitrate, validate, rootNine, winner, feasiblePortfolios,
     portfolioOrderLE, lexicalPortfolioLE, lexLE, proposalIds, feasible, withinNodeBudget,
-    respectsSelectionLimit, usageAt, totalCost, totalUtility, resultOf, duplicate?,
+    respectsSelectionLimit, usageAt, epsilon, totalCost, totalUtility, resultOf, duplicate?,
     node, proposal, good, sortBy, insertBy, List.sublists,
     List.argmax, List.argAux]
 
