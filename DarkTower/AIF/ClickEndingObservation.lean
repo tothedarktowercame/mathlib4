@@ -171,11 +171,103 @@ theorem fixtureEndingObservation_differs_at_singleton :
     exact ((by decide : ({Tok.a} : Finset Tok) ≠ {Tok.a, Tok.b}) h).elim
   · decide
 
+/-! ## Horizon-one controls -/
+
+/-- The same validated inputs before the horizon. -/
+def fixtureWaitingInputs : Inputs Unit Tok :=
+  { fixtureRuleInputs with terminal := false }
+
+/-- The fixture transition leaves the token state empty exactly when both
+theta-`4/5` patterns fail, with mass `(1/5)^2 = 1/25`. -/
+theorem fixture_coKernel_empty :
+    (coKernel Proof2.CoApplicationAtMachine.fixturePat).mass ∅ ∅ = 1 / 25 := by
+  rw [show (coKernel Proof2.CoApplicationAtMachine.fixturePat).mass ∅ ∅ =
+    Proof2.CoApplicationKernel.coApplyKernel
+      Proof2.CoApplicationAtMachine.fixturePat
+      Proof2.CoApplicationKernel.ConflictFixture.r ∅ ∅ by
+        change Proof2.CoApplicationAtMachine.machineCoApplyKernel
+          Proof2.CoApplicationAtMachine.fixturePat ∅ ∅ = _
+        rw [Proof2.CoApplicationAtMachine.machineKernel_fixture]]
+  unfold Proof2.CoApplicationKernel.coApplyKernel
+  rw [Proof2.CoApplicationKernel.ConflictFixture.frontier_eq]
+  have hpow : ({Idx.p, Idx.q} : Finset Idx).powerset =
+      {∅, {Idx.p}, {Idx.q}, {Idx.p, Idx.q}} := by decide
+  have h1 : (∅ : Finset Tok) ≠ {Tok.a} := by decide
+  have h2 : (∅ : Finset Tok) ≠ {Tok.b} := by decide
+  have h3 : (∅ : Finset Tok) ≠ {Tok.a, Tok.b} := by decide
+  have d1 : ({Idx.p, Idx.q} : Finset Idx) \ {Idx.p} = {Idx.q} := by decide
+  have d2 : ({Idx.p, Idx.q} : Finset Idx) \ {Idx.q} = {Idx.p} := by decide
+  have hpq : Idx.p ∉ ({Idx.q} : Finset Idx) := by decide
+  rw [hpow, Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+    Finset.sum_insert (by decide), Finset.sum_singleton]
+  simp only [Finset.prod_empty, Finset.sdiff_empty, Finset.prod_singleton,
+    Finset.sdiff_self, Finset.biUnion_empty, Finset.union_empty,
+    Finset.singleton_biUnion, Finset.empty_union, Finset.biUnion_insert,
+    Finset.prod_insert hpq, d1, d2, Proof2.CoApplicationAtMachine.fixturePat,
+    Proof2.CoApplicationKernel.ConflictFixture.pat, one_mul, mul_one]
+  simp [h1, h2, h3]
+  norm_num
+
+/-- At horizon one, the production terminal rule maps every nonempty token
+state to `focused`. Its exact predicted class distribution is therefore
+focused `24/25`, stop-the-line `1/25`, and zero elsewhere. -/
+theorem click_fixture_terminal_one_step :
+    let M := clickForwardModel
+      (candidateWithClickObservation
+        (some Proof2.CoApplicationAtMachine.fixturePat) (point ∅) fixtureRuleInputs)
+      Proof2.CoApplicationAtMachine.fixturePat
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .focused = 24 / 25 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .stopTheLine = 1 / 25 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .related = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .unrelated = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .notYetEvaluated = 0 := by
+  simp only
+    [clickForwardModel_predictedOutcome_eq_class_fiber,
+      fixtureRuleInputs, endingClass, hasOwnAcceptance]
+  rw [show (Finset.univ : Finset (Finset Tok)) =
+    {∅, {Tok.a}, {Tok.b}, {Tok.a, Tok.b}} by decide]
+  constructor
+  · rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+      Finset.sum_insert (by decide), Finset.sum_singleton]
+    simp [prediction, push, point, finiteKernel]
+    have hsum := kernel_sum (coKernel Proof2.CoApplicationAtMachine.fixturePat) ∅
+    rw [show (Finset.univ : Finset (Finset Tok)) =
+      {∅, {Tok.a}, {Tok.b}, {Tok.a, Tok.b}} by decide] at hsum
+    rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+      Finset.sum_insert (by decide), Finset.sum_singleton] at hsum
+    norm_num [finiteKernel, fixture_coKernel_empty] at hsum
+    linarith
+  · simp [prediction, push, point, finiteKernel]
+    rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+      Finset.sum_insert (by decide), Finset.sum_singleton]
+    norm_num [fixture_coKernel_empty]
+
+/-- With the same candidate inputs marked nonterminal, every state emits
+`notYetEvaluated`, so its predicted class distribution is the corresponding
+point mass. -/
+theorem click_fixture_waiting_one_step :
+    let M := clickForwardModel
+      (candidateWithClickObservation
+        (some Proof2.CoApplicationAtMachine.fixturePat) (point ∅) fixtureWaitingInputs)
+      Proof2.CoApplicationAtMachine.fixturePat
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .focused = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .stopTheLine = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .related = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .unrelated = 0 ∧
+    PolicyRollout.predictedOutcome M (fun _ => ()) 1 .notYetEvaluated = 1 := by
+  simp only
+    [clickForwardModel_predictedOutcome_eq_class_fiber,
+      fixtureWaitingInputs, fixtureRuleInputs, endingClass]
+  simp [prediction_normalised]
+
 #print axioms clickEndingObservation_rowsum
 #print axioms clickEndingObservation_point_mass
 #print axioms clickForwardModel_likelihood_eq_endingClass
 #print axioms clickForwardModel_predictedOutcome_eq_class_fiber
 #print axioms fixtureEndingObservation_differs_at_singleton
+#print axioms fixture_coKernel_empty
+#print axioms click_fixture_terminal_one_step
+#print axioms click_fixture_waiting_one_step
 
 end
 
