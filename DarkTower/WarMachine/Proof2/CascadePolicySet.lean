@@ -715,6 +715,15 @@ theorem failed_row_contributes_no_keys (key : Policy → PolicyKey M P)
     (hfailed : row.status = .failed) : fieldKeys key [row] = [] := by
   simp [fieldKeys, hwell hfailed]
 
+/-- The ledger's own rows satisfy the invariant `failed_row_contributes_no_keys`
+assumes: a failed row has no policies. -/
+theorem policyFamilyLedger_wellFormed (target : Target) (readingAbsent : Option Failure)
+    (kept : List Policy) (void retained : List Failure) (unknown isolated : Option Failure)
+    (retraction : List Failure) (empty : Failure) (excluded : List RetractionId) :
+    (policyFamilyLedger target readingAbsent kept void retained unknown isolated retraction
+      empty excluded).WellFormed := by
+  cases readingAbsent <;> cases kept <;> simp [policyFamilyLedger, FamilyRow.WellFormed]
+
 def duplicateFixtureKey (_policy : Nat) : PolicyKey Unit Nat :=
   { mission := (), shown := [1], semilattice := [] }
 
