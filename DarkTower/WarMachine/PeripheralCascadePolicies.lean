@@ -18,6 +18,13 @@ second has higher time and token cost in this pinned fixture.  A
 restart-through-untyped-pipe graph remains a negative control: it is
 structurally well formed but fails the warranted peripheral-policy predicate.
 
+**NOT A CENSUS DEFINITION 2026-12-07.** The `Cascade` structure below is the
+carrier of this one hand-built example. It is not a second definition of the
+census cascade (`DarkTower.AIF.Cascade`): no click builds it, and no statement
+recorded as matching a click uses it (audit G5c). Its projection to
+`Holes.Cascade` drops support
+(`DarkTower.AIF.PolicyRelations.peripheralToHoles_support_collision`).
+
 This is strictly a hand-constructed exemplar.  It proves properties of a
 supplied construction; it does not prove that the War Machine can retrieve
 patterns, infer these relations, or build interpretations for a new problem.
