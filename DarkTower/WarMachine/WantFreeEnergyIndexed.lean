@@ -11,11 +11,17 @@ from that same A at successive discrete times (`refs/parr2019gfe.txt:114-116`).
 The literature search found no passage that directly specifies a likelihood
 whose matrix itself changes with the planning epoch.
 
-The construction here therefore has the standard fixed-A reading on a state
-extended by a clock: a family `a t` is the row of one likelihood on `(state,
-time)` at clock value `t`. The indexed presentation below reads that kernel at
-each scored step. It matches production's terminal class emission without
-changing the existing fixed-kernel scorer.
+The family `a t` below is therefore not taken from a passage. It is written
+to follow the click's ending-class emission, which differs at the last scored
+step (futon2 `observation_model.clj`, `class-predictive`). A family indexed by
+step can be read as one fixed likelihood on a state extended by a clock; that
+equivalence is NOT proved in this file, and until it is, nothing here shows
+the indexed scorer is an instance of the literature's fixed-A model. The
+existing fixed-kernel scorer is unchanged.
+
+The fixture at the end proves the last-step term for a state law supplied
+directly (`alignmentQ2`); it does not derive that law from `coKernel`, and it
+does not evaluate `scoreCascadeCoNIndexed'` on a candidate.
 -/
 
 namespace DarkTower.WarMachine.WantFreeEnergyIndexed
