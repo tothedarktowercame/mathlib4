@@ -213,6 +213,24 @@ theorem graph_precedes_source_absent_instance :
 #print axioms KeyAbsence
 #print axioms cascadePolicySet
 #print axioms mem_cascadePolicySet
+theorem item_line_zero_instance :
+    familiesForField .loaded
+      [{ targetId := 1, sourceKind := .itemSection, sourceAbsent := none, itemLine := some 0 }]
+      fixtureCompute = [.failed 1 .targetItemLineAbsent] := by decide
+
+theorem item_line_positive_instance :
+    familiesForField .loaded
+      [{ targetId := 1, sourceKind := .itemSection, sourceAbsent := none, itemLine := some 3 }]
+      fixtureCompute = [.computed 1 ()] := by decide
+
+theorem duplicate_target_failed_rows_instance :
+    familiesForField .loaded
+      [{ targetId := 1, sourceKind := .head,
+         sourceAbsent := some "target-source-path-absent", itemLine := none },
+       { targetId := 1, sourceKind := .other, sourceAbsent := none, itemLine := none }]
+      fixtureCompute =
+      [.failed 1 (.reported "target-source-path-absent"), .failed 1 .sourceKindUnsupported] := rfl
+
 #print axioms familiesForField_length
 #print axioms familiesForField_targets
 #print axioms familiesForField_refused
