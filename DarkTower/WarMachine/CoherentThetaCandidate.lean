@@ -61,17 +61,15 @@ def ofReadings {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
   initial := initial
   observation := observation
   counts := fun p =>
-    ((↑((reading p).priorS + PatternTheta.successes (history p)) : ℝ),
-      (↑((reading p).priorF + PatternTheta.failures (history p)) : ℝ))
+    ((((reading p).priorS : ℝ) + PatternTheta.successes (history p)),
+      (((reading p).priorF : ℝ) + PatternTheta.failures (history p)))
   counts_pos := by
     intro p
     constructor
-    · change (0 : ℝ) < ↑((reading p).priorS + PatternTheta.successes (history p))
-      exact_mod_cast Nat.lt_of_lt_of_le (reading p).success_positive
-        (Nat.le_add_right (reading p).priorS (PatternTheta.successes (history p)))
-    · change (0 : ℝ) < ↑((reading p).priorF + PatternTheta.failures (history p))
-      exact_mod_cast Nat.lt_of_lt_of_le (reading p).failure_positive
-        (Nat.le_add_right (reading p).priorF (PatternTheta.failures (history p)))
+    · have h : (0 : ℝ) < (reading p).priorS := by exact_mod_cast (reading p).success_positive
+      positivity
+    · have h : (0 : ℝ) < (reading p).priorF := by exact_mod_cast (reading p).failure_positive
+      positivity
 
 theorem ofReadings_coherent {ι V : Type*} {O : Type} [Fintype ι] [DecidableEq ι]
     [Fintype V] [DecidableEq V]
@@ -101,8 +99,8 @@ theorem singleton_pattern (r : PatternTheta.ThetaReading) (xs : List Bool) :
 
 theorem singleton_counts (r : PatternTheta.ThetaReading) (xs : List Bool) :
     (singleton r xs).counts () =
-      ((↑(r.priorS + PatternTheta.successes xs) : ℝ),
-        (↑(r.priorF + PatternTheta.failures xs) : ℝ)) := rfl
+      (((r.priorS : ℝ) + PatternTheta.successes xs),
+        ((r.priorF : ℝ) + PatternTheta.failures xs)) := rfl
 
 /-- Horizon one evaluates novelty at the initial state, where the sole
 occurrence is enabled; hence it is exactly this reading's novelty. -/
@@ -130,17 +128,17 @@ theorem coherent_admitted_success_moves_both
   · exact ThetaPredictionConsumer.admitted_success_raises_prediction r xs
   · rw [singleton_totalNovelty_eq, singleton_totalNovelty_eq]
     unfold PatternThetaNovelty.readingNovelty
-    have ha : (0 : ℝ) < ↑(r.priorS + PatternTheta.successes xs) := by
-      exact_mod_cast Nat.lt_of_lt_of_le r.success_positive
-        (Nat.le_add_right r.priorS (PatternTheta.successes xs))
-    have hb : (0 : ℝ) < ↑(r.priorF + PatternTheta.failures xs) := by
-      exact_mod_cast Nat.lt_of_lt_of_le r.failure_positive
-        (Nat.le_add_right r.priorF (PatternTheta.failures xs))
+    have ha : (0 : ℝ) < (r.priorS : ℝ) + PatternTheta.successes xs := by
+      have h : (0 : ℝ) < r.priorS := by exact_mod_cast r.success_positive
+      positivity
+    have hb : (0 : ℝ) < (r.priorF : ℝ) + PatternTheta.failures xs := by
+      have h : (0 : ℝ) < r.priorF := by exact_mod_cast r.failure_positive
+      positivity
     simpa [PatternTheta.successes_append, PatternTheta.failures_append,
       PatternTheta.successes, PatternTheta.failures, Nat.cast_add, add_assoc] using
         PatternThetaNovelty.success_decreases
-          (↑(r.priorS + PatternTheta.successes xs))
-          (↑(r.priorF + PatternTheta.failures xs)) ha hb
+          ((r.priorS : ℝ) + PatternTheta.successes xs)
+          ((r.priorF : ℝ) + PatternTheta.failures xs) ha hb
 
 /-! ## Incoherent independently supplied controls -/
 

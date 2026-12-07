@@ -180,9 +180,10 @@ structure ThetaCarrier where
   reading : PatternTheta.ThetaReading
   history : List (R15TemporalHierarchy.FastOutcome PatternIdentity)
   before : R15TemporalHierarchy.SlowState PatternIdentity
-  readingCounts : R15TemporalHierarchy.countsFor before pattern =
-    ⟨reading.priorS + PatternTheta.successes (PatternTheta.witnessedOutcomes pattern history),
-      reading.priorF + PatternTheta.failures (PatternTheta.witnessedOutcomes pattern history)⟩
+  readingSuccesses : (R15TemporalHierarchy.countsFor before pattern).alpha =
+    reading.priorS + PatternTheta.successes (PatternTheta.witnessedOutcomes pattern history)
+  readingFailures : (R15TemporalHierarchy.countsFor before pattern).beta =
+    reading.priorF + PatternTheta.failures (PatternTheta.witnessedOutcomes pattern history)
   outcomes : List (R15TemporalHierarchy.FastOutcome PatternIdentity)
   after : R15TemporalHierarchy.SlowState PatternIdentity
   after_eq : after = PatternTheta.advanceWitnessed pattern before outcomes
@@ -567,7 +568,11 @@ def theta0 : ThetaCarrier where
   reading := exampleReading
   history := []
   before := thetaBefore0
-  readingCounts := by
+  readingSuccesses := by
+    simp [thetaBefore0, examplePattern, exampleReading, PatternTheta.controlReading,
+      PatternTheta.witnessedOutcomes, PatternTheta.successes, PatternTheta.failures,
+      R15TemporalHierarchy.countsFor]
+  readingFailures := by
     simp [thetaBefore0, examplePattern, exampleReading, PatternTheta.controlReading,
       PatternTheta.witnessedOutcomes, PatternTheta.successes, PatternTheta.failures,
       R15TemporalHierarchy.countsFor]
@@ -582,7 +587,15 @@ def theta1 : ThetaCarrier where
   reading := exampleReading
   history := [thetaSuccess]
   before := theta0.after
-  readingCounts := by
+  readingSuccesses := by
+    simp [theta0, thetaSuccess, thetaBefore0, examplePattern, exampleReading,
+      PatternTheta.controlReading, PatternTheta.advanceWitnessed,
+      PatternTheta.foldFires, PatternTheta.witnessedOutcomes,
+      PatternTheta.successes, PatternTheta.failures,
+      R15TemporalHierarchy.advance, R15TemporalHierarchy.countsFor,
+      R15TemporalHierarchy.setCounts, R15TemporalHierarchy.updatedCounts]
+    norm_num
+  readingFailures := by
     simp [theta0, thetaSuccess, thetaBefore0, examplePattern, exampleReading,
       PatternTheta.controlReading, PatternTheta.advanceWitnessed,
       PatternTheta.foldFires, PatternTheta.witnessedOutcomes,

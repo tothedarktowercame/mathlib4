@@ -31,10 +31,10 @@ namespace DarkTower.WarMachine.PatternTheta
 
 /-- Positive success/failure pseudo-counts received in an attested reading. -/
 structure ThetaReading where
-  priorS : ℕ
-  priorF : ℕ
-  success_positive : 1 ≤ priorS
-  failure_positive : 1 ≤ priorF
+  priorS : ℚ
+  priorF : ℚ
+  success_positive : 0 < priorS
+  failure_positive : 0 < priorF
   readingAttestation : String
   deriving Repr
 
@@ -65,12 +65,12 @@ theorem failures_append (xs ys : List Bool) :
 
 /-- Posterior mean; outcomes are admitted, witnessed fires of this pattern. -/
 def thetaOf (r : ThetaReading) (xs : List Bool) : ℚ :=
-  (r.priorS + successes xs : ℚ) /
-    ((r.priorS + successes xs : ℚ) + (r.priorF + failures xs : ℚ))
+  (r.priorS + successes xs) /
+    ((r.priorS + successes xs) + (r.priorF + failures xs))
 
 theorem theta_closed_form (r : ThetaReading) (xs : List Bool)
     (n k : ℕ) (hn : xs.length = n) (hk : successes xs = k) :
-    thetaOf r xs = (r.priorS + k : ℚ) / (r.priorS + r.priorF + n : ℚ) := by
+    thetaOf r xs = (r.priorS + k) / (r.priorS + r.priorF + n) := by
   have hc : (successes xs : ℚ) + failures xs = n := by
     exact_mod_cast (counts_length xs).trans hn
   unfold thetaOf
@@ -79,9 +79,9 @@ theorem theta_closed_form (r : ThetaReading) (xs : List Bool)
   linarith
 
 private theorem positive_counts (r : ThetaReading) (xs : List Bool) :
-    0 < (r.priorS + successes xs : ℚ) ∧ 0 < (r.priorF + failures xs : ℚ) := by
-  have hs : (1 : ℚ) ≤ r.priorS := by exact_mod_cast r.success_positive
-  have hf : (1 : ℚ) ≤ r.priorF := by exact_mod_cast r.failure_positive
+    0 < r.priorS + successes xs ∧ 0 < r.priorF + failures xs := by
+  have hs := r.success_positive
+  have hf := r.failure_positive
   constructor <;> positivity
 
 theorem theta_pos (r : ThetaReading) (xs : List Bool) : 0 < thetaOf r xs := by
@@ -108,7 +108,7 @@ theorem failure_lowers (r : ThetaReading) (xs : List Bool) :
   nlinarith
 
 theorem theta_nil (r : ThetaReading) :
-    thetaOf r [] = (r.priorS : ℚ) / (r.priorS + r.priorF : ℚ) := by
+    thetaOf r [] = r.priorS / (r.priorS + r.priorF) := by
   simp [thetaOf, successes, failures]
 
 variable {Key : Type} [DecidableEq Key]
@@ -151,8 +151,12 @@ theorem foldFires_counts (key : Key) (state : R15TemporalHierarchy.SlowState Key
         successes, failures, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
 
 /-- Agreement with R15's actual keyed advance, starting at the reading counts. -/
-theorem r15_agreement (key : Key) (r : ThetaReading) (xs : List Bool) :
-    let c := R15TemporalHierarchy.countsFor (foldFires key [(key, ⟨r.priorS, r.priorF⟩)] xs) key
+theorem r15_agreement (key : Key) (priorS priorF : ℕ)
+    (success_positive : 0 < priorS) (failure_positive : 0 < priorF)
+    (attestation : String) (xs : List Bool) :
+    let r : ThetaReading := ⟨priorS, priorF, by exact_mod_cast success_positive,
+      by exact_mod_cast failure_positive, attestation⟩
+    let c := R15TemporalHierarchy.countsFor (foldFires key [(key, ⟨priorS, priorF⟩)] xs) key
     (c.alpha : ℚ) / (c.alpha + c.beta : ℚ) = thetaOf r xs := by
   simp [foldFires_counts, R15TemporalHierarchy.countsFor, thetaOf, Nat.cast_add]
 
@@ -169,11 +173,20 @@ def interpretWithTheta {V : Type*} [Fintype V] [DecidableEq V]
 
 /-- Zero prior failures cannot inhabit the required reading type. -/
 theorem no_zero_prior_failures (r : ThetaReading) : r.priorF ≠ 0 := by
-  have := r.failure_positive
-  omega
+  exact ne_of_gt r.failure_positive
 
 /-- Concrete prior, supplied here solely for negative controls. -/
 def controlReading : ThetaReading := ⟨1, 1, by decide, by decide, "control reading"⟩
+
+/-- The Beta(1/2, 1/2) reading used by the click's learning ledger. -/
+def clickReading : ThetaReading := ⟨1 / 2, 1 / 2, by norm_num, by norm_num,
+  "futon2.aif.learning-trial-ledger/pattern-theta"⟩
+
+theorem clickReading_one_success : thetaOf clickReading [true] = 3 / 4 := by
+  norm_num [thetaOf, clickReading, successes, failures]
+
+theorem clickReading_two_of_three : thetaOf clickReading [true, false, true] = 5 / 8 := by
+  norm_num [thetaOf, clickReading, successes, failures]
 
 /-- The empirical fraction ignoring the reading prior is not this posterior. -/
 def priorFreeTheta (xs : List Bool) : ℚ := (successes xs : ℚ) / (xs.length : ℚ)
