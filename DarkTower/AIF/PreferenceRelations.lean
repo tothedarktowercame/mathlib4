@@ -1,6 +1,7 @@
 import DarkTower.AIF.Terms
 import DarkTower.AIF.AmbiguityRelations
 import DarkTower.WarMachine.TokenPreferenceSchedule
+import DarkTower.WarMachine.HorizonEFEAtTokenSchedule
 import DarkTower.WarMachine.CTauClassPreference
 import DarkTower.WarMachine.WantFreeEnergy
 
@@ -191,3 +192,20 @@ end DarkTower.AIF.PreferenceRelations
 #print axioms DarkTower.AIF.PreferenceRelations.clickTerminalWant_eq_classPreference
 #print axioms DarkTower.AIF.PreferenceRelations.clickWaitingWant_eq_classPreference
 #print axioms DarkTower.AIF.PreferenceRelations.click_schedule_eq_classPreference
+
+namespace DarkTower.AIF.PreferenceRelations
+
+open DarkTower.WarMachine.PolicyRollout DarkTower.WarMachine.TokenPreference
+open DarkTower.WarMachine.TokenPreferenceSchedule DarkTower.WarMachine.HorizonEFEAtTokenSchedule
+
+/-- The token-schedule evaluator is the census expected free energy at the census preference
+adapted from the same schedule (specification, horizon `T`, placement). Both are existing
+definitions; the adapter is `ofTokenSchedule`, which copies the schedule's masses. -/
+theorem horizonEFEAtTokenSchedule_eq_expectedFreeEnergy
+    {S U V : Type*} [Fintype S] [DecidableEq S] [Fintype V] [DecidableEq V]
+    (M : ForwardModel S (Finset V) U) {T : ℕ} (hT : 0 < T) (π : Fin T → U)
+    (spec : PreferenceSpec V) (placement : Placement) :
+    horizonEFEAtTokenSchedule M hT π spec placement =
+      DarkTower.AIF.expectedFreeEnergy M hT π (ofTokenSchedule ⟨spec, T, placement⟩) := rfl
+
+end DarkTower.AIF.PreferenceRelations
