@@ -42,6 +42,9 @@ structure BudgetNode where
 /-- A proposal and the complete leaf-to-root budget path charged for it. -/
 structure Proposal where
   id : Parsed Nat
+  /-- Rank of the Clojure `pr-str` of `id` among this input's proposal ids,
+  used only for deterministic tie order. -/
+  lexicalKey : Nat
   cost : Parsed ℚ
   utility : Parsed ℚ
   owner : Nat
@@ -137,7 +140,7 @@ private theorem mem_sortBy (le : α → α → Bool) (z : α) (xs : List α) :
   | cons x xs ih => simp [sortBy, mem_insertBy, ih]
 
 private def proposalIds (ps : List Proposal) : List Nat :=
-  sortBy (fun a b => decide (a ≤ b)) (ps.map fun p => p.id.value)
+  sortBy (fun a b => decide (a ≤ b)) (ps.map fun p => p.lexicalKey)
 
 private def lexLE : List Nat → List Nat → Bool
   | [], _ => true
@@ -214,14 +217,15 @@ theorem winner_maximises_utility {i : HierarchyInput} {chosen other : List Propo
 
 private def good (x : α) : Parsed α := ⟨true, x⟩
 private def node (id : Nat) (budget : ℚ) : BudgetNode := ⟨good id, good budget, none⟩
-private def proposal (id owner : Nat) (cost utility : ℚ) (path : List Nat) : Proposal :=
-  ⟨good id, good cost, good utility, owner, path⟩
+private def proposal (id owner key : Nat) (cost utility : ℚ)
+    (path : List Nat) : Proposal :=
+  ⟨good id, key, good cost, good utility, owner, path⟩
 
 def rootNine : HierarchyInput :=
   { nodes := [⟨good 10, good 9, none⟩, node 20 6, node 30 6]
     proposals :=
-      [proposal 1 20 3 7 [20, 10], proposal 2 20 6 10 [20, 10],
-       proposal 3 30 3 6 [30, 10], proposal 4 30 6 9 [30, 10]]
+      [proposal 1 20 1 3 7 [20, 10], proposal 2 20 2 6 10 [20, 10],
+       proposal 3 30 3 3 6 [30, 10], proposal 4 30 4 6 9 [30, 10]]
     exactlyOneChildrenOrProposals := true }
 
 /-- The Clojure call is `arbitrate contested-hierarchy`: ids 1 and 4 stand
@@ -275,5 +279,125 @@ theorem refuses_duplicate_node_id :
 theorem refuses_duplicate_proposal_id :
     validate { rootNine with proposals := [rootNine.proposals[0], rootNine.proposals[0]] } =
       some .duplicateProposalId := by decide
+
+/-! ## Tie, nesting, and selection-limit instances -/
+
+macro "compute_arbiter" : tactic =>
+  `(tactic| norm_num [arbitrate, validate, winner, feasiblePortfolios,
+    portfolioOrderLE, lexicalPortfolioLE, lexLE, proposalIds, feasible,
+    withinNodeBudget, respectsSelectionLimit, usageAt, epsilon, totalCost,
+    totalUtility, resultOf, duplicate?, node, proposal, good, sortBy, insertBy,
+    List.sublists, List.argmax, List.argAux])
+
+/-- Clojure case (a): equal utility, unequal cost; the cheaper proposal wins. -/
+def equalUtilityDifferentCost : HierarchyInput :=
+  { nodes := [⟨good 10, good 10, some 1⟩]
+    proposals :=
+      [proposal 1 10 2 5 7 [10], proposal 2 10 1 3 7 [10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem equal_utility_cheaper_wins :
+    arbitrate equalUtilityDifferentCost = .ok
+      { selected := [equalUtilityDifferentCost.proposals[1]]
+        totalCost := 3
+        totalUtility := 7
+        nodeUsage := [(10, 3)] } := by
+  unfold equalUtilityDifferentCost
+  compute_arbiter
+
+/-- Clojure case (b): equal utility and cost in one leaf; `:alpha` has lexical
+rank 1 and `:zeta` rank 2. -/
+def oneLeafLexicalTie : HierarchyInput :=
+  { nodes := [⟨good 10, good 10, some 1⟩]
+    proposals :=
+      [proposal 1 10 2 3 7 [10], proposal 2 10 1 3 7 [10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem one_leaf_lexical_tie_selects_alpha :
+    arbitrate oneLeafLexicalTie = .ok
+      { selected := [oneLeafLexicalTie.proposals[1]]
+        totalCost := 3
+        totalUtility := 7
+        nodeUsage := [(10, 3)] } := by
+  unfold oneLeafLexicalTie
+  compute_arbiter
+
+/-- Clojure case (c1): equal ties in distinct leaves. Local pruning and global
+lexical ordering both retain `left-a` and `right-a`. -/
+def differentLeavesLexicalTie : HierarchyInput :=
+  { nodes := [node 10 10, ⟨good 20, good 5, some 1⟩, ⟨good 30, good 5, some 1⟩]
+    proposals :=
+      [proposal 1 20 2 2 5 [20, 10], proposal 2 20 1 2 5 [20, 10],
+       proposal 3 30 3 2 5 [30, 10], proposal 4 30 4 2 5 [30, 10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem different_leaves_lexical_tie :
+    arbitrate differentLeavesLexicalTie = .ok
+      { selected := [differentLeavesLexicalTie.proposals[1],
+          differentLeavesLexicalTie.proposals[2]]
+        totalCost := 4
+        totalUtility := 10
+        nodeUsage := [(10, 4), (20, 2), (30, 2)] } := by
+  unfold differentLeavesLexicalTie
+  compute_arbiter
+
+/-- Clojure case (c2) and item 4: numeric ids 10 and 9 are ordered by their
+external `pr-str` ranks, so `:a10` (rank 1) precedes `:a9` (rank 2), and
+likewise `:b10` (rank 3) precedes `:b9` (rank 4). -/
+def keywordStringOrderAcrossLeaves : HierarchyInput :=
+  { nodes := [node 10 2, ⟨good 20, good 1, some 1⟩, ⟨good 30, good 1, some 1⟩]
+    proposals :=
+      [proposal 10 20 1 1 1 [20, 10], proposal 9 20 2 1 1 [20, 10],
+       proposal 109 30 4 1 1 [30, 10], proposal 110 30 3 1 1 [30, 10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem keyword_pr_str_order_beats_numeric_order :
+    arbitrate keywordStringOrderAcrossLeaves = .ok
+      { selected := [keywordStringOrderAcrossLeaves.proposals[0],
+          keywordStringOrderAcrossLeaves.proposals[3]]
+        totalCost := 2
+        totalUtility := 2
+        nodeUsage := [(10, 2), (20, 1), (30, 1)] } := by
+  unfold keywordStringOrderAcrossLeaves
+  compute_arbiter
+
+/-- Clojure case (d): a three-level hierarchy in which the middle `team`
+budget 7 forces `b-small` beside `a`; the outside proposal also fits root. -/
+def middleBudgetBinds : HierarchyInput :=
+  { nodes := [node 10 20, node 20 7, ⟨good 30, good 6, some 1⟩,
+      ⟨good 40, good 6, some 1⟩, ⟨good 50, good 5, some 1⟩]
+    proposals :=
+      [proposal 1 30 1 5 8 [30, 20, 10], proposal 2 40 2 4 7 [40, 20, 10],
+       proposal 3 40 3 2 4 [40, 20, 10], proposal 4 50 4 3 5 [50, 10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem three_level_middle_budget_binds :
+    arbitrate middleBudgetBinds = .ok
+      { selected := [middleBudgetBinds.proposals[0], middleBudgetBinds.proposals[2],
+          middleBudgetBinds.proposals[3]]
+        totalCost := 10
+        totalUtility := 17
+        nodeUsage := [(10, 10), (20, 7), (30, 5), (40, 2), (50, 3)] } := by
+  unfold middleBudgetBinds
+  compute_arbiter
+
+/-- Clojure case (e): the limited leaf takes one proposal while the
+unrestricted leaf takes both positive proposals. -/
+def mixedSelectionLimits : HierarchyInput :=
+  { nodes := [node 10 20, ⟨good 20, good 10, some 1⟩, node 30 10]
+    proposals :=
+      [proposal 1 20 1 2 5 [20, 10], proposal 2 20 2 2 4 [20, 10],
+       proposal 3 30 3 2 3 [30, 10], proposal 4 30 4 3 4 [30, 10]]
+    exactlyOneChildrenOrProposals := true }
+
+theorem unrestricted_leaf_takes_two :
+    arbitrate mixedSelectionLimits = .ok
+      { selected := [mixedSelectionLimits.proposals[0], mixedSelectionLimits.proposals[2],
+          mixedSelectionLimits.proposals[3]]
+        totalCost := 7
+        totalUtility := 12
+        nodeUsage := [(10, 7), (20, 2), (30, 5)] } := by
+  unfold mixedSelectionLimits
+  compute_arbiter
 
 end DarkTower.WarMachine.EngineeringBudgetArbiter
