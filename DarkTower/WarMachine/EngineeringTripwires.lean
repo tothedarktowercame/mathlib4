@@ -86,6 +86,33 @@ structure RunRecord where
   groundedCommitReference : Option Bool
   deriving DecidableEq, Repr
 
+/-- `present` records the result of Clojure's `commit-present?`, including its
+string checks and `git cat-file -e`; Lean does not model Git. -/
+structure ReferencedCommit where
+  repo : String
+  sha : String
+  present : Bool
+  deriving DecidableEq, Repr
+
+structure GroundingEvent where
+  eventId : String
+  entityId : String
+  deriving DecidableEq, Repr
+
+structure GroundingWitness where
+  implementationId : Option String
+  deriving DecidableEq, Repr
+
+inductive RepairStatus where
+  | open | awaitingValidation | resolved | superseded
+  deriving DecidableEq, Repr
+
+structure RepairRecord where
+  path : String
+  contentSha : String
+  status : Option RepairStatus
+  deriving DecidableEq, Repr
+
 structure Timestamp where
   value : String
   parsed : Bool
@@ -113,6 +140,19 @@ structure Observation where
   nowMs : Nat := 0
   runHistory : List RunRecord := []
   t12WindowSize : Option Nat := none
+  referencedJobIds : Option (List String) := none
+  agencyJobIds : List String := []
+  referencedCommits : Option (List ReferencedCommit) := none
+  aMatrixEvents : Option (List GroundingEvent) := none
+  groundingWitnesses : Option (List GroundingWitness) := none
+  cohortMode : Bool := false
+  groundedCommitSha : Option String := none
+  reviewerPrompt : Option String := none
+  /-- Observed result of Clojure's `exact-sha-in-text?`; Lean does not model
+  Java regular expressions. -/
+  promptContainsExactSha : Bool := false
+  repairBefore : Option (List RepairRecord) := none
+  repairAfter : Option (List RepairRecord) := none
   deriving DecidableEq, Repr
 
 inductive Witness where
@@ -124,6 +164,15 @@ inductive Witness where
   | consecutiveStopLineWedge
   | duplicateFindingLivelock
   | zeroGroundingTargetWedge
+  | missingAgencyJobs (ids : List String)
+  | missingCommits (commits : List ReferencedCommit)
+  | beliefWitnessCountMismatch
+  | beliefEventWithoutGrounding
+  | groundingWitnessWithoutImplementation
+  | reviewGroundingCommitMismatch (promptPresent : Bool)
+  | repairRecordMutated
+  | repairRecordDeleted
+  | invalidRepairStatusEdge
   deriving DecidableEq, Repr
 
 /-! ## Shared evaluation and action rule -/
@@ -361,6 +410,28 @@ def evalT7 (o : Observation) : Evaluation :=
 theorem evalT7_nonempty_iff (o : Observation) :
     evalT7 o ≠ [] ↔ T7Condition o = true := by
   simp [evalT7]
+
+theorem T7Condition_iff (o : Observation) :
+    T7Condition o = true ↔
+      ∃ a b c repairId,
+        takeLast 3 o.cohortHistory = [a, b, c] ∧
+        historyGate o ∧ a.selectedStopLine = some repairId ∧
+        b.selectedStopLine = some repairId ∧ c.selectedStopLine = some repairId ∧
+        repairId ∉ o.closedRepairIds ∧
+        a.freshCommit = none ∧ b.freshCommit = none ∧ c.freshCommit = none := by
+  rw [T7Condition]
+  generalize recentEq : takeLast 3 o.cohortHistory = recent
+  rcases recent with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩
+  · simp
+  · simp
+  · simp
+  · cases rest with
+    | cons d rest => simp
+    | nil =>
+        cases selected : a.selectedStopLine with
+        | none => simp [selected]
+        | some repairId =>
+            simp [selected, historyGateB_eq_true_iff, and_assoc]
 
 theorem evalT7_inactive_clears (o : Observation) (inactive : ¬ historyGate o) :
     evalT7 o = [] := by
@@ -617,5 +688,303 @@ example : evalT12
 example : evalT12
     { forced := true,
       runHistory := [zeroRun "x", zeroRun "x", zeroRun "y", zeroRun "x"] } = [] := by decide
+
+/-! ## T2 — ledger closure -/
+
+def missingJobIds (o : Observation) : List String :=
+  match o.referencedJobIds with
+  | none => []
+  | some ids => ids.filter fun id => !o.agencyJobIds.contains id
+
+def absentCommits (o : Observation) : List ReferencedCommit :=
+  match o.referencedCommits with
+  | none => []
+  | some commits => commits.filter fun commit => !commit.present
+
+def evalT2 (o : Observation) : Evaluation :=
+  (if missingJobIds o |>.isEmpty then [] else [Witness.missingAgencyJobs (missingJobIds o)]) ++
+  (if absentCommits o |>.isEmpty then [] else [Witness.missingCommits (absentCommits o)])
+
+theorem evalT2_nonempty_iff (o : Observation) :
+    evalT2 o ≠ [] ↔
+      (∃ referenced, o.referencedJobIds = some referenced ∧
+        ∃ id ∈ referenced, id ∉ o.agencyJobIds) ∨
+      (∃ referenced, o.referencedCommits = some referenced ∧
+        ∃ commit ∈ referenced, commit.present = false) := by
+  classical
+  cases jobs : o.referencedJobIds with
+  | none => cases commits : o.referencedCommits <;>
+      simp [evalT2, missingJobIds, absentCommits, jobs, commits, List.isEmpty_iff]
+  | some refs =>
+      cases commits : o.referencedCommits with
+      | none => simp [evalT2, missingJobIds, absentCommits, jobs, commits, List.isEmpty_iff]
+      | some cs =>
+          simp [evalT2, missingJobIds, absentCommits, jobs, commits, List.isEmpty_iff]
+          constructor
+          · intro h
+            by_cases missing : ∃ x ∈ refs, x ∉ o.agencyJobIds
+            · exact Or.inl missing
+            · right
+              apply h
+              intro x member
+              by_contra absent
+              exact missing ⟨x, member, absent⟩
+          · rintro (missing | absent) allPresent
+            · obtain ⟨x, member, notPresent⟩ := missing
+              exact (notPresent (allPresent x member)).elim
+            · exact absent
+
+theorem evalT2_absent_job_references_clear_jobs (o : Observation)
+    (absent : o.referencedJobIds = none) : missingJobIds o = [] := by
+  simp [missingJobIds, absent]
+
+theorem evalT2_absent_commit_references_clear_commits (o : Observation)
+    (absent : o.referencedCommits = none) : absentCommits o = [] := by
+  simp [absentCommits, absent]
+
+example : evalT2
+    { referencedJobIds := some ["j1"], agencyJobIds := ["j1"],
+      referencedCommits := some [{ repo := "r", sha := "s", present := true }] } = [] := by decide
+
+example : evalT2 { referencedJobIds := some ["missing"] } =
+    [Witness.missingAgencyJobs ["missing"]] := by decide
+
+example : evalT2
+    { referencedCommits := some [{ repo := "r", sha := "bad", present := false }] } =
+    [Witness.missingCommits [{ repo := "r", sha := "bad", present := false }]] := by decide
+
+/-! ## T4 — A-matrix grounding provenance -/
+
+def implementationIds (witnesses : List GroundingWitness) : List String :=
+  witnesses.filterMap (·.implementationId)
+
+def ungroundedEvents (events : List GroundingEvent)
+    (witnesses : List GroundingWitness) : List GroundingEvent :=
+  events.filter fun event => !(implementationIds witnesses).contains event.entityId
+
+def unnamedWitnesses (witnesses : List GroundingWitness) : List GroundingWitness :=
+  witnesses.filter fun witness => witness.implementationId.isNone
+
+def evalT4 (o : Observation) : Evaluation :=
+  match o.aMatrixEvents with
+  | none => []
+  | some events =>
+      let witnesses := o.groundingWitnesses.getD []
+      (if events.length = witnesses.length then [] else [Witness.beliefWitnessCountMismatch]) ++
+      (if (ungroundedEvents events witnesses).isEmpty then []
+       else [Witness.beliefEventWithoutGrounding]) ++
+      (if (unnamedWitnesses witnesses).isEmpty then []
+       else [Witness.groundingWitnessWithoutImplementation])
+
+theorem evalT4_nonempty_iff (o : Observation) :
+    evalT4 o ≠ [] ↔
+      ∃ events, o.aMatrixEvents = some events ∧
+        let witnesses := o.groundingWitnesses.getD []
+        events.length ≠ witnesses.length ∨
+        (∃ event ∈ events, event.entityId ∉ implementationIds witnesses) ∨
+        ∃ witness ∈ witnesses, witness.implementationId = none := by
+  classical
+  cases events : o.aMatrixEvents with
+  | none => simp [evalT4, events]
+  | some es =>
+      simp [evalT4, events, ungroundedEvents, unnamedWitnesses, List.isEmpty_iff]
+      constructor
+      · intro h
+        by_cases counts : es.length = (o.groundingWitnesses.getD []).length
+        · by_cases grounded : ∀ event ∈ es,
+              event.entityId ∈ implementationIds (o.groundingWitnesses.getD [])
+          · exact Or.inr (Or.inr (h counts grounded))
+          · push Not at grounded
+            exact Or.inr (Or.inl grounded)
+        · exact Or.inl counts
+      · rintro (counts | ungrounded | unnamed) countsEq allGrounded
+        · exact (counts countsEq).elim
+        · obtain ⟨event, member, absent⟩ := ungrounded
+          exact (absent (allGrounded event member)).elim
+        · exact unnamed
+
+theorem evalT4_absent_events_clears (o : Observation)
+    (absent : o.aMatrixEvents = none) : evalT4 o = [] := by
+  simp [evalT4, absent]
+
+theorem evalT4_present_empty_events_clear (o : Observation)
+    (events : o.aMatrixEvents = some []) (witnesses : o.groundingWitnesses.getD [] = []) :
+    evalT4 o = [] := by
+  simp [evalT4, events, witnesses, ungroundedEvents, unnamedWitnesses]
+
+theorem evalT4_absent_witnesses_with_event_witnesses (event : GroundingEvent) :
+    evalT4 { aMatrixEvents := some [event], groundingWitnesses := none } =
+      [Witness.beliefWitnessCountMismatch, Witness.beliefEventWithoutGrounding] := by
+  simp [evalT4, ungroundedEvents, implementationIds, unnamedWitnesses]
+
+example : evalT4 { aMatrixEvents := some [], groundingWitnesses := none } = [] := by decide
+
+example : evalT4
+    { aMatrixEvents := some [{ eventId := "e", entityId := "x" }] } =
+    [Witness.beliefWitnessCountMismatch, Witness.beliefEventWithoutGrounding] := by decide
+
+example : evalT4
+    { aMatrixEvents := some [{ eventId := "e", entityId := "x" }],
+      groundingWitnesses := some [{ implementationId := some "y" }] } =
+    [Witness.beliefEventWithoutGrounding] := by decide
+
+example : evalT4
+    { aMatrixEvents := some [], groundingWitnesses := some [{ implementationId := none }] } =
+    [Witness.beliefWitnessCountMismatch, Witness.groundingWitnessWithoutImplementation] := by decide
+
+/-! ## T5 — review commit binding -/
+
+def evalT5 (o : Observation) : Evaluation :=
+  if (o.cohortMode || o.forced) && o.groundedCommitSha.isSome &&
+      (o.reviewerPrompt.isNone || !o.promptContainsExactSha) then
+    [Witness.reviewGroundingCommitMismatch o.reviewerPrompt.isSome]
+  else []
+
+theorem evalT5_nonempty_iff (o : Observation) :
+    evalT5 o ≠ [] ↔
+      (o.cohortMode = true ∨ o.forced = true) ∧
+      (∃ sha, o.groundedCommitSha = some sha) ∧
+      (o.reviewerPrompt = none ∨ o.promptContainsExactSha = false) := by
+  cases cohort : o.cohortMode <;> cases forced : o.forced <;>
+    cases commit : o.groundedCommitSha <;> cases prompt : o.reviewerPrompt <;>
+    cases exact : o.promptContainsExactSha <;>
+    simp [evalT5, cohort, forced, commit, prompt, exact]
+
+theorem evalT5_absent_grounded_commit_clears (o : Observation)
+    (absent : o.groundedCommitSha = none) : evalT5 o = [] := by
+  simp [evalT5, absent]
+
+theorem evalT5_absent_prompt_witnesses (o : Observation) (sha : String)
+    (active : o.cohortMode = true ∨ o.forced = true)
+    (commit : o.groundedCommitSha = some sha) (absent : o.reviewerPrompt = none) :
+    evalT5 o = [Witness.reviewGroundingCommitMismatch false] := by
+  simp [evalT5, active, commit, absent, Bool.or_eq_true]
+
+example : evalT5 { cohortMode := true } = [] := by decide
+
+example : evalT5 { cohortMode := true, groundedCommitSha := some "abc" } =
+    [Witness.reviewGroundingCommitMismatch false] := by decide
+
+example : evalT5
+    { cohortMode := true, groundedCommitSha := some "abc", reviewerPrompt := some "wrong",
+      promptContainsExactSha := false } = [Witness.reviewGroundingCommitMismatch true] := by decide
+
+example : evalT5
+    { cohortMode := true, groundedCommitSha := some "abc", reviewerPrompt := some "abc",
+      promptContainsExactSha := true } = [] := by decide
+
+/-! ## T6 — repair-store immutability and status lattice -/
+
+def recordAt (path : String) (records : List RepairRecord) : Option RepairRecord :=
+  records.find? (·.path == path)
+
+def changedRecords (before after : List RepairRecord) : List RepairRecord :=
+  before.filter fun old =>
+    match recordAt old.path after with
+    | none => false
+    | some new => old.contentSha != new.contentSha
+
+def deletedRecords (before after : List RepairRecord) : List RepairRecord :=
+  before.filter fun old => (recordAt old.path after).isNone
+
+def allowedStatusChange (before after : Option RepairStatus) : Bool :=
+  before == after ||
+    (before == none && after == some .open) ||
+    (before == some .open && after == some .awaitingValidation) ||
+    (before == some .awaitingValidation && after == some .resolved) ||
+    (before == some .open && after == some .superseded)
+
+def invalidStatusRecords (before after : List RepairRecord) : List RepairRecord :=
+  after.filter fun new =>
+    let oldStatus := (recordAt new.path before).bind (·.status)
+    !allowedStatusChange oldStatus new.status
+
+theorem changedRecords_nonempty_iff (before after : List RepairRecord) :
+    changedRecords before after ≠ [] ↔
+      ∃ old ∈ before, ∃ new,
+        recordAt old.path after = some new ∧ old.contentSha ≠ new.contentSha := by
+  classical
+  simp only [changedRecords, ne_eq, List.filter_eq_nil_iff]
+  push Not
+  constructor
+  · rintro ⟨old, member, changed⟩
+    cases found : recordAt old.path after with
+    | none => simp [found] at changed
+    | some new =>
+        simp [found] at changed
+        exact ⟨old, member, new, found, changed⟩
+  · rintro ⟨old, member, new, found, changed⟩
+    exact ⟨old, member, by simp [found, changed]⟩
+
+theorem deletedRecords_nonempty_iff (before after : List RepairRecord) :
+    deletedRecords before after ≠ [] ↔
+      ∃ old ∈ before, recordAt old.path after = none := by
+  simp [deletedRecords, recordAt, List.filter_eq_nil_iff]
+
+theorem invalidStatusRecords_nonempty_iff (before after : List RepairRecord) :
+    invalidStatusRecords before after ≠ [] ↔
+      ∃ new ∈ after,
+        allowedStatusChange ((recordAt new.path before).bind (·.status)) new.status = false := by
+  simp [invalidStatusRecords, List.filter_eq_nil_iff]
+
+def evalT6 (o : Observation) : Evaluation :=
+  match o.repairBefore, o.repairAfter with
+  | some before, some after =>
+      (if (changedRecords before after).isEmpty then [] else [Witness.repairRecordMutated]) ++
+      (if (deletedRecords before after).isEmpty then [] else [Witness.repairRecordDeleted]) ++
+      (if (invalidStatusRecords before after).isEmpty then [] else [Witness.invalidRepairStatusEdge])
+  | _, _ => []
+
+theorem evalT6_nonempty_iff (o : Observation) :
+    evalT6 o ≠ [] ↔
+      ∃ before after, o.repairBefore = some before ∧ o.repairAfter = some after ∧
+        (changedRecords before after ≠ [] ∨ deletedRecords before after ≠ [] ∨
+         invalidStatusRecords before after ≠ []) := by
+  cases before : o.repairBefore <;> cases after : o.repairAfter
+  · simp [evalT6, before, after]
+  · simp [evalT6, before, after]
+  · simp [evalT6, before, after]
+  · simp [evalT6, before, after]
+    tauto
+
+theorem evalT6_absent_before_clears (o : Observation)
+    (absent : o.repairBefore = none) : evalT6 o = [] := by
+  simp [evalT6, absent]
+
+theorem evalT6_absent_after_clears (o : Observation)
+    (absent : o.repairAfter = none) : evalT6 o = [] := by
+  cases o.repairBefore <;> simp [evalT6, absent]
+
+def repair (path sha : String) (status : Option RepairStatus) : RepairRecord :=
+  { path := path, contentSha := sha, status := status }
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .open)],
+      repairAfter := some [repair "p" "b" (some .open)] } =
+    [Witness.repairRecordMutated] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .open)], repairAfter := some [] } =
+    [Witness.repairRecordDeleted] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .resolved)],
+      repairAfter := some [repair "p" "a" (some .open)] } =
+    [Witness.invalidRepairStatusEdge] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .open)],
+      repairAfter := some [repair "p" "a" (some .awaitingValidation)] } = [] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .awaitingValidation)],
+      repairAfter := some [repair "p" "a" (some .resolved)] } = [] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" (some .open)],
+      repairAfter := some [repair "p" "a" (some .superseded)] } = [] := by decide
+
+example : evalT6
+    { repairBefore := some [], repairAfter := some [repair "new" "a" (some .open)] } = [] := by decide
 
 end DarkTower.WarMachine.EngineeringTripwires
