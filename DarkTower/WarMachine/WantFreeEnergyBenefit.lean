@@ -68,17 +68,18 @@ theorem climb_raises_chance (q : ProbabilityKernel Unit Rung) (θ : ℝ) (h0 : 0
 more likely to deliver has a strictly smaller pragmatic term. -/
 theorem delivery_lowers_wantTerm (q : ProbabilityKernel Unit Rung) (θ : ℝ) (h0 : 0 ≤ θ)
     (h1 : θ ≤ 1) (w : WantEffect Rung)
+    (hchance : 0 < chance q w)
     (hstrict : chance q w < chance (push q (climb θ h0 h1)) w)
     (pD₁ pD₂ : ℝ) (a0 : 0 ≤ pD₁) (a12 : pD₁ < pD₂) (a2 : pD₂ ≤ 1) :
     wantTerm (mixK pD₂ (by linarith) a2 (push q (climb θ h0 h1)) q) w <
       wantTerm (mixK pD₁ a0 (by linarith) (push q (climb θ h0 h1)) q) w := by
   unfold wantTerm
   rw [chance_mix, chance_mix]
-  have hp := chance_pos q w
+  have hp := hchance
   have hlt : pD₁ * chance (push q (climb θ h0 h1)) w + (1 - pD₁) * chance q w <
       pD₂ * chance (push q (climb θ h0 h1)) w + (1 - pD₂) * chance q w := by nlinarith
   have hpos : 0 < pD₁ * chance (push q (climb θ h0 h1)) w + (1 - pD₁) * chance q w := by
-    have := chance_pos (push q (climb θ h0 h1)) w
+    have : 0 < chance (push q (climb θ h0 h1)) w := lt_trans hchance hstrict
     nlinarith
   have := Real.log_lt_log hpos hlt
   linarith

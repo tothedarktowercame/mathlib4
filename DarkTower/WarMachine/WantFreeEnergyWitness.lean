@@ -40,7 +40,7 @@ def perStep (total : ℝ) (H : ℕ) : ℝ := total / H
 /-- The uncertain-case want: 9/10 on met, 1/10 on not met. -/
 def metWant : WantEffect Bool where
   c := fun b => if b then 9 / 10 else 1 / 10
-  pos := by intro b; cases b <;> norm_num
+  nonneg := by intro b; cases b <;> norm_num
   le_one := by intro b; cases b <;> norm_num
 
 theorem chance_nine_in_ten : chance (bern (9 / 10) (by norm_num) (by norm_num)) metWant = 41 / 50 := by
@@ -53,7 +53,7 @@ theorem chance_certain : chance (point true) metWant = 9 / 10 := by
 def rungWant : WantEffect Rung where
   c := fun k => match k with
     | .none => 1 / 10 | .available => 1 / 5 | .used => 2 / 5 | .witnessed => 7 / 10 | .realised => 1
-  pos := by intro k; cases k <;> norm_num
+  nonneg := by intro k; cases k <;> norm_num
   le_one := by intro k; cases k <;> norm_num
 
 theorem rungWant_monotone : WantFreeEnergyBenefit.Monotone rungWant := by
