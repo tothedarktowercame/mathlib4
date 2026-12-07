@@ -108,7 +108,7 @@ theorem want_totalG_unit_example :
 risk is `0`, while the want term is `-log(41/50)`, which is positive. -/
 noncomputable def booleanWant : WantEffect Bool where
   c := prefE
-  pos := by intro o; cases o <;> norm_num [prefE]
+  nonneg := by intro o; cases o <;> norm_num [prefE]
   le_one := by intro o; cases o <;> norm_num [prefE]
 
 theorem want_and_risk_concrete_difference :
