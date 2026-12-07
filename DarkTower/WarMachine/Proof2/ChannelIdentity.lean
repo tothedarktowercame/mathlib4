@@ -235,4 +235,19 @@ example : (some ({name := "C3", source := "sha"} : Mechanism)) ≠
     some ({name := "C4", source := "sha"} : Mechanism) := by decide
 example : (some ({name := "C3", source := "old"} : Mechanism)) ≠
     some ({name := "C3", source := "new"} : Mechanism) := by decide
+/-! Named instances of the per-class exclusion rule, for comparison with
+`observation-label-reader/rates-inputs` (futon2 `scripts/wm_alignment_r7_reader.clj`). -/
+
+/-- A class with an empty cell is excluded as one-cell-unobserved, before the minimum is looked at. -/
+theorem exclusionReason_zero_cell :
+    exclusionReason { present := 0, absent := 3 } = some .oneCellUnobserved := by decide
+
+/-- Both cells observed but one below five: excluded as below-minimum. -/
+theorem exclusionReason_below_minimum :
+    exclusionReason { present := 5, absent := 4 } = some .belowMinimum := by decide
+
+/-- Five in each cell: not excluded. -/
+theorem exclusionReason_eligible :
+    exclusionReason { present := 5, absent := 5 } = none := by decide
+
 end DarkTower.WarMachine.Proof2.ChannelIdentity
