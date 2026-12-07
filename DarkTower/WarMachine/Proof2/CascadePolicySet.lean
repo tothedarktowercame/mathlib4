@@ -607,6 +607,12 @@ theorem retained_non_twin_appends_instance :
       [{ policy := 1, twinProvenanceAttached := false },
        { policy := 2, twinProvenanceAttached := false }] := by decide
 
+/-- Which duplicate survives: the first. The other instances use policies that
+are their own identity and cannot tell the two apart. -/
+theorem deduplicateBy_keeps_first_instance :
+    deduplicateBy (Prod.fst : Nat × Bool → Nat) [(1, false), (1, true), (2, false)] =
+      [(1, false), (2, false)] := by decide
+
 theorem duplicate_new_retained_first_kept_instance :
     keptPolicies identityNat [1] [2, 2] =
       [{ policy := 1, twinProvenanceAttached := false },
