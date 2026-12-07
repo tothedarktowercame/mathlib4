@@ -11,10 +11,13 @@ multiple outcome modalities linked to hidden states by the likelihood mapping
 The fourteen scalar readings below are not shown to be those outcome
 modalities.
 
-The Clojure function performs no normalisation and no numeric check. Its values
-therefore include nonnumeric EDN values and numbers outside `[0, 1]`. This file
-states only the pure envelope boundary: it does not state `observe`,
-`sense->vector`, or any other observation grain.
+Requirement R2 asks for a normalised observation vector. The envelope is where
+that is enforced: a channel whose source value was read (`:variant :observed`)
+keeps its value only when the value is a finite number in `[0, 1]`; otherwise
+the entry is tagged `:invalid` with a reason and carries no value. A channel
+whose source field was absent carries the value its status says it was coerced
+to. This file states only the pure envelope boundary: it does not state
+`observe`, `sense->vector`, or any other observation grain.
 -/
 
 namespace DarkTower.WarMachine.EngineeringObservationEnvelope
@@ -22,9 +25,11 @@ namespace DarkTower.WarMachine.EngineeringObservationEnvelope
 open DarkTower.WarMachine.Holes
 
 /-- The value kinds exercised at the envelope boundary. Numbers are rational
-so the branch fixtures are closed computations. -/
+so the branch fixtures are closed computations; `nonFinite` stands for the
+doubles NaN, `##Inf` and `##-Inf`, which have no rational value. -/
 inductive EdnValue where
   | number (value : ℚ)
+  | nonFinite
   | text (value : String)
   | keyword (value : String)
   | boolean (value : Bool)
@@ -38,57 +43,115 @@ inductive AbsenceReason where
   | statusMetadataMissing
   deriving DecidableEq, Repr
 
-/-- `:variant :observed`, or the fields retained on an absent status map. -/
-inductive ChannelStatus where
+/-- The status `observe` attaches to a channel: `:variant :observed`, or the
+fields retained on an absent status map. -/
+inductive SourceStatus where
   | observed
   | absent (reason : AbsenceReason)
       (paths : Option (List SourcePath))
       (coercedTo : Option ℚ)
   deriving DecidableEq, Repr
 
+inductive InvalidReason where
+  | notANumber
+  | notFinite
+  | outOfRange
+  deriving DecidableEq, Repr
+
+/-- The status on an envelope entry. `invalid` keeps the refused value; the
+Clojure keeps its printed form under `:raw`. -/
+inductive ChannelStatus where
+  | observed
+  | absent (reason : AbsenceReason)
+      (paths : Option (List SourcePath))
+      (coercedTo : Option ℚ)
+  | invalid (reason : InvalidReason) (raw : EdnValue)
+  deriving DecidableEq, Repr
+
+/-- An envelope entry. `value = none` is an entry with no `:value` key. -/
 structure TaggedValue where
   status : ChannelStatus
-  value : EdnValue
+  value : Option EdnValue
   deriving DecidableEq, Repr
 
 structure ObservationEnvelope where
   typeTag : String
   channels : Channel → TaggedValue
 
-/-- `futon2.aif.observation/observation-envelope`: a missing map value gets
-numeric zero; missing status metadata gets the explicit metadata-missing tag;
-observed and absent statuses otherwise retain their variant. -/
+/-- Why a value read from a source is not a channel reading, or `none` when it
+is a finite number in `[0, 1]` (`invalid-observed-reason`). -/
+def invalidReason : EdnValue → Option InvalidReason
+  | .number q => if q < 0 ∨ 1 < q then some .outOfRange else none
+  | .nonFinite => some .notFinite
+  | _ => some .notANumber
+
+/-- One envelope entry from a channel's value and status. -/
+def taggedValue (value : EdnValue) : SourceStatus → TaggedValue
+  | .observed =>
+      match invalidReason value with
+      | some reason => ⟨.invalid reason value, none⟩
+      | none => ⟨.observed, some value⟩
+  | .absent reason paths (some q) => ⟨.absent reason paths (some q), some (.number q)⟩
+  | .absent reason paths none => ⟨.absent reason paths none, some value⟩
+
+/-- `futon2.aif.observation/observation-envelope`: a missing map value is
+numeric zero; missing status metadata is the explicit metadata-missing tag; an
+observed value is kept only when it is a finite number in `[0, 1]`; an absent
+channel with a coerced-to value carries that value. -/
 def observationEnvelope
     (observation : Channel → Option EdnValue)
-    (statusMetadata : Channel → Option ChannelStatus) : ObservationEnvelope :=
+    (statusMetadata : Channel → Option SourceStatus) : ObservationEnvelope :=
   { typeTag := "futon2.aif/tagged-observation"
     channels := fun c =>
-      { status := (statusMetadata c).getD
-          (.absent .statusMetadataMissing none none)
-        value := (observation c).getD (.number 0) } }
+      taggedValue ((observation c).getD (.number 0))
+        ((statusMetadata c).getD (.absent .statusMetadataMissing none none)) }
 
-theorem observationEnvelope_value
-    (observation : Channel → Option EdnValue)
-    (statusMetadata : Channel → Option ChannelStatus) (c : Channel) :
-    ((observationEnvelope observation statusMetadata).channels c).value =
-      (observation c).getD (.number 0) := rfl
+/-- R2's range: an entry tagged observed carries a rational in `[0, 1]`. -/
+theorem taggedValue_observed_in_unit_interval (value : EdnValue) (status : SourceStatus)
+    (h : (taggedValue value status).status = .observed) :
+    ∃ q : ℚ, (taggedValue value status).value = some (.number q) ∧ 0 ≤ q ∧ q ≤ 1 := by
+  cases status with
+  | absent reason paths coercedTo => cases coercedTo <;> simp [taggedValue] at h
+  | observed =>
+      cases value with
+      | number q =>
+          by_cases hq : q < 0 ∨ 1 < q
+          · simp [taggedValue, invalidReason, hq] at h
+          · refine ⟨q, by simp [taggedValue, invalidReason, hq], ?_, ?_⟩
+            · exact not_lt.mp (fun hlt => hq (Or.inl hlt))
+            · exact not_lt.mp (fun hlt => hq (Or.inr hlt))
+      | nonFinite => simp [taggedValue, invalidReason] at h
+      | text s => simp [taggedValue, invalidReason] at h
+      | keyword s => simp [taggedValue, invalidReason] at h
+      | boolean b => simp [taggedValue, invalidReason] at h
+      | null => simp [taggedValue, invalidReason] at h
 
-theorem observationEnvelope_status_observed_iff
+theorem observationEnvelope_observed_in_unit_interval
     (observation : Channel → Option EdnValue)
-    (statusMetadata : Channel → Option ChannelStatus) (c : Channel) :
-    ((observationEnvelope observation statusMetadata).channels c).status = .observed ↔
-      statusMetadata c = some .observed := by
-  cases h : statusMetadata c with
-  | none => simp [observationEnvelope, h]
-  | some status =>
-      cases status <;> simp [observationEnvelope, h]
+    (statusMetadata : Channel → Option SourceStatus) (c : Channel)
+    (h : ((observationEnvelope observation statusMetadata).channels c).status = .observed) :
+    ∃ q : ℚ, ((observationEnvelope observation statusMetadata).channels c).value =
+      some (.number q) ∧ 0 ≤ q ∧ q ≤ 1 :=
+  taggedValue_observed_in_unit_interval _ _ h
 
-theorem observationEnvelope_present_null
-    (observation : Channel → Option EdnValue)
-    (statusMetadata : Channel → Option ChannelStatus) (c : Channel)
-    (h : observation c = some .null) :
-    ((observationEnvelope observation statusMetadata).channels c).value = .null := by
-  simp [observationEnvelope, h]
+/-- An invalid entry has no value. -/
+theorem taggedValue_invalid_has_no_value (value : EdnValue) (status : SourceStatus)
+    (reason : InvalidReason) (raw : EdnValue)
+    (h : (taggedValue value status).status = .invalid reason raw) :
+    (taggedValue value status).value = none := by
+  cases status with
+  | absent r paths coercedTo => cases coercedTo <;> simp [taggedValue] at h
+  | observed =>
+      cases hr : invalidReason value with
+      | none => simp [taggedValue, hr] at h
+      | some r => simp [taggedValue, hr]
+
+/-- An absent channel with a coerced-to value carries that value, whatever the
+map held: an explicit nil and a missing key give the same entry. -/
+theorem taggedValue_absent_coerced (value : EdnValue) (reason : AbsenceReason)
+    (paths : Option (List SourcePath)) (q : ℚ) :
+    taggedValue value (.absent reason paths (some q)) =
+      ⟨.absent reason paths (some q), some (.number q)⟩ := rfl
 
 private def allPresentObservation : Channel → Option EdnValue
   | .loopHealth => some (.number (1 / 10))
@@ -106,7 +169,7 @@ private def allPresentObservation : Channel → Option EdnValue
   | .depositingSignal => some (.number (9 / 10))
   | .annotationHealth => some (.number 1)
 
-private def allObserved : Channel → Option ChannelStatus := fun _ => some .observed
+private def allObserved : Channel → Option SourceStatus := fun _ => some .observed
 
 /-- Clojure:
 ```
@@ -128,21 +191,22 @@ theorem allPresentNumeric :
     (observationEnvelope allPresentObservation allObserved).typeTag =
       "futon2.aif/tagged-observation" ∧
     Channel.all.map (observationEnvelope allPresentObservation allObserved).channels =
-      [ ⟨.observed, .number (1 / 10)⟩
-      , ⟨.observed, .number (1 / 5)⟩
-      , ⟨.observed, .number (3 / 10)⟩
-      , ⟨.observed, .number (2 / 5)⟩
-      , ⟨.observed, .number (1 / 2)⟩
-      , ⟨.observed, .number (3 / 5)⟩
-      , ⟨.observed, .number (7 / 10)⟩
-      , ⟨.observed, .number (4 / 5)⟩
-      , ⟨.observed, .number (1 / 2)⟩
-      , ⟨.observed, .number (3 / 10)⟩
-      , ⟨.observed, .number (1 / 3)⟩
-      , ⟨.observed, .number (1 / 2)⟩
-      , ⟨.observed, .number (9 / 10)⟩
-      , ⟨.observed, .number 1⟩ ] := by
-  norm_num [observationEnvelope, allPresentObservation, allObserved, Channel.all]
+      [ ⟨.observed, some (.number (1 / 10))⟩
+      , ⟨.observed, some (.number (1 / 5))⟩
+      , ⟨.observed, some (.number (3 / 10))⟩
+      , ⟨.observed, some (.number (2 / 5))⟩
+      , ⟨.observed, some (.number (1 / 2))⟩
+      , ⟨.observed, some (.number (3 / 5))⟩
+      , ⟨.observed, some (.number (7 / 10))⟩
+      , ⟨.observed, some (.number (4 / 5))⟩
+      , ⟨.observed, some (.number (1 / 2))⟩
+      , ⟨.observed, some (.number (3 / 10))⟩
+      , ⟨.observed, some (.number (1 / 3))⟩
+      , ⟨.observed, some (.number (1 / 2))⟩
+      , ⟨.observed, some (.number (9 / 10))⟩
+      , ⟨.observed, some (.number 1)⟩ ] := by
+  norm_num [observationEnvelope, taggedValue, invalidReason, allPresentObservation, allObserved,
+    Channel.all]
 
 private def loopHealthPath : SourcePath := ["loop-health", "overall"]
 
@@ -154,8 +218,8 @@ theorem sourceFieldAbsent :
       (fun c => if c = .loopHealth then
         some (.absent .sourceFieldMissing (some [loopHealthPath]) (some 0))
         else none)).channels .loopHealth =
-      ⟨.absent .sourceFieldMissing (some [loopHealthPath]) (some 0), .number 0⟩ := by
-  decide
+      ⟨.absent .sourceFieldMissing (some [loopHealthPath]) (some 0), some (.number 0)⟩ := by
+  simp [observationEnvelope, taggedValue]
 
 /-- Clojure:
 `(observation-envelope (observe {:loop-health {:overall "bad"}}))`. -/
@@ -163,8 +227,8 @@ theorem observedNonNumeric :
     (observationEnvelope
       (fun c => if c = .loopHealth then some (.text "bad") else none)
       (fun c => if c = .loopHealth then some .observed else none)).channels .loopHealth =
-      ⟨.observed, .text "bad"⟩ := by
-  decide
+      ⟨.invalid .notANumber (.text "bad"), none⟩ := by
+  simp [observationEnvelope, taggedValue, invalidReason]
 
 /-- Clojure:
 `(observation-envelope (observe {:loop-health {:overall 1.5}}))`. -/
@@ -172,8 +236,24 @@ theorem observedOutOfRange :
     (observationEnvelope
       (fun c => if c = .loopHealth then some (.number (3 / 2)) else none)
       (fun c => if c = .loopHealth then some .observed else none)).channels .loopHealth =
-      ⟨.observed, .number (3 / 2)⟩ := by
-  norm_num [observationEnvelope]
+      ⟨.invalid .outOfRange (.number (3 / 2)), none⟩ := by
+  norm_num [observationEnvelope, taggedValue, invalidReason]
+
+/-- Clojure:
+`(observation-envelope (observe {:loop-health {:overall ##NaN}}))`. -/
+theorem observedNonFinite :
+    (observationEnvelope
+      (fun c => if c = .loopHealth then some .nonFinite else none)
+      (fun c => if c = .loopHealth then some .observed else none)).channels .loopHealth =
+      ⟨.invalid .notFinite .nonFinite, none⟩ := by
+  simp [observationEnvelope, taggedValue, invalidReason]
+
+/-- Clojure: `(observation-envelope (observe {:loop-health {:overall 1}}))` and
+the same with `0`: the ends of the range are valid readings. -/
+theorem observedRangeEnds :
+    taggedValue (.number 1) .observed = ⟨.observed, some (.number 1)⟩ ∧
+    taggedValue (.number 0) .observed = ⟨.observed, some (.number 0)⟩ := by
+  norm_num [taggedValue, invalidReason]
 
 /-- Clojure: `(observation-envelope {:loop-health 0.7})`. -/
 theorem statusMetadataMissing :
@@ -181,28 +261,28 @@ theorem statusMetadataMissing :
       (fun c => if c = .loopHealth then some (.number (7 / 10)) else none)
       (fun _ => none)
     envelope.channels .loopHealth =
-        ⟨.absent .statusMetadataMissing none none, .number (7 / 10)⟩ ∧
+        ⟨.absent .statusMetadataMissing none none, some (.number (7 / 10))⟩ ∧
       envelope.channels .missionHealth =
-        ⟨.absent .statusMetadataMissing none none, .number 0⟩ := by
+        ⟨.absent .statusMetadataMissing none none, some (.number 0)⟩ := by
   have h : Channel.missionHealth ≠ Channel.loopHealth := by decide
-  norm_num [observationEnvelope, h]
+  norm_num [observationEnvelope, taggedValue, h]
 
 /-- Clojure:
 `(observation-envelope (with-meta {:loop-health nil}
   {:futon2.aif.observation/channel-statuses
    {:loop-health {:variant :absent :reason :status-metadata-missing}}}))`. -/
-theorem explicitNullIsNotDefaulted :
+theorem explicitNullWithoutCoercionIsKept :
     (observationEnvelope
       (fun c => if c = .loopHealth then some .null else none)
       (fun c => if c = .loopHealth then
         some (.absent .statusMetadataMissing none none) else none)).channels .loopHealth =
-      ⟨.absent .statusMetadataMissing none none, .null⟩ := by
-  decide
+      ⟨.absent .statusMetadataMissing none none, some .null⟩ := by
+  simp [observationEnvelope, taggedValue]
 
 /-- Clojure: `(observation-envelope {})`. -/
 theorem missingValueDefaultsZero :
     (observationEnvelope (fun _ => none) (fun _ => none)).channels .missionHealth =
-      ⟨.absent .statusMetadataMissing none none, .number 0⟩ := rfl
+      ⟨.absent .statusMetadataMissing none none, some (.number 0)⟩ := rfl
 
 /-- Clojure:
 `(observation-envelope
@@ -213,7 +293,7 @@ theorem explicitNilSourceFieldAbsent :
       (fun c => if c = .loopHealth then
         some (.absent .sourceFieldMissing (some [loopHealthPath]) (some 0))
         else none)).channels .loopHealth =
-      ⟨.absent .sourceFieldMissing (some [loopHealthPath]) (some 0), .null⟩ := by
-  decide
+      ⟨.absent .sourceFieldMissing (some [loopHealthPath]) (some 0), some (.number 0)⟩ := by
+  simp [observationEnvelope, taggedValue]
 
 end DarkTower.WarMachine.EngineeringObservationEnvelope
