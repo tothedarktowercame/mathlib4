@@ -102,6 +102,11 @@ def positiveItemLine : Option Int → Bool
   | some n => decide (0 < n)
   | none => false
 
+/-- **Assumption, not something the Clojure does.** The Clojure does not
+re-target a computed row: `policy-family` takes the row's target id from the
+reading it is given. `withTarget` records the assumption that the reading
+returned for a declaration carries that declaration's target id. A reading
+with a different target id would give a row the Lean does not describe. -/
 def FamilyResult.withTarget (target : Target) :
     FamilyResult Target Failure Payload → FamilyResult Target Failure Payload
   | .failed _ failure => .failed target failure
