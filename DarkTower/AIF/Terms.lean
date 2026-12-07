@@ -137,42 +137,42 @@ theorem initialBelief_sum (M : ForwardModel S O U) :
 
 /-! ## C — the preference term, defined (T-C)
 
-An admissible **C** is a step-indexed family of log-preferences over
-outcomes: `log τ o` is the log-preference weight of outcome `o` at step `τ`,
-read by `stepRisk` at each horizon step.
+An admissible **C** is a step-indexed family of preference masses over
+outcomes: `mass τ o` is the prior probability of outcome `o` at step `τ`,
+read by `stepRisk` at each horizon step. Eq. 4.10 states
+`P(oτ | C) = Cat(Cτ)` (`parr2022.txt:3764`); the same source says "express
+preferences as a vector of prior probabilities (C)" (`parr2022.txt:12954`).
 
 **Book-verification correction (2026-09-18):** the canonical C of the book
 is NOT an unnormalised potential. Eq. 4.10 (`parr2022.txt:3764`) declares
 `P(oτ | C) = Cat(Cτ)` — at every step, C parameterises a categorical
 *distribution* over outcomes, and risk is the KL against it (eq. 4.9). The
-log-form carrier below matches `stepRisk`'s reading; `IsCanonical` is the
-book's admissibility. Working with an unnormalised family shifts each
-step's risk by that step's log-normaliser — policy-independent, so rankings
-survive, but the *value* of G is only the book's G when C is canonical;
-any unnormalised use is a declared reduction, not a convention. Every
+mass carrier below matches `stepRisk`'s reading; `IsCanonical` is the
+book's admissibility. Every
 *ruled content* for C (masses, provenance, the discovery process) lives
 outside the definition, in the operator's registry
 (`futon2:holes/NOTE-joes-view-of-C.md`). -/
 
-/-- **C**: a step-indexed family `C_τ` of log-preferences over outcomes. -/
+/-- **C**: a step-indexed family `C_τ` of nonnegative preference masses. -/
 structure Preference (O : Type*) where
-  /-- `log τ o`: log-preference for outcome `o` at horizon step `τ`. -/
-  log : ℕ → O → ℝ
+  mass : ℕ → O → ℝ
+  nonneg : ∀ τ o, 0 ≤ mass τ o
 
 /-- Book-canonical admissibility (eq. 4.10, `parr2022.txt:3764`): at every
-step the preferences exponentiate to a probability distribution,
+step the preference masses form a probability distribution,
 `P(oτ|C) = Cat(Cτ)`. -/
 def Preference.IsCanonical (C : Preference O) : Prop :=
-  ∀ τ : ℕ, ∑ o : O, Real.exp (C.log τ o) = 1
+  ∀ τ : ℕ, ∑ o : O, C.mass τ o = 1
 
-/-- The constant family: one log-preference vector declared at every step.
+/-- The constant family: one nonnegative mass vector declared at every step.
 This is the reduction production currently runs (`horizon-g-sparse` with
 `:spec`) — a declared special case, not a claim that `C_τ` is constant. -/
-def Preference.constant (c : O → ℝ) : Preference O := ⟨fun _ => c⟩
+def Preference.constant (c : O → ℝ) (h : ∀ o, 0 ≤ c o) : Preference O :=
+  ⟨fun _ => c, fun _ => h⟩
 
 omit [Fintype O] [DecidableEq O] in
-@[simp] theorem Preference.constant_log (c : O → ℝ) (τ : ℕ) :
-    (Preference.constant c).log τ = c := rfl
+@[simp] theorem Preference.constant_mass (c : O → ℝ) (h : ∀ o, 0 ≤ c o) (τ : ℕ) :
+    (Preference.constant c h).mass τ = c := rfl
 
 /-! ## E — the habit prior, defined -/
 
@@ -197,11 +197,11 @@ family — `Σₙ (risk against C_n + ambiguity)`, delegating to the audited
 `PolicyHorizon.horizonEFE`. -/
 noncomputable def expectedFreeEnergy (M : ForwardModel S O U) {T : ℕ}
     (hT : 0 < T) (π : Fin T → U) (C : Preference O) : EReal :=
-  horizonEFE M hT π C.log
+  horizonEFE M hT π C.mass
 
 theorem expectedFreeEnergy_def (M : ForwardModel S O U) {T : ℕ} (hT : 0 < T)
     (π : Fin T → U) (C : Preference O) :
-    expectedFreeEnergy M hT π C = horizonEFE M hT π C.log := rfl
+    expectedFreeEnergy M hT π C = horizonEFE M hT π C.mass := rfl
 
 /-- The BASE policy posterior `σ(ln E − F − G)` over a `Habit`, delegating
 to the audited `OutcomeRiskKL.policyPosterior`. The book's base model

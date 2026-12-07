@@ -209,13 +209,20 @@ theorem Monitor.augment_B_marginal (mon : Monitor S M)
 weight on the monitor's ledger. A trajectory-grain design requirement,
 tracked by its monitor, becomes ordinary step-preference here — inside the
 book's `G`, no new functional. -/
-def Preference.withInstitution (C : Preference O) (w : ℕ → M → ℝ) :
+noncomputable def Preference.withInstitution (C : Preference O) (w : ℕ → M → ℝ) :
     Preference (O × M) :=
-  ⟨fun τ q => C.log τ q.1 + w τ q.2⟩
+  ⟨fun τ q => C.mass τ q.1 * Real.exp (w τ q.2),
+    fun τ q => mul_nonneg (C.nonneg τ q.1) (Real.exp_pos _).le⟩
 
 omit [Fintype O] [DecidableEq O] [Fintype M] [DecidableEq M] in
-@[simp] theorem Preference.withInstitution_log (C : Preference O)
+@[simp] theorem Preference.withInstitution_mass (C : Preference O)
     (w : ℕ → M → ℝ) (τ : ℕ) (o : O) (m : M) :
-    (C.withInstitution w).log τ (o, m) = C.log τ o + w τ m := rfl
+    (C.withInstitution w).mass τ (o, m) = C.mass τ o * Real.exp (w τ m) := rfl
+
+theorem Preference.log_withInstitution (C : Preference O) (w : ℕ → M → ℝ)
+    (τ : ℕ) (o : O) (m : M) (h : 0 < C.mass τ o) :
+    Real.log ((C.withInstitution w).mass τ (o, m)) =
+      Real.log (C.mass τ o) + w τ m := by
+  rw [Preference.withInstitution_mass, Real.log_mul h.ne' (Real.exp_ne_zero _), Real.log_exp]
 
 end DarkTower.AIF
