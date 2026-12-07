@@ -56,7 +56,7 @@ inductive Transition where
   deriving DecidableEq, Repr
 
 inductive Phase where
-  | opportunity | other
+  | opportunity | reviewerDispatch | other
   deriving DecidableEq, Repr
 
 structure Attempt where
@@ -104,13 +104,24 @@ structure GroundingWitness where
   deriving DecidableEq, Repr
 
 inductive RepairStatus where
-  | open | awaitingValidation | resolved | superseded
+  | open | awaitingValidation | resolved | superseded | other (name : String)
   deriving DecidableEq, Repr
 
 structure RepairRecord where
   path : String
   contentSha : String
+  directoryRank : Nat
+  repairId : Option String
   status : Option RepairStatus
+  deriving DecidableEq, Repr
+
+/-- Observed results of `find-ns`, `image-file-divergence`, and
+`foreign-var-roots`; Lean does not inspect a running JVM or source files. -/
+structure TrackedNamespace where
+  name : String
+  loaded : Bool
+  hasLineDivergence : Bool
+  hasForeignRoot : Bool
   deriving DecidableEq, Repr
 
 structure Timestamp where
@@ -153,6 +164,17 @@ structure Observation where
   promptContainsExactSha : Bool := false
   repairBefore : Option (List RepairRecord) := none
   repairAfter : Option (List RepairRecord) := none
+  outcomeCohortComplete : Bool := false
+  outcomeEnumerated : Bool := false
+  noFindingRequired : Bool := false
+  durableAttemptId : Option String := none
+  effectiveFindingStatuses : List RepairStatus := []
+  trackedNamespaces : List TrackedNamespace := []
+  freshAuthor : Bool := false
+  reviewerResolvedSha : Option String := none
+  reviewerCommitTimeMs : Option Nat := none
+  authorWindowStartMs : Option Nat := none
+  sameAsFailedPredecessor : Bool := false
   deriving DecidableEq, Repr
 
 inductive Witness where
@@ -173,6 +195,12 @@ inductive Witness where
   | repairRecordMutated
   | repairRecordDeleted
   | invalidRepairStatusEdge
+  | unknownOutcome
+  | missingDurableStopLine
+  | loadedFileCodeMismatch
+  | reviewerArtifactAbsent
+  | reviewerArtifactPredatesAuthorWindow
+  | reviewerArtifactIsFailedPredecessor
   deriving DecidableEq, Repr
 
 /-! ## Shared evaluation and action rule -/
@@ -894,10 +922,23 @@ def allowedStatusChange (before after : Option RepairStatus) : Bool :=
     (before == some .awaitingValidation && after == some .resolved) ||
     (before == some .open && after == some .superseded)
 
-def invalidStatusRecords (before after : List RepairRecord) : List RepairRecord :=
-  after.filter fun new =>
-    let oldStatus := (recordAt new.path before).bind (·.status)
-    !allowedStatusChange oldStatus new.status
+def statusOrder (records : List RepairRecord) : List RepairRecord :=
+  [0, 1, 2, 3, 4].flatMap fun rank => records.filter (·.directoryRank == rank)
+
+/-- The `effective-statuses` fold. Equal-rank records retain the input list's
+order, which is whatever order the Clojure snapshot map yields. -/
+def effectiveStatus (repairId : String) (records : List RepairRecord) : Option RepairStatus :=
+  (statusOrder records).foldl (fun current record =>
+    if record.repairId == some repairId && record.status.isSome then record.status else current) none
+
+def statusIds (records : List RepairRecord) : List String :=
+  (records.filterMap (·.repairId)).eraseDups
+
+def invalidStatusRecords (before after : List RepairRecord) : List String :=
+  (statusIds after).filter fun id =>
+    let oldStatus := effectiveStatus id before
+    let newStatus := effectiveStatus id after
+    oldStatus != newStatus && !allowedStatusChange oldStatus newStatus
 
 theorem changedRecords_nonempty_iff (before after : List RepairRecord) :
     changedRecords before after ≠ [] ↔
@@ -923,8 +964,9 @@ theorem deletedRecords_nonempty_iff (before after : List RepairRecord) :
 
 theorem invalidStatusRecords_nonempty_iff (before after : List RepairRecord) :
     invalidStatusRecords before after ≠ [] ↔
-      ∃ new ∈ after,
-        allowedStatusChange ((recordAt new.path before).bind (·.status)) new.status = false := by
+      ∃ id ∈ statusIds after,
+        effectiveStatus id before ≠ effectiveStatus id after ∧
+        allowedStatusChange (effectiveStatus id before) (effectiveStatus id after) = false := by
   simp [invalidStatusRecords, List.filter_eq_nil_iff]
 
 def evalT6 (o : Observation) : Evaluation :=
@@ -955,36 +997,210 @@ theorem evalT6_absent_after_clears (o : Observation)
     (absent : o.repairAfter = none) : evalT6 o = [] := by
   cases o.repairBefore <;> simp [evalT6, absent]
 
-def repair (path sha : String) (status : Option RepairStatus) : RepairRecord :=
-  { path := path, contentSha := sha, status := status }
+def repair (path sha : String) (rank : Nat) (id : Option String)
+    (status : Option RepairStatus) : RepairRecord :=
+  { path := path, contentSha := sha, directoryRank := rank, repairId := id, status := status }
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .open)],
-      repairAfter := some [repair "p" "b" (some .open)] } =
+    { repairBefore := some [repair "p" "a" 0 (some "r") (some .open)],
+      repairAfter := some [repair "p" "b" 0 (some "r") (some .open)] } =
     [Witness.repairRecordMutated] := by decide
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .open)], repairAfter := some [] } =
+    { repairBefore := some [repair "p" "a" 0 (some "r") (some .open)], repairAfter := some [] } =
     [Witness.repairRecordDeleted] := by decide
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .resolved)],
-      repairAfter := some [repair "p" "a" (some .open)] } =
+    { repairBefore := some [repair "p" "a" 0 (some "r") (some .resolved)],
+      repairAfter := some [repair "p" "a" 0 (some "r") (some .open)] } =
     [Witness.invalidRepairStatusEdge] := by decide
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .open)],
-      repairAfter := some [repair "p" "a" (some .awaitingValidation)] } = [] := by decide
+    { repairBefore := some [repair "f" "a" 0 (some "r") (some .open)],
+      repairAfter := some [repair "f" "a" 0 (some "r") (some .open),
+        repair "i" "b" 2 (some "r") (some .awaitingValidation)] } = [] := by decide
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .awaitingValidation)],
-      repairAfter := some [repair "p" "a" (some .resolved)] } = [] := by decide
+    { repairBefore := some [repair "p" "a" 1 (some "r") (some .awaitingValidation)],
+      repairAfter := some [repair "p" "a" 1 (some "r") (some .resolved)] } = [] := by decide
 
 example : evalT6
-    { repairBefore := some [repair "p" "a" (some .open)],
-      repairAfter := some [repair "p" "a" (some .superseded)] } = [] := by decide
+    { repairBefore := some [repair "p" "a" 0 (some "r") (some .open)],
+      repairAfter := some [repair "p" "a" 0 (some "r") (some .superseded)] } = [] := by decide
 
 example : evalT6
-    { repairBefore := some [], repairAfter := some [repair "new" "a" (some .open)] } = [] := by decide
+    { repairBefore := some [], repairAfter := some [repair "new" "a" 0 (some "r") (some .open)] } = [] := by decide
+
+example : evalT6
+    { repairBefore := some [],
+      repairAfter := some [repair "new" "a" 1 (some "r") (some .awaitingValidation)] } =
+    [Witness.invalidRepairStatusEdge] := by decide
+
+example : evalT6
+    { repairBefore := some [repair "p" "a" 0 (some "r") (some .open)],
+      repairAfter := some [repair "p" "a" 0 (some "r") (some (.other "unknown"))] } =
+    [Witness.invalidRepairStatusEdge] := by decide
+
+/-! ## T3 — exit and stop-line completeness -/
+
+def t3Gate (o : Observation) : Bool :=
+  o.phase == .opportunity && o.transition == some .end && (o.cohortMode || o.forced)
+
+theorem t3Gate_iff (o : Observation) : t3Gate o = true ↔
+    o.phase = .opportunity ∧ o.transition = some .end ∧
+      (o.cohortMode = true ∨ o.forced = true) := by
+  simp [t3Gate, Bool.and_eq_true, Bool.or_eq_true, and_assoc]
+
+def hasDurableStatus (o : Observation) : Bool :=
+  o.effectiveFindingStatuses.contains .open ||
+    o.effectiveFindingStatuses.contains .superseded
+
+def evalT3 (o : Observation) : Evaluation :=
+  if t3Gate o then
+    (if o.outcomeCohortComplete || o.outcomeEnumerated then [] else [Witness.unknownOutcome]) ++
+    (if !o.outcomeCohortComplete && !o.noFindingRequired && !hasDurableStatus o then
+       [Witness.missingDurableStopLine] else [])
+  else []
+
+theorem evalT3_nonempty_iff (o : Observation) :
+    evalT3 o ≠ [] ↔ t3Gate o = true ∧
+      ((!o.outcomeCohortComplete && !o.outcomeEnumerated) ||
+       (!o.outcomeCohortComplete && !o.noFindingRequired && !hasDurableStatus o)) = true := by
+  cases gate : t3Gate o <;> cases complete : o.outcomeCohortComplete <;>
+    cases enumerated : o.outcomeEnumerated <;> cases required : o.noFindingRequired <;>
+    cases status : hasDurableStatus o <;> simp [evalT3, gate, complete, enumerated, required, status]
+
+theorem evalT3_inactive_clears (o : Observation) (inactive : t3Gate o = false) :
+    evalT3 o = [] := by simp [evalT3, inactive]
+
+def t3Observation (enumerated noFinding : Bool) : Observation :=
+  { phase := .opportunity, transition := some Transition.«end», cohortMode := true,
+    outcomeEnumerated := enumerated, noFindingRequired := noFinding }
+
+example : evalT3 (t3Observation true true) = [] := by decide
+
+example : evalT3 (t3Observation false true) = [Witness.unknownOutcome] := by decide
+
+example : evalT3 (t3Observation true false) = [Witness.missingDurableStopLine] := by decide
+
+example : evalT3 (t3Observation false false) =
+    [Witness.unknownOutcome, Witness.missingDurableStopLine] := by decide
+
+/-! ## T10 — loaded/file code coherence -/
+
+def staleNamespace (tracked : TrackedNamespace) : Bool :=
+  tracked.loaded && (tracked.hasLineDivergence || tracked.hasForeignRoot)
+
+theorem staleNamespace_iff (tracked : TrackedNamespace) : staleNamespace tracked = true ↔
+    tracked.loaded = true ∧
+      (tracked.hasLineDivergence = true ∨ tracked.hasForeignRoot = true) := by
+  simp [staleNamespace, Bool.and_eq_true, Bool.or_eq_true]
+
+def evalT10 (o : Observation) : Evaluation :=
+  if historyGateB o && o.trackedNamespaces.any staleNamespace then
+    [Witness.loadedFileCodeMismatch]
+  else []
+
+theorem evalT10_nonempty_iff (o : Observation) :
+    evalT10 o ≠ [] ↔ historyGateB o = true ∧
+      ∃ tracked ∈ o.trackedNamespaces,
+        staleNamespace tracked = true := by
+  simp [evalT10, List.any_eq_true]
+
+theorem evalT10_inactive_clears (o : Observation) (inactive : historyGateB o = false) :
+    evalT10 o = [] := by simp [evalT10, inactive]
+
+theorem evalT10_unloaded_clears (o : Observation)
+    (unloaded : ∀ tracked ∈ o.trackedNamespaces, tracked.loaded = false) : evalT10 o = [] := by
+  by_contra tripped
+  obtain ⟨_, tracked, member, stale⟩ := (evalT10_nonempty_iff o).mp tripped
+  simp [staleNamespace, unloaded tracked member] at stale
+
+def tracked (loaded divergence foreign : Bool) : TrackedNamespace :=
+  { name := "n", loaded := loaded, hasLineDivergence := divergence, hasForeignRoot := foreign }
+
+example : evalT10 { forced := true, trackedNamespaces := [tracked false true false] } = [] := by decide
+
+example : evalT10 { forced := true, trackedNamespaces := [tracked true true false] } =
+    [Witness.loadedFileCodeMismatch] := by decide
+
+example : evalT10 { forced := true, trackedNamespaces := [tracked true false true] } =
+    [Witness.loadedFileCodeMismatch] := by decide
+
+/-! ## T13 — author-artifact binding -/
+
+def artifactWindowToleranceMs : Nat := 2 * 60 * 1000
+
+def t13Gate (o : Observation) : Bool :=
+  o.freshAuthor && (o.cohortMode || o.forced) &&
+    (o.forced || (o.phase == .reviewerDispatch && o.transition == some .start))
+
+theorem t13Gate_iff (o : Observation) : t13Gate o = true ↔
+    o.freshAuthor = true ∧ (o.cohortMode = true ∨ o.forced = true) ∧
+      (o.forced = true ∨ (o.phase = .reviewerDispatch ∧ o.transition = some .start)) := by
+  simp [t13Gate, Bool.and_eq_true, Bool.or_eq_true, and_assoc]
+
+def predatesAuthorWindow (o : Observation) : Bool :=
+  match o.reviewerResolvedSha, o.authorWindowStartMs with
+  | some _, some start =>
+      match o.reviewerCommitTimeMs with
+      | none => true
+      | some time => decide (time < start - artifactWindowToleranceMs)
+  | _, _ => false
+
+theorem predatesAuthorWindow_iff (o : Observation) : predatesAuthorWindow o = true ↔
+    ∃ sha start, o.reviewerResolvedSha = some sha ∧ o.authorWindowStartMs = some start ∧
+      (o.reviewerCommitTimeMs = none ∨
+       ∃ time, o.reviewerCommitTimeMs = some time ∧
+         time < start - artifactWindowToleranceMs) := by
+  cases sha : o.reviewerResolvedSha <;> cases start : o.authorWindowStartMs <;>
+    cases time : o.reviewerCommitTimeMs <;>
+    simp [predatesAuthorWindow, sha, start, time]
+
+def evalT13 (o : Observation) : Evaluation :=
+  if t13Gate o then
+    (if o.reviewerResolvedSha.isNone then [Witness.reviewerArtifactAbsent] else []) ++
+    (if predatesAuthorWindow o then [Witness.reviewerArtifactPredatesAuthorWindow] else []) ++
+    (if o.sameAsFailedPredecessor then [Witness.reviewerArtifactIsFailedPredecessor] else [])
+  else []
+
+theorem evalT13_nonempty_iff (o : Observation) :
+    evalT13 o ≠ [] ↔ t13Gate o = true ∧
+      (o.reviewerResolvedSha = none ∨ predatesAuthorWindow o = true ∨
+       o.sameAsFailedPredecessor = true) := by
+  cases gate : t13Gate o <;> cases sha : o.reviewerResolvedSha <;>
+    cases old : predatesAuthorWindow o <;> cases failed : o.sameAsFailedPredecessor <;>
+    simp [evalT13, gate, sha, old, failed]
+
+theorem evalT13_not_fresh_clears (o : Observation) (notFresh : o.freshAuthor = false) :
+    evalT13 o = [] := by simp [evalT13, t13Gate, notFresh]
+
+theorem evalT13_absent_sha_witnesses (o : Observation) (gate : t13Gate o = true)
+    (absent : o.reviewerResolvedSha = none) : evalT13 o ≠ [] := by
+  rw [evalT13_nonempty_iff]
+  exact ⟨gate, Or.inl absent⟩
+
+example : evalT13 { freshAuthor := false } = [] := by decide
+
+example : evalT13 { freshAuthor := true, forced := true } =
+    [Witness.reviewerArtifactAbsent] := by decide
+
+def t13Observation (time : Option Nat) : Observation :=
+  { freshAuthor := true, forced := true, reviewerResolvedSha := some "s",
+    authorWindowStartMs := some 200000, reviewerCommitTimeMs := time }
+
+example : evalT13 (t13Observation none) =
+    [Witness.reviewerArtifactPredatesAuthorWindow] := by decide
+
+example : evalT13 (t13Observation (some 79999)) =
+    [Witness.reviewerArtifactPredatesAuthorWindow] := by decide
+
+example : evalT13 (t13Observation (some 80000)) = [] := by decide
+
+def t13FailedObservation : Observation :=
+  { freshAuthor := true, forced := true, reviewerResolvedSha := some "s",
+    sameAsFailedPredecessor := true }
+
+example : evalT13 t13FailedObservation = [Witness.reviewerArtifactIsFailedPredecessor] := by decide
 
 end DarkTower.WarMachine.EngineeringTripwires
