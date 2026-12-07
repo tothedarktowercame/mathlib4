@@ -589,6 +589,144 @@ theorem missingInterpretation_precedes_zeroChance :
       .error .missingInterpretation := by
   rfl
 
+/-! ## A second accepted candidate: one pattern at horizon one -/
+
+def secondPatterns : Unit → InterpretedPattern AlignmentToken
+  | () =>
+    { consumes := ∅, produces := {y}, forbids := ∅, theta := 3 / 4
+      theta_nonneg := by norm_num, theta_le_one := by norm_num }
+
+/-- Unlike `alignmentCandidate`, this candidate has one pattern, horizon one,
+transition probability `3/4`, and concentration counts `(3,1)`. -/
+def secondCandidate : CandidateN Unit AlignmentToken CTauClassPreference.EndingClass where
+  patterns := some secondPatterns
+  initial := point ∅
+  observation := clickEndingObservation alignmentInputs
+  counts := fun _ => (3, 1)
+  counts_pos := by intro; norm_num
+
+private theorem second_frontier_empty :
+    enabledFrontier secondPatterns (containmentOrder secondPatterns) ∅ = {()} := by
+  ext p
+  rcases p with ⟨⟩
+  simp only [enabledFrontier, Finset.mem_filter, Finset.mem_univ, true_and,
+    Finset.mem_singleton]
+  change (CascadeTransition.guard (secondPatterns ()) ∅ ∧
+    ∀ q, CascadeTransition.guard (secondPatterns q) ∅ →
+      ¬ Reach (containmentOrder secondPatterns) () q) ↔ True
+  constructor
+  · intro; trivial
+  · intro
+    constructor
+    · simp [CascadeTransition.guard, secondPatterns]
+    · intro q _ hr
+      induction hr with
+      | single h => exact h.1 (Subsingleton.elim _ _)
+      | tail _ h _ => exact h.1 (Subsingleton.elim _ _)
+
+private theorem second_acyclic :
+    acyclicDescent (containmentOrder secondPatterns) := by
+  intro p hp
+  induction hp with
+  | single h => exact h.1 rfl
+  | tail _ h _ => exact h.1 rfl
+
+private theorem second_coKernel_empty (s : Finset AlignmentToken) :
+    (coKernel secondPatterns).mass ∅ s =
+      if s = ∅ then 1 / 4 else if s = {y} then 3 / 4 else 0 := by
+  rw [show (coKernel secondPatterns).mass ∅ s =
+    coApplyKernel secondPatterns (containmentOrder secondPatterns) ∅ s by rfl]
+  rw [coApplyKernel_of_singletonFrontier second_frontier_empty]
+  have hne : (∅ : Finset AlignmentToken) ≠ {y} := by decide
+  simp [patternKernel, secondPatterns, hne]
+  split_ifs <;> simp_all <;> norm_num
+
+/-- The one-step state law is derived from the candidate's `coKernel`. -/
+theorem secondCandidate_prediction_one (s : Finset AlignmentToken) :
+    (prediction secondCandidate.initial (coKernel secondPatterns) 1).mass () s =
+      if s = ∅ then 1 / 4 else if s = {y} then 3 / 4 else 0 := by
+  classical
+  simp [prediction, secondCandidate, push, point, finiteKernel, second_coKernel_empty]
+
+theorem secondCandidate_class_mass (c : CTauClassPreference.EndingClass) :
+    (push (prediction secondCandidate.initial (coKernel secondPatterns) 1)
+      (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩)).mass () c =
+      if c = .focused then 3 / 4 else if c = .stopTheLine then 1 / 4 else 0 := by
+  classical
+  unfold push
+  simp only [finiteKernel]
+  simp_rw [secondCandidate_prediction_one]
+  rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
+    {∅, {x}, {y}, {x, y}} by decide]
+  rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+    Finset.sum_insert (by decide), Finset.sum_singleton]
+  cases c <;> simp [clickObservationFamily, clickEndingObservation, finiteKernel,
+    endingClass, alignmentInputs, hasOwnAcceptance] <;> norm_num
+
+theorem secondCandidate_chance :
+    chance
+        (push (prediction secondCandidate.initial (coKernel secondPatterns) 1)
+          (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩))
+        (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 40 := by
+  classical
+  unfold chance clickWantSchedule clickTerminalWant
+  simp_rw [secondCandidate_class_mass]
+  rw [show (Finset.univ : Finset CTauClassPreference.EndingClass) =
+    {.focused, .related, .unrelated, .stopTheLine, .notYetEvaluated} by decide]
+  simp
+  norm_num
+
+theorem secondCandidate_ambiguity :
+    CascadeEFE.ambiguity
+        (prediction secondCandidate.initial (coKernel secondPatterns) 1)
+        (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩) = 0 := by
+  classical
+  unfold CascadeEFE.ambiguity CascadeEFE.entropy
+  simp [clickObservationFamily, clickEndingObservation, finiteKernel]
+
+theorem secondCandidate_totalNovelty :
+    totalNovelty secondPatterns secondCandidate.counts secondCandidate.initial 1 = 1 / 8 := by
+  classical
+  unfold totalNovelty expectedNovelty
+  simp [secondCandidate, prediction, point, finiteKernel, second_frontier_empty,
+    PatternThetaNovelty.novelty_eq]
+  norm_num
+
+/-- A second end-to-end accepted instance, with every score component derived
+from the candidate's transition, likelihood, preference and counts. -/
+theorem secondCandidate_score :
+    scoreCascadeCoNIndexed' secondCandidate 1
+        (clickObservationFamily 1 alignmentInputs) (clickWantSchedule 1) =
+      .ok (Real.log (40 / 17) - 1 / 8) := by
+  have hchance : ∀ t : Fin 1,
+      0 < chance
+        (push (prediction secondCandidate.initial (coKernel secondPatterns) (t.val + 1))
+          (clickObservationFamily 1 alignmentInputs t))
+        (clickWantSchedule 1 t) := by
+    intro t
+    fin_cases t
+    rw [secondCandidate_chance]
+    norm_num
+  unfold scoreCascadeCoNIndexed' scoreCascadeCoIndexed'
+  simp only [secondCandidate]
+  rw [if_pos second_acyclic]
+  unfold scoreWithKernelIndexed'
+  rw [if_pos (by simpa [secondCandidate] using hchance)]
+  rw [totalGIndexed_click_eq_last 0 alignmentInputs (point ∅) (coKernel secondPatterns)]
+  unfold stepG' wantTerm
+  rw [show chance
+      (push (prediction (point ∅) (coKernel secondPatterns) 1)
+        (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩))
+      (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 40 by
+        simpa [secondCandidate] using secondCandidate_chance]
+  rw [show CascadeEFE.ambiguity (prediction (point ∅) (coKernel secondPatterns) 1)
+      (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩) = 0 by
+        simpa [secondCandidate] using secondCandidate_ambiguity]
+  rw [show totalNovelty secondPatterns (fun _ => (3, 1)) (point ∅) 1 = 1 / 8 by
+        simpa [secondCandidate] using secondCandidate_totalNovelty]
+  rw [show (17 / 40 : ℝ) = (40 / 17)⁻¹ by norm_num, Real.log_inv]
+  ring
+
 #print axioms totalGIndexed_const
 #print axioms scoreWithKernelIndexed_const
 #print axioms scoreCascadeCoIndexed_const
@@ -601,6 +739,11 @@ theorem missingInterpretation_precedes_zeroChance :
 #print axioms alignment_last_stepG
 #print axioms alignment_total_novelty
 #print axioms alignment_whole_score_arithmetic
+#print axioms secondCandidate_prediction_one
+#print axioms secondCandidate_chance
+#print axioms secondCandidate_ambiguity
+#print axioms secondCandidate_totalNovelty
+#print axioms secondCandidate_score
 
 end
 end DarkTower.WarMachine.WantFreeEnergyIndexed
