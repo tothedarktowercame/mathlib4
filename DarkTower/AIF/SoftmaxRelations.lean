@@ -52,8 +52,8 @@ variable {P : Type*} [Fintype P]
 def habitOfWeights (habit : P → ℝ) (hhabit : ∀ p, 0 ≤ habit p) : Habit P :=
   ⟨habit, hhabit⟩
 
-/-- The raw weights are recovered unchanged; the adapter loses no data. -/
 omit [Fintype P] in
+/-- The raw weights are recovered unchanged; the adapter loses no data. -/
 theorem habitOfWeights_weight (habit : P → ℝ) (hhabit : ∀ p, 0 ≤ habit p) :
     (habitOfWeights habit hhabit).weight = habit := rfl
 
@@ -143,10 +143,10 @@ theorem holes_softmax_zero_habit_differs :
 def machinePartition (t : PolicyTemperature) (habit G F : P → ℝ) : ℝ :=
   ∑ p, Real.exp (MachineAction.selectionScore (G p) (Real.log (habit p)) (F p) t.beta)
 
+omit [Nonempty P] in
 /-- On positive habits and finite real `G`, the historical machine score,
 normalised by its actual partition function, is exactly the real posterior
 whose `ENNReal` embedding is the census posterior. -/
-omit [Nonempty P] in
 theorem machine_posteriorWeight_eq_precisionWeighted
     (t : PolicyTemperature) (habit G F : P → ℝ) (hhabit : ∀ p, 0 < habit p) (p : P) :
     MachineAction.posteriorWeight (machinePartition t habit G F)
