@@ -34,6 +34,7 @@ open DarkTower.WarMachine.CascadeCoApplyG
 open DarkTower.WarMachine.CascadeCoApplyGNovelty
 open DarkTower.WarMachine.WantFreeEnergy
 open DarkTower.WarMachine.Proof2.ContainmentOrder
+open DarkTower.WarMachine.Proof2.CoApplicationKernel
 open DarkTower.AIF.ClickEndingObservation
 
 noncomputable section
@@ -278,6 +279,250 @@ theorem alignment_whole_score_arithmetic :
         (clickWantSchedule 2 ⟨1, by decide⟩) - 11 / 24 =
       Real.log (40 / 7) - 11 / 24 := by
   rw [alignment_last_stepG]
+
+/-! ## The alignment fixture through `coKernel` and the indexed scorer -/
+
+inductive AlignmentPattern where | p | q
+  deriving DecidableEq, Fintype
+
+open AlignmentPattern
+
+def alignmentPatterns : AlignmentPattern → InterpretedPattern AlignmentToken
+  | p =>
+    { consumes := ∅, produces := {x}, forbids := ∅, theta := 1 / 2
+      theta_nonneg := by norm_num, theta_le_one := by norm_num }
+  | q =>
+    { consumes := {x}, produces := {y}, forbids := ∅, theta := 1 / 2
+      theta_nonneg := by norm_num, theta_le_one := by norm_num }
+
+/-- The exact production candidate. Its inherited `observation` is the
+terminal click likelihood only to fill the old fixed-kernel field;
+`scoreCascadeCoNIndexed'` uses the indexed family passed separately. -/
+def alignmentCandidate : CandidateN AlignmentPattern AlignmentToken
+    CTauClassPreference.EndingClass where
+  patterns := some alignmentPatterns
+  initial := point ∅
+  observation := clickEndingObservation alignmentInputs
+  counts
+    | p => (1, 1)
+    | q => (2, 1)
+  counts_pos := by intro r; cases r <;> norm_num
+
+private theorem alignment_order_shape {a b : AlignmentPattern}
+    (h : containmentOrder alignmentPatterns a b) : a = p ∧ b = q := by
+  cases a <;> cases b <;> simp_all [containmentOrder, alignmentPatterns]
+
+private theorem alignment_reach_shape {a b : AlignmentPattern}
+    (h : Reach (containmentOrder alignmentPatterns) a b) : a = p ∧ b = q := by
+  induction h with
+  | single edge => exact alignment_order_shape edge
+  | tail path edge ih =>
+      obtain ⟨rfl, rfl⟩ := ih
+      have he := alignment_order_shape edge
+      cases he.1
+
+private theorem alignment_frontier_empty :
+    enabledFrontier alignmentPatterns (containmentOrder alignmentPatterns) ∅ = {p} := by
+  ext r
+  cases r
+  · simp only [enabledFrontier, Finset.mem_filter, Finset.mem_univ, true_and,
+      Finset.mem_singleton]
+    change (CascadeTransition.guard (alignmentPatterns p) ∅ ∧
+      ∀ z, CascadeTransition.guard (alignmentPatterns z) ∅ →
+        ¬ Reach (containmentOrder alignmentPatterns) p z) ↔ True
+    constructor
+    · intro _; trivial
+    · intro _
+      constructor
+      · simp [CascadeTransition.guard, alignmentPatterns]
+      · intro z hz hr
+        have hs := alignment_reach_shape hr
+        rw [hs.2] at hz
+        simp [CascadeTransition.guard, alignmentPatterns] at hz
+  · simp [enabledFrontier, CascadeTransition.guard, alignmentPatterns]
+
+private theorem alignment_frontier_x :
+    enabledFrontier alignmentPatterns (containmentOrder alignmentPatterns) {x} = {q} := by
+  ext r
+  cases r
+  · simp [enabledFrontier, CascadeTransition.guard, alignmentPatterns]
+  · simp only [enabledFrontier, Finset.mem_filter, Finset.mem_univ, true_and,
+      Finset.mem_singleton]
+    change (CascadeTransition.guard (alignmentPatterns q) {x} ∧
+      ∀ z, CascadeTransition.guard (alignmentPatterns z) {x} →
+        ¬ Reach (containmentOrder alignmentPatterns) q z) ↔ True
+    constructor
+    · intro _; trivial
+    · intro _
+      constructor
+      · simp [CascadeTransition.guard, alignmentPatterns]
+      · intro z hz hr
+        have hs := alignment_reach_shape hr
+        exact AlignmentPattern.noConfusion hs.1
+
+private theorem alignment_coKernel_empty (s : Finset AlignmentToken) :
+    (coKernel alignmentPatterns).mass ∅ s =
+      if s = ∅ then 1 / 2 else if s = {x} then 1 / 2 else 0 := by
+  rw [show (coKernel alignmentPatterns).mass ∅ s =
+    coApplyKernel alignmentPatterns (containmentOrder alignmentPatterns) ∅ s by rfl]
+  rw [coApplyKernel_of_singletonFrontier alignment_frontier_empty]
+  by_cases h0 : s = ∅ <;> by_cases hx : s = {x} <;>
+    simp [patternKernel, alignmentPatterns, h0, hx] <;> norm_num
+
+private theorem alignment_coKernel_x (s : Finset AlignmentToken) :
+    (coKernel alignmentPatterns).mass {x} s =
+      if s = {x} then 1 / 2 else if s = {x, y} then 1 / 2 else 0 := by
+  rw [show (coKernel alignmentPatterns).mass {x} s =
+    coApplyKernel alignmentPatterns (containmentOrder alignmentPatterns) {x} s by rfl]
+  rw [coApplyKernel_of_singletonFrontier alignment_frontier_x]
+  have hneq : ({x} : Finset AlignmentToken) ≠ {x, y} := by decide
+  by_cases hx : s = {x}
+  · subst s
+    simp [patternKernel, alignmentPatterns, hneq]
+    norm_num
+  · by_cases hxy : s = {x, y}
+    · subst s
+      simp [patternKernel, alignmentPatterns, hx, hneq.symm]
+    · simp [patternKernel, alignmentPatterns, hx, hxy]
+
+private theorem alignment_prediction_one_mass (s : Finset AlignmentToken) :
+    (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 1).mass () s =
+      if s = ∅ then 1 / 2 else if s = {x} then 1 / 2 else 0 := by
+  classical
+  simp [prediction, alignmentCandidate, push, point, finiteKernel,
+    alignment_coKernel_empty]
+
+/-- The two co-application steps derive, rather than assume, the state law
+used by the Clojure alignment check. -/
+theorem alignment_prediction_two_mass (s : Finset AlignmentToken) :
+    (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 2).mass () s =
+      alignmentQ2.mass () s := by
+  classical
+  change (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 1)
+    (coKernel alignmentPatterns)).mass () s = _
+  unfold push
+  simp only [finiteKernel]
+  simp_rw [alignment_prediction_one_mass]
+  rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
+    {∅, {x}, {y}, {x, y}} by decide]
+  rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+    Finset.sum_insert (by decide), Finset.sum_singleton]
+  have h0x : (∅ : Finset AlignmentToken) ≠ {x} := by decide
+  have h0xy : (∅ : Finset AlignmentToken) ≠ {x, y} := by decide
+  have hxxy : ({x} : Finset AlignmentToken) ≠ {x, y} := by decide
+  by_cases h0 : s = ∅ <;> by_cases hx : s = {x} <;>
+    by_cases hxy : s = {x, y} <;>
+      simp [alignment_coKernel_empty, alignment_coKernel_x, alignmentQ2, finiteKernel,
+        h0x, h0x.symm, h0xy, h0xy.symm, hxxy, hxxy.symm, h0, hx, hxy] <;> norm_num
+
+private theorem alignment_acyclic :
+    acyclicDescent (containmentOrder alignmentPatterns) := by
+  intro r hr
+  have hs := alignment_reach_shape hr
+  exact AlignmentPattern.noConfusion (hs.1.symm.trans hs.2)
+
+/-- The indexed scorer's novelty aggregate evaluates the actual candidate,
+not literal arithmetic, to the production value. -/
+theorem alignmentCandidate_totalNovelty :
+    totalNovelty alignmentPatterns alignmentCandidate.counts alignmentCandidate.initial 2 =
+      11 / 24 := by
+  classical
+  unfold totalNovelty
+  rw [show (Finset.univ : Finset (Fin 2)) = {0, 1} by decide]
+  rw [Finset.sum_pair (by decide : (0 : Fin 2) ≠ 1)]
+  unfold expectedNovelty
+  simp only [Fin.val_zero, Fin.val_one]
+  rw [show (Finset.univ : Finset (Finset AlignmentToken)) =
+    {∅, {x}, {y}, {x, y}} by decide]
+  rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+    Finset.sum_insert (by decide), Finset.sum_singleton]
+  rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+    Finset.sum_insert (by decide), Finset.sum_singleton]
+  simp_rw [alignment_prediction_one_mass]
+  have hneq : ({x} : Finset AlignmentToken) ≠ {x, y} := by decide
+  simp [alignmentCandidate, prediction, point, finiteKernel,
+    alignment_frontier_empty, alignment_frontier_x, PatternThetaNovelty.novelty, hneq.symm]
+  norm_num
+
+private theorem alignmentCandidate_last_chance :
+    chance
+        (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 2)
+          (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩))
+        (clickWantSchedule 2 ⟨1, by decide⟩) = 7 / 40 := by
+  unfold chance push
+  simp only [finiteKernel]
+  simp_rw [alignment_prediction_two_mass]
+  exact alignment_last_chance
+
+private theorem alignmentCandidate_first_chance :
+    chance
+        (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 1)
+          (clickObservationFamily 2 alignmentInputs ⟨0, by decide⟩))
+        (clickWantSchedule 2 ⟨0, by decide⟩) = 1 := by
+  classical
+  rw [clickObservationFamily_before_last 2 alignmentInputs ⟨0, by decide⟩ (by decide)]
+  simp [chance, push, clickWantSchedule, waitingObservation, clickEndingObservation,
+    endingClass, finiteKernel, clickWaitingWant, kernel_sum]
+
+private theorem alignmentCandidate_last_ambiguity :
+    CascadeEFE.ambiguity
+        (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 2)
+        (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩) = 0 := by
+  unfold CascadeEFE.ambiguity
+  simp_rw [alignment_prediction_two_mass]
+  exact alignment_last_ambiguity
+
+private theorem alignmentCandidate_totalGIndexed :
+    totalGIndexed' alignmentCandidate.initial (coKernel alignmentPatterns) 2
+        (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
+      Real.log (40 / 7) := by
+  rw [totalGIndexed_click_eq_last 1 alignmentInputs alignmentCandidate.initial
+    (coKernel alignmentPatterns)]
+  unfold stepG' wantTerm
+  rw [alignmentCandidate_last_chance, alignmentCandidate_last_ambiguity, add_zero]
+  rw [show (7 / 40 : ℝ) = (40 / 7)⁻¹ by norm_num, Real.log_inv]
+  ring
+
+/-- The complete indexed scorer evaluates the constructed production
+candidate to exactly the same want-law score as the Clojure alignment check. -/
+theorem alignmentCandidate_score :
+    scoreCascadeCoNIndexed' alignmentCandidate 2
+        (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
+      .ok (Real.log (40 / 7) - 11 / 24) := by
+  have hchance : ∀ t : Fin 2,
+      0 < chance
+        (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) (t.val + 1))
+          (clickObservationFamily 2 alignmentInputs t))
+        (clickWantSchedule 2 t) := by
+    intro t
+    fin_cases t
+    · rw [alignmentCandidate_first_chance]
+      norm_num
+    · rw [alignmentCandidate_last_chance]
+      norm_num
+  have hchance' : ∀ t : Fin 2,
+      0 < chance
+        (push (prediction (point ∅) (coKernel alignmentPatterns) (t.val + 1))
+          (clickObservationFamily 2 alignmentInputs t))
+        (clickWantSchedule 2 t) := by
+    simpa [alignmentCandidate] using hchance
+  have htotal : totalGIndexed' (point ∅) (coKernel alignmentPatterns) 2
+      (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
+      Real.log (40 / 7) := by
+    simpa [alignmentCandidate] using alignmentCandidate_totalGIndexed
+  have hnovelty : totalNovelty alignmentPatterns
+      (fun r => match r with | p => (1, 1) | q => (2, 1)) (point ∅) 2 = 11 / 24 := by
+    simpa [alignmentCandidate] using alignmentCandidate_totalNovelty
+  unfold scoreCascadeCoNIndexed' scoreCascadeCoIndexed'
+  simp only [alignmentCandidate]
+  rw [if_pos alignment_acyclic]
+  unfold scoreWithKernelIndexed'
+  rw [if_pos hchance']
+  rw [htotal, hnovelty]
+
+#print axioms alignment_prediction_two_mass
+#print axioms alignmentCandidate_totalNovelty
+#print axioms alignmentCandidate_score
 
 #print axioms totalGIndexed_const
 #print axioms scoreWithKernelIndexed_const
