@@ -56,6 +56,10 @@ def via_history (a : Assumptions) : Bool := a.migrate_history && pull a
 A business moves in the first month. -/
 def moves (a : Assumptions) : Bool := via_history a || via_catalogue a
 
+/-- Part: what the holders of the first kind can do at the end.
+The provider has lost no customer. -/
+def kept_customers (a : Assumptions) : Bool := !moves a
+
 /-- Part: the co-op's contract with its members.
 The wage is the lower one. -/
 def low_wage (a : Assumptions) : Bool := !a.wage
@@ -75,5 +79,33 @@ def pays (a : Assumptions) : Bool := built a && moves a
 /-- Part: the federation's fund.
 The fund lasts the ten years. -/
 def survives (a : Assumptions) : Bool := pays a || carried a
+
+/-- Part: what the holders of the first kind can do at the end.
+The fund runs out. -/
+def failed (a : Assumptions) : Bool := !survives a
+
+/-- Part: what the holders of the first kind can do at the end.
+Businesses moved to a co-op whose federation then ran out of money. -/
+def stranded (a : Assumptions) : Bool := moves a && failed a
+
+/-- Part: what the holders of the first kind can do at the end.
+The platform team is paid above the base wage. -/
+def team_above (a : Assumptions) : Bool := a.wage && survives a
+
+/-- Part: what the holders of the first kind can do at the end.
+The first co-op has clients and the federation is still trading. -/
+def working (a : Assumptions) : Bool := moves a && survives a
+
+/-- Part: what the holders of the first kind can do at the end.
+The provider has cut its fee to keep the customers it has left. -/
+def fee_cut (a : Assumptions) : Bool := working a
+
+/-- Part: what the holders of the first kind can do at the end.
+The provider still charges its opening fee. -/
+def kept_fee (a : Assumptions) : Bool := !fee_cut a
+
+/-- Part: what the holders of the first kind can do at the end.
+The co-op's members are paid above the base wage. -/
+def members_above (a : Assumptions) : Bool := a.wage && working a
 
 end DarkTower.BusinessModels.FederationReduced
