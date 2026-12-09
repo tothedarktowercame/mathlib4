@@ -3,6 +3,18 @@ import DarkTower.WarMachine.WantChoice
 /-!
 # At the want choice F is common to every cascade, so it cancels, and precision does not move
 
+**Status (claude-11, 2026-12-09, on Joe's ruling): NOT evidence that the War Machine conforms.**
+The theorems below are true under the hypothesis `hF` (F constant on the candidates). That
+hypothesis is a misreading of the model and is withdrawn. F_π is the free energy of each policy
+given the outcomes already observed (Parr et al. 2022, eq. B.4); rival policies are scored on the
+same observations and differ through B_π, so once any outcome is observed F differs between them.
+With F constant, π = π₀ and the precision update is zero, which contradicts R14 ("γ is inferred
+from outcomes"; futon3 `library/aif/policy-precision-commitment-temperature.flexiarg`). The
+want step's cascades are moreover disjoint pieces of one mission, not rival policies. What this
+module does show is the failure mode: freezing F freezes precision. The futon2 change it was
+used to justify (R8 5b, `fee27e9c0`) is reverted; see futon2 `CLAUDE.md` section I-AIF and
+`holes/labs/wm-contract/OPTIONS-wm.md`, row "F at a choice, overturned".
+
 The posterior over policies with every term (Parr et al. 2022, eq. B.9; Friston et al. 2017,
 eq. 2.7) is `π = σ(ln E − F − γ G)`, and the precision update is
 `β = β_prior + (π − π₀) · G` with `π₀ = σ(−γ G)` (Friston et al. 2017, eq. 2.7 and eq. 2.8).
