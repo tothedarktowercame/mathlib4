@@ -803,6 +803,25 @@ and 37 learning η and forgetting ω. -/
 def advanceC (eta omega : ℚ) (before : CCounts) (ending : EndingClass) : CCounts :=
   omega • before + eta • endingDelta ending
 
+/-- The per-trial preference update: forgetting `omega` is applied once per trial and the
+observation term is summed over the trial's epochs (Parr et al. 2022 B.12, `c = c + Σ_τ o_τ`;
+Da Costa et al. 2020 eq. 21, one update at the end of each trial; Smith, Friston & Whyte 2022
+Eq. 34, `ω` per trial).  futon2 `task-learning/advance-c-trial`. -/
+def advanceCTrial (eta omega : ℚ) (before : CCounts) (endings : List EndingClass) : CCounts :=
+  omega • before + eta • (endings.map endingDelta).sum
+
+/-- `advanceC` is the trial with one epoch. -/
+theorem advanceC_eq_advanceCTrial_singleton (eta omega : ℚ) (before : CCounts)
+    (ending : EndingClass) :
+    advanceC eta omega before ending = advanceCTrial eta omega before [ending] := by
+  simp [advanceC, advanceCTrial]
+
+/-- With no forgetting, how the endings are grouped into trials does not change the counts. -/
+theorem advanceCTrial_one_append (eta : ℚ) (before : CCounts) (xs ys : List EndingClass) :
+    advanceCTrial eta 1 before (xs ++ ys) =
+      advanceCTrial eta 1 (advanceCTrial eta 1 before xs) ys := by
+  simp [advanceCTrial, List.map_append, List.sum_append, smul_add, add_assoc]
+
 /-- Initial carried state.  Evidence concentration follows Friston 2017,
 equation 2.7; preference concentration follows Smith, Friston & Whyte 2022. -/
 def init (m : Makeup Policy) : State Policy where
