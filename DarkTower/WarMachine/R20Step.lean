@@ -837,6 +837,46 @@ theorem advanceETrial_mass {P : Type*} [Fintype P] (eta omega : ℚ) (e piFinal 
     ∑ p, advanceETrial eta omega e piFinal p = omega * ∑ p, e p + eta := by
   simp [advanceETrial, Finset.sum_add_distrib, ← Finset.mul_sum, h]
 
+/-- Learned A counts at the task choice: `a ĉ o` is the concentration for observing ending `o`
+when the one-hot emission predicted `ĉ` (columns = predicted class, rows = observed class).
+futon2 `task-learning/initial-a`, `advance-a-trial`, `emit-learned`. -/
+abbrev ACounts := EndingClass → EndingClass → ℚ
+
+/-- One (predicted, observed) pair as an A-count increment (Da Costa 2020 eq. 21,
+`a = a + o ⊗ s`).  A pair touching `notYetEvaluated` adds nothing: a pre-horizon emission is
+not a trial outcome (futon2 refuses it with `:unknown-ending-class`). -/
+def pairDelta (pair : EndingClass × EndingClass) : ACounts := fun s o =>
+  if pair.1 = s ∧ pair.2 = o ∧ s ≠ .notYetEvaluated ∧ o ≠ .notYetEvaluated then 1 else 0
+
+/-- The per-trial A update, `ω` once per trial (SPM `spm_MDP_VB_X.m:1120-1130`;
+Smith, Friston & Whyte 2022 Eq. 34).  Mirrors `advanceCTrial`. -/
+def advanceATrial (eta omega : ℚ) (before : ACounts)
+    (pairs : List (EndingClass × EndingClass)) : ACounts :=
+  omega • before + eta • (pairs.map pairDelta).sum
+
+/-- With no forgetting, two halves of a trial's pairs give the same counts as the whole. -/
+theorem advanceATrial_one_append (eta : ℚ) (before : ACounts)
+    (xs ys : List (EndingClass × EndingClass)) :
+    advanceATrial eta 1 (before) (xs ++ ys) =
+      advanceATrial eta 1 (advanceATrial eta 1 before xs) ys := by
+  simp [advanceATrial, List.map_append, List.sum_append, smul_add, add_assoc]
+
+/-- No pair adds to the `notYetEvaluated` column. -/
+theorem pairDelta_sum_notYetEvaluated (pairs : List (EndingClass × EndingClass))
+    (o : EndingClass) : (pairs.map pairDelta).sum .notYetEvaluated o = 0 := by
+  induction pairs with
+  | nil => rfl
+  | cons p ps ih =>
+    rw [List.map_cons, List.sum_cons, Pi.add_apply, Pi.add_apply, ih]
+    simp [pairDelta]
+
+/-- No pair moves the `notYetEvaluated` column: with `ω = 1` it keeps its prior counts. -/
+theorem advanceATrial_notYetEvaluated_column (eta : ℚ) (before : ACounts)
+    (pairs : List (EndingClass × EndingClass)) (o : EndingClass) :
+    advanceATrial eta 1 before pairs .notYetEvaluated o = before .notYetEvaluated o := by
+  simp only [advanceATrial, one_smul, Pi.add_apply, Pi.smul_apply,
+    pairDelta_sum_notYetEvaluated, smul_eq_mul, mul_zero, add_zero]
+
 /-- Initial carried state.  Evidence concentration follows Friston 2017,
 equation 2.7; preference concentration follows Smith, Friston & Whyte 2022. -/
 def init (m : Makeup Policy) : State Policy where
