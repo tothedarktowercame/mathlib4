@@ -36,7 +36,7 @@ Contents:
 * `standMass`, `acceptanceChance`: the chance that every row has a standing pattern.
 * `acceptanceChance_eq_inclusion_exclusion`: the sum over sets of rows that the scorer computes.
 * `acceptancePrediction`, `terminalAcceptanceWant`, `acceptance_chance_value`: the two-outcome
-  prediction and its chance `1/20 + q/2` under the terminal preference 55/100, 5/100.
+  prediction and its chance `1/23 + 10q/23` under the terminal preference 55/115, 5/115.
 * `wantScore`: want term minus novelty.
 * Worked values at the prior `(1, 1)`, and a tie.
 -/
@@ -184,23 +184,24 @@ def acceptancePrediction (q : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1) : ProbabilityKe
       simp)
 
 /-- The terminal preference as a want over the two outcomes: accepted takes the focused weight
-55/100, not accepted the stop-the-line weight 5/100
-(`futon2.aif.cascade-shape-g/terminal-class-preference`). -/
+11/23, not accepted the stop-the-line weight 1/23
+(`futon2.aif.cascade-shape-g/terminal-class-preference`: 55/35/5/5 with the null outcome 15,
+over 115, R14 H1). -/
 def terminalAcceptanceWant : WantEffect Acceptance where
-  c | .accepted => 55 / 100 | .notAccepted => 5 / 100
+  c | .accepted => 11 / 23 | .notAccepted => 1 / 23
   nonneg := by intro o; cases o <;> norm_num
   le_one := by intro o; cases o <;> norm_num
 
-/-- The chance the want is met: `1/20 + q/2`. -/
+/-- The chance the want is met: `1/23 + 10q/23`. -/
 theorem acceptance_chance_value (q : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1) :
-    chance (acceptancePrediction q h0 h1) terminalAcceptanceWant = 1 / 20 + q / 2 := by
+    chance (acceptancePrediction q h0 h1) terminalAcceptanceWant = 1 / 23 + 10 * q / 23 := by
   unfold chance acceptancePrediction terminalAcceptanceWant
   rw [show (Finset.univ : Finset Acceptance) = {.accepted, .notAccepted} by decide]
   simp [finiteKernel]
   ring
 
 theorem acceptance_wantTerm_value (q : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1) :
-    wantTerm (acceptancePrediction q h0 h1) terminalAcceptanceWant = - Real.log (1 / 20 + q / 2) := by
+    wantTerm (acceptancePrediction q h0 h1) terminalAcceptanceWant = - Real.log (1 / 23 + 10 * q / 23) := by
   unfold wantTerm
   rw [acceptance_chance_value]
 
@@ -210,7 +211,7 @@ theorem acceptance_wantTerm_strictAnti (q q' : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1
     wantTerm (acceptancePrediction q' h0' h1') terminalAcceptanceWant <
       wantTerm (acceptancePrediction q h0 h1) terminalAcceptanceWant := by
   rw [acceptance_wantTerm_value, acceptance_wantTerm_value]
-  have : Real.log (1 / 20 + q / 2) < Real.log (1 / 20 + q' / 2) :=
+  have : Real.log (1 / 23 + 10 * q / 23) < Real.log (1 / 23 + 10 * q' / 23) :=
     Real.log_lt_log (by linarith) (by linarith)
   linarith
 
@@ -220,7 +221,7 @@ def wantScore (q : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1) (novelty : ℝ) : ℝ :=
   wantTerm (acceptancePrediction q h0 h1) terminalAcceptanceWant - novelty
 
 theorem wantScore_value (q : ℝ) (h0 : 0 ≤ q) (h1 : q ≤ 1) (novelty : ℝ) :
-    wantScore q h0 h1 novelty = - Real.log (1 / 20 + q / 2) - novelty := by
+    wantScore q h0 h1 novelty = - Real.log (1 / 23 + 10 * q / 23) - novelty := by
   unfold wantScore
   rw [acceptance_wantTerm_value]
 
@@ -274,13 +275,13 @@ theorem acceptance_value_with_history :
 
 noncomputable section
 
-/-- The score of two rows with an untested pattern each: chance of the want `7/40`, novelty
+/-- The score of two rows with an untested pattern each: chance of the want `7/46`, novelty
 `1/4 + 1/4`. -/
 theorem wantScore_twoRowsApart_untested :
     wantScore (1 / 4) (by norm_num) (by norm_num)
         (PatternThetaNovelty.readingNovelty PatternTheta.controlReading [] +
           PatternThetaNovelty.readingNovelty PatternTheta.controlReading []) =
-      - Real.log (7 / 40) - 1 / 2 := by
+      - Real.log (7 / 46) - 1 / 2 := by
   rw [wantScore_value]
   have hn : PatternThetaNovelty.readingNovelty PatternTheta.controlReading [] = 1 / 4 := by
     norm_num [PatternThetaNovelty.readingNovelty, PatternTheta.controlReading,

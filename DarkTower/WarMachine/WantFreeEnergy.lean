@@ -248,8 +248,8 @@ theorem scoreCascadeCo'_ok {ι V : Type*} [Fintype ι] [DecidableEq ι] [Fintype
 /-! ## The click's class-emission want schedule -/
 
 def clickTerminalWant : WantEffect EndingClass where
-  c | .focused => 11 / 20 | .related => 7 / 20 | .unrelated => 1 / 20
-    | .stopTheLine => 1 / 20 | .notYetEvaluated => 0
+  c | .focused => 11 / 23 | .related => 7 / 23 | .unrelated => 1 / 23
+    | .stopTheLine => 1 / 23 | .notYetEvaluated => 3 / 23
   nonneg := by intro o; cases o <;> norm_num
   le_one := by intro o; cases o <;> norm_num
 
@@ -271,7 +271,7 @@ def clickTerminalPrediction : ProbabilityKernel Unit EndingClass :=
       simp
       norm_num)
 
-theorem click_terminal_chance : chance clickTerminalPrediction clickTerminalWant = 7 / 40 := by
+theorem click_terminal_chance : chance clickTerminalPrediction clickTerminalWant = 7 / 46 := by
   unfold chance clickTerminalPrediction clickTerminalWant
   rw [show (Finset.univ : Finset EndingClass) =
     {.focused, .related, .unrelated, .stopTheLine, .notYetEvaluated} by native_decide]

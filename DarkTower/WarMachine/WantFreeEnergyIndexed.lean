@@ -211,7 +211,7 @@ def alignmentQ2 : ProbabilityKernel Unit (Finset AlignmentToken) :=
       norm_num)
 
 /-- The last-step chance in `wm_alignment_cascade_scoring.clj` is exactly
-`1/4·11/20 + 3/4·1/20 = 7/40`. -/
+`1/4·11/23 + 3/4·1/23 = 7/46`. -/
 theorem alignment_terminal_mass (s : Finset AlignmentToken)
     (c : CTauClassPreference.EndingClass) :
     (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩).mass s c =
@@ -237,7 +237,7 @@ theorem alignment_predicted_class_mass (c : CTauClassPreference.EndingClass) :
 
 theorem alignment_last_chance :
     chance (push alignmentQ2 (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩))
-      (clickWantSchedule 2 ⟨1, by decide⟩) = 7 / 40 := by
+      (clickWantSchedule 2 ⟨1, by decide⟩) = 7 / 46 := by
   classical
   unfold chance clickWantSchedule clickTerminalWant
   simp_rw [alignment_predicted_class_mass]
@@ -260,10 +260,10 @@ theorem alignment_last_ambiguity :
 
 theorem alignment_last_stepG :
     stepG' alignmentQ2 (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩)
-      (clickWantSchedule 2 ⟨1, by decide⟩) = Real.log (40 / 7) := by
+      (clickWantSchedule 2 ⟨1, by decide⟩) = Real.log (46 / 7) := by
   unfold stepG' wantTerm
   rw [alignment_last_chance, alignment_last_ambiguity, add_zero]
-  rw [show (7 / 40 : ℝ) = (40 / 7)⁻¹ by norm_num, Real.log_inv]
+  rw [show (7 / 46 : ℝ) = (46 / 7)⁻¹ by norm_num, Real.log_inv]
   ring
 
 /-- The exact novelty arithmetic for the same counts `(1,1)` and `(2,1)`. -/
@@ -276,7 +276,7 @@ score is the terminal surprise minus its exact two-step novelty. -/
 theorem alignment_whole_score_arithmetic :
     stepG' alignmentQ2 (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩)
         (clickWantSchedule 2 ⟨1, by decide⟩) - 11 / 24 =
-      Real.log (40 / 7) - 11 / 24 := by
+      Real.log (46 / 7) - 11 / 24 := by
   rw [alignment_last_stepG]
 
 /-! ## The alignment fixture through `coKernel` and the indexed scorer -/
@@ -447,7 +447,7 @@ private theorem alignmentCandidate_last_chance :
     chance
         (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) 2)
           (clickObservationFamily 2 alignmentInputs ⟨1, by decide⟩))
-        (clickWantSchedule 2 ⟨1, by decide⟩) = 7 / 40 := by
+        (clickWantSchedule 2 ⟨1, by decide⟩) = 7 / 46 := by
   unfold chance push
   simp only [finiteKernel]
   simp_rw [alignment_prediction_two_mass]
@@ -474,12 +474,12 @@ private theorem alignmentCandidate_last_ambiguity :
 private theorem alignmentCandidate_totalGIndexed :
     totalGIndexed' alignmentCandidate.initial (coKernel alignmentPatterns) 2
         (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
-      Real.log (40 / 7) := by
+      Real.log (46 / 7) := by
   rw [totalGIndexed_click_eq_last 1 alignmentInputs alignmentCandidate.initial
     (coKernel alignmentPatterns)]
   unfold stepG' wantTerm
   rw [alignmentCandidate_last_chance, alignmentCandidate_last_ambiguity, add_zero]
-  rw [show (7 / 40 : ℝ) = (40 / 7)⁻¹ by norm_num, Real.log_inv]
+  rw [show (7 / 46 : ℝ) = (46 / 7)⁻¹ by norm_num, Real.log_inv]
   ring
 
 /-- The complete indexed scorer evaluates the constructed production
@@ -487,7 +487,7 @@ candidate to exactly the same want-law score as the Clojure alignment check. -/
 theorem alignmentCandidate_score :
     scoreCascadeCoNIndexed' alignmentCandidate 2
         (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
-      .ok (Real.log (40 / 7) - 11 / 24) := by
+      .ok (Real.log (46 / 7) - 11 / 24) := by
   have hchance : ∀ t : Fin 2,
       0 < chance
         (push (prediction alignmentCandidate.initial (coKernel alignmentPatterns) (t.val + 1))
@@ -507,7 +507,7 @@ theorem alignmentCandidate_score :
     simpa [alignmentCandidate] using hchance
   have htotal : totalGIndexed' (point ∅) (coKernel alignmentPatterns) 2
       (clickObservationFamily 2 alignmentInputs) (clickWantSchedule 2) =
-      Real.log (40 / 7) := by
+      Real.log (46 / 7) := by
     simpa [alignmentCandidate] using alignmentCandidate_totalGIndexed
   have hnovelty : totalNovelty alignmentPatterns
       (fun r => match r with | p => (1, 1) | q => (2, 1)) (point ∅) 2 = 11 / 24 := by
@@ -667,7 +667,7 @@ theorem secondCandidate_chance :
     chance
         (push (prediction secondCandidate.initial (coKernel secondPatterns) 1)
           (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩))
-        (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 40 := by
+        (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 46 := by
   classical
   unfold chance clickWantSchedule clickTerminalWant
   simp_rw [secondCandidate_class_mass]
@@ -697,7 +697,7 @@ from the candidate's transition, likelihood, preference and counts. -/
 theorem secondCandidate_score :
     scoreCascadeCoNIndexed' secondCandidate 1
         (clickObservationFamily 1 alignmentInputs) (clickWantSchedule 1) =
-      .ok (Real.log (40 / 17) - 1 / 8) := by
+      .ok (Real.log (46 / 17) - 1 / 8) := by
   have hchance : ∀ t : Fin 1,
       0 < chance
         (push (prediction secondCandidate.initial (coKernel secondPatterns) (t.val + 1))
@@ -717,14 +717,14 @@ theorem secondCandidate_score :
   rw [show chance
       (push (prediction (point ∅) (coKernel secondPatterns) 1)
         (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩))
-      (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 40 by
+      (clickWantSchedule 1 ⟨0, by decide⟩) = 17 / 46 by
         simpa [secondCandidate] using secondCandidate_chance]
   rw [show CascadeEFE.ambiguity (prediction (point ∅) (coKernel secondPatterns) 1)
       (clickObservationFamily 1 alignmentInputs ⟨0, by decide⟩) = 0 by
         simpa [secondCandidate] using secondCandidate_ambiguity]
   rw [show totalNovelty secondPatterns (fun _ => (3, 1)) (point ∅) 1 = 1 / 8 by
         simpa [secondCandidate] using secondCandidate_totalNovelty]
-  rw [show (17 / 40 : ℝ) = (40 / 17)⁻¹ by norm_num, Real.log_inv]
+  rw [show (17 / 46 : ℝ) = (46 / 17)⁻¹ by norm_num, Real.log_inv]
   ring
 
 #print axioms totalGIndexed_const
