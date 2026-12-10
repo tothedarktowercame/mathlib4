@@ -1128,6 +1128,22 @@ theorem nothing_yet_consumed_Q7 : Q7 nothingYetConsumed = true := by native_deci
 theorem learning_deferred_unclassified_not_Q7 :
     Q7 learningDeferredUnclassified = false := by native_decide
 theorem pending_run_unclassified_not_Q7 : Q7 pendingRunUnclassified = false := by native_decide
+
+/-- The projection of `:outer/learning {:status :discharged}` (futon2 R14
+piece 5h, `outer-state/discharge-absent-ending`; run facts
+`selection-path`, futon2 138118085): the previous run was pending, its ending
+can never be read (`:run-abandoned` or `:terminal-ending-class-absent`), so it
+was discharged with no F and no learning.  The path is the same as
+`pendingRunUnclassified`: a pending run whose ending is absent, nothing
+consumed, nothing applied.  Q7 does not hold on it, and that is the intended
+verdict: the discharge records the absence and does not make it a value.  The
+click that discharges reports the abandoned run once; the next click's pending
+is its own run. -/
+def pendingRunDischarged : RunFacts :=
+  selectionWithPath { goodSelectionPath with
+    pendingRun := some (80030, .absent), consumedRuns := [], learningApplied := false }
+
+theorem pending_run_discharged_not_Q7 : Q7 pendingRunDischarged = false := by native_decide
 theorem receipt_not_retained_not_Q7 : Q7 receiptNotRetained = false := by native_decide
 theorem relation_unknown_not_Q7 : Q7 relationUnknown = false := by native_decide
 theorem relation_stated_in_file_not_Q7 : Q7 relationStatedInFile = false := by native_decide
