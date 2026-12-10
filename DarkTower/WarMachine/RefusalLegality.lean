@@ -207,4 +207,34 @@ theorem legal_terminal_count_le_field (digest : String) (es : List ClickEvidence
   have := legal_terminals_bounded digest es field h
   omega
 
+/-! ## No-task selections under eq. 11 (R14 piece 0)
+
+The task choice takes the first task of most posterior mass (Da Costa et al. 2020, eq. 11).
+It can return no task in two ways: stopping (the empty policy) has the most mass, or the
+maximum is an exact tie.  Neither is a new kind of legal stop.  Stopping is work exhausted,
+so it is a legal loop stop only over an empty scored field; with work in the field it is
+the Dark Room move and a debugger error.  A tie means the model could not discriminate the
+policies; it is never a stop and never a terminal, so it is a debugger error on any field.
+futon2 `full-loop-runtime` reads the cause from the selection's `:policy-posterior :action`. -/
+
+inductive NoTask where
+  | stoppingWins | tie
+  deriving DecidableEq, Repr
+
+def noTaskRefusal (cause : NoTask) (field : List Candidate) : Refusal :=
+  match cause with
+  | .stoppingWins => .stop ⟨.workExhausted, field, false⟩
+  | .tie => .other
+
+theorem tie_is_debuggerError (field : List Candidate) :
+    disposition (noTaskRefusal .tie field) = .debuggerError := rfl
+
+theorem stoppingWins_loopStop_iff (field : List Candidate) :
+    disposition (noTaskRefusal .stoppingWins field) = .loopStop ↔ field = [] := by
+  cases field <;> simp [noTaskRefusal, disposition, loopStopLegal]
+
+theorem stoppingWins_with_work_is_debuggerError (c : Candidate) (rest : List Candidate) :
+    disposition (noTaskRefusal .stoppingWins (c :: rest)) = .debuggerError := by
+  simp [noTaskRefusal, disposition, loopStopLegal]
+
 end DarkTower.WarMachine.RefusalLegality
