@@ -70,6 +70,21 @@ inductive Decision where
   | abstainOnTask (target : Id)
   /-- Selection run: no open task exists. -/
   | abstainEmptyField
+  /-- Selection run at click t of a trial: the action chosen for epoch t is the
+  stop action (R14 H1/H2; the policies whose epoch-t action is to stop carry
+  this mass in the action marginal). -/
+  | stopEpoch
+  deriving DecidableEq, Repr
+
+/-- How a run's choice was made.  `argminG`: the strict minimum of G (the shape
+of every run before R14 piece 0).  `policyPosterior`: the action with the
+largest mass under the posterior over policies,
+pi = sigma(ln E - F - gamma G) (Friston et al. 2017, eqs. 2.7 and 11;
+futon2 task_epoch_choice.clj).  At click 1 of a trial F and E are common to every
+policy, so the order of pi is the order of -G; at click t they are not, and two
+policies with equal G can differ in F. -/
+inductive ChoiceRule where
+  | argminG | policyPosterior
   deriving DecidableEq, Repr
 
 inductive RunOutcome where
@@ -286,6 +301,22 @@ structure RunFacts where
   (`[]`) from a projection that does not carry it, and from a pick-only record,
   where every lookup is `0`. -/
   policyParameters : List (Id × Id) := []
+  /-- How the choice was made (`Q11`).  A projection that does not say is read
+  as `argminG`. -/
+  choiceRule : ChoiceRule := .argminG
+  /-- The policy id under which stopping enters the posterior lists below. -/
+  stoppingId : Id := 0
+  /-- F per policy, stopping included: free energy given the outcomes observed in
+  the trial so far (Parr et al. 2022, eq. B.4). -/
+  policyF : List (Id × ℚ) := []
+  /-- ln E per policy, stopping included: the habit prior. -/
+  policyLnE : List (Id × ℚ) := []
+  /-- The precision gamma the posterior used. -/
+  gamma : ℚ := 0
+  /-- The posterior mass pi per policy, stopping included, as projected. -/
+  policyPosterior : List (Id × ℚ) := []
+  /-- Each policy's action at this click; `none` is the stop action. -/
+  policyAction : List (Id × Option Id) := []
   deriving DecidableEq
 
 def RunFacts.openTasks (r : RunFacts) : Finset Id :=
@@ -305,6 +336,7 @@ def RunFacts.constructionTargets (r : RunFacts) : Finset Id :=
   | .work, .pick target _ => {target}
   | .work, .abstainOnTask target => {target}
   | .work, .abstainEmptyField => ∅
+  | .work, .stopEpoch => ∅
 
 /-- The fewest compared policies, besides stopping, that make a run's comparison
 a comparison.  Stopping is always the other side: its G is scored separately
@@ -578,9 +610,69 @@ distinctness clause therefore reads the pair.  The stopping test
 stopping does not escape it by firing a pattern.  Parameters are per pattern,
 not per pattern and task, so two picks under the same patterns still collide,
 which is the click-12 façade this clause refuses. -/
+/-! Under `ChoiceRule.policyPosterior` (R14, from 2026-12-10) the choice is the
+action with the largest mass under pi = sigma(ln E - F - gamma G), Friston et al.
+2017 eqs. 2.7 and 11.  The argmin-G clause above is its special case at click 1,
+where F and E are common to every policy.  At click t they are not: on the
+2026-12-10 rehearsal's click 2, two policies had G at t 0.97520 each and F 0.167
+and 0.336, and the argmin-G clause would refuse the correct choice.  So the
+posterior clause asks that the posterior be recorded with every term (ln E, F,
+G, gamma, an action per policy, stopping included), that its masses follow its
+scores, and that the chosen action's summed mass be strictly the largest.  A
+tie at the top still means the posterior did not choose. -/
+/-- G of a policy in the posterior lists: stopping's is `abstentionG`. -/
+def RunFacts.gOf (r : RunFacts) (c : Id) : Option ℚ :=
+  if c = r.stoppingId then some r.abstentionG
+  else (r.policyG.find? (fun p => p.1 = c)).map (·.2)
+
+def RunFacts.lookupQ (xs : List (Id × ℚ)) (c : Id) : Option ℚ :=
+  (xs.find? (fun p => p.1 = c)).map (·.2)
+
+/-- The score inside the softmax: ln E - F - gamma G. -/
+def RunFacts.posteriorScore (r : RunFacts) (c : Id) : Option ℚ :=
+  match RunFacts.lookupQ r.policyLnE c, RunFacts.lookupQ r.policyF c, r.gOf c with
+  | some e, some f, some g => some (e - f - r.gamma * g)
+  | _, _, _ => none
+
+def RunFacts.actionOf (r : RunFacts) (c : Id) : Option (Option Id) :=
+  (r.policyAction.find? (fun p => p.1 = c)).map (·.2)
+
+/-- The posterior mass on action `a`: the sum of pi over the policies whose action
+at this click is `a`. -/
+def RunFacts.actionMass (r : RunFacts) (a : Option Id) : ℚ :=
+  ((r.policyPosterior.filter (fun p => r.actionOf p.1 = some a)).map (·.2)).sum
+
+/-- A higher score never has a lower mass. -/
+def RunFacts.massFollowsScore (r : RunFacts) (p q : Id × ℚ) : Bool :=
+  match r.posteriorScore p.1, r.posteriorScore q.1 with
+  | some sp, some sq => !(decide (sp < sq)) || decide (p.2 ≤ q.2)
+  | _, _ => true
+
+/-- The posterior is recorded and is the posterior of the scores: every policy
+in it has ln E, F, G and an action, every mass is positive, and a higher score
+never has a lower mass (softmax is monotone; non-strict so that rounding in the
+projection cannot refuse a correct record). -/
+def RunFacts.posteriorRecorded (r : RunFacts) : Prop :=
+  r.policyPosterior ≠ [] ∧
+  r.stoppingId ∈ r.policyPosterior.map (·.1) ∧
+  (∀ p ∈ r.policyPosterior, 0 < p.2 ∧ (r.posteriorScore p.1).isSome ∧
+    (r.actionOf p.1).isSome) ∧
+  (∀ p ∈ r.policyPosterior, ∀ q ∈ r.policyPosterior, r.massFollowsScore p q = true)
+
+instance (r : RunFacts) : Decidable r.posteriorRecorded := by
+  unfold RunFacts.posteriorRecorded; infer_instance
+
+/-- The chosen action has strictly the largest action mass: a tie at the top
+means the posterior did not choose. -/
+def RunFacts.actionChosen (r : RunFacts) (a : Option Id) : Prop :=
+  ∀ p ∈ r.policyAction, p.2 ≠ a → r.actionMass p.2 < r.actionMass a
+
+instance (r : RunFacts) (a : Option Id) : Decidable (r.actionChosen a) := by
+  unfold RunFacts.actionChosen; infer_instance
+
 def Q11 (r : RunFacts) : Bool :=
-  match r.currentDecision with
-  | .pick target cascade =>
+  match r.choiceRule, r.currentDecision with
+  | .argminG, .pick target cascade =>
     r.comparisonRecorded && r.predictsOtherThanStopping && decide (
       cascade ∈ r.comparedPolicies ∧
       (r.kind = .selection → target ∈ r.enumeratedTasks) ∧
@@ -590,11 +682,24 @@ def Q11 (r : RunFacts) : Bool :=
           chosen.2 < other.2) ∧
       (2 ≤ r.comparedPolicies.card →
         1 < (r.policyPrediction.map (fun p => (p.2, r.parametersOf p.1))).toFinset.card))
-  | .abstainOnTask _ =>
+  | .argminG, .abstainOnTask _ =>
     r.comparisonRecorded && r.predictsOtherThanStopping && decide (
       r.kind = .work ∧ ∀ g ∈ r.policyG, g.1 ∉ r.forbidden → r.abstentionG < g.2)
-  | .abstainEmptyField =>
+  | _, .abstainEmptyField =>
     r.emptyField && decide (r.policyG = [] ∧ r.policyPrediction = [])
+  | .argminG, .stopEpoch => false
+  | .policyPosterior, .pick target cascade =>
+    r.comparisonRecorded && decide (
+      cascade ∈ r.comparedPolicies ∧
+      (r.kind = .selection → target ∈ r.enumeratedTasks) ∧
+      r.actionOf cascade = some (some target) ∧
+      r.posteriorRecorded ∧ r.actionChosen (some target) ∧
+      (2 ≤ r.comparedPolicies.card →
+        1 < (r.policyPrediction.map (fun p => (p.2, r.parametersOf p.1))).toFinset.card))
+  | .policyPosterior, .stopEpoch =>
+    r.comparisonRecorded && decide (
+      r.kind = .selection ∧ r.posteriorRecorded ∧ r.actionChosen none)
+  | .policyPosterior, .abstainOnTask _ => false
 
 /-! Joe, 2026-11-13: "it is G over policies, so a different cascade (including a
 different pattern) should have a different G even if it chooses the same
@@ -603,7 +708,10 @@ A selection run that scores a cascade by its pick alone gives two cascades with
 one pick and different fired patterns one G (SelectionGOverCascades). `Q12`
 refuses that record, so the recurrence fails a check instead of passing
 silently. A work run and a selection run over an empty field have no
-task-selection cascades to compare. -/
+task-selection cascades to compare. At click t of a trial (R14) a cascade's `fired` is the patterns it fires over
+the remaining epochs t..T.  Policies that have already stopped share their
+remaining future, so equal G among them is correct; their pasts differ, and F
+carries that difference (`Q11`'s posterior clause). -/
 def Q12 (r : RunFacts) : Bool :=
   match r.kind with
   | .work => true
