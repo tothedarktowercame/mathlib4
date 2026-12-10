@@ -822,6 +822,21 @@ theorem advanceCTrial_one_append (eta : ℚ) (before : CCounts) (xs ys : List En
       advanceCTrial eta 1 (advanceCTrial eta 1 before xs) ys := by
   simp [advanceCTrial, List.map_append, List.sum_append, smul_add, add_assoc]
 
+/-- The habit over the task choice's rival policies, learned once per trial from the policy
+posterior at the trial's last epoch (Parr et al. 2022 B.12, `e = e + π`; SPM
+`spm_MDP_VB_X.m:1174`, `e = e + eta*u(:,T)`; Smith, Friston & Whyte 2022 Eq. 34 for `ω`).
+Not the pattern habit `advanceRated` above, which counts pattern outcomes.
+futon2 `task-learning/advance-e-trial`. -/
+def advanceETrial {P : Type*} (eta omega : ℚ) (e piFinal : P → ℚ) : P → ℚ :=
+  omega • e + eta • piFinal
+
+/-- One trial adds exactly `eta` to the habit's total mass (a posterior sums to one); summing
+the posteriors of several epochs would add more. -/
+theorem advanceETrial_mass {P : Type*} [Fintype P] (eta omega : ℚ) (e piFinal : P → ℚ)
+    (h : ∑ p, piFinal p = 1) :
+    ∑ p, advanceETrial eta omega e piFinal p = omega * ∑ p, e p + eta := by
+  simp [advanceETrial, Finset.sum_add_distrib, ← Finset.mul_sum, h]
+
 /-- Initial carried state.  Evidence concentration follows Friston 2017,
 equation 2.7; preference concentration follows Smith, Friston & Whyte 2022. -/
 def init (m : Makeup Policy) : State Policy where
