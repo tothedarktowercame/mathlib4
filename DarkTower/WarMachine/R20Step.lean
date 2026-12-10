@@ -255,6 +255,22 @@ structure Makeup (Policy : Type) where
   omegaTheta : ℚ
   omegaTheta_pos : 0 < omegaTheta
   omegaTheta_le_one : omegaTheta ≤ 1
+  /-- Confidence in the designed one-hot emission (predicted class → observed ending) as a
+  prior concentration: `a₀ = κ_a · A_design + a_seed` (Smith, Friston & Whyte 2022 §4: `d = D`
+  with low confidence, and `a = 100 · A` to pin an emission; futon2 `task-learning/initial-a`). -/
+  aKappa : ℚ
+  aKappa_pos : 0 < aKappa
+  /-- Floor added to every A cell, so no cell starts at zero; SPM's `da.*(a>0)` mask
+  (`spm_MDP_VB_X.m:1127`) would keep a zero cell at zero forever. -/
+  aSeed : ℚ
+  aSeed_pos : 0 < aSeed
+  /-- A learning rate η_a; Smith, Friston & Whyte 2022 §4 Eq. 34. -/
+  etaA : ℚ
+  etaA_pos : 0 < etaA
+  /-- A forgetting rate ω_a, applied once per trial; Smith, Friston & Whyte 2022 §4 Eq. 34. -/
+  omegaA : ℚ
+  omegaA_pos : 0 < omegaA
+  omegaA_le_one : omegaA ≤ 1
   /-- Affective level used by the Hesp et al. 2021, pp. 286–288 valence update. -/
   L : R20Run.AffectiveLevel
   /-- Initial valence belief for the Hesp et al. 2021, pp. 286–288 update. -/
@@ -841,6 +857,24 @@ theorem advanceETrial_mass {P : Type*} [Fintype P] (eta omega : ℚ) (e piFinal 
 when the one-hot emission predicted `ĉ` (columns = predicted class, rows = observed class).
 futon2 `task-learning/initial-a`, `advance-a-trial`, `emit-learned`. -/
 abbrev ACounts := EndingClass → EndingClass → ℚ
+
+/-- The seed A counts: the designed one-hot emission at confidence `κ_a`, plus the floor
+`a_seed` in every cell (`a₀ = κ_a · I + a_seed`).  futon2 `task-learning/initial-a`. -/
+def initialA (m : Makeup Policy) : ACounts := fun s o =>
+  m.aKappa * (if s = o then 1 else 0) + m.aSeed
+
+/-- Every seed cell is positive, so no cell is frozen at zero by the learning mask. -/
+theorem initialA_pos (m : Makeup Policy) (s o : EndingClass) : 0 < initialA m s o := by
+  unfold initialA
+  have hk := m.aKappa_pos
+  have hs := m.aSeed_pos
+  split_ifs <;> linarith
+
+/-- The diagonal of the seed carries the designed emission: it exceeds every
+off-diagonal cell by exactly `κ_a`. -/
+theorem initialA_diag_sub_off (m : Makeup Policy) {s o : EndingClass} (h : s ≠ o) :
+    initialA m s s - initialA m s o = m.aKappa := by
+  simp [initialA, h]
 
 /-- One (predicted, observed) pair as an A-count increment (Da Costa 2020 eq. 21,
 `a = a + o ⊗ s`).  A pair touching `notYetEvaluated` adds nothing: a pre-horizon emission is
@@ -1984,6 +2018,15 @@ noncomputable def exampleMakeup : Makeup Unit where
   omegaTheta := exampleOmegaTheta
   omegaTheta_pos := by norm_num [exampleOmegaTheta]
   omegaTheta_le_one := by norm_num [exampleOmegaTheta]
+  aKappa := 1
+  aKappa_pos := by norm_num
+  aSeed := 1 / 10
+  aSeed_pos := by norm_num
+  etaA := 1
+  etaA_pos := by norm_num
+  omegaA := 1
+  omegaA_pos := by norm_num
+  omegaA_le_one := by norm_num
   L := R20Run.hespLevel
   q₀ := R20Run.half
   precisionIterations := 2
@@ -2066,6 +2109,15 @@ noncomputable def precisionExampleMakeup : Makeup ExamplePolicy where
   omegaTheta := 1
   omegaTheta_pos := by norm_num
   omegaTheta_le_one := by norm_num
+  aKappa := 1
+  aKappa_pos := by norm_num
+  aSeed := 1 / 10
+  aSeed_pos := by norm_num
+  etaA := 1
+  etaA_pos := by norm_num
+  omegaA := 1
+  omegaA_pos := by norm_num
+  omegaA_le_one := by norm_num
   L := R20Run.hespLevel
   q₀ := R20Run.half
   precisionIterations := 2
