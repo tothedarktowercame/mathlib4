@@ -12,7 +12,7 @@ The click is the simplest the conditions allow, and every value in it is
 computed by the definitions it is checked against:
 
 * class preference at the horizon (`H = τ = 1`), so C is the terminal
-  preference and the class G is finite: `-log (55/100)` for both policies
+  preference and the class G is finite: `-log (11/23)` for both policies
   (`R20Graph.k9_terminal_G_finite_and_sensitive`);
 * the precision row's G is the full G selection scores by: that class G plus
   each policy's interoceptive risk (`-log (9/10)` for `a`, `-log (1/10)` for `b`);
@@ -63,7 +63,7 @@ theorem habitE_half (π : TwoPolicy) : habitE π = 1 / 2 := by
 
 def classG : PolicyExpectedFreeEnergy TwoPolicy := terminalG run
 
-def gValue : ℝ := -Real.log (55 / 100)
+def gValue : ℝ := -Real.log (11 / 23)
 
 def fConst : ℝ := (exampleF run).value .a
 

@@ -35,9 +35,10 @@ mass is stop-the-line, as in `R15StrategicTarget.outcomeClass`. The class of
 the target comes from the focus in force through any relation, for example
 `withRepairs` or a distance (`R15FocusDistance`, `R15FocusInfluence`).
 
-`risk_eq` reduces the risk to `log 20 - value`, where
-`value = H(reach) + reach · log (20 · C(class))` and `H` is the binary
-entropy. With the terminal 55/35/5/5 schedule, `20 · C` is 11 for focused,
+`risk_eq` reduces the risk to `log 23 - value`, where
+`value = H(reach) + reach · log (23 · C(class))` and `H` is the binary
+entropy. With the terminal learned C (11/23, 7/23, 1/23, 1/23, null 3/23;
+the null carries no candidate mass), `23 · C` is 11 for focused,
 7 for related and 1 for unrelated, so:
 
 * a stuck candidate (reach 0) has value 0, whatever its class;
@@ -121,16 +122,16 @@ theorem gibbs_term (x : ℚ) (c : ℝ) (hc : c ≠ 0) :
   · have hx' : (x : ℝ) ≠ 0 := by exact_mod_cast hx
     simp [hx, log_div hx' hc, mul_sub]
 
-/-- How much better than stopping a candidate is: `log 20` minus its risk. -/
+/-- How much better than stopping a candidate is: `log 23` minus its risk. -/
 noncomputable def value (k : EndingClass) (reach : ℚ) : ℝ :=
-  binEntropy reach + reach * log (20 * terminalPreference k)
+  binEntropy reach + reach * log (23 * terminalPreference k)
 
 /-- The risk of a candidate against the terminal C schedule. -/
 theorem risk_eq (k : EndingClass) (hk : ReachedClass k) (reach : ℚ) :
     finiteClassRisk (candidatePrediction k reach) terminalPreference =
-      log 20 - value k reach := by
-  have h5 : log ((5 : ℝ) / 100) = - log 20 := by
-    rw [show (5 : ℝ) / 100 = 20⁻¹ by norm_num, log_inv]
+      log 23 - value k reach := by
+  have h5 : log ((1 : ℝ) / 23) = - log 23 := by
+    rw [show (1 : ℝ) / 23 = 23⁻¹ by norm_num, log_inv]
   rcases hk with rfl | rfl | rfl <;>
   · simp only [finiteClassRisk, sum_endingClass, candidatePrediction]
     simp only [reduceCtorEq, if_true, if_false, zero_add, add_zero]
@@ -151,7 +152,7 @@ theorem candidate_supported (k : EndingClass) (hk : ReachedClass k) (reach : ℚ
 
 theorem classRisk_eq (k : EndingClass) (hk : ReachedClass k) (reach : ℚ) :
     classRisk (candidatePrediction k reach) terminalPreference =
-      ((log 20 - value k reach : ℝ) : EReal) := by
+      ((log 23 - value k reach : ℝ) : EReal) := by
   simp [classRisk, candidate_supported k hk, risk_eq k hk]
 
 /-- Lower risk is higher value. -/

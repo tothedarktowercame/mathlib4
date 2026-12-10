@@ -17,7 +17,7 @@ empirical priors E over lower-level policies (pp. 94, 148–149).
 Our reading is therefore: the strategic focus sets the tactical preference C,
 not the tactical action. The focus acts on C by fixing each reached target's
 class (focused, related, unrelated); C over classes is the terminal
-55/35/5/5 schedule. A failure to reach a target emits stop-the-line. Unknown
+11/23, 7/23, 1/23, 1/23 (null 3/23) schedule. A failure to reach a target emits stop-the-line. Unknown
 relations remain unscored rather than receiving an invented class.
 
 Futon2 does not implement this at commit
@@ -53,9 +53,9 @@ target space a geometry: work next to the focus is adjacent, not off-focus.
 Repairing an injury is adjacent when the repair is what lets the focused work
 continue, in the same way that working in Lean is adjacent to building the
 Clojure it specifies. So a repair does not need a large preference to beat an
-off-focus penalty; it is scored `related` (35/100), not `unrelated` (5/100),
+off-focus penalty; it is scored `related` (7/23), not `unrelated` (1/23),
 and only because of what it unblocks under the focus in force
-(`withRepairs`). It stays below `focused` (55/100): a repair wins when the
+(`withRepairs`). It stays below `focused` (11/23): a repair wins when the
 injury has made the focused targets unlikely to be reached, which is the
 predicted-outcome side of the comparison, not this C schedule.
 
@@ -117,11 +117,11 @@ is useful elsewhere. -/
 def focusOrElsewhere (focus target : Target) : TargetRelation :=
   if focus = target then .focus else .usefulElsewhere
 
-/-- The same concrete outcome receives 55/100 under focus 7 and 5/100 under
+/-- The same concrete outcome receives 11/23 under focus 7 and 1/23 under
 focus 8. This witnesses higher-level selection changing lower-level C. -/
 theorem changing_focus_changes_terminal_preference :
-    tacticalPreference 7 focusOrElsewhere 2 2 (some 7) = some (55 / 100) ∧
-    tacticalPreference 8 focusOrElsewhere 2 2 (some 7) = some (5 / 100) := by
+    tacticalPreference 7 focusOrElsewhere 2 2 (some 7) = some (11 / 23) ∧
+    tacticalPreference 8 focusOrElsewhere 2 2 (some 7) = some (1 / 23) := by
   norm_num [tacticalPreference, outcomeClass, focusOrElsewhere, scorerClass,
     classPreference, terminalPreference]
 
@@ -260,23 +260,23 @@ def withRepairs (unblocks : Target → Option Target)
   | none => base focus target
 
 /-- A repair that lets the focused work continue is scored `related`, at
-35/100 terminal mass, whatever the base relation would have said. -/
+7/23 terminal mass, whatever the base relation would have said. -/
 theorem repair_of_focused_work_is_related
     (unblocks : Target → Option Target) (base : Target → Target → TargetRelation)
     (focus repair horizon : Nat) (h : unblocks repair = some focus) :
     outcomeClass focus (withRepairs unblocks base) (some repair) = some .related ∧
     tacticalPreference focus (withRepairs unblocks base) horizon horizon (some repair) =
-      some (35 / 100) := by
+      some (7 / 23) := by
   simp [tacticalPreference, outcomeClass, withRepairs, h, scorerClass,
     classPreference, terminalPreference]
 
 /-- Adjacency is relative to the focus in force: the same repair of target 7
-is 35/100 under focus 7 and 5/100 under focus 8. -/
+is 7/23 under focus 7 and 1/23 under focus 8. -/
 theorem repair_adjacency_depends_on_focus :
     tacticalPreference 7 (withRepairs (fun _ => some 7) focusOrElsewhere) 2 2 (some 3) =
-      some (35 / 100) ∧
+      some (7 / 23) ∧
     tacticalPreference 8 (withRepairs (fun _ => some 7) focusOrElsewhere) 2 2 (some 3) =
-      some (5 / 100) := by
+      some (1 / 23) := by
   norm_num [tacticalPreference, outcomeClass, withRepairs, focusOrElsewhere,
     scorerClass, classPreference, terminalPreference]
 

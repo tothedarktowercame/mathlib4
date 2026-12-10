@@ -101,7 +101,7 @@ theorem ofClassPreference_function_injective {H K : ℕ}
   exact congrFun (congrFun (congrArg Preference.mass h) t) o
 
 theorem class_terminal_focused_example (H : ℕ) :
-    (ofClassPreference H).mass H .focused = 11 / 20 := by
+    (ofClassPreference H).mass H .focused = 11 / 23 := by
   norm_num [ofClassPreference, classPreference, terminalPreference]
 
 theorem class_waiting_example {H t : ℕ} (h : t ≠ H) :
@@ -127,23 +127,16 @@ theorem ofClassPreference_canonical (H : ℕ) : (ofClassPreference H).IsCanonica
   by_cases h : t = H <;> simp [Finset.sum_insert, ofClassPreference, classPreference, h,
     terminalPreference, waitingPreference] <;> norm_num
 
-/-- At the terminal step the click want effect (R14 H1: 55/35/5/5 with the null outcome 15,
-over 115) is the class-preference mass rescaled by 100/115 on the four terminal classes. The
-two differ at the null outcome: the want effect gives it 3/23, `terminalPreference` 0. That
-gap is the second literal in the code (`futon2.aif.wm.cascade-decision`
-`class-preference-weights`, still 55/35/5/5 with no null class); R19 piece 5 removes it, and
-then this theorem returns to an equality. -/
-theorem clickTerminalWant_eq_classPreference_off_null (H : ℕ) (o : EndingClass)
-    (ho : o ≠ .notYetEvaluated) :
-    clickTerminalWant.c o = 20 / 23 * (classPreference H H o : ℝ) := by
-  fin_cases o <;> simp_all <;> norm_num [clickTerminalWant, classPreference, terminalPreference]
-
-/-- The gap, stated: at the null outcome the click want effect is 3/23 and the
-class preference is 0. -/
-theorem clickTerminalWant_null_gap (H : ℕ) :
-    clickTerminalWant.c .notYetEvaluated = 3 / 23 ∧
-      (classPreference H H .notYetEvaluated : ℝ) = 0 := by
-  norm_num [clickTerminalWant, classPreference, terminalPreference]
+/-- At the terminal step the click want effect (R14 H1: the makeup c-kit 55/35/5/5 with the
+null outcome 15, over 115) is exactly the terminal class preference, on all five classes,
+null included. Until futon2 `f84d32915` (R19 piece 5) a second literal
+(`futon2.aif.wm.cascade-decision/class-preference-weights`, 55/35/5/5 with no null class)
+made this hold only off the null outcome, as `c o = 20/23 · classPreference H H o`, with a
+gap 3/23 vs 0 at the null; that literal is removed and `terminalPreference` restated, so the
+bridge is an equality. -/
+theorem clickTerminalWant_eq_classPreference (H : ℕ) (o : EndingClass) :
+    clickTerminalWant.c o = (classPreference H H o : ℝ) := by
+  fin_cases o <;> norm_num [clickTerminalWant, classPreference, terminalPreference]
 
 /-- Before the terminal step the click want effect has exactly the waiting masses. -/
 theorem clickWaitingWant_eq_classPreference {H t : ℕ} (h : t ≠ H) (o : EndingClass) :
@@ -155,6 +148,15 @@ theorem click_schedule_eq_classPreference_before_last {H : ℕ} (t : Fin H)
     (clickWantSchedule H t).c o = (classPreference H (t.val + 1) o : ℝ) := by
   rw [clickWantSchedule, if_neg h]
   exact clickWaitingWant_eq_classPreference h o
+
+/-- The whole click schedule is the class-preference schedule: waiting masses before the
+last epoch, the terminal preference at it. -/
+theorem click_schedule_eq_classPreference {H : ℕ} (t : Fin H) (o : EndingClass) :
+    (clickWantSchedule H t).c o = (classPreference H (t.val + 1) o : ℝ) := by
+  by_cases h : t.val + 1 = H
+  · rw [clickWantSchedule, if_pos h, h]
+    exact clickTerminalWant_eq_classPreference H o
+  · exact click_schedule_eq_classPreference_before_last t h o
 
 theorem click_terminal_exact_example : clickTerminalWant.c .focused = 11 / 23 := by
   norm_num [clickTerminalWant]
@@ -200,10 +202,10 @@ end DarkTower.AIF.PreferenceRelations
 #print axioms DarkTower.AIF.PreferenceRelations.ofTokenSpec_mass
 #print axioms DarkTower.AIF.PreferenceRelations.ofTokenSchedule_mass
 #print axioms DarkTower.AIF.PreferenceRelations.ofClassPreference_mass
-#print axioms DarkTower.AIF.PreferenceRelations.clickTerminalWant_eq_classPreference_off_null
-#print axioms DarkTower.AIF.PreferenceRelations.clickTerminalWant_null_gap
+#print axioms DarkTower.AIF.PreferenceRelations.clickTerminalWant_eq_classPreference
 #print axioms DarkTower.AIF.PreferenceRelations.clickWaitingWant_eq_classPreference
 #print axioms DarkTower.AIF.PreferenceRelations.click_schedule_eq_classPreference_before_last
+#print axioms DarkTower.AIF.PreferenceRelations.click_schedule_eq_classPreference
 
 namespace DarkTower.AIF.PreferenceRelations
 

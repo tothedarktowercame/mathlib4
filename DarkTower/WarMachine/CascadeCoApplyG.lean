@@ -12,7 +12,7 @@ Da Costa et al. define expected free energy as a sum over future epochs
 policy by its action at each epoch, `u = π(t)`
 (`refs/friston2017.txt:323-340`, equation 2.1).  Those sources state the
 epoch-wise horizon; they do not choose this module's finite carrier, its
-containment order, or the 55/35/5/5 class schedule.  We model one comparison
+containment order, or the terminal class C (now the learned 11/23, 7/23, 1/23, 1/23, null 3/23).  We model one comparison
 by giving every candidate the same `H`, and use the ruled class schedule from
 `CTauClassPreference` at epoch `t + 1`.  In particular, we do not normalise by
 candidate length.

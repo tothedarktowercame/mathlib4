@@ -17,7 +17,7 @@ replaces that relation with a distance from the focus and a radius:
 * distance known and beyond the radius: `usefulElsewhere`, scored `unrelated`;
 * distance unknown: `other`, unscored, as before.
 
-The C schedule (`CTauClassPreference.terminalPreference`, 55/35/5/5) is
+The C schedule (`CTauClassPreference.terminalPreference`, 11/23, 7/23, 1/23, 1/23 (null 3/23)) is
 unchanged. Only the source of the class changes. The source for C over a
 product of outcome factors is Parr, Pezzulo and Friston (2022), *Active
 Inference*, ch. 7: preferences are log-probabilities over outcomes, and over
@@ -84,15 +84,15 @@ theorem nearer_preferred (radius d₁ d₂ : ℚ) (distance : TargetDistance)
         horizon horizon (some t₂) = some p₂ ∧
       p₂ ≤ p₁ := by
   by_cases h₁ : d₁ ≤ radius <;> by_cases h₂ : d₂ ≤ radius
-  · exact ⟨35 / 100, 35 / 100, by
+  · exact ⟨7 / 23, 7 / 23, by
       simp [tacticalPreference, outcomeClass, relationOfDistance, ne₁, ne₂,
         known₁, known₂, h₁, h₂, scorerClass, classPreference, terminalPreference]⟩
-  · exact ⟨35 / 100, 5 / 100, by
+  · exact ⟨7 / 23, 1 / 23, by
       simp [tacticalPreference, outcomeClass, relationOfDistance, ne₁, ne₂,
         known₁, known₂, h₁, h₂, scorerClass, classPreference, terminalPreference]
       norm_num⟩
   · exact absurd (le_trans closer h₂) h₁
-  · exact ⟨5 / 100, 5 / 100, by
+  · exact ⟨1 / 23, 1 / 23, by
       simp [tacticalPreference, outcomeClass, relationOfDistance, ne₁, ne₂,
         known₁, known₂, h₁, h₂, scorerClass, classPreference, terminalPreference]⟩
 

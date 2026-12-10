@@ -14,7 +14,7 @@ in this reading. Before H, the outcome is notYetEvaluated. No other classes
 are assigned, and no preference mass is renormalized over the two outcomes.
 
 The full five-class preference is CTauClassPreference.classPreference:
-waiting before H, then the ruled 55/35/5/5 terminal weights. Pre-horizon risk
+waiting before H, then the learned terminal C 11/23, 7/23, 1/23, 1/23, null 3/23. Pre-horizon risk
 is zero (the waiting point mass against itself), so the total G here is the
 horizon KL. This keeps the original exact rational co-application transition
 and uses Float only for logarithms and softmax. It is an evaluation, not a

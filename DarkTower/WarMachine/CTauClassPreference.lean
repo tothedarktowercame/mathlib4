@@ -13,9 +13,15 @@ This module states the class preference schedule built by
 `cascade-model-manifest/outcome-risk`, read at Futon2 commit
 `0f9587532031beb50a21091cc41cd10f4a16ff63`.
 
-The four terminal weights are Joe's fixed ruling of 2026-09-22: focused 55/100,
-related 35/100, unrelated 5/100, and stop-the-line 5/100. Before the horizon,
-all preference mass is on `:ending/not-yet-evaluated`. Exact rationals model
+The terminal weights are the learned C (R19): the makeup's c-kit counts
+55/35/5/5 with 15/100 on the null outcome (futon2 `83423e522`), normalised over
+115, give focused 11/23, related 7/23, unrelated 1/23, stop-the-line 1/23 and
+`:ending/not-yet-evaluated` 3/23. This is futon2
+`cascade_shape_g.clj:35` `terminal-class-preference`, which
+`class-emission-model` uses at `tau = horizon`. The old 55/35/5/5 with null 0
+was Joe's 2026-09-22 starter kit; its duplicate literal
+`class-preference-weights` was removed in futon2 `f84d32915` (R19 piece 5).
+Before the horizon, all preference mass is on `:ending/not-yet-evaluated`. Exact rationals model
 the Clojure ratios; `classRisk` states the runtime Gibbs/KL formula in the
 extended reals, with `⊤` where the runtime returns `:infinite`.
 
@@ -33,8 +39,7 @@ assign stop-the-line, uniform, averaged, or worst-case scalar G.
 This module leaves out CTAU-TOKEN and `preference-member`, production of a
 target's relation by `classify-target`, joint-decision ranking, precision
 carry, and deterministic class emission from token states. It records the
-ruled 55/35/5/5 constant but does not establish that it is the right
-preference.
+current learned C but does not establish that it is the right preference.
 -/
 
 namespace DarkTower.WarMachine.CTauClassPreference
@@ -52,13 +57,14 @@ inductive EndingClass where
 over the five class keys. -/
 abbrev Distribution := EndingClass → ℚ
 
-/-- Joe's terminal `class-preference-weights`. -/
+/-- The runtime `terminal-class-preference` (futon2 `cascade_shape_g.clj:35`):
+the makeup c-kit 55/35/5/5/15 over 115. -/
 def terminalPreference : Distribution
-  | .focused => 55 / 100
-  | .related => 35 / 100
-  | .unrelated => 5 / 100
-  | .stopTheLine => 5 / 100
-  | .notYetEvaluated => 0
+  | .focused => 11 / 23
+  | .related => 7 / 23
+  | .unrelated => 1 / 23
+  | .stopTheLine => 1 / 23
+  | .notYetEvaluated => 3 / 23
 
 /-- Unit mass on runtime `:ending/not-yet-evaluated`. -/
 def waitingPreference : Distribution
@@ -107,11 +113,11 @@ theorem before_horizon_all_mass_waiting (horizon tau : Nat) (before : tau < hori
   simp [classPreference, Nat.ne_of_lt before]
 
 theorem terminal_weights (horizon : Nat) :
-    classPreference horizon horizon .focused = 55 / 100 ∧
-    classPreference horizon horizon .related = 35 / 100 ∧
-    classPreference horizon horizon .unrelated = 5 / 100 ∧
-    classPreference horizon horizon .stopTheLine = 5 / 100 ∧
-    classPreference horizon horizon .notYetEvaluated = 0 := by
+    classPreference horizon horizon .focused = 11 / 23 ∧
+    classPreference horizon horizon .related = 7 / 23 ∧
+    classPreference horizon horizon .unrelated = 1 / 23 ∧
+    classPreference horizon horizon .stopTheLine = 1 / 23 ∧
+    classPreference horizon horizon .notYetEvaluated = 3 / 23 := by
   norm_num [classPreference, terminalPreference]
 
 theorem terminal_order (horizon : Nat) :

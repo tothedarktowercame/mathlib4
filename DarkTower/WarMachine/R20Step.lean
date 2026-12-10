@@ -342,15 +342,17 @@ structure Click (Policy : Type) where
   focus : Nat
   runId : Nat
 
-/-- The 55/35/5/5 prior kit, with no mass on `notYetEvaluated`. -/
+/-- The prior kit, normalised: the makeup c-kit 55/35/5/5 with 15/100 on
+`notYetEvaluated` (futon2 `83423e522`), over 115. It equals
+`CTauClassPreference.terminalPreference`, the runtime `terminal-class-preference`. -/
 def kit : CCounts
-  | .focused => 55 / 100
-  | .related => 35 / 100
-  | .unrelated => 5 / 100
-  | .stopTheLine => 5 / 100
-  | .notYetEvaluated => 0
+  | .focused => 11 / 23
+  | .related => 7 / 23
+  | .unrelated => 1 / 23
+  | .stopTheLine => 1 / 23
+  | .notYetEvaluated => 3 / 23
 
-/-- Initial learned-preference counts, `κ · (55,35,5,5)/100`, following
+/-- Initial learned-preference counts, `κ · kit`, following
 Smith, Friston & Whyte 2022. -/
 def initialC (m : Makeup Policy) : CCounts := fun ending => m.kappa * kit ending
 
@@ -2055,7 +2057,7 @@ def exampleObservation (ending : EndingClass) (focus : Nat) : Observation Unit w
 example :
     let clicks := run exampleMakeup
       [exampleObservation .focused 8, exampleObservation .related 9]
-    clicks.map (fun click => click.c .focused) = [55, 101 / 2] := by
+    clicks.map (fun click => click.c .focused) = [1100 / 23, 1013 / 23] := by
   have h : CTauClassPreference.EndingClass.focused ≠ .notYetEvaluated := by decide
   norm_num [run, runFrom, step, init, initialC, kit, normalizeC,
     evidencePrior, EvidenceFromTheProcess.posterior, EvidenceFromTheProcess.evidence,
@@ -2329,11 +2331,11 @@ noncomputable def learnedSelectionObservation : Observation ExamplePolicy :=
     endingClass := .related }
 
 def learnedSelectionC : CTauClassPreference.Distribution
-  | .focused => 99 / 380
-  | .related => 263 / 380
-  | .unrelated => 9 / 380
-  | .stopTheLine => 9 / 380
-  | .notYetEvaluated => 0
+  | .focused => 99 / 437
+  | .related => 293 / 437
+  | .unrelated => 9 / 437
+  | .stopTheLine => 9 / 437
+  | .notYetEvaluated => 27 / 437
 
 theorem initial_focused_risk_lt_related :
     CTauClassPreference.classRisk
@@ -2373,8 +2375,8 @@ theorem learned_related_risk_lt_focused :
     R15InjuryTier.candidatePrediction, learnedSelectionC]
   simp only [reduceCtorEq, if_false, if_true, zero_add, add_zero]
   norm_num
-  have ratio_pos : (0 : ℝ) < (1 / 2) / (263 / 380) := by norm_num
-  have ratio_lt : (1 / 2 : ℝ) / (263 / 380) < (1 / 2) / (99 / 380) := by norm_num
+  have ratio_pos : (0 : ℝ) < (1 / 2) / (293 / 437) := by norm_num
+  have ratio_lt : (1 / 2 : ℝ) / (293 / 437) < (1 / 2) / (99 / 437) := by norm_num
   have logs := Real.strictMonoOn_log ratio_pos (by norm_num) ratio_lt
   linarith
 
@@ -2391,7 +2393,8 @@ noncomputable def learnedSelectionClick1 : Click ExamplePolicy :=
   (step learnedSelectionMakeup learnedSelectionState1 learnedSelectionObservation).1
 
 /-- After one related ending, forgetting and learning move C from the kit to
-(99, 263, 9, 9) / 380. -/
+(99, 293, 9, 9, 27) / 437: `9/10 · kit + δ_related` = (99, 293, 9, 9, 27) / 230,
+total 437/230. -/
 theorem learned_selection_click_one_C :
     normalizeC learnedSelectionState1.c = learnedSelectionC := by
   change normalizeC (advanceC 1 (9 / 10) (fun ending => 1 * kit ending) .related) =
@@ -2442,7 +2445,7 @@ theorem learned_selection_click_zero :
         norm_num at positive zero
     all_goals try norm_num [kit] at *
     all_goals try
-      have logs : Real.log ((35 : ℝ) / 11) < Real.log 5 :=
+      have logs : Real.log ((161 : ℝ) / 44) < Real.log ((23 : ℝ) / 4) :=
         Real.strictMonoOn_log (by norm_num) (by norm_num) (by norm_num)
       norm_num at *
       norm_cast at *
@@ -2579,7 +2582,7 @@ theorem learned_selection_click_one :
         norm_num at positive zero
     all_goals try norm_num [learnedSelectionC, kit] at *
     all_goals try
-      have logs : Real.log ((380 : ℝ) / 263) < Real.log ((380 : ℝ) / 99) :=
+      have logs : Real.log ((437 : ℝ) / 293) < Real.log ((437 : ℝ) / 99) :=
         Real.strictMonoOn_log (by norm_num) (by norm_num) (by norm_num)
       norm_num at *
       norm_cast at *

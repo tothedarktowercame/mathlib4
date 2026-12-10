@@ -397,11 +397,11 @@ private theorem focusedG_value (run : RunId) (C : CTauClassPreference.Distributi
 
 /-- K9: terminal C yields a finite G; a different normalized C changes it. -/
 theorem k9_terminal_G_finite_and_sensitive (run : RunId) (π : TestPolicy) :
-    (terminalG run).value π = (-Real.log (55 / 100 : ℝ) : ℝ) ∧
+    (terminalG run).value π = (-Real.log (11 / 23 : ℝ) : ℝ) ∧
     (terminalG run).value π ≠ ⊤ ∧ (terminalG run).value π ≠ ⊥ ∧
     (alternativeG run).value π = 0 ∧
     (terminalG run).value π ≠ (alternativeG run).value π := by
-  have terminal : (terminalG run).value π = (-Real.log (55 / 100 : ℝ) : ℝ) := by
+  have terminal : (terminalG run).value π = (-Real.log (11 / 23 : ℝ) : ℝ) := by
     unfold terminalG
     rw [focusedG_value run _ _ (by norm_num [CTauClassPreference.classPreference,
       CTauClassPreference.terminalPreference]) π]
@@ -410,9 +410,9 @@ theorem k9_terminal_G_finite_and_sensitive (run : RunId) (π : TestPolicy) :
     unfold alternativeG
     rw [focusedG_value run _ _ (by norm_num [focusedC]) π]
     simp [focusedC]
-  have positive : 0 < -Real.log (55 / 100 : ℝ) := by
-    have := Real.log_neg (by norm_num : (0 : ℝ) < 55 / 100)
-      (by norm_num : (55 / 100 : ℝ) < 1)
+  have positive : 0 < -Real.log (11 / 23 : ℝ) := by
+    have := Real.log_neg (by norm_num : (0 : ℝ) < 11 / 23)
+      (by norm_num : (11 / 23 : ℝ) < 1)
     linarith
   refine ⟨terminal, ?_, ?_, alternative, ?_⟩
   · rw [terminal]; exact EReal.coe_ne_top _

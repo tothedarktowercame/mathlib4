@@ -15,7 +15,7 @@ each candidate → the chosen candidate → the prediction the class row scored.
 The C over targets is `terminalPreference (class focus target)`, which
 `R15StrategicTarget.tacticalPreference` already states; the focus enters only
 through the class (`preference_depends_on_focus_only_through_class`). The risk
-of a candidate is `R15InjuryTier.risk_eq`: `log 20 - value class reach`. The
+of a candidate is `R15InjuryTier.risk_eq`: `log 23 - value class reach`. The
 outer choice is a single comparison of that value over every candidate, with
 no injury branch. Joe decided on 2026-10-21 that where this comparison and the
 runtime injury branch disagree, the comparison stands.
@@ -32,7 +32,7 @@ Results:
   predicted distribution is `candidatePrediction k reach` for the chosen
   candidate, with `k` its class under the strategic row's focus;
 * `certified_terminal_risk`: at the horizon, the class row's reported risk is
-  `log 20 - value k reach` of the chosen candidate;
+  `log 23 - value k reach` of the chosen candidate;
 * `certified_selects_repair`: if every other candidate is stuck, the chosen
   candidate is the repair of the focus;
 * `prediction_depends_on_focus`: the same choice under focus 7 and under focus
@@ -116,7 +116,7 @@ theorem certified_prediction (relation : Target → Target → TargetRelation)
 
 omit [Nonempty Policy] in
 /-- At the horizon, the class row's reported risk is the risk of the chosen
-candidate under the focus: `log 20 - value k reach`. -/
+candidate under the focus: `log 23 - value k reach`. -/
 theorem certified_terminal_risk (relation : Target → Target → TargetRelation)
     (records : Records Policy) (ports : R20Graph.Ports Policy) (σ : OuterSelection)
     (h : FocusCertified relation records ports σ)
@@ -124,7 +124,7 @@ theorem certified_terminal_risk (relation : Target → Target → TargetRelation
     (r : ClassPreferenceRow) (hr : records .classPreference = some r)
     (terminal : r.tau = r.horizon) :
     ∃ k, outcomeClass s.tick.focus relation (some σ.selected.target) = some k ∧
-      r.reportedRisk = ((log 20 - value k σ.selected.reach : ℝ) : EReal) := by
+      r.reportedRisk = ((log 23 - value k σ.selected.reach : ℝ) : EReal) := by
   obtain ⟨k, hk, predicted⟩ := certified_prediction relation records ports σ h s hs r hr
   refine ⟨k, hk, ?_⟩
   have rowConforms : ClassPreferenceConforms r := by
