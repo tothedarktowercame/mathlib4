@@ -307,8 +307,12 @@ structure RunFacts where
   /-- The policy id under which stopping enters the posterior lists below. -/
   stoppingId : Id := 0
   /-- F per policy, stopping included: free energy given the outcomes observed in
-  the trial so far (Parr et al. 2022, eq. B.4). -/
-  policyF : List (Id × ℚ) := []
+  the trial so far (Parr et al. 2022, eq. B.4).  `none` is a policy ruled out by
+  an observation: an outcome it predicts with probability 0 has been observed, so
+  its F is +∞ and its posterior mass is exactly 0 (Parr B.4; the runtime never
+  clips it, task_policy_free_energy.clj).  Joe 2026-12-12: recorded as ruled out,
+  never as a large finite F. -/
+  policyF : List (Id × Option ℚ) := []
   /-- ln E per policy, stopping included: the habit prior. -/
   policyLnE : List (Id × ℚ) := []
   /-- The precision gamma the posterior used. -/
@@ -628,10 +632,20 @@ def RunFacts.gOf (r : RunFacts) (c : Id) : Option ℚ :=
 def RunFacts.lookupQ (xs : List (Id × ℚ)) (c : Id) : Option ℚ :=
   (xs.find? (fun p => p.1 = c)).map (·.2)
 
-/-- The score inside the softmax: ln E - F - gamma G. -/
+/-- F of a policy as recorded: `none` when the record has no F for it,
+`some none` when it is ruled out, `some (some f)` when F is finite. -/
+def RunFacts.fOf (r : RunFacts) (c : Id) : Option (Option ℚ) :=
+  (r.policyF.find? (fun p => p.1 = c)).map (·.2)
+
+/-- Ruled out by an observation: F recorded as +∞. -/
+def RunFacts.ruledOut (r : RunFacts) (c : Id) : Bool :=
+  r.fOf c = some none
+
+/-- The score inside the softmax: ln E - F - gamma G, for a policy with finite F.
+A ruled-out policy has no finite score; it ranks below every finite one. -/
 def RunFacts.posteriorScore (r : RunFacts) (c : Id) : Option ℚ :=
-  match RunFacts.lookupQ r.policyLnE c, RunFacts.lookupQ r.policyF c, r.gOf c with
-  | some e, some f, some g => some (e - f - r.gamma * g)
+  match RunFacts.lookupQ r.policyLnE c, r.fOf c, r.gOf c with
+  | some e, some (some f), some g => some (e - f - r.gamma * g)
   | _, _, _ => none
 
 def RunFacts.actionOf (r : RunFacts) (c : Id) : Option (Option Id) :=
@@ -649,14 +663,21 @@ def RunFacts.massFollowsScore (r : RunFacts) (p q : Id × ℚ) : Bool :=
   | _, _ => true
 
 /-- The posterior is recorded and is the posterior of the scores: every policy
-in it has ln E, F, G and an action, every mass is positive, and a higher score
-never has a lower mass (softmax is monotone; non-strict so that rounding in the
-projection cannot refuse a correct record). -/
+in it has ln E, G, an F (finite or ruled out) and an action; a ruled-out policy
+has mass exactly 0 and every other policy a positive mass (softmax of a finite
+score is positive; of -∞ it is 0); and a higher score never has a lower mass
+(softmax is monotone; non-strict so that rounding in the projection cannot refuse
+a correct record).  A ruled-out policy's 0 is below every positive mass, so it
+ranks below every finite score.  At least one policy is not ruled out. -/
 def RunFacts.posteriorRecorded (r : RunFacts) : Prop :=
   r.policyPosterior ≠ [] ∧
   r.stoppingId ∈ r.policyPosterior.map (·.1) ∧
-  (∀ p ∈ r.policyPosterior, 0 < p.2 ∧ (r.posteriorScore p.1).isSome ∧
-    (r.actionOf p.1).isSome) ∧
+  (∀ p ∈ r.policyPosterior,
+    (RunFacts.lookupQ r.policyLnE p.1).isSome ∧ (r.gOf p.1).isSome ∧
+    (r.fOf p.1).isSome ∧ (r.actionOf p.1).isSome ∧
+    (r.ruledOut p.1 = true → p.2 = 0) ∧
+    (r.ruledOut p.1 = false → 0 < p.2 ∧ (r.posteriorScore p.1).isSome)) ∧
+  (∃ p ∈ r.policyPosterior, r.ruledOut p.1 = false) ∧
   (∀ p ∈ r.policyPosterior, ∀ q ∈ r.policyPosterior, r.massFollowsScore p q = true)
 
 instance (r : RunFacts) : Decidable r.posteriorRecorded := by
