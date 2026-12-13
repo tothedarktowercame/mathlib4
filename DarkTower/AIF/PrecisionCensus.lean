@@ -32,7 +32,7 @@ So the older module's sign laws (`posterior_temperature_direction_lt`,
 * Outside that case there is no relation: the older module has no policy with
   infinite `F` or `G` and none with habit 0. At the last step `Turn`'s `G` is
   0 on every policy with a belief, so the case applies there whenever no
-  policy has been ruled out.
+  policy has been ruled out and the habit is positive on every policy.
 * The older module's `TickRecord` and `Conforms` are about a record of a
   tick; nothing here relates them to `StepRecord`.
 -/

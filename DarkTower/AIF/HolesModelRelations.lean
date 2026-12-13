@@ -29,8 +29,9 @@ precision times squared error. It is **not** the `F` of `AIF.Turn`.
 trial it is minus the logarithm of the evidence
 (`Smoothing.freeEnergy_eq_neg_log_evidence`). The older quantity has no
 likelihood, prior or belief over states among its arguments, so neither can
-be computed from the other; they agree only where both are zero
-(`zero_case_agrees`, `gaussian_reference_is_one`). Wherever the
+be computed from the other. The only relation stated is that both are 0 in
+one degenerate case (`zero_case_agrees`); `gaussian_reference_is_one`
+evaluates the older quantity alone. Wherever the
 specification of a turn, a trial or a record says `F`, it means `Turn`'s. The
 older definition keeps its name in `Holes.lean`, which is not edited here: it
 has 68 importers and its declarations are cited by line in records. Read
