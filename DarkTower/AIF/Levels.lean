@@ -13,7 +13,8 @@ offer the same, so that levels stack to any depth.
 * `HandedDown`: what a level receives from above. It holds the belief about
   the level's first state, and nothing else.
 * `Level`: **a level seen from above.** It carries a state between its runs
-  (`State`); from a carried state and what is handed down it has runs
+  (`State`), from which it has its own belief about its first state
+  (`prior`); from a carried state and what is handed down it has runs
   (`Run`); a run passes up its estimate of its first state (`estimate`),
   reports how many steps it took (`steps`) and how many steps were taken at
   the bottom (`totalSteps`), and leaves the state to carry (`next`).
@@ -57,8 +58,11 @@ offer the same, so that levels stack to any depth.
   states of the levels below. The reference's update between lower trials
   (`spm_MDP_update`, `:563–568`) was not in the copy read, and may carry
   more.
-* **A level whose first-state belief is handed down still learns its own
-  first-state counts and never reads them** (`Link.carry_d`).
+* **A level whose first-state belief is handed down by the one-kind link
+  still learns its own first-state counts and never reads them**
+  (`Link.carry_d`). With `FactorLink.join` the factors that are not linked do
+  read them: they start from the level's own `prior`, as in the reference
+  (`spm_MDP_VB_X.m:579–590` overwrites only the linked factors).
 * The state type of a level is general. Several state factors and several
   kinds of outcome enter through the join (`FactorLink`), not through
   `Level`.
@@ -85,6 +89,9 @@ structure HandedDown (S₁ : Type u) [Fintype S₁] where
 structure Level (S₁ : Type u) [Fintype S₁] where
   /-- What the level carries between its runs. -/
   State : Type u
+  /-- The level's own belief about its first state, from what it carries. A
+  join may read it for the part of the state the level above does not set. -/
+  prior : State → Belief S₁
   /-- The runs from a carried state and what is handed down. -/
   Run : State → HandedDown S₁ → Type u
   /-- What a run passes up: its estimate of its first state. -/
@@ -104,6 +111,7 @@ noncomputable def Level.ofTrial {S₁ O₁ U₁ : Type u} [Fintype S₁] [Decida
     [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁] [Nonempty S₁] [Nonempty O₁]
     {T₁ : ℕ} (β : PolicyTemperature) (hT : 0 < T₁) (η : ℝ) (hη : 0 ≤ η) : Level S₁ where
   State := Concentrations S₁ O₁ U₁ T₁
+  prior := fun c => initialBeliefAsBelief (c.trial β hT).gen.model
   Run := fun c h =>
     TrialRun ((c.trial β hT).withInitial h.first.p h.first.nonneg h.first.sum_one)
   estimate := fun r => r.stateEstimate 0
@@ -116,11 +124,11 @@ noncomputable def Level.ofTrial {S₁ O₁ U₁ : Type u} [Fintype S₁] [Decida
 `S₁` the lower level's state type, `S₂` the upper level's state type, and `Ω`
 the type of what the upper level reads from below. -/
 structure Join (O₂ S₁ S₂ Ω : Type u) [Fintype O₂] [Fintype S₁] where
-  /-- From the upper level's predicted outcome to the lower level's belief
-  about its first state. -/
-  descend : (O₂ → ℝ) → S₁ → ℝ
-  descend_nonneg : ∀ P, (∀ o, 0 ≤ P o) → ∀ s, 0 ≤ descend P s
-  descend_sum : ∀ P, ∑ o, P o = 1 → ∑ s, descend P s = 1
+  /-- From the upper level's predicted outcome, and the lower level's own
+  belief about its first state, to the belief the lower level starts from. -/
+  descend : (O₂ → ℝ) → (S₁ → ℝ) → S₁ → ℝ
+  descend_nonneg : ∀ P q, (∀ o, 0 ≤ P o) → (∀ s, 0 ≤ q s) → ∀ s, 0 ≤ descend P q s
+  descend_sum : ∀ P q, ∑ o, P o = 1 → ∑ s, q s = 1 → ∑ s, descend P q s = 1
   /-- The lower level's estimate as the upper level's soft input. -/
   up : (S₁ → ℝ) → Ω → ℝ
   /-- The kernel the soft input is read through, from the upper likelihood. -/
@@ -129,16 +137,17 @@ structure Join (O₂ S₁ S₂ Ω : Type u) [Fintype O₂] [Fintype S₁] where
 
 /-- What a join hands down from a predicted upper outcome. -/
 def Join.hand {O₂ S₁ S₂ Ω : Type u} [Fintype O₂] [Fintype S₁] (J : Join O₂ S₁ S₂ Ω)
-    (P : O₂ → ℝ) (hP : ∀ o, 0 ≤ P o) (hsum : ∑ o, P o = 1) : HandedDown S₁ :=
-  ⟨⟨J.descend P, J.descend_nonneg P hP, J.descend_sum P hsum⟩⟩
+    (P : O₂ → ℝ) (hP : ∀ o, 0 ≤ P o) (hsum : ∑ o, P o = 1) (q : Belief S₁) : HandedDown S₁ :=
+  ⟨⟨J.descend P q.p, J.descend_nonneg P q.p hP q.nonneg, J.descend_sum P q.p hsum q.sum_one⟩⟩
 
-/-- **The one-kind link is a join**: `D = link·O` down; the lower estimate
-read as it is through the paper's `D` (`Link.kernel`). -/
+/-- **The one-kind link is a join**: `D = link·O` down, whatever the lower
+level's own first-state belief; the lower estimate read as it is through the
+paper's `D` (`Link.kernel`). -/
 def Link.join {O₂ S₁ S₂ : Type u} [Fintype O₂] [Fintype S₁] (L : Link O₂ S₁) :
     Join O₂ S₁ S₂ S₁ where
-  descend := L.descend
-  descend_nonneg := fun P hP s => L.descend_nonneg P hP s
-  descend_sum := fun P h => (L.descend_sum P).trans h
+  descend := fun P _ => L.descend P
+  descend_nonneg := fun P _ hP _ s => L.descend_nonneg P hP s
+  descend_sum := fun P _ h _ => (L.descend_sum P).trans h
   up := fun X => X
   kernel := fun A => L.kernel A
   kernel_nonneg := fun A hA => L.kernel_nonneg A hA
@@ -176,7 +185,8 @@ structure DeepRunOver {S₂ O₂ U₂ S₁ Ω : Type u} {T₂ : ℕ}
   /-- The lower level's run at each upper step. -/
   run : ∀ t : Fin (T₂ + 1),
     lower.Run (lowerState t.val)
-      (J.hand (predicted t.val) (predicted_nonneg t.val) (predicted_sum t.val))
+      (J.hand (predicted t.val) (predicted_nonneg t.val) (predicted_sum t.val)
+        (lower.prior (lowerState t.val)))
   ascended : ∀ t : Fin (T₂ + 1), passedState t.val = lower.estimate (run t)
   carried : ∀ t : Fin (T₂ + 1), lowerState (t.val + 1) = lower.next (run t)
 
@@ -268,11 +278,13 @@ theorem Trial.softFreeEnergy_congr_upTo (ξ ξ' : ℕ → Ω → ℝ) (π : Poli
 
 variable [Fintype U]
 
-/-- **The state predicted for step `t` depends only on what was read before
-step `t`.** It is the upper level's prior for that step. -/
-theorem Trial.predictedStateAt_congr_before (ξ ξ' : ℕ → Ω → ℝ) (out : Fin T → TurnOutput U)
-    (t : ℕ) (h : ∀ τ < t, ξ τ = ξ' τ) :
-    x.predictedStateAt K hK ξ out t = x.predictedStateAt K hK ξ' out t := by
+/-- **The state predicted for step `t` depends only on what was read, and
+on the results of the turns taken, before step `t`.** It is the upper
+level's prior for that step. -/
+theorem Trial.predictedStateAt_congr_before (ξ ξ' : ℕ → Ω → ℝ)
+    (out out' : Fin T → TurnOutput U) (t : ℕ) (h : ∀ τ < t, ξ τ = ξ' τ)
+    (hout : ∀ τ : Fin T, τ.val < t → out τ = out' τ) :
+    x.predictedStateAt K hK ξ out t = x.predictedStateAt K hK ξ' out' t := by
   cases t with
   | zero => rfl
   | succ t =>
@@ -281,16 +293,23 @@ theorem Trial.predictedStateAt_congr_before (ξ ξ' : ℕ → Ω → ℝ) (out :
       fun π => x.softBeliefUnder_congr_upTo K hK ξ ξ' π t hle
     have hF : ∀ π, x.softFreeEnergy K hK ξ π t = x.softFreeEnergy K hK ξ' π t :=
       fun π => x.softFreeEnergy_congr_upTo K hK ξ ξ' π t hle
+    have ho : ∀ ht : t < T, out ⟨t, ht⟩ = out' ⟨t, ht⟩ :=
+      fun ht => hout ⟨t, ht⟩ (Nat.lt_succ_self t)
     funext s
     simp only [Trial.predictedStateAt, Trial.posteriorFrom, Trial.gFrom, Trial.softMass, hb, hF]
+    refine Finset.sum_congr rfl fun π _ => ?_
+    by_cases ht : t < T
+    · simp only [dif_pos ht, ho ht]
+    · simp only [dif_neg ht]
 
-/-- The outcome predicted for step `t` depends only on what was read before
-step `t`. -/
+/-- The outcome predicted for step `t` depends only on what was read, and on
+the results of the turns taken, before step `t`. -/
 theorem Trial.predictedOutcomeAt_congr_before (ξ ξ' : ℕ → Ω → ℝ)
-    (out : Fin T → TurnOutput U) (t : ℕ) (h : ∀ τ < t, ξ τ = ξ' τ) (o : O) :
-    x.predictedOutcomeAt K hK ξ out t o = x.predictedOutcomeAt K hK ξ' out t o := by
+    (out out' : Fin T → TurnOutput U) (t : ℕ) (h : ∀ τ < t, ξ τ = ξ' τ)
+    (hout : ∀ τ : Fin T, τ.val < t → out τ = out' τ) (o : O) :
+    x.predictedOutcomeAt K hK ξ out t o = x.predictedOutcomeAt K hK ξ' out' t o := by
   unfold Trial.predictedOutcomeAt
-  rw [x.predictedStateAt_congr_before K hK ξ ξ' out t h]
+  rw [x.predictedStateAt_congr_before K hK ξ ξ' out out' t h hout]
 
 end Prior
 
@@ -302,17 +321,19 @@ variable {S₂ O₂ U₂ S₁ Ω : Type u} {T₂ : ℕ}
 
 /-- **What is handed down at a step does not depend on what is passed up at
 that step or later.** Two runs of the same upper trial through the same
-join, with the same results at their turns, that were passed the same up to
-step `t`, predict the same for step `t`. -/
+join, over any lower levels, that were passed the same and had the same
+results at their turns **before** step `t`, predict the same for step `t`,
+whatever they are passed, and whatever their turns yield, from `t` on. -/
 theorem DeepRunOver.predicted_congr_before {lower lower' : Level S₁} {J : Join O₂ S₁ S₂ Ω}
     {x₂ : Trial S₂ O₂ U₂ T₂} {c₁ : lower.State} {c₁' : lower'.State}
     (R : DeepRunOver lower J x₂ c₁) (R' : DeepRunOver lower' J x₂ c₁') (t : ℕ) (ht : t ≤ T₂)
-    (hout : R.out = R'.out) (h : ∀ τ < t, R.passedState τ = R'.passedState τ) :
+    (hout : ∀ τ : Fin T₂, τ.val < t → R.out τ = R'.out τ)
+    (h : ∀ τ < t, R.passedState τ = R'.passedState τ) :
     R.predicted t = R'.predicted t := by
   funext o
-  rw [R.predicted_eq t ht o, R'.predicted_eq t ht o, hout]
-  exact x₂.predictedOutcomeAt_congr_before _ _ _ _ R'.out t
-    (fun τ hτ => by simp only [h τ hτ]) o
+  rw [R.predicted_eq t ht o, R'.predicted_eq t ht o]
+  exact x₂.predictedOutcomeAt_congr_before _ _ _ _ R.out R'.out t
+    (fun τ hτ => by simp only [h τ hτ]) hout o
 
 end PriorRun
 
@@ -362,6 +383,7 @@ inputs its turns read. It reports the upper trial's steps, and the sum of the
 bottom-level steps of its lower runs. -/
 noncomputable def Level.stack (lower : Level S₁) (V : Upper S₂ O₂ U₂ S₁ Ω T₂) : Level S₂ where
   State := V.State × lower.State
+  prior := fun c => initialBeliefAsBelief (V.trial c.1).gen.model
   Run := fun c h => DeepRunOver lower V.join (V.trialFrom c.1 h) c.2
   estimate := fun {c} {h} R =>
     (V.trialFrom c.1 h).softStateEstimate (V.join.kernel (V.trialFrom c.1 h).gen.model.A)
@@ -375,9 +397,11 @@ noncomputable def Level.stack (lower : Level S₁) (V : Upper S₂ O₂ U₂ S�
   next := fun {c} {h} R =>
     (V.learn c.1 h R.passedTo R.passedTo_nonneg, R.lowerState (T₂ + 1))
 
-/-- **Counts with the one-kind link are an upper level.** Its learning is
+/-- **Counts with the one-kind link are an upper level.** Its learning is as
 `DeepRun.learnUpper`: beliefs from what was passed up, read through `D`;
-counts of `a` and `c` from `linkᵀ·X`. -/
+counts of `a` and `c` from `linkᵀ·X`. It learns from the trial started from
+the belief handed down, which is the trial the run was of. (That the two are
+equal on a `DeepRun` is not proved here.) -/
 noncomputable def Upper.ofCounts [Nonempty S₂] [Nonempty O₂] [DecidableEq S₁] (L : Link O₂ S₁) (β : PolicyTemperature) (hT : 0 < T₂) (η : ℝ)
     (hη : 0 ≤ η) : Upper S₂ O₂ U₂ S₁ S₁ T₂ where
   State := Concentrations S₂ O₂ U₂ T₂

@@ -20,8 +20,8 @@ most one factor.
   one kind. `meanJoint_point`: the same at point masses.
 * `FactorLink.join`: the join. Down: the predicted whole observation gives
   each kind's predicted outcome (its marginal), and each linked factor starts
-  from its link applied to that; a factor that is not linked starts from a
-  given belief `D`. Up: what is read is, for each kind and each of its
+  from its link applied to that; a factor that is not linked starts from its
+  marginal of the lower level's own first-state belief (`Level.prior`). Up: what is read is, for each kind and each of its
   outcomes, the vector the linked factor passes up
   (`FactorLink.ascendKind`). The kernel is each kind's likelihood, got from
   the likelihood of the whole observation as its marginal.
@@ -33,11 +33,14 @@ most one factor.
 * **An upper kind with no linked factor reads nothing from below**: its
   vector is zero, and it contributes the factor 1. In the reference such a
   kind is observed from the process; here the agent's model has no process.
-* **A factor that is not linked starts from a belief fixed in the join**,
-  not from the lower level's own learned first-state counts: a level's
-  interface receives one belief over all its factors.
-* The upper level's learning from the vectors passed up, per kind
-  (`KindCounts.learn`), is not assembled into an `Upper` here.
+* The lower first-state belief handed down is a product over factors, of
+  the linked factors' descended beliefs and the other factors' marginals of
+  the level's own belief; correlation between factors in that belief is not
+  kept.
+* The upper level's learning from the vectors passed up, per kind, is not
+  assembled into an `Upper` here, so two levels with several kinds and
+  factors are not yet shown to be a level (DQ14). `Level.stack` is proved
+  with the one-kind upper level.
 -/
 
 set_option linter.unusedSectionVars false
@@ -105,32 +108,41 @@ noncomputable def upKind (X : (∀ f, Sf f) → ℝ) (m : M) (o : Ok m) : ℝ :=
   | some v => v o
   | none => 0
 
-/-- **The join for several kinds and factors.** `D` is the first-state belief
-of the factors that are not linked. -/
-noncomputable def join {S₂ : Type u} (D : ∀ f, Sf f → ℝ) (hD : ∀ f s, 0 ≤ D f s)
-    (hD1 : ∀ f, ∑ s, D f s = 1) :
-    Join (∀ m, Ok m) (∀ f, Sf f) S₂ (Σ m, Ok m) where
-  descend := fun P => FL.descendJoint (fun m => marginal P m) D
-  descend_nonneg := fun _ hP s =>
-    FL.descendJoint_nonneg (fun m a => marginal_nonneg hP m a) hD s
-  descend_sum := fun P hsum =>
-    FL.descendJoint_sum (fun m => (marginal_sum P m).trans hsum) hD1
+/-- **The join for several kinds and factors.** A linked factor starts from
+its link applied to the predicted outcome of its kind; a factor that is not
+linked starts from its marginal of the lower level's own first-state belief
+(`spm_MDP_VB_X.m:579–590`; `FactorLink.lowerTrial`). -/
+noncomputable def join {S₂ : Type u} : Join (∀ m, Ok m) (∀ f, Sf f) S₂ (Σ m, Ok m) where
+  descend := fun P q => FL.descendJoint (fun m => marginal P m) (marginal q)
+  descend_nonneg := fun _ _ hP hq s =>
+    FL.descendJoint_nonneg (fun m a => marginal_nonneg hP m a)
+      (fun f a => marginal_nonneg hq f a) s
+  descend_sum := fun P q hsum hq1 =>
+    FL.descendJoint_sum (fun m => (marginal_sum P m).trans hsum)
+      (fun f => (marginal_sum q f).trans hq1)
   up := fun X ω => FL.upKind X ω.1 ω.2
   kernel := fun A s ω => marginal (A s) ω.1 ω.2
   kernel_nonneg := fun _ hA s ω => marginal_nonneg (hA s) ω.1 ω.2
 
 /-- **Reading through the join is the per-kind reading** of the vectors
 passed up, where the upper likelihood is that of the whole observation. -/
-theorem softLikelihood_join {S₂ : Type u} [Fintype S₂] [DecidableEq S₂] (L₂ : Modal S₂ Ok) (D : ∀ f, Sf f → ℝ)
-    (hD : ∀ f s, 0 ≤ D f s) (hD1 : ∀ f, ∑ s, D f s = 1) (X : (∀ f, Sf f) → ℝ) (s : S₂) :
-    softLikelihood ((FL.join (S₂ := S₂) D hD hD1).kernel L₂.joint)
-        ((FL.join (S₂ := S₂) D hD hD1).up X) s =
+theorem softLikelihood_join {S₂ : Type u} [Fintype S₂] [DecidableEq S₂] (L₂ : Modal S₂ Ok)
+    (X : (∀ f, Sf f) → ℝ) (s : S₂) :
+    softLikelihood ((FL.join (S₂ := S₂)).kernel L₂.joint) ((FL.join (S₂ := S₂)).up X) s =
       L₂.softJoint (FL.upKind X) s := by
   unfold softLikelihood Modal.softJoint softLikelihood
   rw [Fintype.prod_sigma]
   refine Finset.prod_congr rfl fun m _ => Finset.prod_congr rfl fun o _ => ?_
   show marginal (L₂.joint s) m o ^ FL.upKind X m o = _
   rw [L₂.marginal_joint s m o]
+
+/-- A factor that is not linked starts from its marginal of the lower
+level's own first-state belief, where that belief is a product over
+factors. -/
+theorem join_descend_of_not_linked (P : (∀ m, Ok m) → ℝ) (q : (∀ f, Sf f) → ℝ)
+    (f : N) (h : FL.link f = none) :
+    FL.descend (fun m => marginal P m) (marginal q) f = marginal q f :=
+  FL.descend_of_not_linked _ _ f h
 
 /-- A kind with no linked factor reads nothing: its vector is zero. -/
 theorem upKind_of_not_linked (X : (∀ f, Sf f) → ℝ) (m : M)
