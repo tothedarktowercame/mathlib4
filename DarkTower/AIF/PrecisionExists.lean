@@ -396,16 +396,16 @@ theorem exists_yields [DecidableEq U] [Nonempty U] (o : ℕ → O) (t : ℕ) (ht
 
 /-- **A turn on soft outcomes has a result**, under the same conditions and
 `F ≠ −∞`. -/
-theorem exists_softYields [DecidableEq U] [Nonempty U] (ℓ : ℕ → O → ℝ)
-    (hℓ : ∀ t o, 0 ≤ ℓ t o) (t : ℕ) (ht : t < T)
-    (hF : ∀ π, x.softFreeEnergy ℓ hℓ π t ≠ ⊥)
-    (hex : ∃ π, 0 < x.gen.E.weight π ∧ x.softFreeEnergy ℓ hℓ π t ≠ ⊤ ∧
-      x.gFrom (x.softBeliefUnder ℓ hℓ) π t ≠ ⊤) :
-    ∃ r : TurnOutput U, x.SoftYields ℓ hℓ t ht r := by
-  obtain ⟨β, hβ⟩ := x.exists_settledFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ) t
+theorem exists_softYields [DecidableEq U] [Nonempty U] {Ω : Type*} [Fintype Ω]
+    (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ) (t : ℕ) (ht : t < T)
+    (hF : ∀ π, x.softFreeEnergy K hK ξ π t ≠ ⊥)
+    (hex : ∃ π, 0 < x.gen.E.weight π ∧ x.softFreeEnergy K hK ξ π t ≠ ⊤ ∧
+      x.gFrom (x.softBeliefUnder K hK ξ) π t ≠ ⊤) :
+    ∃ r : TurnOutput U, x.SoftYields K hK ξ t ht r := by
+  obtain ⟨β, hβ⟩ := x.exists_settledFrom (x.softBeliefUnder K hK ξ) (x.softFreeEnergy K hK ξ) t
     hF hex
   obtain ⟨u, -, hu⟩ := Finset.exists_max_image Finset.univ
-    (x.actionMassFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ) β t ht)
+    (x.actionMassFrom (x.softBeliefUnder K hK ξ) (x.softFreeEnergy K hK ξ) β t ht)
     Finset.univ_nonempty
   exact ⟨⟨β, u⟩, hβ, fun u' => hu u' (Finset.mem_univ u')⟩
 

@@ -46,7 +46,10 @@ At turn `t`, for each policy `π`:
 3. **G.** `G(π)` is the census term `expectedFreeEnergy` of the actions `π`
    still has to take, rolled forward from the belief under `π` at `t`, against
    C at the remaining steps (`Trial.expectedFreeEnergy`; Da Costa et al. 2020
-   eq. (10), `refs/dacosta2020.txt:664–668`).
+   eq. (10), `refs/dacosta2020.txt:664–668`), less the novelty of those
+   steps where the likelihood is being learned (Parr et al. 2022 eq. 7.11,
+   `refs/parr2022.txt:7303–7325`; Da Costa et al. 2020 eqs (42), (58)):
+   `Trial.novelty`, `Trial.noveltyFrom`.
 4. **The policy posterior** is `σ(ln E − F − γG)`, `γ = 1/β` (Friston et al.
    2017 eq. 2.7; book eq. B.9 with habit, `refs/parr2022.txt:12663`). It is
    the census law `temperedPolicyPosterior` with `F` allowed to be `⊤`
@@ -97,13 +100,33 @@ action reaches the agent only through that observation.
 * Nothing here is about the War Machine's code or records. Whether the task
   choice or the want choice is an instance of this turn is to be checked run
   by run against this statement; this file is not edited to match either.
-* Beliefs are filtered: `s^π_τ` is not revised by later observations. The
-  backward message `ln B_{πτ+1}·s_{πτ+1}` of eq. 2.7 and the mean-field
-  iteration are not stated (the reductions recorded in
-  `ExactBeliefTrajectory`), so `F(π)` here is B.4 at the filtered beliefs.
+* **Exact inference in place of the process theory's scheme.** The
+  literature computes beliefs by a gradient descent on prediction errors
+  with mean-field marginals (Friston et al. 2017 eq. 2.7; deep temporal
+  models Fig. 2 eqs 1.a, 2.a, 2.b; Parr et al. 2022 ch. 4). These modules
+  state the exact posteriors those schemes approximate. `beliefUnder` here
+  is filtered: it is not revised by later observations. The revised
+  (smoothed) belief is in `Smoothing`, which also proves that `F(π)` is the
+  same at either.
+* The full free energy with its policy and precision terms (book eqs
+  B.16–B.17) is not stated; the posterior over policies and the precision
+  equation are its fixed-point consequences, and those are what is stated.
 * `ExactBeliefTrajectory.exactBeliefAt` starts from `D` without reading the
-  first observation. `beliefUnder` reads it, as B.4 does. No theorem relates
-  the two.
+  first observation. `beliefUnder` reads it, as B.4 does;
+  `Smoothing.Trial.beliefUnder_eq_exactBeliefAt` relates the two.
+* **Novelty is stated for the likelihood only**, in the literature's
+  analytic form `(A·s)·W·s` with `W = ½(a⁻¹ − a₀⁻¹)` (Da Costa et al. 2020
+  eq. 58, an asymptotic form of the exact divergence of eq. 56). The exact
+  form with the digamma function, and the corresponding terms for learned
+  transitions and initial states (the reference's `wD`,
+  `spm_MDP_VB_X.m:901–903`), are not stated.
+* One state factor and one outcome modality. The literature allows several
+  of each (the likelihood a product over modalities, `G` a sum over them).
+* Precisions on the likelihood and on transitions (`ζ`, `ω`; book eqs
+  B.13–B.15, "In some settings, it may be convenient"), Occam's window and
+  the pruning of policies (`refs/dacosta2020.txt:739–743`), and sampling of
+  the action at an action precision (the reference's `alpha`; `Selects` is
+  the most-mass rule of Da Costa eq. 11) are not stated.
 * `PrecisionSettled` is this module's strengthening of the reference. The
   reference implementation does not solve `β = β_prior + (π − π₀)·G`: it
   takes 16 half-steps towards it, `β ← β + precisionError/2`
@@ -112,8 +135,8 @@ action reaches the agent only through that observation.
   2026-12-13). The iterated form is not stated here.
 * That a temperature satisfying `PrecisionSettled` exists, and so that a
   turn has a result, is proved in `PrecisionExists`
-  (`Trial.exists_precisionSettled`, `Trial.exists_yields`), where no policy
-  has `G = −∞` and some policy has positive habit and finite `F` and `G`.
+  (`Trial.exists_precisionSettled`, `Trial.exists_yields`), where some policy
+  has positive habit and finite `F` and `G`.
   Uniqueness is not shown. `precisionError` is not related here to the
   census `PrecisionFromObservation.precisionError`; that concerns an older
   module and not the theory.

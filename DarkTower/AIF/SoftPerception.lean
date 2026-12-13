@@ -19,7 +19,11 @@ beliefs and `F` it is given.
   the hard observation as the point-mass case (`softLikelihood_point`,
   `softUpdate_point`).
 * **Soft perception** (`softBayes`, `Trial.softBeliefUnder`,
-  `Trial.softFreeEnergy`).
+  `Trial.softFreeEnergy`), for anything read through any likelihood matrix
+  `K`: a weighting over outcomes through `A`, or a belief about the lower
+  level's first state through the paper's `D` (`Link.kernel`), which is the
+  form of the paper's eq. 2.a. Perception depends on `K` and on what is read
+  only through the likelihood they give (`softYields_congr`).
 * **A turn from any perception** (`Trial.gFrom`, `posteriorFrom`,
   `precisionErrorFrom`, `SettledFrom`, `SelectsFrom`, `YieldsFrom`). `Turn`'s
   turn is this at `beliefUnder` and `freeEnergy` (`yields_iff_yieldsFrom`,
@@ -150,7 +154,7 @@ variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 
 omit [DecidableEq S] [DecidableEq O] in
 theorem softUpdate_nonneg (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ)
-    (hA : ∀ s o, 0 ≤ A s o) (hO : ∀ o, 0 ≤ Ou o) (hp : ∀ s, 0 ≤ prior s) {q : S → ℝ}
+    (hA : ∀ s o, 0 ≤ A s o) (hp : ∀ s, 0 ≤ prior s) {q : S → ℝ}
     (h : softUpdate A Ou prior = some q) (s : S) : 0 ≤ q s := by
   classical
   have hL : ∀ z, 0 ≤ softLikelihood A Ou z := softLikelihood_nonneg A Ou hA
@@ -175,22 +179,45 @@ theorem Belief.option_ext {a b : Option (Belief S)}
   | none, some _, h => simp at h
   | some _, none, h => simp at h
 
-/-- The update on a soft outcome, returning a `Belief`. -/
-noncomputable def softBayes (M : ForwardModel S O U) (B : S → S → ℝ)
-    (hB : ∀ s s', 0 ≤ B s s') (Ou : O → ℝ) (hO : ∀ o, 0 ≤ Ou o) (s : Belief S) :
-    Option (Belief S) :=
-  (softUpdate M.A Ou (predictedState B s.p)).pmap
+omit [DecidableEq S] in
+/-- The soft update depends on the likelihood matrix and on what is read only
+through the likelihood they give each state. -/
+theorem softUpdate_congr {Ω Ω' : Type*} [Fintype Ω] [Fintype Ω'] (K : S → Ω → ℝ)
+    (K' : S → Ω' → ℝ) (ξ : Ω → ℝ) (ξ' : Ω' → ℝ) (prior : S → ℝ)
+    (h : ∀ s, softLikelihood K ξ s = softLikelihood K' ξ' s) :
+    softUpdate K ξ prior = softUpdate K' ξ' prior := by
+  unfold softUpdate softEvidence
+  simp only [h]
+
+/-- The update on something read softly, returning a `Belief`. `K` is the
+likelihood matrix through which it is read and `ξ` what is read: a weighting
+over outcomes read through `A`, or, as in the paper's Fig. 2, a belief about
+the lower level's first state read through `D`. -/
+noncomputable def softBayes {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ)
+    (hK : ∀ s ω, 0 ≤ K s ω) (B : S → S → ℝ) (hB : ∀ s s', 0 ≤ B s s') (ξ : Ω → ℝ)
+    (s : Belief S) : Option (Belief S) :=
+  (softUpdate K ξ (predictedState B s.p)).pmap
     (fun q hq => ⟨q,
-      softUpdate_nonneg M.A Ou _ M.A_nonneg hO (predictedState_nonneg B s.p hB s.nonneg) hq,
-      softUpdate_sum M.A Ou _ hq⟩)
+      softUpdate_nonneg K ξ _ hK (predictedState_nonneg B s.p hB s.nonneg) hq,
+      softUpdate_sum K ξ _ hq⟩)
     (fun _ hq => hq)
 
-theorem softBayes_p (M : ForwardModel S O U) (B : S → S → ℝ)
-    (hB : ∀ s s', 0 ≤ B s s') (Ou : O → ℝ) (hO : ∀ o, 0 ≤ Ou o) (s : Belief S) :
-    (softBayes M B hB Ou hO s).map (·.p) = softUpdate M.A Ou (predictedState B s.p) := by
+theorem softBayes_p {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ)
+    (hK : ∀ s ω, 0 ≤ K s ω) (B : S → S → ℝ) (hB : ∀ s s', 0 ≤ B s s') (ξ : Ω → ℝ)
+    (s : Belief S) :
+    (softBayes K hK B hB ξ s).map (·.p) = softUpdate K ξ (predictedState B s.p) := by
   unfold softBayes
   rw [Option.map_pmap]
   simp
+
+theorem softBayes_congr {Ω Ω' : Type*} [Fintype Ω] [Fintype Ω'] (K : S → Ω → ℝ)
+    (hK : ∀ s ω, 0 ≤ K s ω) (K' : S → Ω' → ℝ) (hK' : ∀ s ω, 0 ≤ K' s ω) (B : S → S → ℝ)
+    (hB : ∀ s s', 0 ≤ B s s') (ξ : Ω → ℝ) (ξ' : Ω' → ℝ) (s : Belief S)
+    (h : ∀ z, softLikelihood K ξ z = softLikelihood K' ξ' z) :
+    softBayes K hK B hB ξ s = softBayes K' hK' B hB ξ' s := by
+  apply Belief.option_ext
+  rw [softBayes_p, softBayes_p]
+  exact softUpdate_congr K K' ξ ξ' _ h
 
 /-- A stream of certain outcomes. -/
 def pointStream (o : ℕ → O) : ℕ → O → ℝ := fun t o' => if o' = o t then 1 else 0
@@ -202,7 +229,7 @@ theorem pointStream_nonneg (o : ℕ → O) (t : ℕ) (o' : O) : 0 ≤ pointStrea
 /-- On a certain outcome the soft update is the census update. -/
 theorem softBayes_point (M : ForwardModel S O U) (B : S → S → ℝ)
     (hB : ∀ s s', 0 ≤ B s s') (o : ℕ → O) (t : ℕ) (s : Belief S) :
-    softBayes M B hB (pointStream o t) (pointStream_nonneg o t) s =
+    softBayes M.A M.A_nonneg B hB (pointStream o t) s =
       bayesUpdate M B hB (o t) s := by
   apply Belief.option_ext
   rw [softBayes_p, bayesUpdate_p, exactBeliefUpdate_def]
@@ -280,46 +307,46 @@ theorem yields_iff_yieldsFrom [Fintype U] [DecidableEq U] (o : ℕ → O) (t : �
 
 section SoftPerception
 
-variable (ℓ : ℕ → O → ℝ) (hℓ : ∀ t o, 0 ≤ ℓ t o)
+variable {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ)
 
-/-- The belief under `π` after the soft outcomes `ℓ 0 … ℓ t`. -/
+/-- The belief under `π` after reading `ξ 0 … ξ t` through `K`. -/
 noncomputable def softBeliefUnder (π : Policy U T) : ℕ → Option (Belief S)
-  | 0 => softBayes x.gen.model noTransition noTransition_nonneg (ℓ 0) (hℓ 0)
+  | 0 => softBayes K hK noTransition noTransition_nonneg (ξ 0)
       (initialBeliefAsBelief x.gen.model)
   | t + 1 => (softBeliefUnder π t).bind fun s =>
-      softBayes x.gen.model (x.gen.model.B (x.actionAt π t))
-        (x.gen.model.B_nonneg _) (ℓ (t + 1)) (hℓ (t + 1)) s
+      softBayes K hK (x.gen.model.B (x.actionAt π t))
+        (x.gen.model.B_nonneg _) (ξ (t + 1)) s
 
 /-- One summand of `F(π)` on soft outcomes: the census free energy with the
-likelihood `Σ_o A(o|s)·ℓ_τ(o)`. -/
+likelihood `softLikelihood K (ξ τ)`. -/
 noncomputable def softStepFreeEnergy (π : Policy U T) : ℕ → EReal
   | 0 =>
-    match x.softBeliefUnder ℓ hℓ π 0 with
-    | some s' => variationalFreeEnergy (fun z => softLikelihood x.gen.model.A (ℓ 0) z)
+    match x.softBeliefUnder K hK ξ π 0 with
+    | some s' => variationalFreeEnergy (fun z => softLikelihood K (ξ 0) z)
         (predictedState noTransition x.gen.model.q₀) s'.p
     | none => ⊤
   | t + 1 =>
-    match x.softBeliefUnder ℓ hℓ π t, x.softBeliefUnder ℓ hℓ π (t + 1) with
+    match x.softBeliefUnder K hK ξ π t, x.softBeliefUnder K hK ξ π (t + 1) with
     | some s, some s' =>
-      variationalFreeEnergy (fun z => softLikelihood x.gen.model.A (ℓ (t + 1)) z)
+      variationalFreeEnergy (fun z => softLikelihood K (ξ (t + 1)) z)
         (predictedState (x.gen.model.B (x.actionAt π t)) s.p) s'.p
     | _, _ => ⊤
 
-/-- `F(π)` at turn `t` on the soft outcomes `ℓ 0 … ℓ t`. -/
+/-- `F(π)` at turn `t` on `ξ 0 … ξ t` read through `K`. -/
 noncomputable def softFreeEnergy (π : Policy U T) : ℕ → EReal
-  | 0 => x.softStepFreeEnergy ℓ hℓ π 0
-  | t + 1 => softFreeEnergy π t + x.softStepFreeEnergy ℓ hℓ π (t + 1)
+  | 0 => x.softStepFreeEnergy K hK ξ π 0
+  | t + 1 => softFreeEnergy π t + x.softStepFreeEnergy K hK ξ π (t + 1)
 
 /-- A result of turn `t` on soft outcomes. -/
 def SoftYields [Fintype U] [DecidableEq U] (t : ℕ) (ht : t < T) (r : TurnOutput U) : Prop :=
-  x.YieldsFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ) t ht r
+  x.YieldsFrom (x.softBeliefUnder K hK ξ) (x.softFreeEnergy K hK ξ) t ht r
 
 end SoftPerception
 
 /-! ## A hard observation is the case of a point mass -/
 
 theorem softBeliefUnder_point (o : ℕ → O) (π : Policy U T) (t : ℕ) :
-    x.softBeliefUnder (pointStream o) (pointStream_nonneg o) π t = x.beliefUnder o π t := by
+    x.softBeliefUnder x.gen.model.A x.gen.model.A_nonneg (pointStream o) π t = x.beliefUnder o π t := by
   induction t with
   | zero => exact softBayes_point _ _ _ o 0 _
   | succ t ih =>
@@ -335,7 +362,7 @@ theorem softLikelihood_pointStream (A : S → O → ℝ) (o : ℕ → O) (t : �
   exact softLikelihood_point A (o t) z
 
 theorem softStepFreeEnergy_point (o : ℕ → O) (π : Policy U T) (t : ℕ) :
-    x.softStepFreeEnergy (pointStream o) (pointStream_nonneg o) π t =
+    x.softStepFreeEnergy x.gen.model.A x.gen.model.A_nonneg (pointStream o) π t =
       x.stepFreeEnergy o π t := by
   cases t with
   | zero =>
@@ -348,19 +375,67 @@ theorem softStepFreeEnergy_point (o : ℕ → O) (π : Policy U T) (t : ℕ) :
     cases x.beliefUnder o π t <;> cases x.beliefUnder o π (t + 1) <;> rfl
 
 theorem softFreeEnergy_point (o : ℕ → O) (π : Policy U T) (t : ℕ) :
-    x.softFreeEnergy (pointStream o) (pointStream_nonneg o) π t = x.freeEnergy o π t := by
+    x.softFreeEnergy x.gen.model.A x.gen.model.A_nonneg (pointStream o) π t = x.freeEnergy o π t := by
   induction t with
   | zero => exact x.softStepFreeEnergy_point o π 0
   | succ t ih =>
     simp only [softFreeEnergy, freeEnergy, ih, softStepFreeEnergy_point]
 
+/-- Soft perception depends on the likelihood matrix and on what is read only
+through the likelihood they give each state at each step. -/
+theorem softBeliefUnder_congr {Ω Ω' : Type*} [Fintype Ω] [Fintype Ω'] (K : S → Ω → ℝ)
+    (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ) (K' : S → Ω' → ℝ) (hK' : ∀ s ω, 0 ≤ K' s ω)
+    (ξ' : ℕ → Ω' → ℝ) (h : ∀ t z, softLikelihood K (ξ t) z = softLikelihood K' (ξ' t) z)
+    (π : Policy U T) (t : ℕ) :
+    x.softBeliefUnder K hK ξ π t = x.softBeliefUnder K' hK' ξ' π t := by
+  induction t with
+  | zero => exact softBayes_congr _ _ _ _ _ _ _ _ _ (h 0)
+  | succ t ih =>
+    simp only [softBeliefUnder, ih]
+    congr 1
+    funext s
+    exact softBayes_congr _ _ _ _ _ _ _ _ _ (h (t + 1))
+
+theorem softFreeEnergy_congr {Ω Ω' : Type*} [Fintype Ω] [Fintype Ω'] (K : S → Ω → ℝ)
+    (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ) (K' : S → Ω' → ℝ) (hK' : ∀ s ω, 0 ≤ K' s ω)
+    (ξ' : ℕ → Ω' → ℝ) (h : ∀ t z, softLikelihood K (ξ t) z = softLikelihood K' (ξ' t) z)
+    (π : Policy U T) (t : ℕ) :
+    x.softFreeEnergy K hK ξ π t = x.softFreeEnergy K' hK' ξ' π t := by
+  have hb : x.softBeliefUnder K hK ξ = x.softBeliefUnder K' hK' ξ' := by
+    funext π t; exact x.softBeliefUnder_congr K hK ξ K' hK' ξ' h π t
+  have hl : ∀ t, (fun z => softLikelihood K (ξ t) z) = fun z => softLikelihood K' (ξ' t) z :=
+    fun t => funext (h t)
+  have hstep : ∀ t, x.softStepFreeEnergy K hK ξ π t = x.softStepFreeEnergy K' hK' ξ' π t := by
+    intro t
+    cases t with
+    | zero => simp only [softStepFreeEnergy, hb, hl]
+    | succ t => simp only [softStepFreeEnergy, hb, hl]
+  induction t with
+  | zero => exact hstep 0
+  | succ t ih => simp only [softFreeEnergy, ih, hstep]
+
+/-- A soft turn depends on the likelihood matrix and on what is read only
+through the likelihood they give. -/
+theorem softYields_congr [Fintype U] [DecidableEq U] {Ω Ω' : Type*} [Fintype Ω] [Fintype Ω']
+    (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ) (K' : S → Ω' → ℝ)
+    (hK' : ∀ s ω, 0 ≤ K' s ω) (ξ' : ℕ → Ω' → ℝ)
+    (h : ∀ t z, softLikelihood K (ξ t) z = softLikelihood K' (ξ' t) z)
+    (t : ℕ) (ht : t < T) (r : TurnOutput U) :
+    x.SoftYields K hK ξ t ht r ↔ x.SoftYields K' hK' ξ' t ht r := by
+  have hb : x.softBeliefUnder K hK ξ = x.softBeliefUnder K' hK' ξ' := by
+    funext π t; exact x.softBeliefUnder_congr K hK ξ K' hK' ξ' h π t
+  have hF : x.softFreeEnergy K hK ξ = x.softFreeEnergy K' hK' ξ' := by
+    funext π t; exact x.softFreeEnergy_congr K hK ξ K' hK' ξ' h π t
+  unfold SoftYields
+  rw [hb, hF]
+
 /-- **On certain outcomes a soft turn is `Turn`'s turn.** -/
 theorem softYields_point [Fintype U] [DecidableEq U] (o : ℕ → O) (t : ℕ) (ht : t < T)
     (r : TurnOutput U) :
-    x.SoftYields (pointStream o) (pointStream_nonneg o) t ht r ↔ x.Yields o t ht r := by
-  have hb : x.softBeliefUnder (pointStream o) (pointStream_nonneg o) = x.beliefUnder o := by
+    x.SoftYields x.gen.model.A x.gen.model.A_nonneg (pointStream o) t ht r ↔ x.Yields o t ht r := by
+  have hb : x.softBeliefUnder x.gen.model.A x.gen.model.A_nonneg (pointStream o) = x.beliefUnder o := by
     funext π t; exact x.softBeliefUnder_point o π t
-  have hF : x.softFreeEnergy (pointStream o) (pointStream_nonneg o) = x.freeEnergy o := by
+  have hF : x.softFreeEnergy x.gen.model.A x.gen.model.A_nonneg (pointStream o) = x.freeEnergy o := by
     funext π t; exact x.softFreeEnergy_point o π t
   unfold SoftYields
   rw [hb, hF]

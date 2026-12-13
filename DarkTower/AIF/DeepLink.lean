@@ -61,8 +61,9 @@ module states the form the literature gives, and the sense in which
     `:853–857`). It is a non-negative vector, not a sampled outcome, and it
     is not normalised there; it is a distribution when the link is a
     bijection;
-  - the upper level uses a soft outcome through the likelihood
-    `L(s) = Σ_o A(o|s)·O(o)` (`:768–771`), not `Σ_o O(o)·ln A(o|s)`;
+  - the code reads what is passed up through `L(s) = Σ_o A(o|s)·O(o)`
+    (`:768–771`). This is the code's form and is **not** what is stated: the
+    paper's Fig. 2 eq. 2.a is followed (`SoftPerception`, `Link.kernel`);
   - this happens at every upper step `t = 1 … T` (`:445`), the first
     included, and the upper level acts only `if t < T` (`:1038`);
   - the lower structure at step `t` is `spm_MDP_update(MDP.MDP(t),
@@ -120,10 +121,9 @@ Reviewed by claude-11, 2026-12-13 (whistle r5,
 `~/storage/c15/whistle-2026-12-13/r5.md`); the first five lines below are
 from that review.
 
-* **No producer for what is passed up.** `Link.ascend` takes the lower
-  level's belief about its first step after its whole trial, a smoothed
-  belief. `Turn.beliefUnder` is filtered: at step 0 it has read one
-  observation. Nothing in these modules computes the smoothed belief.
+* What is passed up, the lower level's smoothed estimate of its first
+  state, is produced in `TrialLearning` (`TrialRun.stateEstimate 0`) and
+  used in `DeepTrial`; this module only states the maps.
 * `ascend` does not give a distribution in general: the columns of a link
   sum to 1 over lower states, its rows need not.
 * In the reference a link column is used as a 0/1 map (`find(ps)`,
@@ -131,12 +131,10 @@ from that review.
 * One state factor and one outcome modality only. The reference links per
   pair of factor and modality (`:580–581`) and multiplies the likelihood
   over modalities (`:768–771`).
-* The upper level learns `a` and `c` from the ascended outcome (`:1124`,
-  `:1150`), so from soft counts that need not sum to 1. Not stated.
-
-* The upper `Trial` in `Turn` reads hard observations. A trial that reads a
-  soft outcome at every step, with `F` accumulated from `softEvidence`, is
-  not stated; only the single update is.
+* `PreferenceLink` and `HabitLink` are written over the upper level's
+  predicted *outcome*, as the reference code has them. The paper conditions
+  on the upper *state* (Fig. 2 eq. 1.b, `C_τ·s^(i+1)`); the two are the same
+  thing with the paper's map taken as the code's map after `A`.
 * The reweighting of what is passed up by the lower level's final policy
   posterior (`linkE`, `:678`) is not stated; only the descending habit is
   (`HabitLink`).
@@ -229,8 +227,26 @@ theorem ascend_dot_descend (X : S₁ → ℝ) (O : O₂ → ℝ) :
   refine Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun o _ => ?_
   ring
 
-end Link
+/-- **The paper's `D`**: the chance of each lower first state given the upper
+state, `D(s₁|s₂) = Σ_o link(s₁|o)·A(o|s₂)` (Friston et al. 2017, deep
+temporal models, section 2.1 and Table 2). -/
+def kernel {S₂ : Type*} (A : S₂ → O₂ → ℝ) (s₂ : S₂) (s₁ : S₁) : ℝ :=
+  ∑ o, L.toState o s₁ * A s₂ o
 
+theorem kernel_nonneg {S₂ : Type*} (A : S₂ → O₂ → ℝ) (hA : ∀ s o, 0 ≤ A s o) (s₂ : S₂)
+    (s₁ : S₁) : 0 ≤ L.kernel A s₂ s₁ :=
+  Finset.sum_nonneg fun o _ => mul_nonneg (L.nonneg o s₁) (hA s₂ o)
+
+/-- When the link sends each upper outcome to its own lower state for
+certain, `D` at that state is `A` at that outcome. -/
+theorem kernel_of_exact [DecidableEq O₂] [DecidableEq S₁] {S₂ : Type*} (A : S₂ → O₂ → ℝ)
+    (f : O₂ → S₁) (hf : Function.Injective f)
+    (hL : ∀ o s₁, L.toState o s₁ = if s₁ = f o then 1 else 0) (s₂ : S₂) (w : O₂) :
+    L.kernel A s₂ (f w) = A s₂ w := by
+  simp only [kernel, hL, hf.eq_iff]
+  simp [eq_comm]
+
+end Link
 /-! ## What the upper level supplies to the lower trial -/
 
 section Lower

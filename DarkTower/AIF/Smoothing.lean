@@ -55,8 +55,10 @@ inference, and proves that `F(π)` is the same whichever is used.
   exact posterior (book eq. B.2 at its minimum), is the same read at any
   step. Instantiating the census `variationalFreeEnergy` over trajectories
   would close this; not done.
-* Learning with smoothed beliefs (`TrialLearning` uses filtered ones), and
-  the link's use of `Trial.smoothedBelief`, are not changed here.
+* Learning (`TrialLearning`) and what a lower level passes up
+  (`DeepTrial`) use the smoothed quantities of this module, written for a
+  stream of likelihoods; they are not routed through `Trial.smoothedBelief`
+  itself.
 * Smoothing under a policy that an observation has ruled out is not
   defined: `Trial.smoothedBelief` is `none` there.
 -/
