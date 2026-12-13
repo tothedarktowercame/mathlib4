@@ -21,8 +21,16 @@ module states the form the literature gives, and the sense in which
 * Friston, Rosch, Parr, Price & Bowman, "Deep temporal models and active
   inference", Neurosci. Biobehav. Rev. 77 (2017) 388–402; the copy read is
   its republication, vol. 90 (2018) 486–501
-  (`refs/friston2017deep.txt`, read 2026-12-13; its equations are figures
-  and were not extracted, so only its prose is quoted):
+  (`refs/friston2017deep.txt`, and the 2017 PDF `refs/friston2017deep.pdf`,
+  both supplied by Joe 2026-12-13). The update equations of its Fig. 2 were
+  read by eye from the PDF: 1.a state prediction error with forward and
+  backward terms, 1.b outcome prediction error
+  `ln o − ln C_τ·s^(i+1) + H·s`, 1.c `F_π = Σ_τ ε·s`, 1.d `G_π = Σ_τ ς·o`,
+  2.a `v̇ = ε − ln D^(i−1)·s(τ)₁^(i−1)`, 2.c `π = σ(−F − G)`, 2.d the model
+  average, 3 action by the most posterior mass. The display equations of its
+  appendix (A.1–A.9) are missing from the 2017 PDF, which is what the 2018
+  republication corrects, and could not be recovered from the saved 2018
+  page; they have not been read:
   - "Hierarchical levels are linked by D ... instead of mapping from hidden
     states to outcomes they map from hidden states at the given level to the
     initial states ... at the level below" (section 2.1); "For the first

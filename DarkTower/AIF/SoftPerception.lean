@@ -30,6 +30,17 @@ beliefs and `F` it is given.
 
 ## What this module does not claim
 
+* **The paper and the code read a soft outcome differently, and the code's
+  reading is what is stated.** Friston et al. 2017 (deep temporal models),
+  Fig. 2 eq. 2.a (read by eye from the PDF, 2026-12-13), gives the upper
+  level's state update the term `ln D·s₁`: the *expected log* likelihood
+  `Σ_o O(o)·ln A(o|s)` under what is passed up. The reference code takes the
+  *log of the expected* likelihood, `ln Σ_o A(o|s)·O(o)`
+  (`spm_MDP_VB_X.m:768–771`, `:834–835`). `softLikelihood` is the code's.
+  The paper's is `expLogLikelihood`, stated beside it. They agree on a
+  certain outcome (`softLikelihood_point`, `expLogLikelihood_point`) and by
+  Jensen's inequality the paper's is never the larger; that inequality is
+  not proved here. Perception built on `expLogLikelihood` is not stated.
 * What is read is not required to sum to 1. In the reference what is passed
   up is not normalised (`:655`). A scale `k` on the vector read at one step
   adds `−ln k` to every policy's `F` at that step, which cancels in the
@@ -54,6 +65,19 @@ variable {S O : Type*} [Fintype S] [Fintype O]
 /-- The likelihood of a soft outcome, `L(s) = Σ_o A(o|s)·O(o)`
 (`spm_MDP_VB_X.m:768–771`). -/
 def softLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ := ∑ o, A s o * Ou o
+
+/-- The paper's reading of a soft outcome: `exp(Σ_o O(o)·ln A(o|s))`, that is
+`Π_o A(o|s)^{O(o)}` (Friston et al. 2017, deep temporal models, Fig. 2
+eq. 2.a, where it appears as the term `ln D·s`). -/
+noncomputable def expLogLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ :=
+  ∏ o, A s o ^ Ou o
+
+/-- On a certain outcome the paper's reading is `A(o|s)` too. -/
+theorem expLogLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
+    expLogLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
+  have h : ∀ o', A s o' ^ (if o' = o then (1 : ℝ) else 0) = if o' = o then A s o' else 1 :=
+    fun o' => by split_ifs <;> simp
+  simp [expLogLikelihood, h]
 
 /-- The evidence of a soft outcome under a prior over states. -/
 def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
