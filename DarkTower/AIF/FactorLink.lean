@@ -1,5 +1,6 @@
 import DarkTower.AIF.DeepLink
 import DarkTower.AIF.Modalities
+import DarkTower.AIF.TrialLearning
 
 /-!
 # The link between two levels, per lower factor
@@ -33,14 +34,21 @@ module states it (diagram queue DQ1, criterion 7, `futon2 wm-defproject.clj`).
 * **Correlation between upper kinds is not passed down.** `descend` reads the
   predicted outcome of each kind separately, and the lower first-state belief
   is a product over factors.
+* **At most one lower factor per upper kind** (`FactorLink.inj`), as well as
+  at most one kind per factor. So an upper kind receives one outcome vector
+  from below, or none (`ascendKind`). The reference allows several factors
+  linked to one kind and then lets the last one overwrite the others
+  (`spm_MDP_VB_X.m:652–655`, read by claude-11); the literature does not say
+  how they should combine, and that case is excluded here.
 * An upper kind that no lower factor is linked to receives nothing from
   below; a run of two levels must give that kind its outcome some other way.
-  Several lower factors linked to the same upper kind each pass up an outcome
-  vector for it; how those combine is not stated here (the soft likelihood of
-  `SoftPerception` multiplies them).
+* The upper level's reading of the per-kind vectors passed up (the product
+  over kinds of each vector through that kind's likelihood,
+  `spm_MDP_VB_X.m:770`) is not stated here (DQ3).
 * A stopping test for a lower run (DQ4) is to read these linked factors only.
-* This is not yet used by `DeepTrial.DeepRun`, which has one kind and one
-  factor.
+* `descendFrom` ties descent to the upper level's belief and likelihood;
+  `lowerTrial` and `ascendRun` tie ascent to a run of the lower level. They
+  are not yet used by `DeepTrial.DeepRun`, which has one kind and one factor.
 -/
 
 set_option linter.unusedSectionVars false
@@ -49,6 +57,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Modalities
+open DarkTower.WarMachine
 
 variable {M : Type*} {O₂ : M → Type*} [∀ m, Fintype (O₂ m)]
 variable {N : Type*} [Fintype N] [DecidableEq N] {Sf : N → Type*} [∀ f, Fintype (Sf f)]
@@ -84,6 +93,9 @@ upper kind, or to none. -/
 structure FactorLink {M : Type*} (O₂ : M → Type*) {N : Type*} (Sf : N → Type*)
     [∀ f, Fintype (Sf f)] where
   link : ∀ f, Option (Σ m, Link (O₂ m) (Sf f))
+  /-- At most one lower factor is linked to each upper kind. -/
+  inj : ∀ f g m (l : Link (O₂ m) (Sf f)) (l' : Link (O₂ m) (Sf g)),
+    link f = some ⟨m, l⟩ → link g = some ⟨m, l'⟩ → f = g
 
 namespace FactorLink
 
@@ -166,6 +178,93 @@ theorem ascend_prodMass [∀ f, DecidableEq (Sf f)] (p : ∀ f, Sf f → ℝ)
 theorem ascend_of_not_linked [∀ f, DecidableEq (Sf f)]
     (X : (∀ f, Sf f) → ℝ) (f : N) (h : L.link f = none) : L.ascend X f = none := by
   simp [ascend, h]
+
+/-! ### What an upper kind receives -/
+
+/-- Whichever factor is linked to kind `m` passes up the same vector. -/
+theorem ascend_unique [∀ f, DecidableEq (Sf f)] (X : (∀ f, Sf f) → ℝ) {m : M} {f g : N}
+    {l : Link (O₂ m) (Sf f)} {l' : Link (O₂ m) (Sf g)}
+    (h : L.link f = some ⟨m, l⟩) (h' : L.link g = some ⟨m, l'⟩) :
+    l'.ascend (marginal X g) = l.ascend (marginal X f) := by
+  obtain rfl := L.inj f g m l l' h h'
+  have := Option.some.inj (h'.symm.trans h)
+  obtain rfl : l' = l := eq_of_heq (Sigma.mk.inj this).2
+  rfl
+
+open Classical in
+/-- **What upper kind `m` receives from below**: the outcome vector from the
+one lower factor linked to it; `none` where no factor is. -/
+noncomputable def ascendKind [∀ f, DecidableEq (Sf f)] (X : (∀ f, Sf f) → ℝ) (m : M) :
+    Option (O₂ m → ℝ) :=
+  if h : ∃ f, ∃ l : Link (O₂ m) (Sf f), L.link f = some ⟨m, l⟩ then
+    some (h.choose_spec.choose.ascend (marginal X h.choose))
+  else none
+
+theorem ascendKind_of_linked [∀ f, DecidableEq (Sf f)] (X : (∀ f, Sf f) → ℝ) {m : M} {f : N}
+    {l : Link (O₂ m) (Sf f)} (h : L.link f = some ⟨m, l⟩) :
+    L.ascendKind X m = some (l.ascend (marginal X f)) := by
+  have hex : ∃ f, ∃ l : Link (O₂ m) (Sf f), L.link f = some ⟨m, l⟩ := ⟨f, l, h⟩
+  unfold ascendKind
+  rw [dif_pos hex, L.ascend_unique X h hex.choose_spec.choose_spec]
+
+theorem ascendKind_of_not_linked [∀ f, DecidableEq (Sf f)] (X : (∀ f, Sf f) → ℝ) {m : M}
+    (h : ¬ ∃ f, ∃ l : Link (O₂ m) (Sf f), L.link f = some ⟨m, l⟩) :
+    L.ascendKind X m = none := by
+  unfold ascendKind
+  rw [dif_neg h]
+
+/-! ### Tied to the two levels -/
+
+section Levels
+
+variable [Fintype M] [DecidableEq M] [∀ m, DecidableEq (O₂ m)]
+  {S₂ : Type*} [Fintype S₂] [DecidableEq S₂]
+
+omit [Fintype N] [DecidableEq N] [∀ f, Fintype (Sf f)] in
+/-- The upper level's predicted outcome of kind `m` is that kind's marginal
+of its predicted whole observation. -/
+theorem marginal_predJoint (A : Modal S₂ O₂) (q : S₂ → ℝ) (m : M) (a : O₂ m) :
+    marginal (A.predJoint q) m a = A.predKind q m a := by
+  unfold marginal
+  have := A.sum_predJoint_mul q m (fun b => if b = a then 1 else 0)
+  simp only [mul_ite, mul_one, mul_zero] at this
+  rw [this]
+  simp
+
+/-- **Descending from the upper level's belief** `q` over its states: each
+linked lower factor starts from its link applied to the upper level's
+predicted outcome of its kind, `P m = Σ_s q s · A_m(·|s)`
+(`spm_MDP_VB_X.m:589`). -/
+def descendFrom (A : Modal S₂ O₂) (q : S₂ → ℝ) (D : ∀ f, Sf f → ℝ) (f : N) : Sf f → ℝ :=
+  L.descend (A.predKind q) D f
+
+/-- The lower first-state belief descended from the upper belief is a
+distribution. -/
+theorem descendFrom_joint_sum (A : Modal S₂ O₂) {q : S₂ → ℝ} (hq1 : ∑ s, q s = 1)
+    {D : ∀ f, Sf f → ℝ} (hD : ∀ f, ∑ s, D f s = 1) :
+    ∑ s, L.descendJoint (A.predKind q) D s = 1 :=
+  L.descendJoint_sum (fun m => A.predKind_sum hq1 m) hD
+
+variable [∀ f, DecidableEq (Sf f)] {O₁ U₁ : Type*} [Fintype O₁] [DecidableEq O₁] {T₁ : ℕ}
+
+/-- **The lower trial under the upper level's belief**: the lower trial over
+all its factors, started from the descended first-state belief. Nothing else
+of it changes. -/
+def lowerTrial (x : Trial (∀ f, Sf f) O₁ U₁ T₁) (A : Modal S₂ O₂) (q : S₂ → ℝ)
+    (hq : ∀ s, 0 ≤ q s) (hq1 : ∑ s, q s = 1) (D : ∀ f, Sf f → ℝ)
+    (hD : ∀ f s, 0 ≤ D f s) (hD1 : ∀ f, ∑ s, D f s = 1) : Trial (∀ f, Sf f) O₁ U₁ T₁ :=
+  x.withInitial (L.descendJoint (A.predKind q) D)
+    (L.descendJoint_nonneg (fun m a => A.predKind_nonneg hq m a) hD)
+    (L.descendFrom_joint_sum A hq1 hD1)
+
+/-- **What a run of the lower level passes up** to upper kind `m`: through
+the link, the marginal of the run's estimate of its first state
+(`spm_MDP_VB_X.m:655`, `X{f}(:,1)`). -/
+noncomputable def ascendRun [Fintype U₁] [DecidableEq U₁] {x : Trial (∀ f, Sf f) O₁ U₁ T₁}
+    (r : TrialRun x) (m : M) : Option (O₂ m → ℝ) :=
+  L.ascendKind (r.stateEstimate 0) m
+
+end Levels
 
 end FactorLink
 

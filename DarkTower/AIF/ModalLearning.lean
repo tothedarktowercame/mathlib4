@@ -54,7 +54,12 @@ reference's `a{g}`, `spm_MDP_VB_X.m:1112–1124`). This module states that
   leaves the rest as it was is a kind whose likelihood does not depend on the
   state; that statement (conservativity) is not proved here (DQ1).
 * Transition counts, first-state counts and the habit are as in
-  `TrialLearning` and are not restated.
+  `TrialLearning` and are not restated. In `KindCounts.trial` the
+  transitions and the first-state belief are those of a given forward model
+  `F` and the habit is given; **none of the three is learned in that
+  trial**, and nothing here combines per-kind learning with
+  `Concentrations.learnSoft`. `F`'s own likelihood and outcome type are not
+  used.
 -/
 
 namespace DarkTower.AIF
