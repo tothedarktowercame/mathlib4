@@ -35,10 +35,20 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
     the same support; a policy with no belief has no prior; `F` before is
     the `F` of the step before, as the same number.
   - **Learning**: the model, preference, first-state belief and habit the
-    steps record are the ones read from the counts before the run; the counts
-    after are those plus the learning rate times what was received against
-    the end-of-run estimates, over the steps run; the habit grows by the
-    posterior at the stop.
+    steps record are the ones read from the counts before the run. Each table
+    has a forgetting rate and (but for the first-state counts) a learning
+    rate; the counts after are the forgetting rate times the counts before
+    plus the learning rate times what was received against the end-of-run
+    estimates, over the steps run; the habit grows by the posterior at the
+    stop. Rate 1 is no forgetting.
+  - **The stopping test**: its value is stored for each step run; a run that
+    stopped before its planned length stopped where the value is at or below
+    the bound, and at every earlier step the value is above it.
+  - The temperature at the stop needs no field of its own: `ValidAtStop` has
+    `PosteriorValid`, whose precision equation holds at the recorded
+    temperature; at the planned last step `G` is 0 within tolerance
+    (`StepRecord.Valid.G_last`) and the equation then gives the starting
+    temperature, which is DQ4's result.
   - `Valid.ruledOut_stays`: a policy with no belief at a step has none at the
     next.
 * `TwoLevelRecord`, `TwoLevelRecord.Valid`: **two levels**, with the one-kind
@@ -50,8 +60,21 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   one run are the counts before the next.
 * `KindTables`, `KindTables.Flattens`: **several kinds of outcome**. The
   step's outcome index is the whole observation, numbered by `whole`. Beside
-  the step are recorded each kind's likelihood, its precision and the rate of
-  the precision, its preference and its outcome. The step's likelihood is the
+  the step are recorded each kind's likelihood, the precision the step used
+  (the prior precision: one over the prior rate, and exactly 0 for the muted
+  kinds, which are recorded), its preference and its outcome.
+* `TrialPrecision`, `TrialPrecision.Valid`: **the precision of the trial**
+  (DQ15), recorded once: 0 on the muted kinds; on the others its rate is
+  `KindTables.rateOf`, computed from the recorded end-of-run estimates and
+  what was received, leaving out steps with nothing received, and the
+  precision is one over the larger of the floor and the rate.
+  `Valid.zeta_pos`.
+* `Smallest`: **a smallest record proved valid** at tolerance 0 (one state,
+  one outcome, one policy, no action; `Smallest.valid`), and the same record
+  with one learned count off by one proved not valid
+  (`Smallest.not_valid_of_wrong_count`). This shows the clauses are
+  consistent with each other and that the check is not vacuous. It does not
+  show that a run of `Turn` has a valid record. The step's likelihood is the
   product over kinds of the per-kind likelihood made precise; its preference
   the product of the per-kind preferences; its outcome the whole observation
   of the per-kind outcomes. `G` is then for the whole observation, since
@@ -81,9 +104,15 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   lower factors and upper kinds, and more than two levels, are recorded by
   the same relations per kind and per pair of levels; they are not written
   out.
-* The precision recorded per kind is checked against its rate (`ζ = 1/rate`,
-  or 0 for a muted kind). That the rate is the one `PrecisionLearning`
-  computes from the run is not checked here.
+* **The tie to the settings a run was made under** (the file that holds the
+  starting counts and the rates) is outside the Lean: the record holds the
+  counts and rates it used, and nothing here says where they came from.
+* That `testValue` is the entropy of the estimate the run would pass up at
+  that step is not checked: the estimate about the first state as it stood
+  at each step is not in the record.
+* `KindTables.rateOf` reads the per-kind outcome vectors as marginals of the
+  vector over whole observations. For a soft input that is the marginal of
+  the learning vector.
 * Tolerances are as in `StepRecord`. Copies of one number in two places
   (`F` before, carried counts) are asked to be equal, not close.
 -/
@@ -248,8 +277,20 @@ structure TrialRecord (nP nS nO nU H : ℕ) where
   rcv : Fin (H + 1) → Option (Rcv nS nO)
   /-- The end-of-run estimate of the state at each step run. -/
   smoothed : Fin (H + 1) → Option (Fin nS → ℝ)
-  /-- The learning rate. -/
-  eta : ℝ
+  /-- The learning rate of the likelihood, preference and habit counts. -/
+  etaA : ℝ
+  etaC : ℝ
+  etaE : ℝ
+  /-- The forgetting rate of each table: 1 for no forgetting. -/
+  omegaA : ℝ
+  omegaC : ℝ
+  omegaD : ℝ
+  omegaE : ℝ
+  /-- The value the stopping test read at each step run, and the bound it is
+  compared with (for the paper's test, the entropy of the estimate the run
+  would pass up, and `χ`). -/
+  testValue : Fin (H + 1) → Option ℝ
+  testBound : ℝ
   aBefore : Fin nS → Fin nO → ℝ
   aAfter : Fin nS → Fin nO → ℝ
   cBefore : Fin nO → ℝ
@@ -317,15 +358,24 @@ structure Valid (ε : ℝ) : Prop where
   model_D : ∀ t r, R.step t = some r → ∀ s,
     |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
   model_E : ∀ t r, R.step t = some r → ∀ p, (r.E p).value = R.eBefore p
-  /-- Learning over the steps run. -/
-  eta_nonneg : 0 ≤ R.eta
+  /-- Learning over the steps run, after forgetting once
+  (`Concentrations.learnForgetting`). -/
+  eta_nonneg : 0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE
+  omega_rate : (0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
+    (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)
   smoothed_dist : ∀ t x, R.smoothed t = some x → IsDist ε x
   learn_a : ∀ s o, |R.aAfter s o -
-    (R.aBefore s o + R.eta * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
-  learn_c : ∀ o, |R.cAfter o - (R.cBefore o + R.eta * ∑ t, R.vecAt t o)| ≤ ε
-  learn_d : ∀ s, |R.dAfter s - (R.dBefore s + R.smoothedAt 0 s)| ≤ ε
+    (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
+  learn_c : ∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
+  learn_d : ∀ s, |R.dAfter s - (R.omegaD * R.dBefore s + R.smoothedAt 0 s)| ≤ ε
   learn_e : ∀ r, R.step R.stop = some r →
-    ∀ p, |R.eAfter p - (R.eBefore p + R.eta * r.posterior p)| ≤ ε
+    ∀ p, |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ ε
+  /-- The stopping test: its value is stored for the steps run; a run that
+  stopped before its planned length stopped where the test was met, and the
+  test was not met at any earlier step. -/
+  test_iff : ∀ t, (R.testValue t).isSome ↔ t ≤ R.stop
+  test_met : R.stop.val < H → ∀ v, R.testValue R.stop = some v → v ≤ R.testBound
+  test_not_before : ∀ t v, t < R.stop → R.testValue t = some v → R.testBound < v
 
 variable {R} {ε : ℝ}
 
@@ -441,10 +491,13 @@ observation: `nK` kinds, kind `m` with `nOk m` outcome levels. -/
 structure KindTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS nO : ℕ) where
   /-- Each kind's likelihood. -/
   Ak : ∀ m, Fin nS → Fin (nOk m) → ℝ
-  /-- The precision of each kind, in each state. -/
+  /-- The precision the step's likelihood was computed at, for each kind and
+  state: the prior precision. -/
   zeta : Fin nK → Fin nS → ℝ
-  /-- The rate of each precision. -/
-  rate : Fin nK → Fin nS → ℝ
+  /-- The prior rate of each precision. -/
+  rate0 : Fin nK → Fin nS → ℝ
+  /-- The muted kinds. -/
+  muted : Fin nK → Bool
   /-- Each kind's preference. -/
   Ck : ∀ m, Fin (nOk m) → ℝ
   /-- Each kind's outcome at this step. -/
@@ -456,18 +509,44 @@ namespace KindTables
 
 variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ} (k : KindTables nK nOk nS nO)
 
-/-- Kind `m`'s likelihood made precise: each entry raised to the precision
-and renormalised (`Modal.temper`). -/
+/-- Kind `m`'s likelihood made precise by `z`: each entry raised to the
+precision and renormalised (`Modal.temper`). -/
+noncomputable def temperedAt (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS)
+    (a : Fin (nOk m)) : ℝ :=
+  k.Ak m s a ^ z m s / ∑ b, k.Ak m s b ^ z m s
+
+/-- Kind `m`'s likelihood at the precision the step used. -/
 noncomputable def tempered (m : Fin nK) (s : Fin nS) (a : Fin (nOk m)) : ℝ :=
-  k.Ak m s a ^ k.zeta m s / ∑ b, k.Ak m s b ^ k.zeta m s
+  k.temperedAt k.zeta m s a
+
+/-- Kind `m`'s outcome vector, from a vector over whole observations: its
+marginal in that kind. -/
+def kindVec (v : Fin nO → ℝ) (m : Fin nK) (a : Fin (nOk m)) : ℝ :=
+  ∑ o, if k.whole o m = a then v o else 0
+
+/-- **The rate of the precision after the recorded trial**, at the precision
+`z` (`Modal.precisionRateOn`): the prior rate plus, over the steps at which
+something was received, the end-of-run estimate of the state times (the
+outcomes expected under the precise likelihood less those received), against
+`ln A`. A step with nothing received, or not stored, is left out. -/
+noncomputable def rateOf {nP nU H : ℕ} (R : TrialRecord nP nS nO nU H)
+    (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS) : ℝ :=
+  k.rate0 m s + ∑ t : Fin (H + 1),
+    match R.rcv t with
+    | none => 0
+    | some .nothing => 0
+    | some rc => R.smoothedAt t s *
+        ∑ a, (k.temperedAt z m s a - k.kindVec rc.vec m a) * Real.log (k.Ak m s a)
 
 /-- **The step's fields are the whole-observation form of the per-kind
 tables.** -/
 structure Flattens {nP nU H : ℕ} (r : StepRecord nP nS nO nU H) (ε : ℝ) : Prop where
   kind_dist : ∀ m s, IsDist ε (k.Ak m s)
   pref_dist : ∀ m, IsDist ε (k.Ck m) ∧ ∀ a, 0 < k.Ck m a
-  /-- A precision is one over its rate, or 0 for a muted kind. -/
-  precision : ∀ m s, k.zeta m s = 0 ∨ (0 < k.rate m s ∧ |k.zeta m s * k.rate m s - 1| ≤ ε)
+  /-- The step's precision is the prior precision: 0 exactly for the muted
+  kinds, and one over the prior rate for the others. -/
+  precision : ∀ m s, (k.muted m = true → k.zeta m s = 0) ∧
+    (k.muted m = false → 0 < k.rate0 m s ∧ |k.zeta m s * k.rate0 m s - 1| ≤ ε)
   /-- The step's likelihood is the product over kinds. -/
   likelihood : ∀ s o, |r.A s o - ∏ m, k.tempered m s (k.whole o m)| ≤ ε
   /-- The step's preference is the product over kinds, at every step. -/
@@ -481,6 +560,42 @@ theorem Flattens.obsK_eq {nP nU H : ℕ} {r : StepRecord nP nS nO nU H} {ε : �
   rw [h.outcome, Equiv.apply_symm_apply]
 
 end KindTables
+
+/-- **The precision of a trial**, recorded once for the trial: for each kind
+and state the precision inferred from the run, its rate, and the floor on
+the rate. -/
+structure TrialPrecision (nK nS : ℕ) where
+  zeta : Fin nK → Fin nS → ℝ
+  rate : Fin nK → Fin nS → ℝ
+  floor : ℝ
+
+/-- The trial's precision is 0 on the muted kinds; on the others its rate is
+the one computed from the record at that precision, and the precision is one
+over the larger of the floor and the rate
+(`KindCounts.IsTrialPrecision`). -/
+structure TrialPrecision.Valid {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (P : TrialPrecision nK nS) (k : KindTables nK nOk nS nO) (R : TrialRecord nP nS nO nU H)
+    (ε : ℝ) : Prop where
+  floor_pos : 0 < P.floor
+  muted : ∀ m s, k.muted m = true → P.zeta m s = 0
+  rate_eq : ∀ m s, k.muted m = false → |P.rate m s - k.rateOf R P.zeta m s| ≤ ε
+  settled : ∀ m s, k.muted m = false → |P.zeta m s * max P.floor (P.rate m s) - 1| ≤ ε
+
+/-- A trial's precision is positive on every kind that is not muted, in an
+exact record. -/
+theorem TrialPrecision.Valid.zeta_pos {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {P : TrialPrecision nK nS} {k : KindTables nK nOk nS nO} {R : TrialRecord nP nS nO nU H}
+    (h : P.Valid k R 0) {m : Fin nK} (hm : k.muted m = false) (s : Fin nS) :
+    0 < P.zeta m s := by
+  have hs := h.settled m s hm
+  have hmax : 0 < max P.floor (P.rate m s) := lt_of_lt_of_le h.floor_pos (le_max_left _ _)
+  have heq : P.zeta m s * max P.floor (P.rate m s) = 1 :=
+    sub_eq_zero.mp (abs_nonpos_iff.mp hs)
+  by_contra hneg
+  have hle : P.zeta m s ≤ 0 := not_lt.mp hneg
+  have : P.zeta m s * max P.floor (P.rate m s) ≤ 0 :=
+    mul_nonpos_of_nonpos_of_nonneg hle hmax.le
+  linarith
 
 /-! ## A preference read from counts is positive -/
 
@@ -497,5 +612,250 @@ theorem preference_pos (τ : ℕ) (o : O) : 0 < c.preference.mass τ o := by
   exact div_pos (c.c_pos o) c.c_total_pos
 
 end Concentrations
+
+/-! ## A smallest record -/
+
+namespace Smallest
+
+/-- One state, one outcome, one policy, no action: the only step. -/
+def step : StepRecord 1 1 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ _ _ => 1
+  D := fun _ => 1
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some fun _ => 1
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some fun _ => 1
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := fun _ => 1
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+theorem step_belief : step.BeliefValidRcv (.said 0) 0 := by
+  show step.BeliefValidWith (fun s => step.A s 0) 0
+  refine
+    { first := fun _ _ => ⟨rfl, rfl⟩
+      prior_iff := fun _ => by simp [step]
+      prior_dist := ?_
+      belief_iff := fun _ => by simp [step, StepRecord.evidenceWith]
+      belief_dist := ?_
+      bayes := ?_
+      zero_iff := ?_
+      F_iff := fun _ => by simp [step]
+      logEvidence_iff := fun _ => by simp [step]
+      logEvidence_eq := ?_
+      F_eq := ?_ }
+  · intro p pr h
+    simp only [step, Option.some.injEq] at h
+    subst h
+    simp [IsDist]
+  · intro p b h
+    simp only [step, Option.some.injEq] at h
+    subst h
+    simp [IsDist]
+  · intro p pr b h1 h2 s
+    simp only [step, Option.some.injEq] at h1 h2
+    subst h1; subst h2
+    simp [StepRecord.evidenceWith, step]
+  · intro p pr b h1 h2 s
+    simp only [step, Option.some.injEq] at h1 h2
+    subst h1; subst h2
+    simp [step]
+  · intro p pr l h1 h2
+    simp only [step, Option.some.injEq] at h1 h2
+    subst h1; subst h2
+    simp [StepRecord.evidenceWith, step]
+  · intro p f fb l h1 h2 h3
+    simp only [step, Option.some.injEq] at h1 h2 h3
+    subst h1; subst h2; subst h3
+    simp
+
+theorem step_g : step.GValid 0 := by
+  haveI : IsEmpty (Fin (0 - step.step.val)) := by
+    show IsEmpty (Fin 0); infer_instance
+  refine
+    { risk_eq := fun p b _ => by
+        simp [StepRecord.riskOf, step]
+      ambiguity_eq := fun p b _ => by
+        simp [StepRecord.ambiguityOf, step]
+      novelty_eq := fun p b _ => by
+        simp [StepRecord.noveltyOf, step]
+      sum_eq := fun p _ => by simp [step]
+      novelty_zero := fun _ _ _ => rfl
+      ambiguity_zero := fun _ _ _ => rfl }
+
+theorem step_posterior : step.PosteriorValid 0 := by
+  refine
+    { beta0_pos := by simp [step]
+      beta_pos := by simp [step]
+      habit_nonneg := fun _ => by simp [step]
+      posterior_dist := by simp [IsDist, step]
+      prior_dist := by simp [IsDist, step]
+      logPosterior_iff := fun _ => by simp [StepRecord.Live, step]
+      logPrior_iff := fun _ => by simp [StepRecord.Live, step]
+      posterior_none := fun _ h => by simp [step] at h
+      prior_none := fun _ h => by simp [step] at h
+      posterior_exp := ?_
+      prior_exp := ?_
+      posterior_odds := ?_
+      prior_odds := ?_
+      precision := by simp [step] }
+  · intro p l h
+    simp only [step, Option.some.injEq] at h
+    subst h
+    simp [step]
+  · intro p l h
+    simp only [step, Option.some.injEq] at h
+    subst h
+    simp [step]
+  · intro p q lp lq fp fq h1 h2 h3 h4
+    simp only [step, Option.some.injEq] at h1 h2 h3 h4
+    subst h1; subst h2; subst h3; subst h4
+    obtain rfl : p = q := Subsingleton.elim _ _
+    simp
+  · intro p q lp lq h1 h2
+    simp only [step, Option.some.injEq] at h1 h2
+    subst h1; subst h2
+    obtain rfl : p = q := Subsingleton.elim _ _
+    simp
+
+theorem step_validAtStop : step.ValidAtStop (.said 0) 0 where
+  model := by
+    refine ⟨fun s => ?_, fun u s => ?_, ?_, fun o s => ?_⟩ <;> simp [IsDist, step]
+  preference := fun τ => by simp [IsDist, step]
+  belief := step_belief
+  g := step_g
+  posterior := step_posterior
+  estimate := fun s => by simp [step, StepRecord.beliefMass]
+  no_action := rfl
+  nothing_handed := rfl
+  obs_said := fun o _ => Subsingleton.elim _ _
+
+/-- The trial with that one step, learning at rate 1 with no forgetting; the
+preference count after learning is a parameter. -/
+def trial (cAfter : ℝ) : TrialRecord 1 1 1 1 0 where
+  stop := 0
+  step := fun _ => some step
+  rcv := fun _ => some (.said 0)
+  smoothed := fun _ => some fun _ => 1
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun _ _ => 2
+  cBefore := fun _ => 1
+  cAfter := fun _ => cAfter
+  dBefore := fun _ => 1
+  dAfter := fun _ => 2
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+
+theorem vecAt_trial (c : ℝ) (t : Fin 1) (o : Fin 1) : (trial c).vecAt t o = 1 := by
+  have : o = 0 := Subsingleton.elim _ _
+  simp [TrialRecord.vecAt, trial, Rcv.vec, this]
+
+theorem smoothedAt_trial (c : ℝ) (t : Fin 1) (s : Fin 1) : (trial c).smoothedAt t s = 1 := by
+  simp [TrialRecord.smoothedAt, trial]
+
+/-- **The smallest record is valid**, at tolerance 0. -/
+theorem valid : (trial 2).Valid 0 where
+  step_iff := fun t => by simp [trial, Fin.le_def]
+  rcv_iff := fun t => by simp [trial, Fin.le_def]
+  smoothed_iff := fun t => by simp [trial, Fin.le_def]
+  index := fun t r h => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    have ht : t = 0 := Fin.ext (by have := t.isLt; omega)
+    subst ht
+    rfl
+  same := fun t t' r r' h h' => by
+    simp only [trial, Option.some.injEq] at h h'
+    subst h; subst h'
+    simp
+  before := fun t r rc ht => absurd ht (by simp [trial, Fin.lt_def])
+  atStop := fun r rc h h' => by
+    simp only [trial, Option.some.injEq] at h h'
+    subst h; subst h'
+    exact step_validAtStop
+  chain_none := fun t ht => absurd ht (Nat.not_lt_zero _)
+  chain_some := fun t ht => absurd ht (Nat.not_lt_zero _)
+  chain_F := fun t ht => absurd ht (Nat.not_lt_zero _)
+  counts_pos := by simp [trial]
+  model_A := fun t r h s o => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [trial, step]
+  model_C := fun t r h τ o => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [trial, step]
+  model_D := fun t r h s => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [trial, step]
+  model_E := fun t r h p => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [trial, step]
+  eta_nonneg := by simp [trial]
+  omega_rate := by simp [trial]
+  smoothed_dist := fun t x h => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [IsDist]
+  learn_a := fun s o => by
+    simp only [vecAt_trial, smoothedAt_trial]
+    simp [trial]
+    norm_num
+  learn_c := fun o => by
+    simp only [vecAt_trial]
+    simp [trial]
+    norm_num
+  learn_d := fun s => by
+    simp only [smoothedAt_trial]
+    simp [trial]
+    norm_num
+  learn_e := fun r h p => by
+    simp only [trial, Option.some.injEq] at h
+    subst h
+    simp [trial, step]
+    norm_num
+  test_iff := fun t => by simp [trial, Fin.le_def]
+  test_met := fun h => absurd h (by simp [trial])
+  test_not_before := fun t v ht => absurd ht (by simp [trial, Fin.lt_def])
+
+/-- **The same record with the learned preference count off by one is not
+valid.** -/
+theorem not_valid_of_wrong_count : ¬ (trial 3).Valid 0 := by
+  intro h
+  have hc := h.learn_c 0
+  simp only [vecAt_trial] at hc
+  simp [trial] at hc
+  norm_num at hc
+
+end Smallest
 
 end DarkTower.AIF
