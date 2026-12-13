@@ -68,6 +68,11 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   policy (`isCascade_empty`, `exists_allowable`).
 * A policy that does not follow a cascade has posterior mass 0
   (`policyPosterior_of_not_allowable`).
+* **The third layer.** A trial that enacts a cascade takes single squares as
+  its actions and admits only the sequences the cascade generates
+  (`IsEnactmentOf`); a sequence the cascade does not generate has posterior
+  mass 0 there (`policyPosterior_of_not_generated`). This is Moran's
+  operating procedure with the choice made by the turn.
 * A cascade generates sequences of single actions (`Generates`); in each, every
   corner is filled from the situation or an earlier square
   (`generated_corner_source`).
@@ -81,12 +86,11 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
 ## What this module does not claim
 
 * Nothing here is about the War Machine's code or records.
-* **Which generated sequence is taken.** A cascade generates action
-  sequences (`Generates`) and they are not unique
-  (`ConstructionExample.two_generated_sequences`). No theorem here says the
-  orders agree, and none is sought (Joe, 2026-12-13). Choosing a sequence is
-  a further choice. Whether it is made by a further nested process, whose
-  allowable policies are the generated sequences, is not yet stated.
+* No theorem here says that the sequences a cascade generates agree in their
+  result, and none is sought (Joe, 2026-12-13). Choosing among them is the
+  third layer (`IsEnactmentOf`). The join of that layer to the one that
+  builds the cascade is `SelectThenAct`; the two are not yet put together in
+  one definition here.
 * Two readings of "what following a cascade does" are both present and not
   reconciled: applying together what it offers (`cascadeStep`, PROOF-2a
   Clause 0, September) and taking one generated sequence (`Generates`). The
@@ -509,6 +513,76 @@ theorem policyPosterior_of_not_allowable (x : Trial (Finset V) O (Finset ι) T)
     x.policyPosterior o β t π = 0 := by
   unfold Trial.policyPosterior extendedPolicyPosterior
   rw [hE, extendedPolicyWeight_of_not_allowable sq E s₀ β _ _ π h, ENNReal.zero_div]
+
+/-! ## The third layer: choosing among what the cascade generates
+
+Moran 1971 (Architectural Record, March 1971, pp. 132–133) writes the pattern
+system as an operating procedure: match the conditions against the current
+object, "if one or more condition parts match ... choose one of them", apply
+its action, and go back. He notes that the system "is non-deterministic" and
+that the designer "can decide which pattern to apply next". Here that choice
+is one more trial of the same kind: its actions are single squares, its
+allowable policies are the sequences the cascade generates, and the turn
+chooses among them. -/
+
+/-- The transition of one square taken alone: the existing kernel of the
+applied square, and no change for "do nothing". -/
+noncomputable def squareKernel : Option ι → Finset V → Finset V → ℝ
+  | some i => cascadeKernel [(sq i).applied]
+  | none => cascadeKernel []
+
+/-- The forward model for taking squares one at a time. -/
+noncomputable def enactModel
+    (A : Finset V → O → ℝ) (A_nonneg : ∀ s o, 0 ≤ A s o) (A_colsum : ∀ s, ∑ o, A s o = 1)
+    (q₀ : Finset V → ℝ) (q₀_nonneg : ∀ s, 0 ≤ q₀ s) (q₀_sum : ∑ s, q₀ s = 1) :
+    ForwardModel (Finset V) O (Option ι) where
+  B := squareKernel sq
+  B_nonneg := fun u s s' => by
+    cases u with
+    | none => exact cascadeKernel_nonneg [] s s'
+    | some i => exact cascadeKernel_nonneg [(sq i).applied] s s'
+  B_rowsum := fun u s => by
+    cases u with
+    | none => exact cascadeKernel_rowsum [] s
+    | some i => exact cascadeKernel_rowsum [(sq i).applied] s
+  A := A
+  A_nonneg := A_nonneg
+  A_colsum := A_colsum
+  q₀ := q₀
+  q₀_nonneg := q₀_nonneg
+  q₀_sum := q₀_sum
+
+/-- The habit that admits only the sequences the cascade `c` generates. -/
+noncomputable def generatedHabit (E : Habit (Policy (Option ι) T)) (s₀ : Finset V)
+    (c : Finset ι) : Habit (Policy (Option ι) T) where
+  weight := fun π => if Generates sq s₀ c π then E.weight π else 0
+  nonneg := fun π => by
+    split_ifs
+    · exact E.nonneg π
+    · exact le_rfl
+
+/-- A trial enacts the cascade `c` from `s₀` when its actions are single
+squares with their own transitions and its habit admits only the sequences
+`c` generates. -/
+def IsEnactmentOf (x : Trial (Finset V) O (Option ι) T) (s₀ : Finset V) (c : Finset ι) :
+    Prop :=
+  x.gen.model.B = squareKernel sq ∧
+    ∃ E : Habit (Policy (Option ι) T), x.gen.E = generatedHabit sq E s₀ c
+
+omit [DecidableEq ι] in
+/-- **The third layer's candidates are what the cascade generates.** In a
+trial that enacts `c`, a sequence `c` does not generate has posterior mass 0
+at every step and every temperature. -/
+theorem policyPosterior_of_not_generated (x : Trial (Finset V) O (Option ι) T)
+    (s₀ : Finset V) (c : Finset ι) (hx : IsEnactmentOf sq x s₀ c) (o : ℕ → O)
+    (β : PolicyTemperature) (t : ℕ) (π : Policy (Option ι) T)
+    (h : ¬ Generates sq s₀ c π) : x.policyPosterior o β t π = 0 := by
+  obtain ⟨_, E, hE⟩ := hx
+  unfold Trial.policyPosterior extendedPolicyPosterior
+  have hw : extendedPolicyWeight β (generatedHabit sq E s₀ c)
+      (fun p => x.freeEnergy o p t) (fun p => x.expectedFreeEnergy o p t) π = 0 := by
+    simp [extendedPolicyWeight, generatedHabit, h]
+  rw [hE, hw, ENNReal.zero_div]
 
 end Cascade
 
