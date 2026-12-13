@@ -68,21 +68,31 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   policy (`isCascade_empty`, `exists_allowable`).
 * A policy that does not follow a cascade has posterior mass 0
   (`policyPosterior_of_not_allowable`).
+* A cascade generates sequences of single actions (`Generates`); in each, every
+  corner is filled from the situation or an earlier square
+  (`generated_corner_source`).
 * A worked case at the end: two squares that need nothing are offered
-  together (`ConstructionExample.offered_together`).
+  together (`ConstructionExample.offered_together`), and the cascade made of
+  them generates two different sequences
+  (`ConstructionExample.two_generated_sequences`).
 * The same definitions serve any library and any situation: nothing in this
   module mentions task selection or task execution.
 
 ## What this module does not claim
 
 * Nothing here is about the War Machine's code or records.
-* **Serialising what is offered.** When a cascade offers several squares at
-  once and they must be carried out one at a time, in what order, and whether
-  the order matters, is not stated. The existing Lean shows the one-at-a-time
-  list kernel agrees with co-application on a chain and differs otherwise
+* **Which generated sequence is taken.** A cascade generates action
+  sequences (`Generates`) and they are not unique
+  (`ConstructionExample.two_generated_sequences`). No theorem here says the
+  orders agree, and none is sought (Joe, 2026-12-13). Choosing a sequence is
+  a further choice. Whether it is made by a further nested process, whose
+  allowable policies are the generated sequences, is not yet stated.
+* Two readings of "what following a cascade does" are both present and not
+  reconciled: applying together what it offers (`cascadeStep`, PROOF-2a
+  Clause 0, September) and taking one generated sequence (`Generates`). The
+  existing Lean shows they agree on a chain and can differ otherwise
   (`CoApplicationKernel.coApplyKernel_eq_cascadeKernel_of_chain`,
-  `coApply_both` against `list_pq_zero`). A theorem saying when the orders of
-  an offered set all give the same result is owed.
+  `coApply_both` against `list_pq_zero`).
 * **The ground's particulars are treated as needed, like those of IF and
   HOWEVER** (a square whose BECAUSE names an absent particular cannot be
   applied). `FittedSquarePattern` left open what a ground contributes beyond
@@ -358,6 +368,67 @@ theorem cascadeStep_of_none (c : Finset ι) {s : Finset V}
     cascadeStep sq c s s' = if s' = s then 1 else 0 :=
   Proof2.CoApplicationKernel.coApplyKernel_of_emptyFrontier h s'
 
+/-! ## The action sequences a cascade generates
+
+A cascade is a pattern language (Joe, 2026-12-13; the term is Alexander's). It
+generates sequences of single actions, and they are not unique: wherever it
+offers several squares at once, any of them may come next. Which sequence is
+taken is a further choice, not something the cascade settles. -/
+
+/-- What an action yields: a square's THEN, or nothing for "do nothing". -/
+def yieldOf : Option ι → Finset V
+  | some i => (sq i).thenYields
+  | none => ∅
+
+/-- What an action needs: a square's needs, or nothing for "do nothing". -/
+def needOf : Option ι → Finset V
+  | some i => (sq i).needs
+  | none => ∅
+
+/-- The particulars available before step `k` of a sequence: the situation,
+and the THEN of every earlier square in it. -/
+def available {T : ℕ} (s₀ : Finset V) (π : Policy (Option ι) T) (k : ℕ) : Finset V :=
+  s₀ ∪ (Finset.univ.filter fun j : Fin T => j.val < k).biUnion fun j => yieldOf sq (π j)
+
+/-- **The cascade `c` generates the sequence `π` from `s₀`**: every square in
+the sequence is a square of the cascade, none is used twice, and at each step
+everything the square needs is supplied by the situation or by an earlier
+square's THEN. -/
+structure Generates {T : ℕ} (s₀ : Finset V) (c : Finset ι) (π : Policy (Option ι) T) :
+    Prop where
+  member : ∀ k i, π k = some i → i ∈ c
+  once : ∀ k k' i, π k = some i → π k' = some i → k = k'
+  supplied : ∀ k : Fin T, needOf sq (π k) ⊆ available sq s₀ π k.val
+
+omit [Fintype ι] [DecidableEq ι] in
+/-- Every cascade generates the sequence that does nothing. -/
+theorem generates_none {T : ℕ} (s₀ : Finset V) (c : Finset ι) :
+    Generates sq s₀ c (fun _ : Fin T => (none : Option ι)) where
+  member := fun k i h => by simp at h
+  once := fun k k' i h => by simp at h
+  supplied := fun k => by simp [needOf]
+
+omit [Fintype ι] [DecidableEq ι] in
+/-- In a generated sequence, each particular at each receiving corner of each
+square is in the situation or was yielded by an earlier square of the
+sequence. -/
+theorem generated_corner_source {T : ℕ} (s₀ : Finset V) (c : Finset ι)
+    (π : Policy (Option ι) T) (h : Generates sq s₀ c π) (k : Fin T) (i : ι)
+    (hi : π k = some i) (corner : Corner) (t : V) (ht : t ∈ (sq i).corner corner) :
+    t ∈ s₀ ∨ ∃ j : Fin T, j.val < k.val ∧ ∃ i', π j = some i' ∧ t ∈ (sq i').thenYields := by
+  have hk := h.supplied k
+  rw [hi] at hk
+  have hmem := hk ((sq i).corner_subset_needs corner ht)
+  simp only [available, Finset.mem_union, Finset.mem_biUnion, Finset.mem_filter,
+    Finset.mem_univ, true_and] at hmem
+  rcases hmem with h0 | ⟨j, hj, hy⟩
+  · exact Or.inl h0
+  · right
+    refine ⟨j, hj, ?_⟩
+    cases hπ : π j with
+    | none => rw [hπ] at hy; simp [yieldOf] at hy
+    | some i' => rw [hπ] at hy; exact ⟨i', rfl, hy⟩
+
 /-! ## The model the squares give, and the habit that admits only cascades -/
 
 variable {O : Type*} [Fintype O] [DecidableEq O]
@@ -479,6 +550,37 @@ theorem offered_together (b : Bool) : b ∈ actionsNow squares Finset.univ (∅ 
   cases b <;>
     simp [CascadeTransition.guard, memberPattern, DoubleSquare.applied, DoubleSquare.needs,
       squares]
+
+/-- "First square `false`, then square `true`." -/
+def falseFirst : Policy (Option Bool) 2 := fun k => if k = 0 then some false else some true
+
+/-- "First square `true`, then square `false`." -/
+def trueFirst : Policy (Option Bool) 2 := fun k => if k = 0 then some true else some false
+
+theorem generates_falseFirst : Generates squares (∅ : Finset (Fin 2)) Finset.univ falseFirst where
+  member := fun _ _ _ => Finset.mem_univ _
+  once := fun k k' i h h' => by
+    fin_cases k <;> fin_cases k' <;> simp_all [falseFirst]
+  supplied := fun k => by
+    fin_cases k <;> simp [needOf, falseFirst, squares, DoubleSquare.needs]
+
+theorem generates_trueFirst : Generates squares (∅ : Finset (Fin 2)) Finset.univ trueFirst where
+  member := fun _ _ _ => Finset.mem_univ _
+  once := fun k k' i h h' => by
+    fin_cases k <;> fin_cases k' <;> simp_all [trueFirst]
+  supplied := fun k => by
+    fin_cases k <;> simp [needOf, trueFirst, squares, DoubleSquare.needs]
+
+/-- **The sequences a cascade generates are not unique**: this cascade
+generates two different ones. -/
+theorem two_generated_sequences :
+    ∃ π π' : Policy (Option Bool) 2,
+      Generates squares (∅ : Finset (Fin 2)) Finset.univ π ∧
+      Generates squares (∅ : Finset (Fin 2)) Finset.univ π' ∧ π ≠ π' := by
+  refine ⟨falseFirst, trueFirst, generates_falseFirst, generates_trueFirst, ?_⟩
+  intro h
+  have := congrFun h 0
+  simp [falseFirst, trueFirst] at this
 
 end ConstructionExample
 
