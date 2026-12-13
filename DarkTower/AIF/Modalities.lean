@@ -49,10 +49,12 @@ What several kinds add is that the terms of `G` split by kind:
   `Modal.wholeG`; the reference code computes the entropy of the predicted
   whole observation (`spm_MDP_G.m`, called at `spm_MDP_VB_X.m:925`) and reads
   the preference per kind (`:931–932`), with no division by `M`. The two
-  differ by the factor `M` and the total correlation (`wholeG_eq`). Following
-  the papers where the code differs, eq. (A.3) is the specification's form for
-  several kinds; `Turn` applied to `Modal.whole` is the other. Putting
-  `kindAverageG` into `Trial.expectedFreeEnergy` is not done here.
+  differ by the factor `M` and the total correlation (`wholeG_eq`). The two
+  differ because eq. (A.10), the paper's own derivation, is for one undivided
+  outcome, which gives `wholeG`, while eq. (A.3) is written per kind. Which
+  form the trial uses is open (queue item DQ2). `Turn` applied to
+  `Modal.whole` computes `wholeG`; putting `kindAverageG` into
+  `Trial.expectedFreeEnergy` is not done.
 
 ## State factors
 
@@ -69,8 +71,10 @@ of per-factor predictions (`rolloutState_forward`). The belief after an
 observation need not be a product, and prediction from it then is not one
 either. The papers approximate the belief by a product (mean field); here it
 is the exact joint belief of `Turn`. The paper's per-factor free energy,
-averaged over the `N` factors (2018 eq. A.2), equals the log evidence at its
-minimum by its lemma (eqs. A.5–A.6), which is the `F` that `Turn` states, so
+averaged over the `N` factors (2018 eq. A.2), is at its minimum the log
+evidence with the paper's sign ("(negative) free energy becomes log evidence",
+p. 499), that is, minus the log evidence for the `F` that `Turn` states
+(`freeEnergy_eq_neg_log_evidence`), by its lemma (eqs. A.5–A.6), so
 factors need no separate statement of `F`.
 
 ## Not stated here

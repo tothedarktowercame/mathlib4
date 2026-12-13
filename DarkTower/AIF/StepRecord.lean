@@ -41,6 +41,22 @@ specified in Lean to a suitable level."
 | Action | `action` | no action has more posterior mass |
 | What is handed down | `handedDown` | a distribution |
 
+## Known defects (claude-11, whistle r12, 2026-12-13; not yet corrected)
+
+1. The posterior check is vacuous: the log-odds clause binds only pairs with
+   both posteriors positive, so a point mass on any policy passes. The same
+   for the policy prior. Recording log posteriors and checking all pairs with
+   finite `F` would close it.
+2. A policy with habit `0` is scored as if its habit were `1`, since
+   `Real.log 0 = 0`. Such policies belong with the ruled-out ones.
+3. Belief and `F` are tied to nothing: the record lacks each policy's belief
+   before this step's observation.
+4. The terms of `G` are free; only their sum is checked.
+5. Missing: the policy-averaged state; `handedDown` as the model applied to
+   the predicted next state; no action at the last step.
+6. `C` and `policy` range over all of `ℕ`; they should be bounded by the
+   horizon, and `C` should be a positive distribution at each step.
+
 ## Not done
 
 * An executable check over rationals with a soundness proof, as
