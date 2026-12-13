@@ -13,74 +13,95 @@ behaving" (Parr, Pezzulo & Friston 2022, `refs/parr2022.txt:1674–1677`). It
 does not say how the subset is chosen or what the hypothesis says.
 
 This module fills that slot with the pattern-and-cascade formalism (Joe,
-2026-10-16, 2026-12-05, 2026-12-12; `WarMachine.FittedSquarePattern`, which
-gives the sources for a pattern as a blend and for joins as output-to-input
-identification):
+2026-10-05, 2026-10-16, 2026-12-05, 2026-12-12, 2026-12-13). It builds on
+three existing modules and adds no second formalism beside them:
+`WarMachine.FittedSquarePattern` (a pattern fitted to the work; the sources
+for a pattern as a blend and for joins as output-to-input identification),
+`WarMachine.CascadeOrder` and `Proof2.CoApplicationKernel` (a cascade as an
+order, applied by its enabled frontier; PROOF-2a, Clause 0).
 
-* an **action** is a design pattern fitted to the work, a **double square**
-  (`DoubleSquare`): each of the pattern's four parts paired with the
-  particulars it is fitted to. IF and HOWEVER are two conditions that both
-  hold; BECAUSE is the ground; THEN is what the pattern yields;
-* a square can be applied when the particulars of its IF, HOWEVER and BECAUSE
-  are present (`DoubleSquare.applied`, through the existing
-  `CascadeTransition.guard`); applying it adds its THEN's particulars with the
-  chance that its ground is in effect. This is the transition `B` of the
-  action (`squareModel`), built from the existing `CascadeTransition` kernel;
-* a **meeting** (`Meets`) is the THEN of one square supplying a particular to
+* A **double square** (`DoubleSquare`) is a design pattern fitted to the
+  work: each of its four parts paired with the particulars it is fitted to.
+  IF and HOWEVER are two conditions that both hold; BECAUSE is the ground;
+  THEN is what the pattern yields.
+* A **meeting** (`Meets`) is the THEN of one square supplying a particular to
   the IF, the HOWEVER or the BECAUSE of another. There is no meeting of one
-  ground with another: the type `Corner` has no case for it;
-* a sequence of squares is a **cascade** from a situation (`IsCascade`) when,
-  at each step, every particular the square needs is supplied by the
-  situation or by the THEN of an earlier square in the sequence;
-* **the allowable policies are the cascades**: the habit gives weight 0 to a
-  sequence that is not a cascade (`cascadeHabit`), so its posterior mass is 0
-  (`policyPosterior_of_not_cascade`). The list of candidates is not written
-  down anywhere: it is whatever joins, from this situation, with these
-  squares.
-
-"Do nothing" (`none`) is an action, so a cascade may stop before the trial
-ends.
+  ground with another: the type `Corner` has no case for it.
+* A **cascade** from a situation (`IsCascade`) is a *set* of squares in which
+  no particular has two makers, the meetings have no cycle, and every
+  particular a square needs is supplied by the situation or by another
+  square's THEN. **A cascade is not a sequence of actions** (Joe, 2026-10-05:
+  a cascade is a semilattice, not a list; 2026-12-13: "a cascade should be
+  capable of giving us many *coherent* actions and it doesn't strictly
+  specify the order of their application").
+* **Getting actions out.** At each moment a cascade offers the squares that
+  can be applied now and are not waiting on another (`actionsNow`, the
+  existing `enabledFrontier`). They are several, they cohere, and the cascade
+  does not order them (`actionsNow_unordered`). They are applied together,
+  each yielding with the chance that its ground is in effect (`cascadeStep`,
+  the existing `coApplyKernel`).
+* **The theory's policy** is recovered as "follow this cascade": at every
+  step, apply what it enables then (`follow`). That is a sequence of actions
+  in the literature's sense, so the turn, `F`, `G`, the posterior and learning
+  of the earlier modules apply to it unchanged (`squareModel`).
+* **The allowable policies are the cascades**: the habit gives weight 0 to a
+  policy that does not follow a cascade from the situation (`cascadeHabit`),
+  so its posterior mass is 0 (`policyPosterior_of_not_allowable`). The list of
+  candidates is not written down anywhere: it is whatever joins, from this
+  situation, with these squares.
 
 ## What is proved
 
 * Where a square's ground needs nothing, its applied pattern is the one
   `FittedSquarePattern` already defines (`applied_eq_fitted`).
+* Between squares of a cascade, the order the existing kernel uses is exactly
+  "meets at some corner" (`cascadeOrder_iff_meets`).
 * **Every corner is filled from the situation or from a meeting**
-  (`corner_source`): in a cascade, each particular a square needs is in the
-  situation or is yielded by an earlier square.
-* Cascades are built one step at a time: a sequence is a cascade exactly when
-  each of its steps is supplied by what came before (`isCascade_iff_steps`,
-  by definition), and what is available never shrinks (`available_mono`).
-* Doing nothing throughout is a cascade (`isCascade_none`), so the set of
-  candidates is never empty.
-* A sequence that is not a cascade has posterior mass 0
-  (`policyPosterior_of_not_cascade`).
-* A worked case at the end: of two orders of two squares, one is a cascade
-  and the other is not, and the difference follows from the squares
-  (`ConstructionExample`).
+  (`corner_source`).
+* What a cascade offers at a moment are squares of the cascade, each can be
+  applied, and none is reached from another in the cascade's order
+  (`actionsNow_subset`, `guard_of_mem_actionsNow`, `actionsNow_unordered`).
+* When it offers exactly one square the step is that square's own transition;
+  when it offers none, nothing changes (`cascadeStep_of_single`,
+  `cascadeStep_of_none`).
+* The empty set of squares is a cascade, so there is always an allowable
+  policy (`isCascade_empty`, `exists_allowable`).
+* A policy that does not follow a cascade has posterior mass 0
+  (`policyPosterior_of_not_allowable`).
+* A worked case at the end: two squares that need nothing are offered
+  together (`ConstructionExample.offered_together`).
 * The same definitions serve any library and any situation: nothing in this
   module mentions task selection or task execution.
 
 ## What this module does not claim
 
 * Nothing here is about the War Machine's code or records.
+* **Serialising what is offered.** When a cascade offers several squares at
+  once and they must be carried out one at a time, in what order, and whether
+  the order matters, is not stated. The existing Lean shows the one-at-a-time
+  list kernel agrees with co-application on a chain and differs otherwise
+  (`CoApplicationKernel.coApplyKernel_eq_cascadeKernel_of_chain`,
+  `coApply_both` against `list_pq_zero`). A theorem saying when the orders of
+  an offered set all give the same result is owed.
 * **The ground's particulars are treated as needed, like those of IF and
   HOWEVER** (a square whose BECAUSE names an absent particular cannot be
   applied). `FittedSquarePattern` left open what a ground contributes beyond
   its chance; this is a choice made here (claude-15, 2026-12-13) and awaits
   Joe's reading.
+* The condition that overlapping squares have a meet
+  (`CoApplicationKernel.hasRestrictedMeets`) is not part of `IsCascade` here.
 * Sameness of particulars is identity: two corners meet on *the same*
   particular. A meeting of two particulars *judged to correspond*, with the
   judgement recorded, is not stated.
-* How a pattern from a library is fitted to particulars (which particulars,
-  and who judges the fit) is not stated: a `DoubleSquare` is already fitted.
-* Where a tension comes from (another square or the situation) and a
-  pattern's free parameters are not stated.
+* How a pattern from a library is fitted to particulars is not stated: a
+  `DoubleSquare` is already fitted.
+* Where a tension comes from, and a pattern's free parameters, are not stated.
+* A policy here follows one cascade for the whole trial. Changing cascade
+  part-way is not allowable under `cascadeHabit`; whether it should be is not
+  settled.
 * How the search over cascades is carried out, and when it stops, are not
-  stated. The posterior is defined over all sequences of the trial's length;
-  a bounded search approximates it.
-* `IsCascade` reads availability as if every earlier square had yielded. The
-  chance that it did not is carried by the transition, not by `IsCascade`.
+  stated. The posterior is defined over all candidates; a bounded search
+  approximates it.
 -/
 
 namespace DarkTower.AIF
@@ -188,103 +209,172 @@ end DoubleSquare
 
 section Cascade
 
-variable {ι : Type*} (sq : ι → DoubleSquare V)
+variable {ι : Type*} [Fintype ι] [DecidableEq ι] (sq : ι → DoubleSquare V)
 
 /-- Square `a` meets square `b` at corner `c`: the THEN of `a` yields a
 particular that `c` of `b` needs. -/
 def Meets (a b : ι) (c : Corner) : Prop :=
   a ≠ b ∧ ((sq a).thenYields ∩ (sq b).corner c).Nonempty
 
-/-- What an action yields: a square's THEN, or nothing for "do nothing". -/
-def yieldOf : Option ι → Finset V
-  | some i => (sq i).thenYields
-  | none => ∅
+/-- A pattern that can never be applied. Squares outside a cascade are read as
+this, so that a cascade is a set of squares of the library. -/
+def inert : InterpretedPattern V where
+  consumes := ∅
+  produces := ∅
+  forbids := ∅
+  theta := 0
+  theta_nonneg := le_rfl
+  theta_le_one := zero_le_one
 
-/-- What an action needs: a square's needs, or nothing for "do nothing". -/
-def needOf : Option ι → Finset V
-  | some i => (sq i).needs
-  | none => ∅
+theorem not_guard_inert (s : Finset V) : ¬ CascadeTransition.guard (inert : InterpretedPattern V) s := by
+  simp [CascadeTransition.guard, inert]
 
-variable {T : ℕ}
+/-- The squares of the cascade `c`, as the existing transition reads them. -/
+def memberPattern (c : Finset ι) (i : ι) : InterpretedPattern V :=
+  if i ∈ c then (sq i).applied else inert
 
-/-- The particulars available before step `k`: the situation, and the THEN
-of every earlier square in the sequence. -/
-def available (s₀ : Finset V) (π : Policy (Option ι) T) (k : ℕ) : Finset V :=
-  s₀ ∪ (Finset.univ.filter fun j : Fin T => j.val < k).biUnion fun j => yieldOf sq (π j)
+/-- The order among the squares of `c`: the containment order the existing
+co-application kernel uses. -/
+def cascadeOrder (c : Finset ι) : ι → ι → Prop :=
+  Proof2.ContainmentOrder.containmentOrder (memberPattern sq c)
 
-/-- **A cascade from the situation `s₀`**: at each step, everything the
-square needs is supplied by the situation or by an earlier square's THEN. -/
-def IsCascade (s₀ : Finset V) (π : Policy (Option ι) T) : Prop :=
-  ∀ k : Fin T, needOf sq (π k) ⊆ available sq s₀ π k.val
+omit [Fintype ι] in
+/-- Between two squares of the cascade, the order is exactly "meets at some
+corner". -/
+theorem cascadeOrder_iff_meets (c : Finset ι) {a b : ι} (ha : a ∈ c) (hb : b ∈ c) :
+    cascadeOrder sq c a b ↔ ∃ k : Corner, Meets sq a b k := by
+  unfold cascadeOrder Proof2.ContainmentOrder.containmentOrder Meets
+  simp only [memberPattern, ha, hb, if_true, DoubleSquare.applied]
+  constructor
+  · rintro ⟨hne, t, ht⟩
+    rw [Finset.mem_inter] at ht
+    obtain ⟨k, hk⟩ := ((sq b).mem_needs_iff t).mp ht.2
+    exact ⟨k, hne, t, Finset.mem_inter.mpr ⟨ht.1, hk⟩⟩
+  · rintro ⟨k, hne, t, ht⟩
+    rw [Finset.mem_inter] at ht
+    exact ⟨hne, t, Finset.mem_inter.mpr ⟨ht.1, (sq b).corner_subset_needs k ht.2⟩⟩
 
-/-- A sequence is a cascade exactly when each step is supplied by what came
-before: cascades are built one step at a time. -/
-theorem isCascade_iff_steps (s₀ : Finset V) (π : Policy (Option ι) T) :
-    IsCascade sq s₀ π ↔ ∀ k : Fin T, needOf sq (π k) ⊆ available sq s₀ π k.val := Iff.rfl
+/-- **A cascade from the situation `s₀`**: a set of squares of the library
+such that no particular has two makers, the meetings have no cycle, and every
+particular a square needs is supplied by the situation or by the THEN of
+another square of the set. A cascade is a set with an order on it. It is not
+a sequence. -/
+structure IsCascade (s₀ : Finset V) (c : Finset ι) : Prop where
+  oneMaker : ∀ a ∈ c, ∀ b ∈ c, a ≠ b → Disjoint (sq a).thenYields (sq b).thenYields
+  acyclic : acyclicDescent (cascadeOrder sq c)
+  supplied : ∀ i ∈ c, (sq i).needs ⊆ s₀ ∪ (c.erase i).biUnion fun j => (sq j).thenYields
 
-/-- What is available never shrinks as the cascade grows. -/
-theorem available_mono (s₀ : Finset V) (π : Policy (Option ι) T) {k k' : ℕ}
-    (h : k ≤ k') : available sq s₀ π k ⊆ available sq s₀ π k' := by
-  unfold available
-  apply Finset.union_subset_union_right
-  apply Finset.biUnion_subset_biUnion_of_subset_left
-  intro j hj
-  simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hj ⊢
-  omega
-
-/-- Doing nothing throughout is a cascade. -/
-theorem isCascade_none (s₀ : Finset V) : IsCascade sq s₀ (fun _ : Fin T => (none : Option ι)) := by
-  intro k
-  simp [needOf]
-
+omit [Fintype ι] in
 /-- **Every corner is filled from the situation or from a meeting.** In a
 cascade, each particular at each receiving corner of each square is in the
-situation, or is yielded by the THEN of an earlier square in the sequence. -/
-theorem corner_source (s₀ : Finset V) (π : Policy (Option ι) T)
-    (h : IsCascade sq s₀ π) (k : Fin T) (i : ι) (hi : π k = some i) (c : Corner)
-    (t : V) (ht : t ∈ (sq i).corner c) :
-    t ∈ s₀ ∨ ∃ j : Fin T, j.val < k.val ∧ ∃ i', π j = some i' ∧ t ∈ (sq i').thenYields := by
-  have hk := h k
-  rw [hi] at hk
-  have hmem := hk ((sq i).corner_subset_needs c ht)
-  simp only [available, Finset.mem_union, Finset.mem_biUnion, Finset.mem_filter,
-    Finset.mem_univ, true_and] at hmem
-  rcases hmem with h0 | ⟨j, hj, hy⟩
+situation, or is yielded by the THEN of another square that meets it there. -/
+theorem corner_source (s₀ : Finset V) (c : Finset ι) (h : IsCascade sq s₀ c)
+    {i : ι} (hi : i ∈ c) (k : Corner) {t : V} (ht : t ∈ (sq i).corner k) :
+    t ∈ s₀ ∨ ∃ j ∈ c, Meets sq j i k ∧ t ∈ (sq j).thenYields := by
+  have hmem := h.supplied i hi ((sq i).corner_subset_needs k ht)
+  simp only [Finset.mem_union, Finset.mem_biUnion, Finset.mem_erase] at hmem
+  rcases hmem with h0 | ⟨j, ⟨hne, hj⟩, hy⟩
   · exact Or.inl h0
-  · right
-    refine ⟨j, hj, ?_⟩
-    cases hπ : π j with
-    | none => rw [hπ] at hy; simp [yieldOf] at hy
-    | some i' => rw [hπ] at hy; exact ⟨i', rfl, hy⟩
+  · exact Or.inr ⟨j, hj, ⟨hne, t, Finset.mem_inter.mpr ⟨hy, ht⟩⟩, hy⟩
+
+omit [Fintype ι] in
+/-- The empty set of squares is a cascade from any situation. -/
+theorem isCascade_empty (s₀ : Finset V) : IsCascade sq s₀ (∅ : Finset ι) where
+  oneMaker := fun a ha => absurd ha (Finset.notMem_empty a)
+  acyclic := by
+    have key : ∀ a b, ¬ cascadeOrder sq (∅ : Finset ι) a b := by
+      intro a b hab
+      obtain ⟨_, t, ht⟩ := hab
+      simp [memberPattern, inert] at ht
+    have all : ∀ x y, ¬ Reach (cascadeOrder sq (∅ : Finset ι)) x y := by
+      intro x y hxy
+      induction hxy with
+      | single h => exact key _ _ h
+      | tail _ h _ => exact key _ _ h
+    exact fun x => all x x
+  supplied := fun i hi => absurd hi (Finset.notMem_empty i)
+
+/-! ## Getting actions out of a cascade
+
+A cascade does not say in what order its squares are applied. What it gives,
+at each moment, is the set of its squares that can be applied now and are not
+waiting on another: the existing `enabledFrontier`. Those are applied
+together, each yielding with its own chance: the existing `coApplyKernel`
+(PROOF-2a, Clause 0). So the theory's "action at each step" is recovered as:
+*at this step, apply what the cascade enables now*. -/
+
+/-- The squares of the cascade that can be applied at `s`: several coherent
+actions, with no order among them. -/
+noncomputable def actionsNow (c : Finset ι) (s : Finset V) : Finset ι :=
+  Proof2.CoApplicationKernel.enabledFrontier (memberPattern sq c) (cascadeOrder sq c) s
+
+/-- What the cascade offers now are squares of the cascade. -/
+theorem actionsNow_subset (c : Finset ι) (s : Finset V) : actionsNow sq c s ⊆ c := by
+  intro i hi
+  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+    Finset.mem_univ, true_and] at hi
+  by_contra hc
+  have := hi.1
+  simp only [memberPattern, hc, if_false] at this
+  exact not_guard_inert s this
+
+/-- Each of them can be applied: its IF, HOWEVER and ground are present,
+nothing spoils it, and its THEN is not already achieved. -/
+theorem guard_of_mem_actionsNow (c : Finset ι) (s : Finset V) {i : ι}
+    (hi : i ∈ actionsNow sq c s) : CascadeTransition.guard (sq i).applied s := by
+  have hc := actionsNow_subset sq c s hi
+  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+    Finset.mem_univ, true_and] at hi
+  have := hi.1
+  simpa only [memberPattern, hc, if_true] using this
+
+/-- **The cascade does not order them**: of two squares it offers at the same
+moment, neither is reached from the other in the cascade's order. -/
+theorem actionsNow_unordered (c : Finset ι) (s : Finset V) {i j : ι}
+    (hi : i ∈ actionsNow sq c s) (hj : j ∈ actionsNow sq c s) :
+    ¬ Reach (cascadeOrder sq c) i j := by
+  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+    Finset.mem_univ, true_and] at hi hj
+  exact hi.2 j hj.1
+
+/-- One step of following a cascade: what it enables now is applied together
+(the existing co-application kernel). -/
+noncomputable def cascadeStep (c : Finset ι) : Finset V → Finset V → ℝ :=
+  Proof2.CoApplicationKernel.coApplyKernel (memberPattern sq c) (cascadeOrder sq c)
+
+/-- When the cascade offers exactly one square, the step is that square's own
+transition. -/
+theorem cascadeStep_of_single (c : Finset ι) {s : Finset V} {i : ι}
+    (h : actionsNow sq c s = {i}) (s' : Finset V) :
+    cascadeStep sq c s s' = patternKernel (sq i).applied s s' := by
+  have hi : i ∈ c := actionsNow_subset sq c s (by rw [h]; exact Finset.mem_singleton_self i)
+  unfold cascadeStep
+  rw [Proof2.CoApplicationKernel.coApplyKernel_of_singletonFrontier h]
+  simp [memberPattern, hi]
+
+/-- When the cascade offers nothing, nothing changes. -/
+theorem cascadeStep_of_none (c : Finset ι) {s : Finset V}
+    (h : actionsNow sq c s = ∅) (s' : Finset V) :
+    cascadeStep sq c s s' = if s' = s then 1 else 0 :=
+  Proof2.CoApplicationKernel.coApplyKernel_of_emptyFrontier h s'
 
 /-! ## The model the squares give, and the habit that admits only cascades -/
 
-/-- The transition of one action: the existing kernel of the applied square
-(it yields with the chance its ground is in effect, when it can be applied;
-otherwise nothing changes), and no change for "do nothing". -/
-noncomputable def squareKernel : Option ι → Finset V → Finset V → ℝ
-  | some i => cascadeKernel [(sq i).applied]
-  | none => cascadeKernel []
-
 variable {O : Type*} [Fintype O] [DecidableEq O]
 
-/-- The forward model whose hidden state is the set of particulars present
-and whose actions are the squares: the "actions and transitions" slot of the
-abstract model, filled by the pattern formalism. The observation model and
-the starting belief are supplied. -/
+/-- The forward model whose hidden state is the set of particulars present,
+and whose action at a step is "follow this set of squares for one step": the
+"actions and transitions" slot of the abstract model, filled by the pattern
+formalism. The observation model and the starting belief are supplied. -/
 noncomputable def squareModel
     (A : Finset V → O → ℝ) (A_nonneg : ∀ s o, 0 ≤ A s o) (A_colsum : ∀ s, ∑ o, A s o = 1)
     (q₀ : Finset V → ℝ) (q₀_nonneg : ∀ s, 0 ≤ q₀ s) (q₀_sum : ∑ s, q₀ s = 1) :
-    ForwardModel (Finset V) O (Option ι) where
-  B := squareKernel sq
-  B_nonneg := fun u s s' => by
-    cases u with
-    | none => exact cascadeKernel_nonneg [] s s'
-    | some i => exact cascadeKernel_nonneg [(sq i).applied] s s'
-  B_rowsum := fun u s => by
-    cases u with
-    | none => exact cascadeKernel_rowsum [] s
-    | some i => exact cascadeKernel_rowsum [(sq i).applied] s
+    ForwardModel (Finset V) O (Finset ι) where
+  B := cascadeStep sq
+  B_nonneg := fun _ s s' =>
+    Proof2.CoApplicationKernel.coApplyKernel_nonneg _ _ s s'
+  B_rowsum := fun _ s =>
+    Proof2.CoApplicationKernel.coApplyKernel_rowsum _ _ s
   A := A
   A_nonneg := A_nonneg
   A_colsum := A_colsum
@@ -292,116 +382,103 @@ noncomputable def squareModel
   q₀_nonneg := q₀_nonneg
   q₀_sum := q₀_sum
 
-/-- The habit that admits only cascades: a sequence that is not a cascade
-from `s₀` has weight 0. What the record shows about how work was done before
-stays in `E`. -/
-noncomputable def cascadeHabit (E : Habit (Policy (Option ι) T)) (s₀ : Finset V) :
-    Habit (Policy (Option ι) T) where
-  weight := fun π => if IsCascade sq s₀ π then E.weight π else 0
+variable {T : ℕ}
+
+/-- The policy "follow the cascade `c`": at every step, apply what `c`
+enables then. This is how a cascade is read as the theory's policy. -/
+def follow (c : Finset ι) : Policy (Finset ι) T := fun _ => c
+
+/-- A policy is allowable from `s₀` when it follows one cascade from `s₀`. -/
+def Allowable (s₀ : Finset V) (π : Policy (Finset ι) T) : Prop :=
+  ∃ c : Finset ι, IsCascade sq s₀ c ∧ π = follow c
+
+omit [Fintype ι] in
+/-- Following a cascade is allowable. -/
+theorem allowable_follow (s₀ : Finset V) (c : Finset ι) (h : IsCascade sq s₀ c) :
+    Allowable sq s₀ (follow c : Policy (Finset ι) T) := ⟨c, h, rfl⟩
+
+omit [Fintype ι] in
+/-- There is always an allowable policy. -/
+theorem exists_allowable (s₀ : Finset V) : ∃ π : Policy (Finset ι) T, Allowable sq s₀ π :=
+  ⟨follow ∅, allowable_follow sq s₀ ∅ (isCascade_empty sq s₀)⟩
+
+/-- The habit that admits only cascades: a policy that does not follow a
+cascade from `s₀` has weight 0. What the record shows about how work was done
+before stays in `E`. -/
+noncomputable def cascadeHabit (E : Habit (Policy (Finset ι) T)) (s₀ : Finset V) :
+    Habit (Policy (Finset ι) T) where
+  weight := fun π => if Allowable sq s₀ π then E.weight π else 0
   nonneg := fun π => by
     split_ifs
     · exact E.nonneg π
     · exact le_rfl
 
-theorem cascadeHabit_of_cascade (E : Habit (Policy (Option ι) T)) (s₀ : Finset V)
-    (π : Policy (Option ι) T) (h : IsCascade sq s₀ π) :
+omit [Fintype ι] in
+theorem cascadeHabit_of_allowable (E : Habit (Policy (Finset ι) T)) (s₀ : Finset V)
+    (π : Policy (Finset ι) T) (h : Allowable sq s₀ π) :
     (cascadeHabit sq E s₀).weight π = E.weight π := by
   simp [cascadeHabit, h]
 
-/-- A sequence that is not a cascade has weight 0 in the posterior, whatever
-its `F` and `G`. -/
-theorem extendedPolicyWeight_of_not_cascade (E : Habit (Policy (Option ι) T))
-    (s₀ : Finset V) (β : PolicyTemperature) (F G : Policy (Option ι) T → EReal)
-    (π : Policy (Option ι) T) (h : ¬ IsCascade sq s₀ π) :
+omit [Fintype ι] in
+/-- A policy that is not allowable has weight 0 in the posterior, whatever its
+`F` and `G`. -/
+theorem extendedPolicyWeight_of_not_allowable (E : Habit (Policy (Finset ι) T))
+    (s₀ : Finset V) (β : PolicyTemperature) (F G : Policy (Finset ι) T → EReal)
+    (π : Policy (Finset ι) T) (h : ¬ Allowable sq s₀ π) :
     extendedPolicyWeight β (cascadeHabit sq E s₀) F G π = 0 := by
   simp [extendedPolicyWeight, cascadeHabit, h]
 
-end Cascade
-
-/-! ## In a trial: only cascades carry posterior mass -/
-
-section InTrial
-
-variable {ι O : Type*} [Fintype O] [DecidableEq O] [Fintype ι] {T : ℕ}
-  (sq : ι → DoubleSquare V)
-
 /-- **The allowable policies are the cascades.** In a trial whose habit is a
-`cascadeHabit`, a sequence that is not a cascade has posterior mass 0 at every
-step and every temperature. -/
-theorem policyPosterior_of_not_cascade (x : Trial (Finset V) O (Option ι) T)
-    (E : Habit (Policy (Option ι) T)) (s₀ : Finset V)
+`cascadeHabit`, a policy that does not follow a cascade has posterior mass 0
+at every step and every temperature. -/
+theorem policyPosterior_of_not_allowable (x : Trial (Finset V) O (Finset ι) T)
+    (E : Habit (Policy (Finset ι) T)) (s₀ : Finset V)
     (hE : x.gen.E = cascadeHabit sq E s₀) (o : ℕ → O) (β : PolicyTemperature) (t : ℕ)
-    (π : Policy (Option ι) T) (h : ¬ IsCascade sq s₀ π) :
+    (π : Policy (Finset ι) T) (h : ¬ Allowable sq s₀ π) :
     x.policyPosterior o β t π = 0 := by
   unfold Trial.policyPosterior extendedPolicyPosterior
-  rw [hE, extendedPolicyWeight_of_not_cascade sq E s₀ β _ _ π h, ENNReal.zero_div]
+  rw [hE, extendedPolicyWeight_of_not_allowable sq E s₀ β _ _ π h, ENNReal.zero_div]
 
-end InTrial
+end Cascade
 
-/-! ## A worked case: order follows from what each square needs
+/-! ## A worked case: two squares offered together
 
-Two particulars and two squares. The first square needs nothing and yields
-particular 0. The second has particular 0 in its IF and yields particular 1.
-From the empty situation, "first, then second" is a cascade and the first
-meets the second at its IF; "second, then first" is not a cascade. Nobody
-listed which order is allowed. -/
+Two particulars and two squares, each needing nothing: one yields particular
+0 and the other particular 1. From the empty situation the cascade made of
+both offers both at once, and does not say which comes first. -/
 
 namespace ConstructionExample
 
-/-- Needs nothing; yields particular 0. -/
-def first : DoubleSquare (Fin 2) where
+/-- Square `false` yields particular 0; square `true` yields particular 1.
+Neither needs anything. -/
+def squares (b : Bool) : DoubleSquare (Fin 2) where
   ifHolds := ∅
   howeverHolds := ∅
   becauseHolds := ∅
-  thenYields := {0}
+  thenYields := if b then {1} else {0}
   spoiledBy := ∅
   inEffect := 1
   inEffect_nonneg := zero_le_one
   inEffect_le_one := le_rfl
 
-/-- Has particular 0 in its IF; yields particular 1. -/
-def second : DoubleSquare (Fin 2) where
-  ifHolds := {0}
-  howeverHolds := ∅
-  becauseHolds := ∅
-  thenYields := {1}
-  spoiledBy := ∅
-  inEffect := 1
-  inEffect_nonneg := zero_le_one
-  inEffect_le_one := le_rfl
+theorem no_order (a b : Bool) : ¬ cascadeOrder squares Finset.univ a b := by
+  rintro ⟨_, t, ht⟩
+  simp [memberPattern, DoubleSquare.applied, DoubleSquare.needs, squares] at ht
 
-/-- The library: `false` is the first square, `true` the second. -/
-def squares : Bool → DoubleSquare (Fin 2)
-  | false => first
-  | true => second
-
-theorem first_meets_second : Meets squares false true .condition := by
-  refine ⟨by decide, ⟨0, ?_⟩⟩
-  simp [squares, first, second, DoubleSquare.corner]
-
-/-- First, then second: a cascade from the empty situation. -/
-theorem forward_isCascade :
-    IsCascade squares ∅ (fun k : Fin 2 => if k = 0 then some false else some true) := by
-  intro k
-  fin_cases k
-  · simp [needOf, squares, first, DoubleSquare.needs]
-  · intro t ht
-    simp only [needOf, squares, second, DoubleSquare.needs] at ht
-    simp only [available, Finset.mem_union, Finset.mem_biUnion, Finset.mem_filter,
-      Finset.mem_univ, true_and]
-    right
-    refine ⟨0, by simp, ?_⟩
-    simpa [yieldOf, squares, first] using ht
-
-/-- Second, then first: not a cascade from the empty situation. -/
-theorem backward_not_isCascade :
-    ¬ IsCascade squares ∅ (fun k : Fin 2 => if k = 0 then some true else some false) := by
+theorem no_reach (a b : Bool) : ¬ Reach (cascadeOrder squares Finset.univ) a b := by
   intro h
-  have h0 := h 0
-  have : (0 : Fin 2) ∈ needOf squares (some true) := by
-    simp [needOf, squares, second, DoubleSquare.needs]
-  have hmem := h0 (by simpa using this)
-  simp [available] at hmem
+  induction h with
+  | single h => exact no_order _ _ h
+  | tail _ h _ => exact no_order _ _ h
+
+/-- Both squares are offered at the empty situation. -/
+theorem offered_together (b : Bool) : b ∈ actionsNow squares Finset.univ (∅ : Finset (Fin 2)) := by
+  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+    Finset.mem_univ, true_and]
+  refine ⟨?_, fun q _ => no_reach b q⟩
+  cases b <;>
+    simp [CascadeTransition.guard, memberPattern, DoubleSquare.applied, DoubleSquare.needs,
+      squares]
 
 end ConstructionExample
 
