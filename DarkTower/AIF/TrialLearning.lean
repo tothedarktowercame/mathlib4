@@ -289,7 +289,7 @@ variable [Fintype U] [DecidableEq U] {T : ℕ} [Nonempty S] [Nonempty O]
 /-- **Learning at the end of a trial**: the counts for the next trial, with
 learning rate `η` (the reference's `eta`, `spm_MDP_VB_X.m:1112–1175`). The
 initial-state counts take no `η` there (`:1167`), and none here. -/
-noncomputable def learn (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT)) :
+noncomputable def learnFrom {x : Trial S O U T} (η : ℝ) (hη : 0 ≤ η) (r : TrialRun x) :
     Concentrations S O U T where
   a := DirichletLearning.accumulate c.a (r.pairs η) (r.pairs_nonneg η hη)
   b := fun u s s' => c.b u s s' + η * r.transitionCount u s s'
@@ -302,6 +302,14 @@ noncomputable def learn (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT
   d_pos := fun s => add_pos_of_pos_of_nonneg (c.d_pos s) (r.stateEstimate_nonneg 0 s)
   e := c.e.accumulate (fun π => η * r.finalPosterior π)
     (fun π => mul_nonneg hη (r.finalPosterior_nonneg π))
+
+/-- Learning from a run of the trial these counts give. `learnFrom` is the
+same step for a run of any trial with these types, which is what a linked
+lower level needs: its trial is the counts' trial with the initial prior
+supplied from above. -/
+noncomputable def learn (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT)) :
+    Concentrations S O U T :=
+  c.learnFrom η hη r
 
 variable (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT))
 
@@ -347,7 +355,7 @@ positive). -/
 theorem learn_c_total :
     ∑ o, (c.learn β hT η hη r).c o = (∑ o, c.c o) + η * (T + 1) := by
   have h1 : ∀ τ : ℕ, ∑ o, r.observed τ o = 1 := fun τ => by simp [TrialRun.observed]
-  simp only [learn, Finset.sum_add_distrib, ← Finset.mul_sum]
+  simp only [learn, learnFrom, Finset.sum_add_distrib, ← Finset.mul_sum]
   rw [Finset.sum_comm]
   simp [h1]
 

@@ -37,9 +37,11 @@ module states the form the literature gives, and the sense in which
   - this happens at every upper step `t = 1 … T` (`:445`), the first
     included, and the upper level acts only `if t < T` (`:1038`);
   - the lower structure at step `t` is `spm_MDP_update(MDP.MDP(t),
-    mdp(t-1))` (`:563–568`), and at the end the nested level's counts
-    `a … e` are kept (`:1452–1456`). `spm_MDP_update.m` is not in our copy
-    of SPM and neither seat has read what it carries.
+    mdp(t-1))` (`:563–568`). `spm_MDP_update` is a local function of the
+    same file (`:1435–1458`): it "moves Dirichlet parameters from OUT to
+    MDP", the counts `a, b, c, d, e`, and nothing else. So the lower trial
+    at one upper step starts from the counts its trial at the step before
+    ended with.
   Nothing in the reference lets the upper *action* set up the lower level
   directly: the action enters through `B`, in forming the state belief `x`.
 
@@ -66,6 +68,10 @@ module states the form the literature gives, and the sense in which
   energy"; and (`:7553–7555`, `:7566–7567`) the higher level's outcomes
   "form empirical priors for the lower level", "we start with an empirical
   prior (D) based on the higher level".
+* **Carrying lower learning** (`Link.lowerTrialFrom`, `Link.carry`): the
+  lower trial at an upper step is the trial of the lower counts as they
+  stand, started from `link·O`; the counts for the next upper step are
+  those counts after learning from its run (`Concentrations.learnFrom`).
 * **Soft evidence** (`softLikelihood`, `softEvidence`, `softUpdate`): the
   update on a distribution over outcomes. On a point mass it is the census's
   exact update on that outcome (`softLikelihood_point`, `softUpdate_point`),
@@ -109,9 +115,9 @@ from that review.
 * In the reference the first upper outcome also comes from a lower trial.
   `toSelectThenAct` inherits `SelectThenAct`'s shape, where the outer
   observation at step 0 is given.
-* How the lower level's trial at one upper step depends on its trial at the
-  step before is not stated, and not fully read (see `spm_MDP_update`
-  above). `Link.lowerTrial` uses one fixed lower trial.
+* A sequence of lower trials over the upper steps of one upper trial, each
+  started from the counts the one before left, is not assembled into one
+  run; `Link.carry` is the single step.
 * The reference's generative process also sets the lower level's true
   initial state from the sampled upper outcome (`:594–611`). No generative
   process is stated in these modules.
@@ -378,4 +384,38 @@ theorem Link.lowerTrialAt_rest (L : Link O₂ S₁) (x : Trial S₁ O₁ U₁ T�
 
 end Case
 
+/-! ## Carrying lower learning from one upper step to the next -/
+
+section Carry
+
+variable {O₂ S₁ O₁ U₁ : Type*} {T₁ : ℕ} [Fintype O₂]
+  [Fintype S₁] [DecidableEq S₁] [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+  [Nonempty S₁] [Nonempty O₁]
+
+/-- The lower trial at an upper step: the trial the lower counts give, with
+its prior over the initial state replaced by `link·O`. -/
+noncomputable def Link.lowerTrialFrom (L : Link O₂ S₁) (c : Concentrations S₁ O₁ U₁ T₁)
+    (β : PolicyTemperature) (hT : 0 < T₁) (Ou : O₂ → ℝ) (hO : ∀ o, 0 ≤ Ou o)
+    (hsum : ∑ o, Ou o = 1) : Trial S₁ O₁ U₁ T₁ :=
+  L.lowerTrial (c.trial β hT) Ou hO hsum
+
+/-- **Carrying**: the lower counts for the next upper step are the present
+ones after learning from this step's lower run
+(`spm_MDP_update`, `spm_MDP_VB_X.m:1435–1458`). -/
+noncomputable def Link.carry (L : Link O₂ S₁) (c : Concentrations S₁ O₁ U₁ T₁)
+    (β : PolicyTemperature) (hT : 0 < T₁) (η : ℝ) (hη : 0 ≤ η) (Ou : O₂ → ℝ)
+    (hO : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1)
+    (r : TrialRun (L.lowerTrialFrom c β hT Ou hO hsum)) : Concentrations S₁ O₁ U₁ T₁ :=
+  c.learnFrom η hη r
+
+/-- The lower level's own initial-state counts still learn, from its smoothed
+belief about its first step, although its prior for this trial came from
+above. -/
+theorem Link.carry_d (L : Link O₂ S₁) (c : Concentrations S₁ O₁ U₁ T₁)
+    (β : PolicyTemperature) (hT : 0 < T₁) (η : ℝ) (hη : 0 ≤ η) (Ou : O₂ → ℝ)
+    (hO : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1)
+    (r : TrialRun (L.lowerTrialFrom c β hT Ou hO hsum)) (s : S₁) :
+    (L.carry c β hT η hη Ou hO hsum r).d s = c.d s + r.stateEstimate 0 s := rfl
+
+end Carry
 end DarkTower.AIF
