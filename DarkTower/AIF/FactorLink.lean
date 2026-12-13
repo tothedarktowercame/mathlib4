@@ -248,14 +248,16 @@ theorem descendFrom_joint_sum (A : Modal S₂ O₂) {q : S₂ → ℝ} (hq1 : �
 variable [∀ f, DecidableEq (Sf f)] {O₁ U₁ : Type*} [Fintype O₁] [DecidableEq O₁] {T₁ : ℕ}
 
 /-- **The lower trial under the upper level's belief**: the lower trial over
-all its factors, started from the descended first-state belief. Nothing else
-of it changes. -/
+all its factors, started from the descended first-state belief. A factor that
+is not linked starts from its marginal of the trial's own first-state belief.
+Nothing else of the trial changes. -/
 def lowerTrial (x : Trial (∀ f, Sf f) O₁ U₁ T₁) (A : Modal S₂ O₂) (q : S₂ → ℝ)
-    (hq : ∀ s, 0 ≤ q s) (hq1 : ∑ s, q s = 1) (D : ∀ f, Sf f → ℝ)
-    (hD : ∀ f s, 0 ≤ D f s) (hD1 : ∀ f, ∑ s, D f s = 1) : Trial (∀ f, Sf f) O₁ U₁ T₁ :=
-  x.withInitial (L.descendJoint (A.predKind q) D)
-    (L.descendJoint_nonneg (fun m a => A.predKind_nonneg hq m a) hD)
-    (L.descendFrom_joint_sum A hq1 hD1)
+    (hq : ∀ s, 0 ≤ q s) (hq1 : ∑ s, q s = 1) : Trial (∀ f, Sf f) O₁ U₁ T₁ :=
+  x.withInitial (L.descendJoint (A.predKind q) (marginal x.gen.model.q₀))
+    (L.descendJoint_nonneg (fun m a => A.predKind_nonneg hq m a)
+      (fun f a => marginal_nonneg x.gen.model.q₀_nonneg f a))
+    (L.descendFrom_joint_sum A hq1
+      (fun f => (marginal_sum x.gen.model.q₀ f).trans x.gen.model.q₀_sum))
 
 /-- **What a run of the lower level passes up** to upper kind `m`: through
 the link, the marginal of the run's estimate of its first state

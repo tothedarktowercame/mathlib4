@@ -315,7 +315,10 @@ theorem weightOf_ne_zero_iff (e : ℝ) (f g : EReal) :
 /-- **The precision equation does not see a constant added to `G`.** The
 posterior and the prior over policies have the same total mass, since a
 policy with `F = ⊤` has `G = ⊤`; so a constant added to every finite `G`
-cancels in `(π − π₀)·G`. -/
+cancels in `(π − π₀)·G`. In `Turn` the hypothesis `hFG` holds because `G`
+is computed from the same belief as `F`: `F = ⊤` exactly where there is no
+belief, and `G` is `⊤` there. It would fail for a `G` kept from an earlier
+belief. -/
 theorem sum_sub_mul_shift (g : ℝ) (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥)
     (hFG : ∀ π, F π = ⊤ → G π = ⊤) :
     ∑ π, ((extendedPolicyPosterior t E F G π).toReal -
