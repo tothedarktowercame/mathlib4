@@ -39,8 +39,9 @@ beliefs and `F` it is given.
   code takes the *log of the expected* likelihood, `ln Σ_o A(o|s)·O(o)`
   (`spm_MDP_VB_X.m:768–771`, `:834–835`); that is `meanLikelihood`, stated
   for comparison only. They agree on a certain outcome
-  (`softLikelihood_point`, `meanLikelihood_point`); by Jensen's inequality
-  the paper's is never the larger, which is not proved here.
+  (`softLikelihood_point`, `meanLikelihood_point`), and for a distribution
+  over outcomes the paper's is never the larger
+  (`softLikelihood_le_meanLikelihood`).
 * What is read is not required to sum to 1, and what the reference passes
   up is not normalised (`:655`). With the paper's reading a scale `k` on the
   vector raises the likelihood to the power `k`, which is not a constant
@@ -85,6 +86,17 @@ omit [Fintype S] in
 theorem meanLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
     meanLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
   simp [meanLikelihood]
+omit [Fintype S] in
+/-- **The two readings compared**: for a distribution over outcomes the
+paper's reading is never larger than the code's (the weighted inequality of
+geometric and arithmetic means; Jensen's inequality for the logarithm). -/
+theorem softLikelihood_le_meanLikelihood (A : S → O → ℝ) (Ou : O → ℝ)
+    (hA : ∀ s o, 0 ≤ A s o) (hO : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1) (s : S) :
+    softLikelihood A Ou s ≤ meanLikelihood A Ou s := by
+  have h := Real.geom_mean_le_arith_mean_weighted Finset.univ Ou (fun o => A s o)
+    (fun o _ => hO o) hsum (fun o _ => hA s o)
+  simpa [softLikelihood, meanLikelihood, mul_comm] using h
+
 /-- The evidence of a soft outcome under a prior over states. -/
 noncomputable def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
   ∑ s, softLikelihood A Ou s * prior s
