@@ -5,9 +5,9 @@ import DarkTower.AIF.Smoothing
 
 A trial in `Turn` reads one observed outcome per step. In a deep model the
 upper level reads, at each step, a non-negative vector over its outcomes
-passed up by the level below, through the likelihood
-`L(s) = Σ_o A(o|s)·O(o)` (`spm_MDP_VB_X.m:768–771`; read by claude-11,
-2026-12-13). This module states perception on such a stream by the same
+passed up by the level below, through the expected log likelihood
+`Σ_o O(o)·ln A(o|s)` (Friston et al. 2017, deep temporal models, Fig. 2
+eq. 2.a). This module states perception on such a stream by the same
 recursion as `Turn`'s, proves that a stream of point masses gives exactly
 `Turn`'s beliefs, `F` and turns, and states the second half of a turn (G,
 the posterior over policies, precision, action) as a function of whatever
@@ -30,23 +30,23 @@ beliefs and `F` it is given.
 
 ## What this module does not claim
 
-* **The paper and the code read a soft outcome differently, and the code's
-  reading is what is stated.** Friston et al. 2017 (deep temporal models),
-  Fig. 2 eq. 2.a (read by eye from the PDF, 2026-12-13), gives the upper
-  level's state update the term `ln D·s₁`: the *expected log* likelihood
-  `Σ_o O(o)·ln A(o|s)` under what is passed up. The reference code takes the
-  *log of the expected* likelihood, `ln Σ_o A(o|s)·O(o)`
-  (`spm_MDP_VB_X.m:768–771`, `:834–835`). `softLikelihood` is the code's.
-  The paper's is `expLogLikelihood`, stated beside it. They agree on a
-  certain outcome (`softLikelihood_point`, `expLogLikelihood_point`) and by
-  Jensen's inequality the paper's is never the larger; that inequality is
-  not proved here. Perception built on `expLogLikelihood` is not stated.
-* What is read is not required to sum to 1. In the reference what is passed
-  up is not normalised (`:655`). A scale `k` on the vector read at one step
-  adds `−ln k` to every policy's `F` at that step, which cancels in the
-  posterior over policies; `F`'s values, though, depend on it.
-* The soft `F` is the exact quantity for the likelihood `Σ_o A(o|s)·O(o)`.
-  The reference evaluates it inside its mean-field scheme (`:863`).
+* **The literature is followed where the reference code differs** (Joe,
+  2026-12-13: "having a formalism that follows the literature is worth
+  writing down"; "average of the log vs log of the average sounds like the
+  code was maybe just a mistake not an intentional choice"). The paper's
+  update (Fig. 2 eq. 2.a, read by eye from the PDF) uses the *expected log*
+  likelihood `Σ_o O(o)·ln A(o|s)`; that is `softLikelihood`. The reference
+  code takes the *log of the expected* likelihood, `ln Σ_o A(o|s)·O(o)`
+  (`spm_MDP_VB_X.m:768–771`, `:834–835`); that is `meanLikelihood`, stated
+  for comparison only. They agree on a certain outcome
+  (`softLikelihood_point`, `meanLikelihood_point`); by Jensen's inequality
+  the paper's is never the larger, which is not proved here.
+* What is read is not required to sum to 1, and what the reference passes
+  up is not normalised (`:655`). With the paper's reading a scale `k` on the
+  vector raises the likelihood to the power `k`, which is not a constant
+  across policies. A stream that is to be read as the paper intends should
+  be a distribution at each step; that is not enforced here.
+* The soft `F` is the exact surprise for the likelihood read this way.
 -/
 
 namespace DarkTower.AIF
@@ -62,25 +62,31 @@ section Soft
 
 variable {S O : Type*} [Fintype S] [Fintype O]
 
-/-- The likelihood of a soft outcome, `L(s) = Σ_o A(o|s)·O(o)`
-(`spm_MDP_VB_X.m:768–771`). -/
-def softLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ := ∑ o, A s o * Ou o
-
-/-- The paper's reading of a soft outcome: `exp(Σ_o O(o)·ln A(o|s))`, that is
-`Π_o A(o|s)^{O(o)}` (Friston et al. 2017, deep temporal models, Fig. 2
-eq. 2.a, where it appears as the term `ln D·s`). -/
-noncomputable def expLogLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ :=
+/-- **The likelihood of a soft outcome**, as the literature gives it: the
+exponential of the expected log likelihood, `exp(Σ_o O(o)·ln A(o|s))`, that
+is `Π_o A(o|s)^{O(o)}` (Friston et al. 2017, deep temporal models, Fig. 2
+eq. 2.a, where it appears as the term `ln D·s`). An outcome with weight 0
+contributes the factor 1 whatever `A` is. -/
+noncomputable def softLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ :=
   ∏ o, A s o ^ Ou o
 
-/-- On a certain outcome the paper's reading is `A(o|s)` too. -/
-theorem expLogLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
-    expLogLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
-  have h : ∀ o', A s o' ^ (if o' = o then (1 : ℝ) else 0) = if o' = o then A s o' else 1 :=
-    fun o' => by split_ifs <;> simp
-  simp [expLogLikelihood, h]
+omit [Fintype S] in
+theorem softLikelihood_nonneg (A : S → O → ℝ) (Ou : O → ℝ) (hA : ∀ s o, 0 ≤ A s o) (s : S) :
+    0 ≤ softLikelihood A Ou s :=
+  Finset.prod_nonneg fun o _ => Real.rpow_nonneg (hA s o) _
 
+/-- The reference code's reading of a soft outcome, the expected likelihood
+`Σ_o A(o|s)·O(o)` (`spm_MDP_VB_X.m:768–771`). Stated for comparison; nothing
+in these modules is built on it. -/
+def meanLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ := ∑ o, A s o * Ou o
+
+omit [Fintype S] in
+/-- On a certain outcome the code's reading is `A(o|s)` too. -/
+theorem meanLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
+    meanLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
+  simp [meanLikelihood]
 /-- The evidence of a soft outcome under a prior over states. -/
-def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
+noncomputable def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
   ∑ s, softLikelihood A Ou s * prior s
 
 open Classical in
@@ -93,7 +99,9 @@ noncomputable def softUpdate (A : S → O → ℝ) (Ou : O → ℝ) (prior : S �
 /-- On a certain outcome the soft likelihood is `A(o|s)`. -/
 theorem softLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
     softLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
-  simp [softLikelihood]
+  have h : ∀ o', A s o' ^ (if o' = o then (1 : ℝ) else 0) = if o' = o then A s o' else 1 :=
+    fun o' => by split_ifs <;> simp
+  simp [softLikelihood, h]
 
 /-- A soft update, where defined, is a distribution when its inputs are
 non-negative. -/
@@ -133,8 +141,7 @@ theorem softUpdate_nonneg (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → 
     (hA : ∀ s o, 0 ≤ A s o) (hO : ∀ o, 0 ≤ Ou o) (hp : ∀ s, 0 ≤ prior s) {q : S → ℝ}
     (h : softUpdate A Ou prior = some q) (s : S) : 0 ≤ q s := by
   classical
-  have hL : ∀ z, 0 ≤ softLikelihood A Ou z := fun z =>
-    Finset.sum_nonneg fun o _ => mul_nonneg (hA z o) (hO o)
+  have hL : ∀ z, 0 ≤ softLikelihood A Ou z := softLikelihood_nonneg A Ou hA
   unfold softUpdate at h
   split_ifs at h with h0
   cases h

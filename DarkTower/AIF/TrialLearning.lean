@@ -46,9 +46,9 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   As in the reference (`spm_MDP_VB_X.m:1112–1175`, read 2026-12-13): the
   increments of `a`, `b`, `c` and `e` are scaled by a learning rate `η`
   (`eta`), and that of `d` is not; the beliefs used are the smoothed ones
-  (`Smoothing`), read after every observation of the trial; in `b` each
-  policy's pair of beliefs is weighted by that policy's posterior at the
-  later step.
+  (`Smoothing`), read after every observation of the trial. In `b` each
+  policy's pair of beliefs is weighted by the posterior over policies at the
+  end of the trial, as eq. (32) has it.
   The next trial is `Concentrations.trial` of the learned concentrations.
 
 ## What is proved
@@ -80,12 +80,13 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   per step, `:1151–1153`) are not stated: `c` here is one vector.
 * In `b` the reference multiplies each policy's two smoothed marginals. The
   exact pairwise belief about consecutive states is not used, there or here.
-* For `b` the sources differ and the reference code is what is stated. Da
-  Costa et al. 2020 eq. (32) weights each policy's pair by `Q(π)`; the code
-  weights it by the policy posterior at the later step, `u(k,t)`
-  (`spm_MDP_VB_X.m:1136`); book eq. B.12 writes `b` per policy with no
-  weighting. Where the posterior does not change within the trial the first
-  two agree.
+* For `b` the sources differ and the literature is what is stated (Joe,
+  2026-12-13). Da Costa et al. 2020 eq. (32) weights each policy's pair by
+  `Q(π)`, the posterior at the end of the trial; that is `softTransitionCount`.
+  The reference code weights it by the policy posterior at the later step,
+  `u(k,t)` (`spm_MDP_VB_X.m:1136`); that form is not stated. Book eq. B.12
+  writes `b` per policy with no weighting. Where the posterior does not
+  change within the trial the first two agree.
 * `learn_c_total` is for hard observations. Under a link the reference adds
   to `c` the outcomes passed up (`:1150`), which need not sum to 1
   (`learnSoft_c_total`).
@@ -210,11 +211,11 @@ namespace Trial
 variable [Fintype U] {T : ℕ} (x : Trial S O U T) (ℓ : ℕ → O → ℝ) (hℓ : ∀ t o, 0 ≤ ℓ t o)
 
 /-- The likelihood of the soft outcome read at step `t`. -/
-def streamLikelihood (s : S) (t : ℕ) : ℝ := softLikelihood x.gen.model.A (ℓ t) s
+noncomputable def streamLikelihood (s : S) (t : ℕ) : ℝ := softLikelihood x.gen.model.A (ℓ t) s
 
 include hℓ in
 theorem streamLikelihood_nonneg (s : S) (t : ℕ) : 0 ≤ x.streamLikelihood ℓ s t :=
-  Finset.sum_nonneg fun o _ => mul_nonneg (x.gen.model.A_nonneg s o) (hℓ t o)
+  softLikelihood_nonneg _ _ x.gen.model.A_nonneg s
 
 /-- The posterior over policies at the last step, after the outcome that
 follows the last action. `G` is 0 there, so it is `σ(ln E − F)` whatever the
@@ -245,22 +246,6 @@ theorem softSmoothedMass_nonneg (π : Policy U T) (τ : ℕ) (s : S) :
   · exact Smoothing.smoothed_nonneg _ _ _ _ (x.streamLikelihood_nonneg ℓ hℓ)
       (fun _ => x.gen.model.B_nonneg _) x.gen.model.q₀_nonneg τ (T - τ) s
 
-/-- The posterior over policies at step `t`, at the temperature that turn
-settled at; at the last step it is the final posterior (the reference's
-`u(:,t)`). -/
-noncomputable def softPosteriorAt (out : Fin T → TurnOutput U) (t : ℕ) (π : Policy U T) : ℝ :=
-  if h : t < T then
-    (x.posteriorFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ)
-      (out ⟨t, h⟩).temperature t π).toReal
-  else x.softFinalPosterior ℓ hℓ π
-
-theorem softPosteriorAt_nonneg (out : Fin T → TurnOutput U) (t : ℕ) (π : Policy U T) :
-    0 ≤ x.softPosteriorAt ℓ hℓ out t π := by
-  unfold softPosteriorAt
-  split_ifs
-  · exact ENNReal.toReal_nonneg
-  · exact x.softFinalPosterior_nonneg ℓ hℓ π
-
 /-- The state estimate about step `τ` at the end of the trial: the smoothed
 beliefs under each policy, averaged by the final posterior (Da Costa et al.
 2020 eq. 12; the reference's `X(:,τ)`). -/
@@ -285,22 +270,22 @@ theorem softPairs_nonneg (η : ℝ) (hη : 0 ≤ η) :
 
 variable [DecidableEq U]
 
-/-- The count a trial adds to the move `s → s'` under action `u`
-(Da Costa et al. 2020 eq. 32). Each policy's pair of smoothed beliefs is
-weighted by that policy's posterior at the later step, as in the reference
-(`db = u(k,t)·x(:,t,k)·x(:,t−1,k)'`, `spm_MDP_VB_X.m:1133–1139`). -/
-noncomputable def softTransitionCount (out : Fin T → TurnOutput U) (u : U) (s s' : S) : ℝ :=
+/-- The count a trial adds to the move `s → s'` under action `u`:
+`Σ_τ Σ_π δ_{u,π_τ} Q(π) (s^π_{τ+1} ⊗ s^π_τ)` (Da Costa et al. 2020 eq. 32,
+`refs/dacosta2020.txt:1254–1258`). Each policy's pair of smoothed beliefs is
+weighted by the posterior over policies at the end of the trial. -/
+noncomputable def softTransitionCount (u : U) (s s' : S) : ℝ :=
   ∑ τ ∈ Finset.range T, ∑ π : Policy U T,
     if x.actionAt π τ = u then
-      x.softPosteriorAt ℓ hℓ out (τ + 1) π *
+      x.softFinalPosterior ℓ hℓ π *
         (x.softSmoothedMass ℓ π (τ + 1) s' * x.softSmoothedMass ℓ π τ s)
     else 0
 
-theorem softTransitionCount_nonneg (out : Fin T → TurnOutput U) (u : U) (s s' : S) :
-    0 ≤ x.softTransitionCount ℓ hℓ out u s s' :=
+theorem softTransitionCount_nonneg (u : U) (s s' : S) :
+    0 ≤ x.softTransitionCount ℓ hℓ u s s' :=
   Finset.sum_nonneg fun τ _ => Finset.sum_nonneg fun π _ => by
     split_ifs
-    · exact mul_nonneg (x.softPosteriorAt_nonneg ℓ hℓ out (τ + 1) π)
+    · exact mul_nonneg (x.softFinalPosterior_nonneg ℓ hℓ π)
         (mul_nonneg (x.softSmoothedMass_nonneg ℓ hℓ π (τ + 1) s')
           (x.softSmoothedMass_nonneg ℓ hℓ π τ s))
     · exact le_rfl
@@ -317,17 +302,15 @@ variable [Fintype U] [DecidableEq U] {T : ℕ} [Nonempty S] [Nonempty O]
 section Soft
 
 variable (x : Trial S O U T) (η : ℝ) (hη : 0 ≤ η) (ℓ : ℕ → O → ℝ) (hℓ : ∀ t o, 0 ≤ ℓ t o)
-  (out : Fin T → TurnOutput U)
 
-/-- **Learning at the end of a trial**, from the outcomes it read and the
-results of its turns, with learning rate `η` (the reference's `eta`,
+/-- **Learning at the end of a trial**, from the outcomes it read, with learning rate `η` (the reference's `eta`,
 `spm_MDP_VB_X.m:1112–1175`). The initial-state counts take no `η` there
 (`:1164–1168`), and none here. -/
 noncomputable def learnSoft : Concentrations S O U T where
   a := DirichletLearning.accumulate c.a (x.softPairs ℓ hℓ η) (x.softPairs_nonneg ℓ hℓ η hη)
-  b := fun u s s' => c.b u s s' + η * x.softTransitionCount ℓ hℓ out u s s'
+  b := fun u s s' => c.b u s s' + η * x.softTransitionCount ℓ hℓ u s s'
   b_pos := fun u s s' => add_pos_of_pos_of_nonneg (c.b_pos u s s')
-    (mul_nonneg hη (x.softTransitionCount_nonneg ℓ hℓ out u s s'))
+    (mul_nonneg hη (x.softTransitionCount_nonneg ℓ hℓ u s s'))
   c := fun o => c.c o + η * ∑ τ ∈ Finset.range (T + 1), ℓ τ o
   c_pos := fun o => add_pos_of_pos_of_nonneg (c.c_pos o)
     (mul_nonneg hη (Finset.sum_nonneg fun τ _ => hℓ τ o))
@@ -338,7 +321,7 @@ noncomputable def learnSoft : Concentrations S O U T where
 
 /-- No likelihood count decreases. -/
 theorem le_learnSoft_a (o : O) (s : S) :
-    c.a.conc o s ≤ (c.learnSoft x η hη ℓ hℓ out).a.conc o s := by
+    c.a.conc o s ≤ (c.learnSoft x η hη ℓ hℓ).a.conc o s := by
   change c.a.conc o s ≤ (DirichletLearning.accumulate c.a (x.softPairs ℓ hℓ η)
     (x.softPairs_nonneg ℓ hℓ η hη)).conc o s
   rw [DirichletLearning.accumulate_conc]
@@ -349,26 +332,26 @@ theorem le_learnSoft_a (o : O) (s : S) :
 
 /-- No transition count decreases. -/
 theorem le_learnSoft_b (u : U) (s s' : S) :
-    c.b u s s' ≤ (c.learnSoft x η hη ℓ hℓ out).b u s s' :=
-  le_add_of_nonneg_right (mul_nonneg hη (x.softTransitionCount_nonneg ℓ hℓ out u s s'))
+    c.b u s s' ≤ (c.learnSoft x η hη ℓ hℓ).b u s s' :=
+  le_add_of_nonneg_right (mul_nonneg hη (x.softTransitionCount_nonneg ℓ hℓ u s s'))
 
 /-- No preference count decreases. -/
-theorem le_learnSoft_c (o : O) : c.c o ≤ (c.learnSoft x η hη ℓ hℓ out).c o :=
+theorem le_learnSoft_c (o : O) : c.c o ≤ (c.learnSoft x η hη ℓ hℓ).c o :=
   le_add_of_nonneg_right (mul_nonneg hη (Finset.sum_nonneg fun τ _ => hℓ τ o))
 
 /-- No initial-state count decreases. -/
-theorem le_learnSoft_d (s : S) : c.d s ≤ (c.learnSoft x η hη ℓ hℓ out).d s :=
+theorem le_learnSoft_d (s : S) : c.d s ≤ (c.learnSoft x η hη ℓ hℓ).d s :=
   le_add_of_nonneg_right (x.softStateEstimate_nonneg ℓ hℓ 0 s)
 
 /-- No habit weight decreases. -/
 theorem le_learnSoft_e (π : Policy U T) :
-    c.e.weight π ≤ (c.learnSoft x η hη ℓ hℓ out).e.weight π :=
+    c.e.weight π ≤ (c.learnSoft x η hη ℓ hℓ).e.weight π :=
   le_add_of_nonneg_right (mul_nonneg hη (x.softFinalPosterior_nonneg ℓ hℓ π))
 
 /-- The total added to the preference counts is `η` times the total mass of
 the outcomes read. -/
 theorem learnSoft_c_total :
-    ∑ o, (c.learnSoft x η hη ℓ hℓ out).c o =
+    ∑ o, (c.learnSoft x η hη ℓ hℓ).c o =
       (∑ o, c.c o) + η * ∑ τ ∈ Finset.range (T + 1), ∑ o, ℓ τ o := by
   simp only [learnSoft, Finset.sum_add_distrib, ← Finset.mul_sum]
   rw [Finset.sum_comm]
@@ -422,7 +405,7 @@ point masses of its observations. A linked lower level needs this form: its
 trial is the counts' trial with the initial prior supplied from above. -/
 noncomputable def learnFrom {x : Trial S O U T} (η : ℝ) (hη : 0 ≤ η) (r : TrialRun x) :
     Concentrations S O U T :=
-  c.learnSoft x η hη (pointStream r.obs) (pointStream_nonneg r.obs) r.out
+  c.learnSoft x η hη (pointStream r.obs) (pointStream_nonneg r.obs)
 
 /-- Learning from a run of the trial these counts give. -/
 noncomputable def learn (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT)) :
@@ -439,24 +422,24 @@ theorem learn_e (π : Policy U T) :
 
 /-- No likelihood count decreases. -/
 theorem le_learn_a (o : O) (s : S) : c.a.conc o s ≤ (c.learn β hT η hη r).a.conc o s :=
-  c.le_learnSoft_a _ η hη _ _ r.out o s
+  c.le_learnSoft_a _ η hη _ _ o s
 
 /-- No transition count decreases. -/
 theorem le_learn_b (u : U) (s s' : S) : c.b u s s' ≤ (c.learn β hT η hη r).b u s s' :=
-  c.le_learnSoft_b _ η hη _ _ r.out u s s'
+  c.le_learnSoft_b _ η hη _ _ u s s'
 
 /-- No initial-state count decreases. -/
 theorem le_learn_d (s : S) : c.d s ≤ (c.learn β hT η hη r).d s :=
-  c.le_learnSoft_d _ η hη _ _ r.out s
+  c.le_learnSoft_d _ η hη _ _ s
 
 /-- No habit weight decreases. -/
 theorem le_learn_e (π : Policy U T) :
     c.e.weight π ≤ (c.learn β hT η hη r).e.weight π :=
-  c.le_learnSoft_e _ η hη _ _ r.out π
+  c.le_learnSoft_e _ η hη _ _ π
 
 /-- No preference count decreases. -/
 theorem le_learn_c (o : O) : c.c o ≤ (c.learn β hT η hη r).c o :=
-  c.le_learnSoft_c _ η hη _ _ r.out o
+  c.le_learnSoft_c _ η hη _ _ o
 
 /-- A trial of `T` actions with hard observations adds exactly `η·(T + 1)` to
 the total of the preference counts: `η` per observation (`dc*eta`,

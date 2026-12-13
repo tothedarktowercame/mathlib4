@@ -13,8 +13,7 @@ As in `DeepLink`: Da Costa et al. 2020, Appendix A.4
 (`refs/parr2022.txt:7550–7567`); and the reference implementation
 `spm_MDP_VB_X.m`: predicted outcome `O = A·x` and lower prior `D = link·O`
 (`:589–590`), a whole lower trial (`:647`), `O = linkᵀ·X₁` passed up
-(`:655`), read through `L(s) = Σ_o A(o|s)·O(o)` (`:768–771`), at every upper
-step from the first (`:445`), with the lower counts carried between lower
+(`:655`), at every upper step from the first (`:445`), with the lower counts carried between lower
 trials (`:563–568`, `:1435–1458`).
 
 ## What is stated
@@ -85,8 +84,9 @@ reference's form is `DeepRun`; `SelectThenAct` stays as the simpler picture.
   posterior mass of the policies that take it. This is the reference's form
   (`xq = X(:,t)`, `:484`, `:589`); it differs from `SelectThenAct`, where
   the selected action sets up the inner process.
-* What is passed up is not normalised in the reference; see
-  `SoftPerception` for what that does to `F`.
+* What is passed up, `linkᵀ·X`, need not sum to 1, and it is read through
+  the paper's expected log likelihood; see `SoftPerception` for why a
+  stream that is not normalised is then not what the paper intends.
 * `DeepRun` uses one lower structure throughout. The reference allows a
   different one at each upper step (`MDP.MDP(t)`, `:563–568`).
 * The habit link, the preference link and the generative process are not
@@ -223,11 +223,11 @@ theorem yields_of_certain (R : DeepRun L x₂ c₁ β₁ hT₁ η hη) (w : ℕ 
   exact hgen R.passedUp R.passedUp_nonneg hw h
 
 /-- **Upper learning**: the upper counts after the upper trial, from the soft
-outcomes it read and the results of its turns. -/
+outcomes it read. -/
 noncomputable def learnUpper [Nonempty S₂] [Nonempty O₂]
     (R : DeepRun L x₂ c₁ β₁ hT₁ η hη) (c₂ : Concentrations S₂ O₂ U₂ T₂) (η₂ : ℝ)
     (hη₂ : 0 ≤ η₂) : Concentrations S₂ O₂ U₂ T₂ :=
-  c₂.learnSoft x₂ η₂ hη₂ R.passedUp R.passedUp_nonneg R.out
+  c₂.learnSoft x₂ η₂ hη₂ R.passedUp R.passedUp_nonneg
 
 /-- The upper preference counts gain `η₂` times the total mass passed up. -/
 theorem learnUpper_c_total [Nonempty S₂] [Nonempty O₂]
@@ -235,7 +235,7 @@ theorem learnUpper_c_total [Nonempty S₂] [Nonempty O₂]
     (hη₂ : 0 ≤ η₂) :
     ∑ o, (R.learnUpper c₂ η₂ hη₂).c o =
       (∑ o, c₂.c o) + η₂ * ∑ τ ∈ Finset.range (T₂ + 1), ∑ o, R.passedUp τ o :=
-  c₂.learnSoft_c_total x₂ η₂ hη₂ R.passedUp R.passedUp_nonneg R.out
+  c₂.learnSoft_c_total x₂ η₂ hη₂ R.passedUp R.passedUp_nonneg
 
 end DeepRun
 end DarkTower.AIF
