@@ -1,4 +1,5 @@
 import DarkTower.AIF.Modalities
+import DarkTower.AIF.TrialLearning
 
 /-!
 # Learning with several kinds of outcome
@@ -222,6 +223,98 @@ theorem learn_a_congr (ℓ' : ℕ → ∀ m, O m → ℝ) (hℓ' : ∀ τ m o, 0
   simp only [learn, h]
 
 end Learn
+
+/-! ### The trial that per-kind counts give -/
+
+section Trial
+
+open DarkTower.WarMachine
+open DarkTower.WarMachine.PolicyRollout
+open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.WarMachine.ExactBeliefTrajectory
+
+variable [∀ m, DecidableEq (O m)] [∀ m, Nonempty (O m)]
+  {U : Type*} {O₀ : Type*} [Fintype O₀] [DecidableEq O₀] {T : ℕ}
+  (F : ForwardModel S O₀ U) (E : Habit (Policy U T)) (β : PolicyTemperature) (hT : 0 < T)
+
+/-- **The trial that per-kind counts give** (as `Concentrations.trial` for one
+kind). Its outcome is a whole observation; its likelihood is the product over
+kinds of the tables read from the counts; its preference is the product of
+the per-kind preferences, the same at every step; its novelty weight is the
+sum of the per-kind weights. Transitions and the first-state belief come from
+`F`, and the habit is `E`. It does **not** form one table over whole
+observations, which would be the other prior (see the header). -/
+noncomputable def trial : Trial S (∀ m, O m) U T where
+  gen := ⟨k.likelihood.whole F,
+    Preference.constant (prodMass k.preference)
+      (fun o => prodMass_nonneg (fun m a => (k.preference_pos m a).le) o), E⟩
+  betaPrior := β
+  horizon_pos := hT
+  novelty := k.noveltyWhole
+  novelty_nonneg := k.noveltyWhole_nonneg
+
+/-- **(DQ1.) `G` for the trial that per-kind counts give.** From the belief
+`b` under `π` at step `t`, with `q τ` the state predicted `τ + 1` steps on:
+the sum over the steps left of each kind's risk and ambiguity, plus the total
+correlation of the predicted outcomes at each step, less each kind's
+novelty. -/
+theorem trial_expectedFreeEnergy (o : ℕ → ∀ m, O m) (π : Policy U T) (t : ℕ) (ht : t < T)
+    (b : Belief S) (hb : (k.trial F E β hT).beliefUnder o π t = some b) :
+    (k.trial F E β hT).expectedFreeEnergy o π t =
+      ↑(∑ τ : Fin (T - t),
+        (∑ m, (k.likelihood.kindRisk
+              (rolloutState (planningModel F b)
+                (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1))
+              k.preference m +
+            k.likelihood.kindAmbiguity
+              (rolloutState (planningModel F b)
+                (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1)) m) +
+          k.likelihood.totalCorrelation
+            (rolloutState (planningModel F b)
+              (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1)))) -
+      ↑(∑ τ : Fin (T - t), ∑ m, ∑ s,
+          rolloutState (planningModel F b)
+            (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1) s *
+          ∑ a, k.likelihood.A m s a * k.novelty m a s) := by
+  unfold Trial.expectedFreeEnergy
+  rw [hb]
+  simp only [dif_pos ht]
+  congr 1
+  · exact k.likelihood.horizonEFE_whole (planningModel F b) (Nat.sub_pos_of_lt ht)
+      (restOfPolicy π t) (fun _ => k.preference) (fun _ => k.preference_pos)
+  · congr 1
+    unfold Trial.noveltyFrom
+    refine Finset.sum_congr rfl fun τ _ => ?_
+    have := k.novelty_whole
+      (rolloutState (planningModel F b)
+        (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1))
+    rw [← this]
+    unfold Trial.noveltyStep
+    rw [show planningModel (k.trial F E β hT).gen.model b =
+      k.likelihood.whole (planningModel F b) from rfl, Modal.rolloutState_whole]
+    rfl
+
+variable [Fintype U] [DecidableEq U]
+
+/-- **Learning from a run of that trial.** The state estimate is the run's
+own (smoothed, weighted by the final posterior); each kind's outcome vector
+at a step is the outcome of that kind that was observed. -/
+noncomputable def learnTrial (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (k.trial F E β hT)) :
+    KindCounts S O :=
+  k.learn T η hη (fun τ m a => if r.obs τ m = a then 1 else 0)
+    (fun τ m a => by split_ifs <;> norm_num)
+    r.stateEstimate r.stateEstimate_nonneg
+
+/-- After a run, kind `m`'s total in state `s` has grown by the learning rate
+times the mass the run's state estimates give `s`. -/
+theorem learnTrial_a_total (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (k.trial F E β hT))
+    (m : M) (s : S) :
+    (k.learnTrial F E β hT η hη r).aTotal m s =
+      k.aTotal m s + η * ∑ τ ∈ Finset.range (T + 1), r.stateEstimate τ s :=
+  k.learn_a_total T η hη _ _ _ _ (fun τ m => by simp) m s
+
+end Trial
 
 end KindCounts
 
