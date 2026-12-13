@@ -64,10 +64,14 @@ joint transition and initial state are products (`Factored.jointB`,
 likelihood of each outcome kind may depend on all factors together: it is a
 function of the whole state, which is the papers' tensor.
 
-The predicted state under a policy stays a product of per-factor predictions
-(`rolloutState_forward`). The belief after an observation need not be a
-product. The papers approximate it by one (mean field); here it is the exact
-joint belief of `Turn`, so nothing more is needed for inference.
+From a product start (`D`), the predicted state under a policy stays a product
+of per-factor predictions (`rolloutState_forward`). The belief after an
+observation need not be a product, and prediction from it then is not one
+either. The papers approximate the belief by a product (mean field); here it
+is the exact joint belief of `Turn`. The paper's per-factor free energy,
+averaged over the `N` factors (2018 eq. A.2), equals the log evidence at its
+minimum by its lemma (eqs. A.5–A.6), which is the `F` that `Turn` states, so
+factors need no separate statement of `F`.
 
 ## Not stated here
 
@@ -339,7 +343,10 @@ noncomputable def kindAmbiguity (q : S → ℝ) (m : M) : ℝ :=
   ∑ s, q s * -(∑ a, L.A m s a * Real.log (L.A m s a))
 
 /-- The paper's step term for several kinds (2018, eq. A.3): the risk plus
-the ambiguity of each kind, averaged over the kinds. -/
+the ambiguity of each kind, averaged over the kinds. In the paper the
+preference of each kind depends on the step and on the upper level's state;
+here `C` is the preference at one step, and the dependence on the upper state
+comes in through `PreferenceLink`. -/
 noncomputable def kindAverageG (q : S → ℝ) (C : ∀ m, O m → ℝ) : ℝ :=
   (Fintype.card M : ℝ)⁻¹ * ∑ m, (L.kindRisk q C m + L.kindAmbiguity q m)
 
