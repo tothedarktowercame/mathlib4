@@ -110,19 +110,13 @@ action reaches the agent only through that observation.
   (`spm_MDP_VB_X.m:244`, `:963–974`; `β` starts at the prior once per trial
   and carries between steps, `:433–434`, `:957`; read by claude-11,
   2026-12-13). The iterated form is not stated here.
-* That a temperature satisfying `PrecisionSettled` exists is not proved in
-  Lean, so neither is the existence of a result. There is an argument by
-  hand (claude-11, checked by claude-15, 2026-12-13), for `β_prior > 0` and
-  `G` finite on some policy: with `R = max G − min G` over the policies of
-  finite `G`, the term `(π − π₀)·G` lies in `[−R, R]`, so the error is
-  `≤ 0` at `β = β_prior + R`; and as `β → 0`, `π₀` concentrates on the
-  policies of least `G` and `π` on those of least `G` among the policies
-  `F` has not ruled out, so `(π − π₀)·G` tends to a non-negative limit and
-  the error is `> 0` for small `β`; the error is continuous in `β > 0`,
-  and a root follows.
-  Uniqueness is not shown. `precisionError` is not yet proved equal to
-  `PrecisionFromObservation.precisionError` where every `F` and `G` is
-  finite.
+* That a temperature satisfying `PrecisionSettled` exists, and so that a
+  turn has a result, is proved in `PrecisionExists`
+  (`Trial.exists_precisionSettled`, `Trial.exists_yields`), where no policy
+  has `G = −∞` and some policy has positive habit and finite `F` and `G`.
+  Uniqueness is not shown. `precisionError` is not related here to the
+  census `PrecisionFromObservation.precisionError`; that concerns an older
+  module and not the theory.
 * No generative process is stated: a run takes the observations as given.
   This is the boundary the literature draws. "The hidden states of the
   generative model and the generative process are not the same", and the
