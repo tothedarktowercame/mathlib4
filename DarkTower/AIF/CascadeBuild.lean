@@ -56,12 +56,29 @@ module states that as a trial like any other.
   `exists_allowable_built`): every allowable sequence builds something
   `good`, and everything `good` is built by an allowable sequence when the
   trial has at least one step per square, per joining, and one to hand over.
-  So the one-step layer and this one rule out the same structures.
+  So this layer and a layer that chooses a `good` pair at once rule out the
+  same structures. This is relative to `good`; it is not proved against the
+  build layer of `Construction`, whose cascades are of the December form.
+* **One policy per way of building** (`Fresh`, `Tidy`): an allowable sequence
+  adds no square or joining twice, and after the hand-over makes only the
+  hand-over move. Without this, a sequence that hands over at move `k` would
+  stand for as many policies as there are ways to fill the remaining moves,
+  and a uniform habit would favour handing over early by that factor. It
+  also means the reader is asked about a square once. "Do nothing" is the
+  sequence that hands over the empty cascade at once, which is allowable for
+  `goodOf` (`goodOf_empty`). A sequence that never hands over is not
+  allowable: it receives no run result, and stands for building beyond the
+  trial.
 * **The join with the level that enacts** (`BuildOverEnact`, O6): a run of
   the build trial on what it receives per kind; the level below, set up from
   what was built (`enact`, `setUp`), run once; what that run passes up, read
-  as the `ran` outcome at the step after hand-over; the `handed` outcome at
-  that step is what was built.
+  as the `ran` outcome at the step after hand-over (a soft outcome:
+  `ran_nonneg`, `ran_sum`); the `handed` outcome at that step is what was
+  built. The step after hand-over is within the trial (`arrive_le`). When a
+  verdict is due follows from the moves: `fit` is "none due" at a step whose
+  state has no square just added (`fit_else`), and `review` at every step but
+  the one after hand-over (`review_else`). What the verdicts say, when due,
+  comes from outside and is not constrained.
 
 ## Declared
 
@@ -74,8 +91,9 @@ module states that as a trial like any other.
 * **`BuildOverEnact` is not an instance of `Level.stack`.** The reference
   runs the lower level at every upper step that has a link
   (`spm_MDP_VB_X.m:558–647`, read by claude-11), setting it up from the upper
-  level's outcomes. Here the lower level is set up from the upper level's
-  `handed` outcome and is run once. An idle lower run at the other steps
+  level's outcomes. Here the lower level is set up from what was built,
+  which is the upper level's `handed` outcome (`handed_at`), and is run
+  once. An idle lower run at the other steps
   would count steps that are not taken.
 * `enact` gives a level for each built cascade: the cascade fixes which
   sequences the lower level may take (its habit, as `Construction
@@ -89,7 +107,13 @@ module states that as a trial like any other.
   stated. The rows at states where a kind is not due are fixed and are not to
   be learned; that is not stated in Lean.
 * The reader's verdict on a square is due once, at the step after it is
-  added. Asking again is not a move.
+  added. Adding a square again is not allowable (`Fresh`), so asking again
+  is not a policy.
+* **Reader and reviewer.** If the reviewer's row reads the fit of the
+  squares, the reader and the reviewer are two kinds reporting on one part
+  of the hidden state, and the product over kinds takes them as independent
+  given that state. Whether they are is a judgement about the two sources
+  (`futon3 library/aif/two-sources-count-twice-only-if-independent`).
 * How `Hidden`'s fit relates to `Occurrence.Fitted`: `Fitted` is the part
   that can be checked (every element has a particular); the hidden fit is the
   part that is judged.
@@ -270,6 +294,76 @@ theorem run_addJoinings (L : List J) :
       simp only [Finset.mem_union, Finset.mem_insert, List.toFinset_cons]
       tauto
 
+/-! ## Moves that do something new -/
+
+/-- A move that does something new: while building, a square or a joining not
+yet added, or the hand-over; after hand-over, only the hand-over move, which
+then changes nothing. -/
+def Fresh (m : Move ι J) (p : Partial ι J) : Prop :=
+  match m with
+  | .addSquare i => p.phase = .building ∧ i ∉ p.squares
+  | .addJoining j => p.phase = .building ∧ j ∉ p.joinings
+  | .handOver => True
+
+/-- Every move of the list does something new at the state it is made in. -/
+def Tidy : List (Move ι J) → Partial ι J → Prop
+  | [], _ => True
+  | m :: l, p => Fresh m p ∧ Tidy l (step m p)
+
+theorem tidy_cons (m : Move ι J) (l : List (Move ι J)) (p : Partial ι J) :
+    Tidy (m :: l) p ↔ Fresh m p ∧ Tidy l (step m p) := Iff.rfl
+
+theorem tidy_append (l l' : List (Move ι J)) :
+    ∀ p : Partial ι J, Tidy (l ++ l') p ↔ Tidy l p ∧ Tidy l' (run l p) := by
+  induction l with
+  | nil => intro p; simp [Tidy, run]
+  | cons m l ih =>
+    intro p
+    rw [List.cons_append, tidy_cons, tidy_cons, run_cons, ih, and_assoc]
+
+theorem tidy_replicate_handOver (n : ℕ) :
+    ∀ p : Partial ι J, Tidy (List.replicate n (Move.handOver : Move ι J)) p := by
+  induction n with
+  | zero => intro p; trivial
+  | succ n ih => intro p; exact ⟨trivial, ih _⟩
+
+theorem tidy_addSquares (L : List ι) (hnd : L.Nodup) :
+    ∀ p : Partial ι J, p.phase = .building → (∀ i ∈ L, i ∉ p.squares) →
+      Tidy (L.map Move.addSquare) p := by
+  induction L with
+  | nil => intro p _ _; trivial
+  | cons i L ih =>
+    intro p hp hnew
+    obtain ⟨hi, hL⟩ := List.nodup_cons.mp hnd
+    refine ⟨⟨hp, hnew i List.mem_cons_self⟩, ?_⟩
+    apply ih hL
+    · rw [step_addSquare hp]
+    · intro k hk
+      rw [step_addSquare hp]
+      simp only [Finset.mem_insert, not_or]
+      exact ⟨fun h => hi (h ▸ hk), hnew k (List.mem_cons_of_mem _ hk)⟩
+
+theorem tidy_addJoinings (L : List J) (hnd : L.Nodup) :
+    ∀ p : Partial ι J, p.phase = .building → (∀ j ∈ L, j ∉ p.joinings) →
+      Tidy (L.map Move.addJoining) p := by
+  induction L with
+  | nil => intro p _ _; trivial
+  | cons j L ih =>
+    intro p hp hnew
+    obtain ⟨hj, hL⟩ := List.nodup_cons.mp hnd
+    refine ⟨⟨hp, hnew j List.mem_cons_self⟩, ?_⟩
+    apply ih hL
+    · rw [step_addJoining hp]
+    · intro k hk
+      rw [step_addJoining hp]
+      simp only [Finset.mem_insert, not_or]
+      exact ⟨fun h => hj (h ▸ hk), hnew k (List.mem_cons_of_mem _ hk)⟩
+
+/-- In a tidy list a verdict is asked of a square at most once: a square is
+added only if it has not been added. -/
+theorem fresh_addSquare_iff (i : ι) (p : Partial ι J) :
+    Fresh (Move.addSquare i : Move ι J) p ↔ p.phase = .building ∧ i ∉ p.squares := Iff.rfl
+
 /-! ## Move sequences: what they build, and which are allowable -/
 
 variable {T : ℕ}
@@ -284,14 +378,17 @@ def built (π : Fin T → Move ι J) : Finset ι × Finset J :=
 /-- The sequence hands over. -/
 def HandsOver (π : Fin T → Move ι J) : Prop := (stateOf π).phase ≠ .building
 
-/-- **An allowable move sequence** hands over something `good`. It reads the
-moves and `good`, and nothing the level does not know. -/
+/-- **An allowable move sequence** hands over something `good`, and every
+move in it does something new: no square or joining is added twice, and after
+the hand-over every move is the hand-over move. So there is one allowable
+sequence for each order of building and each step of handing over. It reads
+the moves and `good`, and nothing the level does not know. -/
 def Allowable (good : Finset ι → Finset J → Prop) (π : Fin T → Move ι J) : Prop :=
-  HandsOver π ∧ good (built π).1 (built π).2
+  HandsOver π ∧ Tidy (List.ofFn π) start ∧ good (built π).1 (built π).2
 
 /-- Every allowable sequence builds something `good`. -/
 theorem allowable_good {good : Finset ι → Finset J → Prop} {π : Fin T → Move ι J}
-    (h : Allowable good π) : good (built π).1 (built π).2 := h.2
+    (h : Allowable good π) : good (built π).1 (built π).2 := h.2.2
 
 private theorem exists_ofFn {α : Type} (l : List α) (T : ℕ) (h : l.length = T) :
     ∃ π : Fin T → α, List.ofFn π = l := by
@@ -301,7 +398,7 @@ private theorem exists_ofFn {α : Type} (l : List α) (T : ℕ) (h : l.length = 
 /-- **Any pair of sets is built by a sequence that hands over**, when the
 trial has a step for each square, each joining, and the hand-over. -/
 theorem exists_built (sq : Finset ι) (js : Finset J) (hT : sq.card + js.card + 1 ≤ T) :
-    ∃ π : Fin T → Move ι J, HandsOver π ∧ built π = (sq, js) := by
+    ∃ π : Fin T → Move ι J, HandsOver π ∧ Tidy (List.ofFn π) start ∧ built π = (sq, js) := by
   let l : List (Move ι J) :=
     sq.toList.map Move.addSquare ++ (js.toList.map Move.addJoining ++
       (Move.handOver :: List.replicate (T - (sq.card + js.card + 1)) Move.handOver))
@@ -323,8 +420,14 @@ theorem exists_built (sq : Finset ι) (js : Finset J) (hT : sq.card + js.card + 
   have hrun : run l start = run (List.replicate (T - (sq.card + js.card + 1)) Move.handOver)
       (step Move.handOver p₂) := by
     simp only [l, run_append, run_cons, hp₂]
-  refine ⟨π, ?_, ?_⟩
+  refine ⟨π, ?_, ?_, ?_⟩
   · unfold HandsOver; rw [hstate, hrun]; exact c3
+  · rw [hπ]
+    simp only [l]
+    rw [tidy_append, tidy_append]
+    refine ⟨tidy_addSquares sq.toList sq.nodup_toList start rfl (by simp [start]),
+      tidy_addJoinings js.toList js.nodup_toList _ a3 (by rw [a2]; simp [start]), ?_⟩
+    exact ⟨trivial, tidy_replicate_handOver _ _⟩
   · unfold built
     rw [hstate, hrun, c1, c2, step_handOver b3]
     show (p₂.squares, p₂.joinings) = (sq, js)
@@ -337,8 +440,8 @@ chooses a whole cascade at once rule out the same structures. -/
 theorem exists_allowable_built {good : Finset ι → Finset J → Prop} (sq : Finset ι)
     (js : Finset J) (hg : good sq js) (hT : sq.card + js.card + 1 ≤ T) :
     ∃ π : Fin T → Move ι J, Allowable good π ∧ built π = (sq, js) := by
-  obtain ⟨π, h1, h2⟩ := exists_built sq js hT
-  exact ⟨π, ⟨h1, by rw [h2]; exact hg⟩, h2⟩
+  obtain ⟨π, h1, ht, h2⟩ := exists_built sq js hT
+  exact ⟨π, ⟨h1, ht, by rw [h2]; exact hg⟩, h2⟩
 
 /-! ## The cascades of `CascadeOfSquares` as what may be handed over -/
 
@@ -389,6 +492,29 @@ def goodOf {V : Type*} [DecidableEq V] (occ : Nat → Occurrence V) (R : V → V
     (sit : FromSituation) (num : ι → Nat) (cand : J → Joining) :
     Finset ι → Finset J → Prop :=
   fun sq js => IsCascadeOn (sq.image num) occ R (js.image cand) sit
+
+/-- **Handing over nothing is always good**: with no squares and no joinings
+`IsCascadeOn` holds vacuously, as `isCascade_zero`. So "do nothing" is the
+allowable sequence that hands over at once. -/
+theorem goodOf_empty {V : Type*} [DecidableEq V] (occ : Nat → Occurrence V) (R : V → V → Prop)
+    (sit : FromSituation) (num : ι → Nat) (cand : J → Joining) :
+    goodOf occ R sit num cand ∅ ∅ := by
+  unfold goodOf
+  rw [Finset.image_empty, Finset.image_empty]
+  exact
+    { inRange := fun j hj => absurd hj (Finset.notMem_empty j)
+      wellFormed := fun j hj => absurd hj (Finset.notMem_empty j)
+      fitted := fun i hi => absurd hi (Finset.notMem_empty i)
+      agrees := fun j hj => absurd hj (Finset.notMem_empty j)
+      acyclic := by
+        have key : ∀ a b, ¬ arrow (∅ : Finset Joining) a b := by
+          rintro a b ⟨j, hj, -⟩; exact Finset.notMem_empty j hj
+        intro x hx
+        cases hx with
+        | single h => exact key _ _ h
+        | tail _ h => exact key _ _ h
+      connected := fun a ha => absurd ha (Finset.notMem_empty a)
+      covered := fun i hi => absurd hi (Finset.notMem_empty i) }
 
 /-! ## The habit that admits only allowable sequences -/
 
@@ -684,6 +810,7 @@ structure BuildOverEnact (x : Trial (BuildState ι J X) (∀ m, Ok ι J E m) (Mo
   handsOver : HandsOver fun t => (out t).action
   /-- The step after hand-over. -/
   arrive : ℕ
+  arrive_le : arrive ≤ T
   arrive_spec :
     (run ((List.ofFn fun t => (out t).action).take arrive) start).phase = .justHanded
   /-- The run of the level below, on what was built. -/
@@ -692,6 +819,18 @@ structure BuildOverEnact (x : Trial (BuildState ι J X) (∀ m, Ok ι J E m) (Mo
   ran_at : ∀ e : E, received arrive ⟨.ran, some e⟩ =
     read ((enact (built fun t => (out t).action)).estimate lowerRun) e
   ran_at_none : received arrive ⟨.ran, none⟩ = 0
+  /-- What is received as the run result is a soft outcome. -/
+  ran_nonneg : ∀ e : E,
+    0 ≤ read ((enact (built fun t => (out t).action)).estimate lowerRun) e
+  ran_sum : ∑ e : E, read ((enact (built fun t => (out t).action)).estimate lowerRun) e = 1
+  /-- No verdict on fit is received at a step whose state has no square just
+  added. -/
+  fit_else : ∀ t,
+    (run ((List.ofFn fun t => (out t).action).take t) start).last = none →
+      ∀ d : Option Verdict, received t ⟨.fit, d⟩ = noneDueMass d
+  /-- No review is received at any step but the one after hand-over. -/
+  review_else : ∀ t, t ≠ arrive → ∀ d : Option Verdict,
+    received t ⟨.review, d⟩ = noneDueMass d
   ran_else : ∀ t, t ≠ arrive → ∀ d : Option E,
     received t ⟨.ran, d⟩ = noneDueMass d
   handed_at : ∀ d : Option (Finset ι × Finset J), received arrive ⟨.handed, d⟩ =

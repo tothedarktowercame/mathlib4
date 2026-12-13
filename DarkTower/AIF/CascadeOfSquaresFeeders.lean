@@ -56,11 +56,13 @@ outcome `o`.
 * `temper_two`, `twoSources_eq_partition_mul_temper`: that is the likelihood
   of one source at precision 2 (`Modal.temper`) times its normaliser
   `Z(s) = Σ_o A(o|s)²`.
-* `twoSources_proportional_iff`: the two are proportional, with one constant
-  for every state, **exactly when `Z` is the same in every state**. Only
-  then do two agreeing sources give the same belief as one source at
+* `twoSources_proportional_iff`: the two are proportional for every outcome,
+  with one constant for every state, **exactly when `Z` is the same in every
+  state**. Then two agreeing sources give the same belief as one source at
   precision 2 (a factor that is the same in every state does not change the
-  update, `exactBeliefUpdate_scaled`). In general they differ.
+  update, `exactBeliefUpdate_scaled`). Otherwise the beliefs can differ. For
+  one observed outcome a weaker condition is enough (`Z` the same on the
+  states that give that outcome positive probability); that is not stated.
 
 ## Declared
 
