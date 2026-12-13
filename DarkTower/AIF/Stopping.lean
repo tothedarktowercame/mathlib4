@@ -94,8 +94,8 @@ where a test holds of the estimate it would pass up.
   DQ9.
 * Existence of a stopped run is not proved, as for `TrialRun` and `DeepRun`.
 * A stopped run records `obs : ℕ → O` and what was passed up as functions on
-  all of `ℕ`; nothing reads them after the stop (`Stopped.estimate_congr`;
-  learning's sums end at the stop by definition).
+  all of `ℕ`; nothing reads them after the stop (`Stopped.estimate_congr`,
+  `Concentrations.learnSoftUpTo_congr_upTo`, `learnFromStopped_congr`).
 -/
 
 namespace DarkTower.AIF
@@ -454,6 +454,52 @@ end Stopped
 
 end Trial
 
+/-! ## Learning reads nothing after the step it learns up to -/
+
+namespace Concentrations
+
+variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
+  [Fintype U] [DecidableEq U] {T : ℕ} [Nonempty S] [Nonempty O]
+  (c : Concentrations S O U T) (x : Trial S O U T) (η : ℝ) (hη : 0 ≤ η)
+  {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω)
+
+/-- **Learning from the steps `0 … n` reads nothing after step `n`**: it is
+the same for any two streams, and any two records of outcome vectors, that
+agree up to `n`. -/
+theorem learnSoftUpTo_congr_upTo (ξ ξ' : ℕ → Ω → ℝ) (ℓ ℓ' : ℕ → O → ℝ)
+    (hℓ : ∀ t o, 0 ≤ ℓ t o) (hℓ' : ∀ t o, 0 ≤ ℓ' t o) (β : PolicyTemperature) (n : ℕ)
+    (hξ : ∀ τ ≤ n, ξ τ = ξ' τ) (hl : ∀ τ ≤ n, ℓ τ = ℓ' τ) :
+    c.learnSoftUpTo x η hη K hK ξ ℓ hℓ β n = c.learnSoftUpTo x η hη K hK ξ' ℓ' hℓ' β n := by
+  have hpost : x.softPosteriorAt K hK ξ β n = x.softPosteriorAt K hK ξ' β n :=
+    funext fun π => x.softPosteriorAt_congr_upTo K hK ξ ξ' β n hξ π
+  have hmass : ∀ π τ, τ ≤ n →
+      x.softSmoothedMassUpTo K ξ n π τ = x.softSmoothedMassUpTo K ξ' n π τ :=
+    fun π τ hτ => funext fun s => x.softSmoothedMassUpTo_congr_upTo K ξ ξ' n hξ π τ hτ s
+  have hest : ∀ τ ≤ n,
+      x.softStateEstimateUpTo K hK ξ β n τ = x.softStateEstimateUpTo K hK ξ' β n τ :=
+    fun τ hτ => funext fun s => x.softStateEstimateUpTo_congr_upTo K hK ξ ξ' β n hξ τ hτ s
+  have hpairs : x.softPairsUpTo K hK ξ ℓ β n η = x.softPairsUpTo K hK ξ' ℓ' β n η := by
+    unfold Trial.softPairsUpTo
+    congr 1
+    funext τ
+    rw [hest τ.val (Nat.le_of_lt_succ τ.isLt), hl τ.val (Nat.le_of_lt_succ τ.isLt)]
+  have htrans : x.softTransitionCountUpTo K hK ξ β n = x.softTransitionCountUpTo K hK ξ' β n := by
+    funext u s s'
+    unfold Trial.softTransitionCountUpTo
+    refine Finset.sum_congr rfl fun τ hτ => Finset.sum_congr rfl fun π _ => ?_
+    have hτn : τ < n := Finset.mem_range.mp hτ
+    rw [hpost, hmass π (τ + 1) hτn, hmass π τ (Nat.le_of_lt hτn)]
+  have hc : (fun o => ∑ τ ∈ Finset.range (n + 1), ℓ τ o) =
+      fun o => ∑ τ ∈ Finset.range (n + 1), ℓ' τ o :=
+    funext fun o => Finset.sum_congr rfl fun τ hτ => by
+      rw [hl τ (Nat.le_of_lt_succ (Finset.mem_range.mp hτ))]
+  have hc' : ∀ o, ∑ τ ∈ Finset.range (n + 1), ℓ τ o = ∑ τ ∈ Finset.range (n + 1), ℓ' τ o :=
+    fun o => congrFun hc o
+  unfold learnSoftUpTo
+  simp only [hpairs, htrans, hest 0 (Nat.zero_le n), hpost, hc']
+
+end Concentrations
+
 /-! ## A stopped run of a trial with hard observations -/
 
 section Hard
@@ -517,6 +563,18 @@ theorem Concentrations.learnFrom_toTrialRun (c : Concentrations S O U T)
   unfold Concentrations.learnFromStopped
   rw [r.halt.stopTemperature_of_last r.halt.stop_eq_of_never, r.halt.stop_eq_of_never]
   rfl
+
+/-- **Learning from a stopped run does not depend on any observation after
+the stop.** -/
+theorem Concentrations.learnFromStopped_congr (c : Concentrations S O U T)
+    {x : Trial S O U T} {test : (S → ℝ) → Prop} (η : ℝ) (hη : 0 ≤ η) (r : StoppedRun x test)
+    (obs' : ℕ → O) (h : ∀ τ ≤ r.halt.stop, r.obs τ = obs' τ) :
+    c.learnFromStopped η hη r =
+      c.learnSoftUpTo x η hη x.gen.model.A x.gen.model.A_nonneg (pointStream obs')
+        (pointStream obs') (pointStream_nonneg obs') r.halt.stopTemperature r.halt.stop :=
+  c.learnSoftUpTo_congr_upTo x η hη _ _ _ _ _ _ _ _ _ _
+    (fun τ hτ => by unfold pointStream; rw [h τ hτ])
+    (fun τ hτ => by unfold pointStream; rw [h τ hτ])
 
 /-- **A trial that ends on a condition is a level.** A run stops at the first
 step where the test holds of the estimate it would pass up; it passes up the
