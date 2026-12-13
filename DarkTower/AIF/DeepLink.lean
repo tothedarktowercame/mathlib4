@@ -18,6 +18,26 @@ module states the form the literature gives, and the sense in which
   distributions from Bayes rule by the variables from the higher levels ...
   Then, one computes the variational free energy at the higher levels by
   treating the lower levels as outcomes."
+* Friston, Rosch, Parr, Price & Bowman 2017, "Deep temporal models and
+  active inference", Neurosci. Biobehav. Rev. 77
+  (`refs/friston2017deep.txt`, read 2026-12-13; its equations are figures
+  and were not extracted, so only its prose is quoted):
+  - "Hierarchical levels are linked by D ... instead of mapping from hidden
+    states to outcomes they map from hidden states at the given level to the
+    initial states ... at the level below" (section 2.1); "For the first
+    hidden state, the prediction from the previous state is replaced by the
+    prediction from the hierarchical level above" (Appendix 1). The paper's
+    `D` is `link` after `A` here.
+  - "These Bayesian model averages then provide (top-down) prior
+    constraints on the initial states of the level below" (section 3).
+  - "the sequence of posterior expectations following convergence at one
+    level can be passed as (probabilistic) outcomes to the next" (section
+    4); "the only sufficient statistics that are exchanged between levels
+    are the Bayesian model averages of expected states" (section 3.1).
+  - Table 2: `C` is the "prior probability of the m-th outcome at the i-th
+    level conditioned on the n-th (hierarchical) context"; "hidden states
+    can influence the expected free energy (through C matrices)" (section
+    2.1).
 * The reference implementation, `spm_MDP_VB_X.m` (SPM, `toolbox/DEM`), read
   by claude-15 and independently by claude-11 on 2026-12-13:
   - at upper step `t` the predicted upper outcome is `O = A·x`, a
@@ -72,10 +92,13 @@ module states the form the literature gives, and the sense in which
   lower trial at an upper step is the trial of the lower counts as they
   stand, started from `link·O`; the counts for the next upper step are
   those counts after learning from its run (`Concentrations.learnFrom`).
-* **Soft evidence** (`softLikelihood`, `softEvidence`, `softUpdate`): the
-  update on a distribution over outcomes. On a point mass it is the census's
-  exact update on that outcome (`softLikelihood_point`, `softUpdate_point`),
-  so a hard observation is the case of a point mass.
+* **The preferences handed down** (`PreferenceLink`, `Trial.withPreference`):
+  the lower level's preferences at each of its steps set from the upper
+  outcome, `C = linkC·O` (`:625`; Friston et al. 2017, deep temporal models,
+  Table 2).
+* Soft evidence (`softLikelihood`, `softUpdate`) is in `SoftPerception`.
+  Here: if what is passed up is certain of one outcome, the upper update is
+  the hard update on it (`softUpdate_ascend_point`).
 * **`SelectThenAct` as a case** (`Link.toSelectThenAct`): when each action
   brings about one upper outcome for certain (`brings`), and what comes back
   is read as one outcome (`witness`), the linked levels are a
@@ -108,10 +131,11 @@ from that review.
 * The reweighting of what is passed up by the lower level's final policy
   posterior (`linkE`, `:678`) is not stated; only the descending habit is
   (`HabitLink`).
-* Linked preferences (`linkC`, `:625`, `:667`) are out of scope: they are in
-  the reference code only. Neither seat found a passage for them in Parr
-  2022, Da Costa 2020 or Friston 2017, where the empirical priors handed
-  down are `D` and `E`.
+* The reweighting of what is passed up by the lower level's preferences
+  (`linkC`, `:667`) is not stated; only the descending preferences are
+  (`PreferenceLink`). An earlier version of this header said linked
+  preferences were in the reference code only; Friston et al. 2017 (deep
+  temporal models), Table 2, has them.
 * In the reference the first upper outcome also comes from a lower trial.
   `toSelectThenAct` inherits `SelectThenAct`'s shape, where the outer
   observation at step 0 is given.
@@ -244,6 +268,37 @@ theorem Trial.withHabit_E (x : Trial S O U T) (E : Habit (Policy U T)) :
 
 theorem Trial.withHabit_model (x : Trial S O U T) (E : Habit (Policy U T)) :
     (x.withHabit E).gen.model = x.gen.model := rfl
+
+/-- A trial with its preferences replaced. Nothing else changes. -/
+def Trial.withPreference (x : Trial S O U T) (C : Preference O) : Trial S O U T :=
+  { x with gen := { x.gen with C := C } }
+
+theorem Trial.withPreference_C (x : Trial S O U T) (C : Preference O) :
+    (x.withPreference C).gen.C = C := rfl
+
+theorem Trial.withPreference_model (x : Trial S O U T) (C : Preference O) :
+    (x.withPreference C).gen.model = x.gen.model := rfl
+
+/-- A link for the preferences (`MDP.linkC`; the paper's `C` conditioned on
+the context of the level above): for each upper outcome and each lower step,
+a weight on each lower outcome. -/
+structure PreferenceLink (O₂ O₁ : Type*) where
+  toOutcome : O₂ → ℕ → O₁ → ℝ
+  nonneg : ∀ o τ o₁, 0 ≤ toOutcome o τ o₁
+
+/-- Descending: the lower level's preferences, `C = linkC·O`
+(`spm_MDP_VB_X.m:625`). -/
+def PreferenceLink.descend {O₂ O₁ : Type*} [Fintype O₂] (L : PreferenceLink O₂ O₁)
+    (Ou : O₂ → ℝ) (hO : ∀ o, 0 ≤ Ou o) : Preference O₁ where
+  mass := fun τ o₁ => ∑ o, L.toOutcome o τ o₁ * Ou o
+  nonneg := fun τ o₁ => Finset.sum_nonneg fun o _ => mul_nonneg (L.nonneg o τ o₁) (hO o)
+
+/-- A certain upper outcome hands down that outcome's own preferences. -/
+theorem PreferenceLink.descend_point {O₂ O₁ : Type*} [Fintype O₂] [DecidableEq O₂]
+    (L : PreferenceLink O₂ O₁) (o : O₂) (τ : ℕ) (o₁ : O₁) :
+    (L.descend (fun o' => if o' = o then 1 else 0)
+      (fun o' => by split_ifs <;> norm_num)).mass τ o₁ = L.toOutcome o τ o₁ := by
+  simp [PreferenceLink.descend]
 
 /-- A link for the habit (`MDP.linkE`): for each upper outcome, a weight on
 each lower policy. -/

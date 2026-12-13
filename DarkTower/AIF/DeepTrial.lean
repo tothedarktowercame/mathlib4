@@ -47,13 +47,29 @@ reference's form is `DeepRun`; `SelectThenAct` stays as the simpler picture.
 
 ## What this module does not claim
 
-* **What is passed up follows the reference, not an exact derivation.** The
-  reference passes up the lower level's *posterior* about its first state,
-  which already contains the prior that was handed down. An exact message
-  would be the *likelihood* of the lower trial's observations given each
-  upper outcome. The literature's text gives no formula ("treating the lower
-  levels as outcomes"), so the reference's form is what is stated. This
-  observation is claude-15's and awaits review.
+* **What is passed up is the lower level's posterior, as the literature
+  states.** Friston et al. 2017 (deep temporal models,
+  `refs/friston2017deep.txt`, section 4): "the sequence of posterior
+  expectations following convergence at one level can be passed as
+  (probabilistic) outcomes to the next, while the outcomes from the highest
+  level enter as prior constraints on the initial states of the level
+  below"; and section 3.1: "the only sufficient statistics that are
+  exchanged between levels are the Bayesian model averages of expected
+  states". The paper presents this as its *asynchronous* schedule, chosen
+  for "computational simplicity" over a synchronous one in which "second
+  level expectations [are] informed by first level expectations as they
+  accumulate evidence". An observation of claude-15's, confirmed by
+  claude-11's algebra (whistle r7): the posterior passed up contains the
+  prior that was handed down, so the upper level's own prediction enters
+  its update twice; a message carrying only the lower *likelihood* would
+  not. The paper does not discuss this.
+* The lower trial has a fixed number of steps. In the paper "a sequence of
+  actions terminates when the uncertainty about states prescribed by higher
+  levels" falls below a threshold (section 2.2).
+* In the paper's simulations "prior preferences or goals are usually
+  restricted to the highest levels of a hierarchy", so the lower level is
+  "purely uncertainty reducing" (section 2.2). Nothing here requires or
+  forbids that.
 * The upper level's predicted state for the next step averages each policy's
   prediction by the posterior at the turn just taken. It does not condition
   on the action actually taken. The reference's `X` is the same average.
@@ -73,8 +89,8 @@ reference's form is `DeepRun`; `SelectThenAct` stays as the simpler picture.
   `SoftPerception` for what that does to `F`.
 * `DeepRun` uses one lower structure throughout. The reference allows a
   different one at each upper step (`MDP.MDP(t)`, `:563–568`).
-* The habit link, linked preferences and the generative process are not
-  part of `DeepRun`.
+* The habit link, the preference link and the generative process are not
+  part of `DeepRun`; `DeepLink` states the two links on their own.
 * Existence of a `DeepRun` is not proved. It needs a settled precision at
   each upper and lower turn (see `Turn`) and the predicted outcome to be a
   distribution, which needs some policy not ruled out.
