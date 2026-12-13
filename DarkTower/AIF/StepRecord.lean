@@ -37,9 +37,9 @@ specified in Lean to a suitable level."
 | Observation | `obs` | (none) |
 | Belief under each policy, and F | `priorUnder`, `FBefore`, `logEvidence`, `belief`, `F` | the belief is the prior times the likelihood of the observation, renormalised; a policy has a belief exactly when it had a prior and the evidence is positive; `F` is `FBefore` minus the log of the evidence; at step 0 the prior is `D` and `FBefore` is 0 |
 | Expected free energy G | `risk`, `ambiguity`, `novelty`, `G` | each term is the one rolled out from the recorded belief through `A`, `B`, `C`, `W` and the policy's remaining actions; `G` is their combination |
-| Posterior and temperature | `logPosterior`, `posterior`, `logPrior`, `policyPrior`, `beta` | a policy has a log posterior exactly when it is live (finite `F`, positive habit); otherwise its posterior is 0; differences of log posteriors over **all** live pairs are those of `ln E − F − G/β` (of `ln E − G/β` for the prior); each posterior is the exponential of its logarithm; the precision equation holds |
+| Posterior and temperature | `logPosterior`, `posterior`, `logPrior`, `policyPrior`, `beta` | a policy has a log posterior exactly when it is live (finite `F`, positive habit); otherwise its posterior is 0; differences of log posteriors over **all** live pairs are those of `ln E − F − G/β` (of `ln E − G/β` for the prior); each posterior is the exponential of its logarithm to a factor `e^{±ε}`; the precision equation holds |
 | Action | `stateEstimate`, `action` | the estimate is the posterior-weighted belief; no action has more posterior mass; no action at the last step |
-| What is handed down | `handedDown` | the likelihood applied to the posterior-weighted predicted next state; nothing at the last step |
+| What is handed down | `handedDown`, `handedFirst` | the likelihood applied to the posterior-weighted predicted next state; nothing at the last step; at step 0 also the likelihood applied to `D` |
 
 Indices: the trial has `H` actions and the steps `0 … H`, as `Turn.Trial`
 has. `B u s s'` is the probability of `s'` after `u` from `s`. Preferences are
@@ -53,9 +53,9 @@ The first form of `Valid` had six defects; each is a criterion of DQ11 in
 
 1. (DQ11.2) The posterior check bound only pairs of policies with positive
    posterior, so a point mass on one policy passed. Now the logarithms are
-   recorded and compared over all live pairs.
-   `Valid.exp_logPosterior_le` and `Valid.posterior_pos` state what a point
-   mass among several live policies now violates.
+   recorded and compared over all live pairs. `Valid.posterior_pos` and
+   `Valid.posterior_odds_le` state what a point mass among several live
+   policies now violates.
 2. (DQ11.3) A policy with habit 0 was scored as habit 1, since
    `Real.log 0 = 0`. It is now not live: `Valid.posterior_eq_zero_of_habit_zero`.
 3. (DQ11.4) Belief and `F` were tied to nothing. The belief before the
@@ -67,6 +67,20 @@ The first form of `Valid` had six defects; each is a criterion of DQ11 in
    checked; there is no action at the last step.
 6. (DQ11.7) Preferences and policies range over the trial's steps and
    actions; a preference is a positive distribution.
+
+From its second reading (r13):
+
+7. (DQ11.8) Tolerances on probabilities were absolute, so where the
+   observation was unlikely under every policy (evidence below `ε`) any
+   belief and a wrong posterior passed. The evidence and the posteriors are
+   now known to a factor `e^{±ε}` of their recorded logarithms, and Bayes is
+   checked in quotient form. Tolerances on `F`, on the terms of `G` and on
+   the precision equation stay absolute.
+8. (DQ11.9) What is handed down before the first step (`handedFirst`).
+
+Open, from r13: `PreferenceValid` is stricter than `Turn.Preference`, which
+asks only `C ≥ 0`. A `Turn` step with a zero in `C` has a policy with
+infinite `G` and finite `F`, and has no valid record here (DQ11.10).
 
 ## Not done
 
@@ -154,6 +168,9 @@ structure StepRecord (nP nS nO nU H : ℕ) where
   /-- The outcome predicted for the next step, which a level below receives
   as its first-state belief through the link. `none` at the last step. -/
   handedDown : Option (Fin nO → ℝ)
+  /-- The outcome predicted for step 0 before anything is observed, which
+  starts the first run of a level below. Present exactly at step 0. -/
+  handedFirst : Option (Fin nO → ℝ)
 
 namespace StepRecord
 
@@ -189,14 +206,16 @@ structure BeliefValid (ε : ℝ) : Prop where
   observation positive probability. -/
   belief_iff : ∀ p, (r.belief p).isSome ↔ ∃ pr, r.priorUnder p = some pr ∧ 0 < r.evidence pr
   belief_dist : ∀ p b, r.belief p = some b → IsDist ε b
-  /-- Bayes: `belief · evidence = likelihood · prior`. -/
+  /-- Bayes, in quotient form: `belief = likelihood · prior / evidence`. The
+  evidence is positive by `belief_iff`. -/
   bayes : ∀ p pr b, r.priorUnder p = some pr → r.belief p = some b →
-    ∀ s, |b s * r.evidence pr - r.A s r.obs * pr s| ≤ ε
+    ∀ s, |b s - r.A s r.obs * pr s / r.evidence pr| ≤ ε
   F_iff : ∀ p, ((r.F p).value).isSome ↔ (r.belief p).isSome
   logEvidence_iff : ∀ p, (r.logEvidence p).isSome ↔ (r.belief p).isSome
-  /-- The recorded logarithm is the logarithm of the evidence. -/
+  /-- The recorded logarithm is the logarithm of the evidence, within `ε` as
+  a logarithm: the evidence is known to a factor, however small it is. -/
   logEvidence_eq : ∀ p pr l, r.priorUnder p = some pr → r.logEvidence p = some l →
-    |Real.exp l - r.evidence pr| ≤ ε
+    Real.exp (l - ε) ≤ r.evidence pr ∧ r.evidence pr ≤ Real.exp (l + ε)
   /-- `F = F before − ln evidence`. -/
   F_eq : ∀ p f fb l, (r.F p).value = some f → r.FBefore p = some fb →
     r.logEvidence p = some l → |f - (fb - l)| ≤ ε
@@ -272,8 +291,12 @@ structure PosteriorValid (ε : ℝ) : Prop where
   logPrior_iff : ∀ p, (r.logPrior p).isSome ↔ r.Live p
   posterior_none : ∀ p, r.logPosterior p = none → r.posterior p = 0
   prior_none : ∀ p, r.logPrior p = none → r.policyPrior p = 0
-  posterior_exp : ∀ p l, r.logPosterior p = some l → |Real.exp l - r.posterior p| ≤ ε
-  prior_exp : ∀ p l, r.logPrior p = some l → |Real.exp l - r.policyPrior p| ≤ ε
+  /-- Each posterior is the exponential of its recorded logarithm, to a
+  factor. -/
+  posterior_exp : ∀ p l, r.logPosterior p = some l →
+    Real.exp (l - ε) ≤ r.posterior p ∧ r.posterior p ≤ Real.exp (l + ε)
+  prior_exp : ∀ p l, r.logPrior p = some l →
+    Real.exp (l - ε) ≤ r.policyPrior p ∧ r.policyPrior p ≤ Real.exp (l + ε)
   /-- Over **all** pairs of live policies. -/
   posterior_odds : ∀ p q lp lq fp fq, r.logPosterior p = some lp → r.logPosterior q = some lq →
     (r.F p).value = some fp → (r.F q).value = some fq →
@@ -309,6 +332,9 @@ structure HandedDownValid (ε : ℝ) : Prop where
   handed_iff : r.handedDown.isSome ↔ r.step.val < H
   handed_eq : ∀ (h : r.step.val < H) d, r.handedDown = some d →
     ∀ o, |d o - ∑ s', r.A s' o * r.predictedNext h s'| ≤ ε
+  first_iff : r.handedFirst.isSome ↔ r.step.val = 0
+  /-- `A·D` (`Trial.predictedStateAt 0`). -/
+  first_eq : ∀ d, r.handedFirst = some d → ∀ o, |d o - ∑ s, r.A s o * r.D s| ≤ ε
 
 /-- **A valid record of one step**, at tolerance `ε`. -/
 structure Valid (ε : ℝ) : Prop where
@@ -331,24 +357,42 @@ def FComputedThroughout : Prop :=
 variable {r} {ε : ℝ}
 
 /-- A live policy's posterior is at least the exponential of its recorded
-logarithm, less the tolerance. The logarithm is tied to every other live
-policy's by `posterior_odds`, so a live policy cannot be given mass zero
-unless its score is that much lower. -/
+logarithm, to the tolerance as a factor. The logarithm is tied to every other
+live policy's by `posterior_odds`. -/
 theorem Valid.exp_logPosterior_le (h : r.Valid ε) {p : Fin nP} (hp : r.Live p) :
-    ∃ l, r.logPosterior p = some l ∧ Real.exp l - ε ≤ r.posterior p := by
+    ∃ l, r.logPosterior p = some l ∧ Real.exp (l - ε) ≤ r.posterior p := by
   obtain ⟨l, hl⟩ := Option.isSome_iff_exists.mp ((h.posterior.logPosterior_iff p).mpr hp)
-  refine ⟨l, hl, ?_⟩
-  have := (abs_le.mp (h.posterior.posterior_exp p l hl)).2
-  linarith
+  exact ⟨l, hl, (h.posterior.posterior_exp p l hl).1⟩
 
-/-- **The case the first form let through.** In an exact record every live
+/-- **The case the first form let through.** At every tolerance, every live
 policy has positive posterior: a point mass on one of several live policies
 is not valid. -/
-theorem Valid.posterior_pos (h : r.Valid 0) {p : Fin nP} (hp : r.Live p) :
+theorem Valid.posterior_pos (h : r.Valid ε) {p : Fin nP} (hp : r.Live p) :
     0 < r.posterior p := by
   obtain ⟨l, -, hl⟩ := h.exp_logPosterior_le hp
-  have := Real.exp_pos l
-  linarith
+  exact (Real.exp_pos _).trans_le hl
+
+/-- The posterior odds of two live policies are those of their scores, to
+the factor `e^{3ε}`: one tolerance for each posterior and one for the
+difference of the logarithms. -/
+theorem Valid.posterior_odds_le (h : r.Valid ε) {p q : Fin nP} {fp fq : ℝ}
+    (hp : (r.F p).value = some fp) (hq : (r.F q).value = some fq)
+    (hEp : 0 < (r.E p).value) (hEq : 0 < (r.E q).value) :
+    r.posterior p ≤
+      r.posterior q * Real.exp (r.score p fp - r.score q fq + 3 * ε) := by
+  have lp : r.Live p := ⟨by simp [hp], hEp⟩
+  have lq : r.Live q := ⟨by simp [hq], hEq⟩
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp ((h.posterior.logPosterior_iff p).mpr lp)
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp ((h.posterior.logPosterior_iff q).mpr lq)
+  have e1 := (h.posterior.posterior_exp p a ha).2
+  have e2 := (h.posterior.posterior_exp q b hb).1
+  have e3 := (abs_le.mp (h.posterior.posterior_odds p q a b fp fq ha hb hp hq)).2
+  calc r.posterior p ≤ Real.exp (a + ε) := e1
+    _ ≤ Real.exp ((b - ε) + (r.score p fp - r.score q fq + 3 * ε)) :=
+        Real.exp_le_exp.mpr (by linarith)
+    _ = Real.exp (b - ε) * Real.exp (r.score p fp - r.score q fq + 3 * ε) := Real.exp_add _ _
+    _ ≤ r.posterior q * Real.exp (r.score p fp - r.score q fq + 3 * ε) :=
+        mul_le_mul_of_nonneg_right e2 (Real.exp_pos _).le
 
 /-- In an exact record the posterior odds of two live policies are the
 exponential of the difference of their scores. -/
@@ -356,15 +400,15 @@ theorem Valid.posterior_odds_exact (h : r.Valid 0) {p q : Fin nP} {fp fq : ℝ}
     (hp : (r.F p).value = some fp) (hq : (r.F q).value = some fq)
     (hEp : 0 < (r.E p).value) (hEq : 0 < (r.E q).value) :
     r.posterior p = r.posterior q * Real.exp (r.score p fp - r.score q fq) := by
-  have lp : r.Live p := ⟨by simp [hp], hEp⟩
-  have lq : r.Live q := ⟨by simp [hq], hEq⟩
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp ((h.posterior.logPosterior_iff p).mpr lp)
-  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp ((h.posterior.logPosterior_iff q).mpr lq)
-  have e1 := abs_nonpos_iff.mp (h.posterior.posterior_exp p a ha)
-  have e2 := abs_nonpos_iff.mp (h.posterior.posterior_exp q b hb)
-  have e3 := abs_nonpos_iff.mp (h.posterior.posterior_odds p q a b fp fq ha hb hp hq)
-  have hab : a = b + (r.score p fp - r.score q fq) := by linarith
-  rw [← sub_eq_zero.mp e1, ← sub_eq_zero.mp e2, hab, Real.exp_add]
+  have h1 := h.posterior_odds_le hp hq hEp hEq
+  have h2 := h.posterior_odds_le hq hp hEq hEp
+  simp only [mul_zero, add_zero] at h1 h2
+  have hneg : r.score q fq - r.score p fp = -(r.score p fp - r.score q fq) := by ring
+  rw [hneg, Real.exp_neg] at h2
+  have hpos := Real.exp_pos (r.score p fp - r.score q fq)
+  refine le_antisymm h1 ?_
+  have := mul_le_mul_of_nonneg_right h2 hpos.le
+  rwa [mul_assoc, inv_mul_cancel₀ hpos.ne', mul_one] at this
 
 /-- A policy with habit zero has posterior zero: it is not scored as if its
 habit were one. -/
@@ -389,10 +433,7 @@ an exact record. -/
 theorem Valid.belief_eq (h : r.Valid 0) {p : Fin nP} {pr b : Fin nS → ℝ}
     (hpr : r.priorUnder p = some pr) (hb : r.belief p = some b) (s : Fin nS) :
     b s = r.A s r.obs * pr s / r.evidence pr := by
-  obtain ⟨pr', hpr', hpos⟩ := (h.belief.belief_iff p).mp (by simp [hb])
-  obtain rfl : pr' = pr := Option.some.inj (hpr'.symm.trans hpr)
-  have := sub_eq_zero.mp (abs_nonpos_iff.mp (h.belief.bayes p pr' b hpr hb s))
-  rw [eq_div_iff hpos.ne', this]
+  exact sub_eq_zero.mp (abs_nonpos_iff.mp (h.belief.bayes p pr b hpr hb s))
 
 /-- At the last step nothing is expected: `G` is zero within the tolerances
 of its terms. -/
