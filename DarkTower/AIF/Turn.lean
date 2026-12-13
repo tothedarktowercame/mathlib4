@@ -123,10 +123,12 @@ action reaches the agent only through that observation.
   states (the reference's `wD`, `spm_MDP_VB_X.m:901–903`). The weight is
   read from the counts at the start of the trial and is fixed within it,
   as the model is.
-* One state factor and one outcome modality. The literature allows several
-  of each (the likelihood a product over modalities, `G` a sum over them).
-* Precisions on the likelihood and on transitions (`ζ`, `ω`; book eqs
-  B.13–B.15, "In some settings, it may be convenient"), Occam's window and
+* One state factor and one outcome modality in this module. Several of each
+  are in `Modalities`, `ModalLearning`, `FactorLink` and `AddKind`.
+* A precision on the likelihood (`ζ`; book eqs B.13–B.20) is stated in
+  `LikelihoodPrecision` as a way of making a likelihood; a trial here is
+  given its likelihood and does not learn the precision. A precision on
+  transitions (`ω`), Occam's window and
   the pruning of policies (`refs/dacosta2020.txt:739–743`), and sampling of
   the action at an action precision (the reference's `alpha`; `Selects` is
   the most-mass rule of Da Costa eq. 11) are not stated.
