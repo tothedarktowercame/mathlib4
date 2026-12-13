@@ -32,9 +32,12 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   the IF, the HOWEVER or the BECAUSE of another. There is no meeting of one
   ground with another: the type `Corner` has no case for it.
 * A **cascade** from a situation (`IsCascade`) is a *set* of squares in which
-  no particular has two makers, the meetings have no cycle, and every
+  no particular has two makers, the meetings have no cycle, every
   particular a square needs is supplied by the situation or by another
-  square's THEN. **A cascade is not a sequence of actions** (Joe, 2026-10-05:
+  square's THEN, and any two squares are joined by a chain of meetings
+  (Joe, 2026-12-13: cascades should be connected). The empty set still
+  counts here; the October module excludes it, and that is not yet ruled.
+  **A cascade is not a sequence of actions** (Joe, 2026-10-05:
   a cascade is a semilattice, not a list; 2026-12-13: "a cascade should be
   capable of giving us many *coherent* actions and it doesn't strictly
   specify the order of their application").
@@ -267,15 +270,22 @@ theorem cascadeOrder_iff_meets (c : Finset ι) {a b : ι} (ha : a ∈ c) (hb : b
     rw [Finset.mem_inter] at ht
     exact ⟨hne, t, Finset.mem_inter.mpr ⟨ht.1, (sq b).corner_subset_needs k ht.2⟩⟩
 
+/-- Two squares of the set are joined by a meeting, in either direction. -/
+def Linked (c : Finset ι) (a b : ι) : Prop :=
+  a ∈ c ∧ b ∈ c ∧ ∃ k, Meets sq a b k ∨ Meets sq b a k
+
 /-- **A cascade from the situation `s₀`**: a set of squares of the library
-such that no particular has two makers, the meetings have no cycle, and every
+such that no particular has two makers, the meetings have no cycle, every
 particular a square needs is supplied by the situation or by the THEN of
-another square of the set. A cascade is a set with an order on it. It is not
-a sequence. -/
+another square of the set, and any two squares of the set are joined by a
+chain of meetings (Joe, 2026-12-13: "I think cascades should be connected";
+`ThreeHalvesBlend.Policy.verdict` calls an unconnected set a bag). A cascade
+is a set with an order on it. It is not a sequence. -/
 structure IsCascade (s₀ : Finset V) (c : Finset ι) : Prop where
   oneMaker : ∀ a ∈ c, ∀ b ∈ c, a ≠ b → Disjoint (sq a).thenYields (sq b).thenYields
   acyclic : acyclicDescent (cascadeOrder sq c)
   supplied : ∀ i ∈ c, (sq i).needs ⊆ s₀ ∪ (c.erase i).biUnion fun j => (sq j).thenYields
+  connected : ∀ a ∈ c, ∀ b ∈ c, Relation.ReflTransGen (Linked sq c) a b
 
 omit [Fintype ι] in
 /-- **Every corner is filled from the situation or from a meeting.** In a
@@ -294,6 +304,7 @@ omit [Fintype ι] in
 /-- The empty set of squares is a cascade from any situation. -/
 theorem isCascade_empty (s₀ : Finset V) : IsCascade sq s₀ (∅ : Finset ι) where
   oneMaker := fun a ha => absurd ha (Finset.notMem_empty a)
+  connected := fun a ha => absurd ha (Finset.notMem_empty a)
   acyclic := by
     have key : ∀ a b, ¬ cascadeOrder sq (∅ : Finset ι) a b := by
       intro a b hab
