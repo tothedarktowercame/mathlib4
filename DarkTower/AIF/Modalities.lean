@@ -477,6 +477,62 @@ theorem risk_whole (σ : ℕ → U) (n : ℕ) (C : ∀ m, O m → ℝ) (hC : ∀
   rw [← L.risk_split (fun s => rolloutState_nonneg F σ n s) C hC]
   rfl
 
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, Fintype (O m)]
+  [∀ m, DecidableEq (O m)] in
+/-- A finite sum of reals, read in the extended reals, is the sum there. -/
+theorem coe_sum_ereal {ι : Type*} (s : Finset ι) (f : ι → ℝ) :
+    ((∑ i ∈ s, f i : ℝ) : EReal) = ∑ i ∈ s, (f i : EReal) := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => simp
+  | insert a s ha ih => rw [Finset.sum_insert ha, Finset.sum_insert ha, EReal.coe_add, ih]
+
+/-- The census ambiguity of kind `m` is `kindAmbiguity` at the predicted
+state. -/
+theorem ambiguity_kind (m : M) (σ : ℕ → U) (n : ℕ) :
+    ambiguity (L.kind F m) σ n = L.kindAmbiguity (rolloutState F σ n) m := by
+  simp only [ambiguity_eq, rolloutState_kind]
+  rfl
+
+/-- One step of `G` for the whole observation: the per-kind risks and
+ambiguities, plus the total correlation of the predicted outcomes. -/
+theorem stepTerm_whole (σ : ℕ → U) (n : ℕ) (C : ℕ → ∀ m, O m → ℝ)
+    (hC : ∀ n m a, 0 < C n m a) :
+    stepTerm (L.whole F) σ n (fun k => prodMass (C k)) =
+      ↑(∑ m, (L.kindRisk (rolloutState F σ n) (C n) m +
+            L.kindAmbiguity (rolloutState F σ n) m) +
+          L.totalCorrelation (rolloutState F σ n)) := by
+  have h1 := L.risk_whole F σ n (C n) (hC n)
+  have h2 := L.ambiguity_whole F σ n
+  simp only [L.ambiguity_kind F] at h2
+  show risk (L.whole F) σ n (prodMass (C n)) + ↑(ambiguity (L.whole F) σ n) = _
+  rw [h1, h2, ← EReal.coe_add, Finset.sum_add_distrib]
+  congr 1
+  ring
+
+/-- **(DQ1, criterion 4.)** `G` for the whole observation, over the actions a
+policy has left: the sum over the steps of the per-kind risks and
+ambiguities, plus at each step the total correlation of the predicted
+outcomes. The per-kind sum alone is this less the total correlations, so it
+is never more (`totalCorrelation_nonneg`). -/
+theorem horizonEFE_whole {T : ℕ} (hT : 0 < T) (π : Fin T → U) (C : ℕ → ∀ m, O m → ℝ)
+    (hC : ∀ n m a, 0 < C n m a) :
+    horizonEFE (L.whole F) hT π (fun k => prodMass (C k)) =
+      ↑(∑ τ : Fin T,
+        (∑ m, (L.kindRisk (rolloutState F (policySeq hT π) (τ.val + 1)) (C (τ.val + 1)) m +
+            L.kindAmbiguity (rolloutState F (policySeq hT π) (τ.val + 1)) m) +
+          L.totalCorrelation (rolloutState F (policySeq hT π) (τ.val + 1)))) := by
+  unfold horizonEFE
+  rw [coe_sum_ereal]
+  exact Finset.sum_congr rfl fun τ _ => L.stepTerm_whole F _ _ C hC
+
+/-- Planning from a belief commutes with taking the whole observation, so
+`horizonEFE_whole` applies to the `G` that `Trial.expectedFreeEnergy` computes
+from the belief under a policy (its census part; the novelty is subtracted
+separately there). -/
+theorem planningModel_whole (s : Belief S) :
+    planningModel (L.whole F) s = L.whole (planningModel F s) := rfl
+
 end Modal
 
 /-! ## State factors -/

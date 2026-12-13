@@ -140,7 +140,10 @@ action reaches the agent only through that observation.
   turn has a result, is proved in `PrecisionExists`
   (`Trial.exists_precisionSettled`, `Trial.exists_yields`), where some policy
   has positive habit and finite `F` and `G`.
-  Uniqueness is not shown. `precisionError` is not related here to the
+  Uniqueness is not shown, and none is required: `Yields` holds of every
+  temperature that satisfies the precision equation, so any root is
+  admissible and a turn may have several results (DQ9, criterion 2).
+  `precisionError` is not related here to the
   census `PrecisionFromObservation.precisionError`; that concerns an older
   module and not the theory.
 * No generative process is stated: a run takes the observations as given.
