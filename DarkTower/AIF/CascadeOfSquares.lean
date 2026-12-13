@@ -160,6 +160,7 @@ structure Joining where
   tgt : Nat
   corner : Corner
   map : PMap
+  deriving DecidableEq
 
 namespace Joining
 
@@ -167,6 +168,9 @@ namespace Joining
 part of the target square, and the two squares are different. -/
 def WellFormed (sq : Nat → Square) (j : Joining) : Prop :=
   j.src ≠ j.tgt ∧ j.map.wellFormed (sq j.src).B ((sq j.tgt).object (cornerRole j.corner)) = true
+
+instance (sq : Nat → Square) (j : Joining) : Decidable (j.WellFormed sq) := by
+  unfold WellFormed; infer_instance
 
 /-- The joining agrees with the fit, up to the correspondence `R` between
 particulars: joined elements are fitted to corresponding particulars. -/
@@ -318,5 +322,65 @@ theorem isCascade_zero (occ : Nat → Occurrence V) (R : V → V → Prop) (sit 
     | tail _ h => exact key _ _ h
   connected := fun a ha => absurd ha (Nat.not_lt_zero a)
   covered := fun i hi => absurd hi (Nat.not_lt_zero i)
+
+/-! ## Checking a given cascade, and the order in which it fills -/
+
+/-- If every arrow goes from a lower rank to a higher one, no chain of arrows
+leads back. -/
+theorem acyclic_of_rank (js : Finset Joining) (d : Nat → Nat)
+    (h : ∀ j ∈ js, d j.src < d j.tgt) : acyclicDescent (arrow js) := by
+  have key : ∀ a b, Reach (arrow js) a b → d a < d b := by
+    intro a b hab
+    induction hab with
+    | single hr => obtain ⟨j, hj, rfl, rfl⟩ := hr; exact h j hj
+    | tail _ hr ih => obtain ⟨j, hj, rfl, rfl⟩ := hr; exact lt_trans ih (h j hj)
+  intro x hx
+  exact lt_irrefl _ (key x x hx)
+
+/-- If every square but the root is linked, in either direction, to a square
+nearer the root, then any two squares are connected. -/
+theorem connected_of_tree (n : Nat) (js : Finset Joining) (root : Nat) (parent dist : Nat → Nat)
+    (h : ∀ i < n, i = root ∨ (parent i < n ∧ dist (parent i) < dist i ∧
+      (arrow js i (parent i) ∨ arrow js (parent i) i))) :
+    ∀ a < n, ∀ b < n, Relation.ReflTransGen (fun x y => arrow js x y ∨ arrow js y x) a b := by
+  have toRoot : ∀ k, ∀ a < n, dist a ≤ k →
+      Relation.ReflTransGen (fun x y => arrow js x y ∨ arrow js y x) a root := by
+    intro k
+    induction k with
+    | zero =>
+      intro a ha hd
+      rcases h a ha with rfl | ⟨_, hlt, _⟩
+      · exact Relation.ReflTransGen.refl
+      · omega
+    | succ k ih =>
+      intro a ha hd
+      rcases h a ha with rfl | ⟨hp, hlt, hlink⟩
+      · exact Relation.ReflTransGen.refl
+      · exact Relation.ReflTransGen.head hlink (ih (parent a) hp (by omega))
+  have sym : ∀ x y, Relation.ReflTransGen (fun x y => arrow js x y ∨ arrow js y x) x y →
+      Relation.ReflTransGen (fun x y => arrow js x y ∨ arrow js y x) y x := by
+    intro x y hxy
+    induction hxy with
+    | refl => exact Relation.ReflTransGen.refl
+    | tail _ hbc ih => exact Relation.ReflTransGen.head hbc.symm ih
+  intro a ha b hb
+  exact (toRoot (dist a) a ha le_rfl).trans (sym _ _ (toRoot (dist b) b hb le_rfl))
+
+/-- Square `i` can be applied once the squares in `done` have yielded: every
+element of each of its receiving corners comes from the situation or from a
+joining whose source is in `done`. -/
+def canFire (occ : Nat → Occurrence V) (joins : List Joining) (sit : FromSituation)
+    (done : Finset Nat) (i : Nat) : Bool :=
+  [Corner.condition, Corner.however, Corner.because].all fun c =>
+    decide (∀ y ∈ ((occ i).square.object (cornerRole c)).elems,
+      y ∈ sit i c ∨ ∃ j ∈ joins, j.tgt = i ∧ j.corner = c ∧ j.src ∈ done ∧ ∃ p ∈ j.map.rel, p.2 = y)
+
+/-- The squares that have yielded after `k` rounds, when in each round every
+square that can be applied is applied. -/
+def rounds (n : Nat) (occ : Nat → Occurrence V) (joins : List Joining) (sit : FromSituation) :
+    Nat → Finset Nat
+  | 0 => ∅
+  | k + 1 => rounds n occ joins sit k ∪
+      (Finset.range n).filter fun i => canFire occ joins sit (rounds n occ joins sit k) i
 
 end DarkTower.AIF.CascadeOfSquares
