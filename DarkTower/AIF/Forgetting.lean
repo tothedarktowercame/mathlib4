@@ -27,14 +27,22 @@ Zeidman 2018, eq. 12, `refs/friston2018bmr.txt:355–371`;
   (`forget_e_weight`), which changes no posterior or prior over policies
   (`extendedPolicyPosterior_scale`, `forget_e_posterior`); and it divides the
   novelty weight by the likelihood's rate (`forget_trial_novelty`). So
-  forgetting reaches the next choice through novelty only, and reaches later
-  ones through how far the next observation moves the counts.
+  forgetting by itself changes the novelty and the scale of the habit, and
+  nothing else of the trial. No trial is run from forgotten counts alone:
+  the next one is read from the forgotten counts plus what was observed, and
+  there forgetting acts through how far that observation moves the counts
+  (`entry_move_le`, `share_ge`).
 * `Concentrations.learnForgetting`: learning with forgetting from the steps
   run (`learnSoftUpTo`; at the planned length and prior temperature that is
   `learnSoft`). Each table is the rate times the old counts plus what was
   observed (`learnForgetting_a/_b/_c/_d/_e`, `learnForgetting_c_total`); at
-  rate 1 it is the learning already stated (`learnForgetting_one`).
+  rate 1 it is the learning already stated (`learnForgetting_one`). The
+  first-state counts take the rate but add the estimate with no learning
+  rate, as `learnSoft` and the reference do.
 * `Level.ofForgettingTrial`: a level whose carried counts forget.
+  `StoppingUpper.ofForgettingCounts`: the upper level of a pair likewise, so
+  that `Level.stackStopping` gives a tower that forgets at every level
+  (`Level.towerForgetting`).
 * **What the rate buys** (`Forgetting.total`): with no forgetting the share
   of one trial in the total falls as `1/(n + 1)` (`total_one`,
   `share_one_le`); with a rate below one the total stays under a ceiling
@@ -66,8 +74,11 @@ Zeidman 2018, eq. 12, `refs/friston2018bmr.txt:355–371`;
 * **Under forgetting an entry that is never observed decays towards 0**
   while staying positive, and its novelty grows without bound: the model
   comes to treat that outcome as nearly impossible and as very informative.
-  This is why the War Machine's preference rate was set to 1 (futon2
-  `outer-makeup.edn`, decided 2026-12-10).
+* **The War Machine's preference rate is 1** because the reference's update
+  of the preference counts has no forgetting (futon2 `outer-makeup.edn`,
+  decided 2026-12-10). Its likelihood, state, gain and habit rates are 9/10,
+  so as configured only the preference table could be reduced (see the entry
+  on model reduction below).
 * **The invariance to scaling is for the habit as a weight** (`ln E` of the
   weight, Parr 2022 B.7 and B.9), which is what `Turn` reads. The expected
   log of a Dirichlet habit, `ψ(e) − ψ(Σe)`, is not invariant to scaling.
@@ -85,7 +96,8 @@ Zeidman 2018, eq. 12, `refs/friston2018bmr.txt:355–371`;
   no source.
 * **Not stated:** which reduced priors are proposed (the reference's
   mutual-information direction and its sparsity rule,
-  `spm_MDP_VB_prune.m`); its averaging of full and reduced when the
+  `spm_MDP_VB_prune.m`); its summing of the counts over independent factors
+  before reducing and spreading them back after (`:58–64`, `:120–124`); its averaging of full and reduced when the
   threshold is 0; its replay under the reduced model
   (`spm_MDP_VB_sleep.m`); its offset of 1/32 on every count and its clipping
   of the reduced posterior at 0 (`reduceTable` assumes it positive);
@@ -246,7 +258,9 @@ variable [Fintype U] [DecidableEq U] (x : Trial S O U T) (η : ℝ) (hη : 0 ≤
 counts as they stood before the trial are forgotten once, and what the trial
 observed is added. The trial `x` is the one that was run, read from the
 counts before forgetting, so beliefs and novelty during the trial do not see
-the rates (Smith, Friston and Whyte 2022, eq. 34: `d' = ω·d + η·s`). -/
+the rates (Smith, Friston and Whyte 2022, eq. 34: `d' = ω·d + η·s`). The
+first-state counts take their rate and add the estimate with no learning
+rate, as `learnSoftUpTo` and the reference do. -/
 noncomputable def learnForgetting (β : PolicyTemperature) (n : ℕ) : Concentrations S O U T :=
   (c.forget ρ).learnSoftUpTo x η hη K hK ξ ℓ hℓ β n
 
@@ -324,6 +338,43 @@ theorem Level.ofForgettingTrial_one_next (β : PolicyTemperature) (hT : 0 < T) (
         (c := c) (h := h) r := by
   show (c.forget ForgetRates.one).learnFromStopped η hη r = c.learnFromStopped η hη r
   rw [c.forget_one]
+
+/-- **Counts with the one-kind link are an upper level that forgets.** As
+`StoppingUpper.ofCounts`, learning from the counts forgotten once. -/
+noncomputable def StoppingUpper.ofForgettingCounts {S₂ O₂ U₂ S₁ : Type u} {T₂ : ℕ}
+    [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂] [Fintype U₂] [DecidableEq U₂]
+    [Fintype S₁] [Nonempty S₂] [Nonempty O₂] [DecidableEq S₁]
+    (L : Link O₂ S₁) (β : PolicyTemperature) (hT : 0 < T₂) (η : ℝ) (hη : 0 ≤ η)
+    (ρ : ForgetRates) : StoppingUpper S₂ O₂ U₂ S₁ S₁ T₂ where
+  State := Concentrations S₂ O₂ U₂ T₂
+  trial := fun c => c.trial β hT
+  join := L.join
+  learn := fun c h βn n X hX =>
+    (c.forget ρ).learnSoftUpTo
+      ((c.trial β hT).withInitial h.first.p h.first.nonneg h.first.sum_one) η hη
+      (L.kernel ((c.trial β hT).withInitial h.first.p h.first.nonneg
+        h.first.sum_one).gen.model.A)
+      (L.kernel_nonneg _ ((c.trial β hT).withInitial h.first.p h.first.nonneg
+        h.first.sum_one).gen.model.A_nonneg)
+      X (fun t => L.ascend (X t)) (fun t o => L.ascend_nonneg _ (hX t) o) βn n
+
+/-- With no forgetting it is `StoppingUpper.ofCounts`. -/
+theorem StoppingUpper.ofForgettingCounts_one {S₂ O₂ U₂ S₁ : Type u} {T₂ : ℕ}
+    [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂] [Fintype U₂] [DecidableEq U₂]
+    [Fintype S₁] [Nonempty S₂] [Nonempty O₂] [DecidableEq S₁]
+    (L : Link O₂ S₁) (β : PolicyTemperature) (hT : 0 < T₂) (η : ℝ) (hη : 0 ≤ η) :
+    StoppingUpper.ofForgettingCounts (S₂ := S₂) (U₂ := U₂) L β hT η hη ForgetRates.one =
+      StoppingUpper.ofCounts (S₂ := S₂) (U₂ := U₂) L β hT η hη := by
+  unfold StoppingUpper.ofForgettingCounts StoppingUpper.ofCounts
+  simp only [Concentrations.forget_one]
+
+/-- **A tower of `n + 1` levels that forgets at every level**, each with the
+stopping test. -/
+noncomputable def Level.towerForgetting (L : Link O S) (β : PolicyTemperature) (hT : 0 < T)
+    (η : ℝ) (hη : 0 ≤ η) (ρ : ForgetRates) (test : (S → ℝ) → Prop) : ℕ → Level S
+  | 0 => Level.ofForgettingTrial (O := O) (U := U) (T := T) β hT η hη ρ test
+  | n + 1 => (Level.towerForgetting L β hT η hη ρ test n).stackStopping
+      (StoppingUpper.ofForgettingCounts (U₂ := U) (T₂ := T) L β hT η hη ρ) test
 
 end ForgettingLevel
 
