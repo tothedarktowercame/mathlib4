@@ -45,6 +45,15 @@ with several kinds and factors are a level.
   below, so an outcome from outside the pair has no place in it. Stating it
   needs a run that carries an outside stream beside what is passed up; that
   is not done (DQ14, the criterion from r33 K3 stays open).
+* **Such a kind is forgotten and never added to.** By
+  `ofKindCounts_learn_unlinked_a` its counts after each run are its counts
+  times its rate. At a rate below one they shrink run after run, and its
+  novelty weight, which goes as one over the counts, grows without bound
+  (`Forgetting`: forgetting divides novelty by the rate). `G` is then drawn
+  towards a kind this pair can never observe. The source's rule forgets
+  whether or not anything was observed (Smith et al. 2022, eq. 34), so this
+  is declared and not repaired; it goes away once the kind is fed from
+  outside. Until then such a kind should be given rate 1.
 * Transitions, the first-state belief and the habit of the upper level are
   given (`F`, `E`) and not learned here: `KindCounts` holds only the
   likelihood and preference counts.

@@ -30,6 +30,14 @@ r33). So:
   (`KindCounts.IsTrialPrecision`);
 * the next trial starts again from the prior rate. Nothing is carried.
 
+**What that implies.** With the turns at the prior precision and nothing
+carried, the trial's precision changes no belief, `F`, `G`, choice or count
+in any trial. It is a quantity the trial reports, and `RunRecord` records
+it. That is the price of not taking the joint fixed point of beliefs and
+precision. As specified, inferring the precision has no effect on what the
+machine does; whether it should have one is the question of carrying it,
+which is Joe's (see Declared).
+
 ## What is stated
 
 * `Modal.precisionRateOn`: the rate after a trial, summing for each kind
@@ -52,6 +60,12 @@ r33). So:
 * `Modal.precisionSettled_of_flooredSettled`: where the rate is at least the
   floor everywhere and every kind receives at every step, a floored-settled
   precision is settled in the sense of `LikelihoodPrecision`.
+* `Modal.FlooredSettledOff`, `exists_flooredSettledOff`: **muted kinds are
+  a set given as a parameter.** Their precision is 0; the others' is settled
+  with the floor; such a precision exists. `flooredSettledOff_none`: with no
+  kind muted it is `FlooredSettled`.
+* `KindCounts.priorPrecision`: one over the prior rate, and 0 for a muted
+  kind, so the turns too have the muted kinds at 0.
 * `KindCounts.precisionRateTrial`, `IsTrialPrecision`,
   `exists_isTrialPrecision`: for a run of the trial at the prior precision.
   The belief about each step is the run's end-of-trial state estimate and
@@ -92,10 +106,10 @@ r33). So:
   forgetting rate, and no source for one is known (claude-11, r28 Q5).
 * The gradient form (B.20) is not stated. The floor is a positive number
   given as a parameter; nothing here says what it should be.
-* **A muted kind's precision is fixed at 0 and kept out of the update.**
-  Otherwise the settled value, one over a positive rate, would unmute it
-  after one trial. Which kinds are muted is a parameter, not an outcome of
-  inference.
+* **A muted kind's precision is fixed at 0 and kept out of the update**
+  (`FlooredSettledOff`, `priorPrecision`). Otherwise the settled value, one
+  over a positive rate, would unmute it after one trial. Which kinds are
+  muted is a parameter, not an outcome of inference.
 * The constant in `freeEnergy_muted` counts the steps at which the muted
   kind received an outcome. A run of `trialζ` observes every kind at every
   step, so that is every step up to `t`; with a step at which the kind
@@ -307,6 +321,39 @@ theorem precisionSettled_of_flooredSettled {floor : ℝ} (hfloor : 0 < floor)
   rw [L.precisionRateOn_all, max_eq_right (habove m s)] at h
   exact h
 
+/-- **Settled off a set of muted kinds**: a muted kind's precision is 0; every
+other kind's is settled with the floor. -/
+def FlooredSettledOff (muted : M → Bool) (floor : ℝ) (rcv : ℕ → M → Bool) (rate₀ : M → S → ℝ)
+    (T : ℕ) (ℓ : ℕ → ∀ m, O m → ℝ) (X : ℕ → S → ℝ) : Prop :=
+  ∀ m s, (muted m = true → ζ m s = 0) ∧
+    (muted m = false → ζ m s = L.flooredUpdate ζ floor rcv rate₀ T ℓ X m s)
+
+/-- With no kind muted it is `FlooredSettled`. -/
+theorem flooredSettledOff_none (floor : ℝ) (rcv : ℕ → M → Bool) (rate₀ : M → S → ℝ)
+    (T : ℕ) (ℓ : ℕ → ∀ m, O m → ℝ) (X : ℕ → S → ℝ) :
+    L.FlooredSettledOff ζ (fun _ => false) floor rcv rate₀ T ℓ X ↔
+      L.FlooredSettled ζ floor rcv rate₀ T ℓ X :=
+  ⟨fun h m s => (h m s).2 rfl, fun h m s => ⟨fun hm => absurd hm (by simp), fun _ => h m s⟩⟩
+
+/-- **A precision settled off the muted kinds exists**: 0 on the muted kinds,
+positive and at most one over the floor on the others. -/
+theorem exists_flooredSettledOff (muted : M → Bool) {floor : ℝ} (hfloor : 0 < floor)
+    (rcv : ℕ → M → Bool) (rate₀ : M → S → ℝ) (T : ℕ) (ℓ : ℕ → ∀ m, O m → ℝ)
+    (X : ℕ → S → ℝ) :
+    ∃ ζ : M → S → ℝ, (∀ m s, muted m = false → 0 < ζ m s ∧ ζ m s ≤ 1 / floor) ∧
+      L.FlooredSettledOff ζ muted floor rcv rate₀ T ℓ X := by
+  obtain ⟨ζ, hpos, hset⟩ := L.exists_flooredSettled hfloor rcv rate₀ T ℓ X
+  refine ⟨fun m s => if muted m = true then 0 else ζ m s, ?_, ?_⟩
+  · intro m s hm
+    simp only [hm, Bool.false_eq_true, if_false]
+    exact hpos m s
+  · intro m s
+    refine ⟨fun hm => by simp [hm], fun hm => ?_⟩
+    have hz : (fun m s => if muted m = true then 0 else ζ m s) m s = ζ m s := by simp [hm]
+    unfold flooredUpdate
+    rw [L.precisionRateOn_congr_at rcv rate₀ T ℓ X m s hz, hz]
+    exact hset m s
+
 /-! ### A precision per kind -/
 
 variable [Fintype S]
@@ -365,8 +412,15 @@ variable {S : Type*} {M : Type*} {O : M → Type*} [∀ m, Fintype (O m)]
   (E : Habit (Policy U T)) (β : PolicyTemperature) (hT : 0 < T)
   [Fintype U] [DecidableEq U]
 
-/-- The prior precision: one over the prior rate. -/
-noncomputable def priorPrecision (rate₀ : M → S → ℝ) : M → S → ℝ := fun m s => 1 / rate₀ m s
+/-- The prior precision: one over the prior rate; 0 for a muted kind. -/
+noncomputable def priorPrecision (muted : M → Bool) (rate₀ : M → S → ℝ) : M → S → ℝ :=
+  fun m s => if muted m = true then 0 else 1 / rate₀ m s
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, DecidableEq (O m)]
+  [∀ m, Nonempty (O m)] [∀ m, Fintype (O m)] in
+theorem priorPrecision_muted {muted : M → Bool} (rate₀ : M → S → ℝ) {m : M}
+    (hm : muted m = true) (s : S) : priorPrecision muted rate₀ m s = 0 := by
+  simp [priorPrecision, hm]
 
 /-- **The rate of the precision after a run.** The belief about each step is
 the run's end-of-trial state estimate; each kind's outcome vector is the
@@ -378,19 +432,21 @@ noncomputable def precisionRateTrial (ζ' : M → S → ℝ) (rate₀ : M → S 
     (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate m s
 
 /-- **`ζ'` is the trial's precision**: the trial was run at the prior
-precision, and `ζ'` is settled, with a floor on the rate, on that run's
-end-of-trial beliefs and observed outcomes. -/
-def IsTrialPrecision (floor : ℝ) (rate₀ : M → S → ℝ)
-    (r : TrialRun (k.trialζ (priorPrecision rate₀) F E β hT)) (ζ' : M → S → ℝ) : Prop :=
-  k.likelihood.FlooredSettled ζ' floor (fun _ _ => true) rate₀ T
+precision, with the muted kinds at 0, and `ζ'` is 0 on the muted kinds and
+settled, with a floor on the rate, on the others, on that run's end-of-trial
+beliefs and observed outcomes. -/
+def IsTrialPrecision (muted : M → Bool) (floor : ℝ) (rate₀ : M → S → ℝ)
+    (r : TrialRun (k.trialζ (priorPrecision muted rate₀) F E β hT)) (ζ' : M → S → ℝ) : Prop :=
+  k.likelihood.FlooredSettledOff ζ' muted floor (fun _ _ => true) rate₀ T
     (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate
 
-/-- **Every run has a precision**, positive and at most one over the floor. -/
-theorem exists_isTrialPrecision {floor : ℝ} (hfloor : 0 < floor) (rate₀ : M → S → ℝ)
-    (r : TrialRun (k.trialζ (priorPrecision rate₀) F E β hT)) :
-    ∃ ζ' : M → S → ℝ, (∀ m s, 0 < ζ' m s ∧ ζ' m s ≤ 1 / floor) ∧
-      k.IsTrialPrecision F E β hT floor rate₀ r ζ' :=
-  k.likelihood.exists_flooredSettled hfloor _ rate₀ T _ _
+/-- **Every run has a precision**: 0 on the muted kinds, positive and at most
+one over the floor on the others. -/
+theorem exists_isTrialPrecision (muted : M → Bool) {floor : ℝ} (hfloor : 0 < floor)
+    (rate₀ : M → S → ℝ) (r : TrialRun (k.trialζ (priorPrecision muted rate₀) F E β hT)) :
+    ∃ ζ' : M → S → ℝ, (∀ m s, muted m = false → 0 < ζ' m s ∧ ζ' m s ≤ 1 / floor) ∧
+      k.IsTrialPrecision F E β hT muted floor rate₀ r ζ' :=
+  k.likelihood.exists_flooredSettledOff muted hfloor _ rate₀ T _ _
 
 /-- **Learning the counts from a run of the trial with a precision**: as
 `learnTrial`. -/
