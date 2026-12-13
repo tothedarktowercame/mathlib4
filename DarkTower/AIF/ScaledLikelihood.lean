@@ -1,5 +1,6 @@
 import DarkTower.AIF.Turn
 import DarkTower.AIF.PrecisionExists
+import DarkTower.AIF.TrialLearning
 
 /-!
 # A likelihood scaled by a factor that does not depend on the state
@@ -30,8 +31,12 @@ Then, for any observations `o'` of `x'`, against `x` observing `ρ ∘ o'`:
 5. `precisionError_eq`, `yields_iff`: the precision equation has the same
    roots, so a turn yields the same temperature and action.
 
-Not here: the instance for one more kind of outcome, and its `G` (3); runs
-and learning (6, 7).
+6. `restrictRun`, `stateEstimate_restrictRun`: a run of `x'` restricts to a
+   run of `x` with the same result at every turn and the same state estimate
+   (`Smoothing.smoothed_scaled`: smoothing does not see the scaling).
+
+The instance for one more kind of outcome, its `G` (3) and learning (7) are
+in `AddKind`.
 -/
 
 namespace DarkTower.AIF
@@ -407,6 +412,139 @@ theorem yields_iff (t : ℕ) (ht : t < T) (g : ℝ)
     x'.Yields o' t ht r ↔ x.Yields (fun τ => ρ (o' τ)) t ht r := by
   unfold Trial.Yields Trial.PrecisionSettled
   rw [h.precisionError_eq o' r.temperature t g hG, h.selects_iff o' r.temperature t ht g hG]
+
+end ReadsThrough
+
+/-! ## Smoothing under a likelihood scaled step by step -/
+
+namespace Smoothing
+
+variable {S : Type*} [Fintype S] (A A' : S → ℕ → ℝ) (B : ℕ → S → S → ℝ) (q₀ : S → ℝ)
+  (c : ℕ → ℝ)
+
+/-- The product of the factors of steps `0 … τ`. -/
+def scaleUpTo (c : ℕ → ℝ) : ℕ → ℝ
+  | 0 => c 0
+  | τ + 1 => c (τ + 1) * scaleUpTo c τ
+
+/-- The product of the factors of the `k` steps after `τ`. -/
+def scaleBeyond (c : ℕ → ℝ) : ℕ → ℕ → ℝ
+  | 0, _ => 1
+  | k + 1, τ => c (τ + 1) * scaleBeyond c k (τ + 1)
+
+theorem scaleUpTo_pos (hc : ∀ t, 0 < c t) : ∀ τ, 0 < scaleUpTo c τ
+  | 0 => hc 0
+  | τ + 1 => mul_pos (hc _) (scaleUpTo_pos hc τ)
+
+theorem scaleUpTo_mul_scaleBeyond (k : ℕ) : ∀ τ,
+    scaleUpTo c τ * scaleBeyond c k τ = scaleUpTo c (τ + k) := by
+  induction k with
+  | zero => intro τ; simp [scaleBeyond]
+  | succ k ih =>
+    intro τ
+    have h1 : τ + (k + 1) = τ + 1 + k := by omega
+    rw [h1, ← ih (τ + 1)]
+    simp only [scaleBeyond, scaleUpTo]
+    ring
+
+variable {A A'} (hA : ∀ s t, A' s t = c t * A s t)
+
+include hA
+
+theorem fwd_scaled (τ : ℕ) : ∀ s, fwd A' B q₀ id τ s = scaleUpTo c τ * fwd A B q₀ id τ s := by
+  induction τ with
+  | zero => intro s; simp only [fwd, scaleUpTo, id_eq, hA]; ring
+  | succ τ ih =>
+    intro s'
+    simp only [fwd, scaleUpTo, id_eq, hA, ih]
+    have : ∑ s, B τ s s' * (scaleUpTo c τ * fwd A B q₀ id τ s) =
+        scaleUpTo c τ * ∑ s, B τ s s' * fwd A B q₀ id τ s := by
+      rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun _ _ => by ring
+    rw [this]; ring
+
+theorem bwd_scaled (k : ℕ) : ∀ τ s,
+    bwd A' B id k τ s = scaleBeyond c k τ * bwd A B id k τ s := by
+  induction k with
+  | zero => intro τ s; simp [bwd, scaleBeyond]
+  | succ k ih =>
+    intro τ s
+    simp only [bwd, scaleBeyond, id_eq, hA, ih]
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+
+theorem evidence_scaled (t : ℕ) :
+    evidence A' B q₀ id t = scaleUpTo c t * evidence A B q₀ id t := by
+  unfold evidence
+  rw [Finset.mul_sum]
+  exact Finset.sum_congr rfl fun s _ => fwd_scaled B q₀ c hA t s
+
+/-- **The smoothed belief does not see the scaling.** -/
+theorem smoothed_scaled (hc : ∀ t, 0 < c t) (τ k : ℕ) (s : S) :
+    smoothed A' B q₀ id τ k s = smoothed A B q₀ id τ k s := by
+  unfold smoothed
+  rw [fwd_scaled B q₀ c hA, bwd_scaled B c hA, evidence_scaled B q₀ c hA,
+    ← scaleUpTo_mul_scaleBeyond c k τ, mul_mul_mul_comm]
+  have hpos : scaleUpTo c τ * scaleBeyond c k τ ≠ 0 := by
+    rw [scaleUpTo_mul_scaleBeyond]; exact (scaleUpTo_pos c hc _).ne'
+  exact mul_div_mul_left _ _ hpos
+
+end Smoothing
+
+/-! ## Runs -/
+
+namespace ReadsThrough
+
+variable {x : Trial S O U T} {x' : Trial S O' U T} {ρ : O' → O} {κ : O' → ℝ}
+  (h : ReadsThrough x x' ρ κ) (o' : ℕ → O') [Fintype U]
+
+include h
+
+omit [Fintype U] in
+/-- The smoothed mass under each policy is the same. -/
+theorem softSmoothedMass_eq (π : Policy U T) (τ : ℕ) (s : S) :
+    x'.softSmoothedMass x'.gen.model.A (pointStream o') π τ s =
+      x.softSmoothedMass x.gen.model.A (pointStream fun τ => ρ (o' τ)) π τ s := by
+  have hA : ∀ s t, Trial.streamLikelihood x'.gen.model.A (pointStream o') s t =
+      κ (o' t) * Trial.streamLikelihood x.gen.model.A (pointStream fun τ => ρ (o' τ)) s t := by
+    intro s t
+    show softLikelihood x'.gen.model.A (fun o'' => if o'' = o' t then 1 else 0) s =
+      κ (o' t) * softLikelihood x.gen.model.A (fun o'' => if o'' = ρ (o' t) then 1 else 0) s
+    rw [softLikelihood_point, softLikelihood_point]
+    exact h.A s (o' t)
+  have hc : ∀ t, 0 < κ (o' t) := fun t => h.κ_pos _
+  have hB : (fun τ' => x'.gen.model.B (x'.actionAt π τ')) =
+      fun τ' => x.gen.model.B (x.actionAt π τ') := by
+    funext τ'; rw [h.B]; rfl
+  unfold Trial.softSmoothedMass
+  rw [hB, h.q₀, Smoothing.evidence_scaled _ _ _ hA, Smoothing.smoothed_scaled _ _ _ hA hc]
+  simp only [mul_eq_zero, (Smoothing.scaleUpTo_pos _ hc _).ne', false_or]
+
+variable [DecidableEq U]
+
+/-- **(6) A run of `x'` restricts to a run of `x`**, with the same result at
+every turn, where `G` differs at each turn by a constant. -/
+def restrictRun (r' : TrialRun x') (g : ℕ → ℝ)
+    (hG : ∀ t π, x'.expectedFreeEnergy r'.obs π t =
+      x.expectedFreeEnergy (fun τ => ρ (r'.obs τ)) π t + ↑(g t)) : TrialRun x where
+  obs := fun τ => ρ (r'.obs τ)
+  out := r'.out
+  yields := fun t => (h.yields_iff r'.obs t.val t.isLt (g t.val) (hG t.val) (r'.out t)).mp
+    (r'.yields t)
+
+/-- **The restricted run has the same state estimate.** -/
+theorem stateEstimate_restrictRun (r' : TrialRun x') (g : ℕ → ℝ)
+    (hG : ∀ t π, x'.expectedFreeEnergy r'.obs π t =
+      x.expectedFreeEnergy (fun τ => ρ (r'.obs τ)) π t + ↑(g t)) (τ : ℕ) (s : S) :
+    r'.stateEstimate τ s = (h.restrictRun r' g hG).stateEstimate τ s := by
+  have hfin : ∀ π, r'.finalPosterior π = (h.restrictRun r' g hG).finalPosterior π := by
+    intro π
+    rw [r'.finalPosterior_eq, (h.restrictRun r' g hG).finalPosterior_eq, h.beta]
+    exact congrArg ENNReal.toReal (h.policyPosterior_eq r'.obs x.betaPrior T (g T) (hG T) π)
+  show ∑ π, r'.finalPosterior π * _ = ∑ π, (h.restrictRun r' g hG).finalPosterior π * _
+  refine Finset.sum_congr rfl fun π _ => ?_
+  rw [hfin π]
+  congr 1
+  exact h.softSmoothedMass_eq r'.obs π τ s
 
 end ReadsThrough
 
