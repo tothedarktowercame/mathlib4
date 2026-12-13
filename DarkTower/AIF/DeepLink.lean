@@ -18,8 +18,9 @@ module states the form the literature gives, and the sense in which
   distributions from Bayes rule by the variables from the higher levels ...
   Then, one computes the variational free energy at the higher levels by
   treating the lower levels as outcomes."
-* Friston, Rosch, Parr, Price & Bowman 2017, "Deep temporal models and
-  active inference", Neurosci. Biobehav. Rev. 77
+* Friston, Rosch, Parr, Price & Bowman, "Deep temporal models and active
+  inference", Neurosci. Biobehav. Rev. 77 (2017) 388–402; the copy read is
+  its republication, vol. 90 (2018) 486–501
   (`refs/friston2017deep.txt`, read 2026-12-13; its equations are figures
   and were not extracted, so only its prose is quoted):
   - "Hierarchical levels are linked by D ... instead of mapping from hidden
