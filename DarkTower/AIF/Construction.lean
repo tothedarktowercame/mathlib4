@@ -35,8 +35,9 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   no particular has two makers, the meetings have no cycle, every
   particular a square needs is supplied by the situation or by another
   square's THEN, and any two squares are joined by a chain of meetings
-  (Joe, 2026-12-13: cascades should be connected). The empty set still
-  counts here; the October module excludes it, and that is not yet ruled.
+  (Joe, 2026-12-13: cascades should be connected). The empty set counts,
+  as the "do nothing" construction (Joe, 2026-12-13: "it is fine and
+  appropriate to retain it"); the October module excludes it.
   **A cascade is not a sequence of actions** (Joe, 2026-10-05:
   a cascade is a semilattice, not a list; 2026-12-13: "a cascade should be
   capable of giving us many *coherent* actions and it doesn't strictly
