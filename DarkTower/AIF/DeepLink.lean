@@ -266,56 +266,11 @@ theorem HabitLink.descend_point {O₂ P : Type*} [Fintype O₂] [DecidableEq O�
   simp [HabitLink.descend]
 
 end Lower
-/-! ## Soft evidence -/
+/-! ## The ascending side, when it is certain -/
 
-section Soft
+section AscendPoint
 
 variable {S O : Type*} [Fintype S] [Fintype O]
-
-/-- The likelihood of a soft outcome, `L(s) = Σ_o A(o|s)·O(o)`
-(`spm_MDP_VB_X.m:768–771`). -/
-def softLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ := ∑ o, A s o * Ou o
-
-/-- The evidence of a soft outcome under a prior over states. -/
-def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
-  ∑ s, softLikelihood A Ou s * prior s
-
-open Classical in
-/-- The update on a soft outcome, or `none` when its evidence is zero. -/
-noncomputable def softUpdate (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) :
-    Option (S → ℝ) :=
-  if softEvidence A Ou prior = 0 then none
-  else some fun s => softLikelihood A Ou s * prior s / softEvidence A Ou prior
-
-/-- On a certain outcome the soft likelihood is `A(o|s)`. -/
-theorem softLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
-    softLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
-  simp [softLikelihood]
-
-/-- A soft update, where defined, is a distribution when its inputs are
-non-negative. -/
-theorem softUpdate_sum (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) {q : S → ℝ}
-    (h : softUpdate A Ou prior = some q) : ∑ s, q s = 1 := by
-  classical
-  unfold softUpdate at h
-  split_ifs at h with h0
-  cases h
-  rw [← Finset.sum_div]
-  exact div_self h0
-
-/-- **A hard observation is the soft update on a point mass**: it is the
-census's exact update on that outcome. -/
-theorem softUpdate_point [DecidableEq S] [DecidableEq O] (A : S → O → ℝ)
-    (B : S → S → ℝ) (o : O) (sPrev : S → ℝ) :
-    softUpdate A (fun o' => if o' = o then 1 else 0) (predictedState B sPrev) =
-      exactUpdate A B o sPrev := by
-  classical
-  have hE : softEvidence A (fun o' => if o' = o then 1 else 0) (predictedState B sPrev) =
-      observationProbability A B o sPrev := by
-    simp [softEvidence, softLikelihood_point, observationProbability]
-  unfold softUpdate exactUpdate
-  rw [hE]
-  simp only [softLikelihood_point]
 
 /-- **The ascending side, when it is certain.** If what the lower level
 passes up is certain of one upper outcome, the upper level's update on it is
@@ -327,7 +282,7 @@ theorem softUpdate_ascend_point {S₁ : Type*} [Fintype S₁] [DecidableEq S] [D
   rw [hX]
   exact softUpdate_point A B o sPrev
 
-end Soft
+end AscendPoint
 
 /-! ## `SelectThenAct` as the case of certain outcomes -/
 
