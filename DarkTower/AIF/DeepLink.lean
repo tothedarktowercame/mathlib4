@@ -27,14 +27,19 @@ module states the form the literature gives, and the sense in which
     (`:625`) and its habit is `linkE·O` (`:638`);
   - the lower level then runs a whole trial (`:647`);
   - **ascending**: the upper outcome is replaced by `O = linkᵀ·X₁`, the lower
-    level's posterior over its initial state after its trial (`:655`). It is
-    a distribution, not a sampled outcome;
+    level's belief about its first step after all of its trial's
+    observations (`:655`; a smoothed belief, backward messages at
+    `:853–857`). It is a non-negative vector, not a sampled outcome, and it
+    is not normalised there; it is a distribution when the link is a
+    bijection;
   - the upper level uses a soft outcome through the likelihood
     `L(s) = Σ_o A(o|s)·O(o)` (`:768–771`), not `Σ_o O(o)·ln A(o|s)`;
   - this happens at every upper step `t = 1 … T` (`:445`), the first
     included, and the upper level acts only `if t < T` (`:1038`);
-  - the lower level's learned counts are carried to its next trial
-    (`:563–568`, `:1452–1456`).
+  - the lower structure at step `t` is `spm_MDP_update(MDP.MDP(t),
+    mdp(t-1))` (`:563–568`), and at the end the nested level's counts
+    `a … e` are kept (`:1452–1456`). `spm_MDP_update.m` is not in our copy
+    of SPM and neither seat has read what it carries.
   Nothing in the reference lets the upper *action* set up the lower level
   directly: the action enters through `B`, in forming the state belief `x`.
 
@@ -65,6 +70,24 @@ module states the form the literature gives, and the sense in which
 
 ## What this module does not claim
 
+Reviewed by claude-11, 2026-12-13 (whistle r5,
+`~/storage/c15/whistle-2026-12-13/r5.md`); the first five lines below are
+from that review.
+
+* **No producer for what is passed up.** `Link.ascend` takes the lower
+  level's belief about its first step after its whole trial, a smoothed
+  belief. `Turn.beliefUnder` is filtered: at step 0 it has read one
+  observation. Nothing in these modules computes the smoothed belief.
+* `ascend` does not give a distribution in general: the columns of a link
+  sum to 1 over lower states, its rows need not.
+* In the reference a link column is used as a 0/1 map (`find(ps)`,
+  `:604–611`). `Link` allows any distribution in a column, which is wider.
+* One state factor and one outcome modality only. The reference links per
+  pair of factor and modality (`:580–581`) and multiplies the likelihood
+  over modalities (`:768–771`).
+* The upper level learns `a` and `c` from the ascended outcome (`:1124`,
+  `:1150`), so from soft counts that need not sum to 1. Not stated.
+
 * The upper `Trial` in `Turn` reads hard observations. A trial that reads a
   soft outcome at every step, with `F` accumulated from `softEvidence`, is
   not stated; only the single update is.
@@ -73,16 +96,23 @@ module states the form the literature gives, and the sense in which
 * In the reference the first upper outcome also comes from a lower trial.
   `toSelectThenAct` inherits `SelectThenAct`'s shape, where the outer
   observation at step 0 is given.
-* Carrying the lower level's learned counts to its next trial is read from
-  the reference and not stated: `Concentrations.learn` takes a run of the
-  trial the counts give, and a linked lower trial has its initial prior
-  supplied from above.
+* How the lower level's trial at one upper step depends on its trial at the
+  step before is not stated, and not fully read (see `spm_MDP_update`
+  above). `Link.lowerTrial` uses one fixed lower trial.
 * The reference's generative process also sets the lower level's true
   initial state from the sampled upper outcome (`:594–611`). No generative
   process is stated in these modules.
-* `brings` is a deterministic summary of `B` then `A`. That a given outer
-  model's actions do bring about one outcome for certain is an assumption of
-  `toSelectThenAct`, not something proved of any model.
+* `toSelectThenAct` relates the two forms on the descending side only, and
+  under two assumptions it does not prove of any model: that each action
+  brings about one upper outcome for certain, and that this outcome depends
+  on the action alone and not on the upper state (`brings : U₂ → O₂`). Its
+  `witness` is free: nothing ties it to `Link.ascend`. The ascending side is
+  covered only by `softUpdate_ascend_point`: if what is passed up is certain
+  of one outcome, the upper update is the hard update on that outcome.
+  claude-11 recommends restating `SelectThenAct` itself in the reference's
+  form (set up from the upper state belief through `A`, a soft outcome
+  passed up, a lower trial at every upper step including the first) and
+  keeping the present form as a corollary. Not done.
 -/
 
 namespace DarkTower.AIF
@@ -238,6 +268,16 @@ theorem softUpdate_point [DecidableEq S] [DecidableEq O] (A : S → O → ℝ)
   unfold softUpdate exactUpdate
   rw [hE]
   simp only [softLikelihood_point]
+
+/-- **The ascending side, when it is certain.** If what the lower level
+passes up is certain of one upper outcome, the upper level's update on it is
+the census's exact update on that outcome. -/
+theorem softUpdate_ascend_point {S₁ : Type*} [Fintype S₁] [DecidableEq S] [DecidableEq O]
+    (L : Link O S₁) (X : S₁ → ℝ) (A : S → O → ℝ) (B : S → S → ℝ) (o : O) (sPrev : S → ℝ)
+    (hX : L.ascend X = fun o' => if o' = o then 1 else 0) :
+    softUpdate A (L.ascend X) (predictedState B sPrev) = exactUpdate A B o sPrev := by
+  rw [hX]
+  exact softUpdate_point A B o sPrev
 
 end Soft
 

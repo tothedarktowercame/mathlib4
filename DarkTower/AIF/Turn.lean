@@ -113,14 +113,24 @@ action reaches the agent only through that observation.
 * That a temperature satisfying `PrecisionSettled` exists is not proved in
   Lean, so neither is the existence of a result. There is an argument by
   hand (claude-11, checked by claude-15, 2026-12-13), for `β_prior > 0` and
-  `G` finite on the policies not ruled out: with `R = max G − min G`, the
-  term `(π − π₀)·G` lies in `[−R, R]`, so the error is `≤ 0` at
-  `β = β_prior + R`; and as `β → 0` both `π` and `π₀` concentrate on the
-  policies of least `G`, where `(π − π₀)·G → 0`, so the error is `> 0` for
-  small `β`; the error is continuous in `β > 0`, and a root follows.
+  `G` finite on some policy: with `R = max G − min G` over the policies of
+  finite `G`, the term `(π − π₀)·G` lies in `[−R, R]`, so the error is
+  `≤ 0` at `β = β_prior + R`; and as `β → 0`, `π₀` concentrates on the
+  policies of least `G` and `π` on those of least `G` among the policies
+  `F` has not ruled out, so `(π − π₀)·G` tends to a non-negative limit and
+  the error is `> 0` for small `β`; the error is continuous in `β > 0`,
+  and a root follows.
   Uniqueness is not shown. `precisionError` is not yet proved equal to
   `PrecisionFromObservation.precisionError` where every `F` and `G` is
   finite.
+* No generative process is stated: a run takes the observations as given.
+  This is the boundary the literature draws. "The hidden states of the
+  generative model and the generative process are not the same", and the
+  process "is inaccessible to the organism" (Parr et al. 2022,
+  `refs/parr2022.txt:1250–1261`), and "action is part of the
+  generative process, not the generative model" (`:7747–7748`). Claims
+  about what acting brings about in a world need a process and are outside
+  these modules.
 * Which action is taken among several of equal mass is not fixed: `Selects`
   holds of each of them.
 * Learning of A, C, D and E at the end of a trial, and the nesting of two
