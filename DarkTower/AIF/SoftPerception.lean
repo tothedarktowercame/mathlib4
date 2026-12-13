@@ -227,7 +227,8 @@ noncomputable def gFrom (π : Policy U T) (t : ℕ) : EReal :=
   | some s =>
     if ht : t < T then
       DarkTower.AIF.expectedFreeEnergy (planningModel x.gen.model s)
-        (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t)
+        (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t) -
+        ↑(x.noveltyFrom s π t ht)
     else 0
   | none => ⊤
 

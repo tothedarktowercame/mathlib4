@@ -186,8 +186,23 @@ theorem preference_isCanonical : c.preference.IsCanonical := by
 
 /-- The trial these counts give, with prior temperature `β`. Every turn of
 the trial reads this one model and these preferences. -/
-noncomputable def trial (β : PolicyTemperature) (hT : 0 < T) : Trial S O U T :=
-  ⟨⟨c.model, c.preference, c.e⟩, β, hT⟩
+noncomputable def trial (β : PolicyTemperature) (hT : 0 < T) : Trial S O U T where
+  gen := ⟨c.model, c.preference, c.e⟩
+  betaPrior := β
+  horizon_pos := hT
+  novelty := fun o s => (1 / c.a.conc o s - 1 / ∑ o', c.a.conc o' s) / 2
+  novelty_nonneg := fun o s => by
+    have hpos : 0 < c.a.conc o s := c.a.pos o s
+    have hle : c.a.conc o s ≤ ∑ o', c.a.conc o' s :=
+      Finset.single_le_sum (f := fun o' => c.a.conc o' s) (fun o' _ => (c.a.pos o' s).le)
+        (Finset.mem_univ o)
+    have := one_div_le_one_div_of_le hpos hle
+    linarith
+
+/-- The novelty weight of the trial read from counts is `½(a⁻¹ − a₀⁻¹)`
+(Da Costa et al. 2020 eq. 58): it shrinks as the counts grow. -/
+theorem trial_novelty (β : PolicyTemperature) (hT : 0 < T) (o : O) (s : S) :
+    (c.trial β hT).novelty o s = (1 / c.a.conc o s - 1 / ∑ o', c.a.conc o' s) / 2 := rfl
 
 end Concentrations
 

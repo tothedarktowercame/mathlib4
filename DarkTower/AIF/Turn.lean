@@ -321,6 +321,12 @@ structure Trial (S O U : Type*) [Fintype S] [DecidableEq S] [Fintype O]
   /-- The prior policy temperature β. -/
   betaPrior : PolicyTemperature
   horizon_pos : 0 < T
+  /-- The novelty weight `W(o, s)`: how much one more count of outcome `o` in
+  state `s` would change the beliefs about the likelihood. 0 for a model
+  whose likelihood is not being learned; `½(a⁻¹ − a₀⁻¹)` when it is read from
+  counts (Da Costa et al. 2020 eq. 58; `Concentrations.trial`). -/
+  novelty : O → S → ℝ := fun _ _ => 0
+  novelty_nonneg : ∀ o s, 0 ≤ novelty o s := by intro o s; simp
 
 /-- What one turn produces: the temperature it settles at and the action. -/
 structure TurnOutput (U : Type*) where
@@ -364,15 +370,41 @@ noncomputable def freeEnergy (π : Policy U T) : ℕ → EReal
   | 0 => x.stepFreeEnergy o π 0
   | t + 1 => freeEnergy π t + x.stepFreeEnergy o π (t + 1)
 
-/-- **G(π)** at step `t`: the census expected free energy of the actions `π`
-still has to take, from the belief under `π` at `t`, against C from `t` on.
-At the last step, `t = T`, no action remains and `G = 0`. -/
+/-- The novelty expected at step `n` of a rollout under the action sequence
+`σ`: `(A·s_n)·W·s_n`, that is `Σ_s Q(s_n = s) Σ_o A(o|s)·W(o, s)` (Da Costa
+et al. 2020 eq. 58, `refs/dacosta2020.txt:1556–1562`). -/
+noncomputable def noveltyStep (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) : ℝ :=
+  ∑ s, rolloutState M σ n s * ∑ o', M.A s o' * x.novelty o' s
+
+theorem noveltyStep_nonneg (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) :
+    0 ≤ x.noveltyStep M σ n :=
+  Finset.sum_nonneg fun s _ => mul_nonneg (rolloutState_nonneg M σ n s)
+    (Finset.sum_nonneg fun o' _ => mul_nonneg (M.A_nonneg s o') (x.novelty_nonneg o' s))
+
+/-- The novelty of the actions `π` still has to take from step `t`, starting
+from the belief `s`: one term per remaining step, as in the census `G`. -/
+noncomputable def noveltyFrom (s : Belief S) (π : Policy U T) (t : ℕ) (ht : t < T) : ℝ :=
+  ∑ τ : Fin (T - t),
+    x.noveltyStep (planningModel x.gen.model s)
+      (policySeq (Nat.sub_pos_of_lt ht) (restOfPolicy π t)) (τ.val + 1)
+
+theorem noveltyFrom_nonneg (s : Belief S) (π : Policy U T) (t : ℕ) (ht : t < T) :
+    0 ≤ x.noveltyFrom s π t ht :=
+  Finset.sum_nonneg fun _ _ => x.noveltyStep_nonneg _ _ _
+
+/-- **G(π)** at step `t`: the census expected free energy (risk plus
+ambiguity) of the actions `π` still has to take, from the belief under `π` at
+`t`, against C from `t` on, less the novelty of those steps (Parr et al. 2022
+eq. 7.11, `refs/parr2022.txt:7303–7325`; Da Costa et al. 2020 eq. 42,
+`refs/dacosta2020.txt:1401–1411`). At the last step, `t = T`, no action
+remains and `G = 0`. -/
 noncomputable def expectedFreeEnergy (π : Policy U T) (t : ℕ) : EReal :=
   match x.beliefUnder o π t with
   | some s =>
     if ht : t < T then
       DarkTower.AIF.expectedFreeEnergy (planningModel x.gen.model s)
-        (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t)
+        (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t) -
+        ↑(x.noveltyFrom s π t ht)
     else 0
   | none => ⊤
 

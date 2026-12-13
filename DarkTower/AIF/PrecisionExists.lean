@@ -326,6 +326,8 @@ theorem gFrom_ne_bot (bel : Policy U T → ℕ → Option (Belief S)) (π : Poli
   | some s =>
     by_cases ht : t < T
     · simp only [dif_pos ht]
+      rw [sub_eq_add_neg, ← EReal.coe_neg]
+      refine EReal.add_ne_bot_iff.mpr ⟨?_, EReal.coe_ne_bot _⟩
       unfold DarkTower.AIF.expectedFreeEnergy PolicyHorizon.horizonEFE
       refine Finset.sum_induction _ (· ≠ ⊥)
         (fun _ _ h1 h2 => EReal.add_ne_bot_iff.mpr ⟨h1, h2⟩) (by simp) fun τ _ => ?_
