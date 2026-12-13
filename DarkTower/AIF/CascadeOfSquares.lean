@@ -64,6 +64,45 @@ between these concepts". That is the same structure read the other way round:
 the particulars are the points, and each square links three sets of them to a
 fourth.
 
+## Two joinings into one corner
+
+When two joinings land on the same corner, what they supply together depends
+on how their images overlap (Joe, 2026-12-13: "in some cases the joining is
+just a parallel data transfer, not a blend ... a 'degenerate' blend is one
+that strictly juxtaposes the inputs, whereas another degenerate one is one
+that simply identifies them").
+
+* `overlap j k` is the set of corner elements both supply. It plays the part
+  of the ground of a blend of the two: what the two inputs have in common.
+* **Juxtaposed** (`Juxtaposed`): the overlap is empty. Each supplies its own
+  elements and nothing is identified. This is a parallel transfer of data.
+  What they supply together has as many elements as the two separately
+  (`card_supplied_of_juxtaposed`).
+* **Identified** (`Identified`): the images are equal. Each supplies exactly
+  what the other does (`card_supplied_of_identified`).
+* Anything in between is a blend in the proper sense: some elements are
+  identified and some are not. In every case the count is
+  `card_supplied_add_card_overlap`: together = one + other − overlap.
+* The two degenerate cases coincide only when neither joining supplies
+  anything (`image_empty_of_juxtaposed_of_identified`).
+
+`Construction.IsCascade` requires that no particular has two makers. On this
+side that forces every pair of joinings into one corner to be juxtaposed
+(`juxtaposed_of_disjoint_yields`): the December cascade is the case in which
+every corner with several feeders is a parallel transfer and no blending
+happens at a corner.
+
+In the connectives of BV logic as read in `futon5a/holes/excursions/
+E-the-dark-tower-2.md`, juxtaposition is the tensor (the feeders cannot
+influence one another). Identification, an order between the feeders (seq)
+and a choice between them (either one suffices) are different things that an
+overlap alone does not tell apart; they are not stated here.
+
+Particulars are kept in a `Finset`, so two feeders fitted to the same
+particular count once. Where two sources that say the same thing should count
+twice (two independent reviews), a set is the wrong carrier and a multiset is
+needed; that is not stated here either.
+
 ## Not done
 
 * That a `Gluing` out of a blend gives a `Joining` is not proved here:
@@ -152,6 +191,80 @@ theorem holds_inter_nonempty (occ : Nat → Occurrence V) (j : Joining)
   have hvw : v = w := ha p hp v w hv hw'
   refine ⟨v, Finset.mem_inter.mpr ⟨Occurrence.mem_holds hmem.1 hv, ?_⟩⟩
   exact Occurrence.mem_holds hmem.2 (hvw ▸ hw')
+
+/-! ## Two joinings into one corner -/
+
+namespace Joining
+
+/-- The elements of the corner that the joining supplies. -/
+def image (j : Joining) : Finset Nat := j.map.rel.image Prod.snd
+
+/-- The corner elements both joinings supply: what the two have in common. -/
+def overlap (j k : Joining) : Finset Nat := j.image ∩ k.image
+
+/-- What the two supply together. -/
+def supplied (j k : Joining) : Finset Nat := j.image ∪ k.image
+
+/-- A parallel transfer: no corner element is supplied by both. -/
+def Juxtaposed (j k : Joining) : Prop := Disjoint j.image k.image
+
+/-- Each supplies exactly what the other does. -/
+def Identified (j k : Joining) : Prop := j.image = k.image
+
+theorem juxtaposed_iff_overlap_empty (j k : Joining) :
+    j.Juxtaposed k ↔ j.overlap k = ∅ := Finset.disjoint_iff_inter_eq_empty
+
+/-- Together = one + other − overlap. -/
+theorem card_supplied_add_card_overlap (j k : Joining) :
+    (j.supplied k).card + (j.overlap k).card = j.image.card + k.image.card :=
+  Finset.card_union_add_card_inter _ _
+
+theorem card_supplied_of_juxtaposed {j k : Joining} (h : j.Juxtaposed k) :
+    (j.supplied k).card = j.image.card + k.image.card :=
+  Finset.card_union_of_disjoint h
+
+theorem card_supplied_of_identified {j k : Joining} (h : j.Identified k) :
+    (j.supplied k).card = j.image.card := by
+  unfold supplied; rw [← h, Finset.union_self]
+
+/-- The two degenerate cases coincide only when nothing is supplied. -/
+theorem image_empty_of_juxtaposed_of_identified {j k : Joining}
+    (hj : j.Juxtaposed k) (hi : j.Identified k) : j.image = ∅ := by
+  unfold Juxtaposed at hj
+  rw [← hi] at hj
+  exact Finset.eq_empty_of_forall_notMem fun y hy => Finset.disjoint_left.mp hj hy hy
+
+end Joining
+
+/-- **Where no particular has two makers, joinings into one corner are
+juxtaposed.** If two fitted squares yield disjoint sets of particulars, and
+two joinings from them into the same corner of a third fitted square agree
+with the fit by equality, then no element of that corner is supplied by
+both. -/
+theorem juxtaposed_of_disjoint_yields (occ : Nat → Occurrence V) (j k : Joining)
+    (hjw : j.WellFormed fun i => (occ i).square) (hkw : k.WellFormed fun i => (occ i).square)
+    (htgt : j.tgt = k.tgt) (hcor : j.corner = k.corner)
+    (hjs : (occ j.src).Fitted) (hks : (occ k.src).Fitted) (ht : (occ j.tgt).Fitted)
+    (hja : j.Agrees occ Eq) (hka : k.Agrees occ Eq)
+    (hd : Disjoint ((occ j.src).holds .B) ((occ k.src).holds .B)) :
+    j.Juxtaposed k := by
+  unfold Joining.Juxtaposed
+  rw [Finset.disjoint_left]
+  intro y hyj hyk
+  obtain ⟨p, hp, rfl⟩ := Finset.mem_image.mp hyj
+  obtain ⟨q, hq, hqy⟩ := Finset.mem_image.mp hyk
+  have hpm := (PMap.wellFormed_parts hjw.2).1 p hp
+  have hqm := (PMap.wellFormed_parts hkw.2).1 q hq
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (hjs .B p.1 hpm.1)
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (hks .B q.1 hqm.1)
+  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp (ht (cornerRole j.corner) p.2 hpm.2)
+  have hvu : v = u := hja p hp v u hv hu
+  have hu' : (occ k.tgt).fit (cornerRole k.corner) q.2 = some u := by
+    rw [← htgt, ← hcor, hqy]; exact hu
+  have hwu : w = u := hka q hq w u hw hu'
+  have h1 : u ∈ (occ j.src).holds .B := hvu ▸ Occurrence.mem_holds hpm.1 hv
+  have h2 : u ∈ (occ k.src).holds .B := hwu ▸ Occurrence.mem_holds hqm.1 hw
+  exact Finset.disjoint_left.mp hd h1 h2
 
 /-- An arrow of the picture: some joining runs from square `a` to square `b`. -/
 def arrow (js : Finset Joining) (a b : Nat) : Prop :=
