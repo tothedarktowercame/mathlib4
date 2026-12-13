@@ -24,7 +24,9 @@ and Friston 2022, appendix B.2.4 (eqs B.13 to B.20; read from the PDF, pp.
   novelty**: in `KindCounts.trialζ` novelty stays on the counts, which do
   vary with the state, so a muted kind can still draw exploration. The
   choice is unchanged only where that kind's novelty does not vary with the
-  belief. Whether a muted kind should still be explored is open (DQ2).
+  belief. Joe, 2026-12-13: "giving it a chance of being explored seems fair.
+  If we really want it gone we can delete it." So a muted kind keeps its
+  novelty, and a kind is removed by taking it out of the model.
 * `precisionRate`, `PrecisionSettled`: the update of the rate and the
   precision as one over the rate (B.15). `precisionRatePrinted`: B.19 as
   printed.
@@ -50,7 +52,11 @@ and Friston 2022, appendix B.2.4 (eqs B.13 to B.20; read from the PDF, pp.
   At every other entry the derivative adds nothing and the printed form adds
   `Σ_i (Ã_ij − o_τ(i))·ln A_ik`: it moves the precision of a state the agent
   is sure it is not in. The precedent is novelty in `Turn` (eq. 42 against
-  eq. 58). Found by claude-11 (whistle r18); for Joe to confirm.
+  eq. 58). Found by claude-11 (whistle r18). Joe, 2026-12-13: "I'm happy to
+  follow the 'repaired literature' (we can include a comment or footnote
+  mentioning that we have corrected an inconsistency)". **This is such a
+  correction**: the specification's update is the stationary point the book
+  announces, not the vector it prints.
 * **The belief that enters the update** (`X τ`) is the belief about step `τ`
   averaged over policies: B.17 has `s_πτ` inside an expectation over `π`.
   It is a parameter here.
@@ -67,7 +73,7 @@ and Friston 2022, appendix B.2.4 (eqs B.13 to B.20; read from the PDF, pp.
   (B.20) with a stopping rule; neither is stated.
 * **Novelty and learning with a precision** are left open by the
   literature, as far as claude-11 and I know. In `trialζ` they stay on the
-  counts; that is a choice.
+  counts, by Joe's word above.
 * **Not the reference code's `zeta`.** `spm_MDP_VB_X.m` has no likelihood
   precision. Its `MDP.zeta` is the window for pruning policies and its
   `MDP.lambda` the precision for sampling the action (read by claude-11).
@@ -145,6 +151,8 @@ noncomputable def temperedOutcome (X : S → ℝ) (m : M) (a : O m) : ℝ :=
 the steps `0 … T`, the belief in state `s` times (the outcomes expected in
 that state under the precise likelihood, less those observed), against
 `ln A` in that state. This is the derivative of the book's `F_π` (B.17).
+**Correction of the literature**: the book's printed update (B.19,
+`precisionRatePrinted`) is not this derivative; see the header.
 `ℓ τ m` is kind `m`'s outcome vector at step `τ` and `X τ` the belief about
 the state at `τ`, averaged over policies. -/
 noncomputable def precisionRate (rate₀ : M → S → ℝ) (T : ℕ) (ℓ : ℕ → ∀ m, O m → ℝ)
