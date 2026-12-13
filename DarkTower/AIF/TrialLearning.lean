@@ -107,8 +107,8 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 * That the state estimates sum to 1 (it needs the posterior to sum to 1 over
   policies not ruled out), and so that a trial adds exactly `η·(T + 1)`
   counts to `a`, is not proved.
-* Forgetting or decay of counts, and Bayesian model reduction between
-  trials, are not stated.
+* Forgetting of counts, and Bayesian model reduction between trials, are
+  not in this module; they are in `Forgetting`.
 * The nesting of two levels is not in this module.
 -/
 
