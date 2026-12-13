@@ -24,6 +24,10 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   work: each of its four parts paired with the particulars it is fitted to.
   IF and HOWEVER are two conditions that both hold; BECAUSE is the ground;
   THEN is what the pattern yields.
+  The ground's particulars are needed like the others (Joe, 2026-12-13:
+  BECAUSE "is the 'common ground' in a pattern ... we may have an abstract
+  rationale for a given blend, but the causal factors that inform that
+  rationale may or may not exist in any given concrete situation").
 * A **meeting** (`Meets`) is the THEN of one square supplying a particular to
   the IF, the HOWEVER or the BECAUSE of another. There is no meeting of one
   ground with another: the type `Corner` has no case for it.
@@ -97,11 +101,6 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
   existing Lean shows they agree on a chain and can differ otherwise
   (`CoApplicationKernel.coApplyKernel_eq_cascadeKernel_of_chain`,
   `coApply_both` against `list_pq_zero`).
-* **The ground's particulars are treated as needed, like those of IF and
-  HOWEVER** (a square whose BECAUSE names an absent particular cannot be
-  applied). `FittedSquarePattern` left open what a ground contributes beyond
-  its chance; this is a choice made here (claude-15, 2026-12-13) and awaits
-  Joe's reading.
 * The condition that overlapping squares have a meet
   (`CoApplicationKernel.hasRestrictedMeets`) is not part of `IsCascade` here.
 * Sameness of particulars is identity: two corners meet on *the same*
