@@ -46,8 +46,12 @@ reference's `a{g}`, `spm_MDP_VB_X.m:1112–1124`). This module states that
   what is passed up need not (`DeepTrial`).
 * **Outcome vectors may be soft.** At an upper level kind `m`'s outcome
   vector is the kind-`m` marginal of what the level below passed up.
-* **Adding a kind** changes no other kind's counts: `learn_a_congr`. (Joe,
-  2026-12-13: "kinds themselves could be extensible later too".)
+* **Adding a kind** (Joe, 2026-12-13: "kinds themselves could be extensible
+  later too"). `learn_a_congr` says a kind's counts depend only on its own
+  outcomes **at the same state estimate**. A new kind's observations change
+  the beliefs, and so the estimate, and through it every kind's counts. What
+  leaves the rest as it was is a kind whose likelihood does not depend on the
+  state; that statement (conservativity) is not proved here (DQ1).
 * Transition counts, first-state counts and the habit are as in
   `TrialLearning` and are not restated.
 -/
@@ -208,9 +212,9 @@ theorem learn_c_total (hℓ1 : ∀ τ m, ∑ o, ℓ τ m o = 1) (m : M) :
   simp [hℓ1]
 
 omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, Fintype (O m)] in
-/-- **A kind's counts depend only on that kind's outcomes.** Whatever the
-other kinds observed, and whichever other kinds there are, kind `m` learns
-the same. -/
+/-- **A kind's counts depend only on that kind's outcomes**, at the same
+state estimate `X`. (The other kinds' outcomes do reach kind `m` through
+`X`.) -/
 theorem learn_a_congr (ℓ' : ℕ → ∀ m, O m → ℝ) (hℓ' : ∀ τ m o, 0 ≤ ℓ' τ m o) (m : M)
     (h : ∀ τ, ℓ τ m = ℓ' τ m) :
     (k.learn T η hη ℓ hℓ X hX).a m = (k.learn T η hη ℓ' hℓ' X hX).a m := by

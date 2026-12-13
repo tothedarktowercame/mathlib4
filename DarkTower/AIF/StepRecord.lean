@@ -78,6 +78,19 @@ From its second reading (r13):
    the precision equation stay absolute.
 8. (DQ11.9) What is handed down before the first step (`handedFirst`).
 
+From its third reading (r14):
+
+9. (DQ11) The tolerance on the terms of `G` was absolute, and the score
+   divides `G` by the temperature: at `β = 0.01` the recorded odds could be a
+   factor of two from `Turn`'s. The tolerance is now `ε·β`.
+10. (DQ11) A belief could be recorded as zero where it was only small, which
+    would rule a policy out at the next step. `BeliefValid.zero_iff` asks for
+    zero exactly where the likelihood times the prior is zero.
+
+Declared: the tolerance on the precision equation is absolute. It bounds the
+recorded temperature's distance from a root only where the equation is not
+nearly flat in `β`.
+
 Open, from r13: `PreferenceValid` is stricter than `Turn.Preference`, which
 asks only `C ≥ 0`. A `Turn` step with a zero in `C` has a policy with
 infinite `G` and finite `F`, and has no valid record here (DQ11.10).
@@ -210,6 +223,11 @@ structure BeliefValid (ε : ℝ) : Prop where
   evidence is positive by `belief_iff`. -/
   bayes : ∀ p pr b, r.priorUnder p = some pr → r.belief p = some b →
     ∀ s, |b s - r.A s r.obs * pr s / r.evidence pr| ≤ ε
+  /-- A state has belief zero exactly when the likelihood times the prior
+  is zero there. A small belief may not be recorded as zero: the next
+  observation might be possible only in that state. -/
+  zero_iff : ∀ p pr b, r.priorUnder p = some pr → r.belief p = some b →
+    ∀ s, b s = 0 ↔ r.A s r.obs * pr s = 0
   F_iff : ∀ p, ((r.F p).value).isSome ↔ (r.belief p).isSome
   logEvidence_iff : ∀ p, (r.logEvidence p).isSome ↔ (r.belief p).isSome
   /-- The recorded logarithm is the logarithm of the evidence, within `ε` as
@@ -254,14 +272,17 @@ noncomputable def noveltyOf (p : Fin nP) (b : Fin nS → ℝ) : ℝ :=
     r.predState p b (k.val + 1) s * ∑ o, r.A s o * r.W o s
 
 /-- Each term of `G` is the one rolled out from the recorded belief, `G` is
-their combination, and a term claimed identically zero is zero. -/
+their combination, and a term claimed identically zero is zero. The
+tolerance is `ε·β`: the score divides `G` by the temperature, so an error of
+`ε·β` in `G` is an error of `ε` in the score. -/
 structure GValid (ε : ℝ) : Prop where
-  risk_eq : ∀ p b, r.belief p = some b → |(r.risk p).value - r.riskOf p b| ≤ ε
+  risk_eq : ∀ p b, r.belief p = some b → |(r.risk p).value - r.riskOf p b| ≤ ε * r.beta
   ambiguity_eq : ∀ p b, r.belief p = some b →
-    |(r.ambiguity p).value - r.ambiguityOf p b| ≤ ε
-  novelty_eq : ∀ p b, r.belief p = some b → |(r.novelty p).value - r.noveltyOf p b| ≤ ε
+    |(r.ambiguity p).value - r.ambiguityOf p b| ≤ ε * r.beta
+  novelty_eq : ∀ p b, r.belief p = some b →
+    |(r.novelty p).value - r.noveltyOf p b| ≤ ε * r.beta
   sum_eq : ∀ p, (r.belief p).isSome →
-    |r.G p - ((r.risk p).value + (r.ambiguity p).value - (r.novelty p).value)| ≤ ε
+    |r.G p - ((r.risk p).value + (r.ambiguity p).value - (r.novelty p).value)| ≤ ε * r.beta
   novelty_zero : ∀ p red, (r.novelty p).status = .reducedIdenticallyZero red →
     (r.novelty p).value = 0
   ambiguity_zero : ∀ p red, (r.ambiguity p).status = .reducedIdenticallyZero red →
@@ -438,7 +459,7 @@ theorem Valid.belief_eq (h : r.Valid 0) {p : Fin nP} {pr b : Fin nS → ℝ}
 /-- At the last step nothing is expected: `G` is zero within the tolerances
 of its terms. -/
 theorem Valid.G_last (h : r.Valid ε) (hlast : r.step.val = H) {p : Fin nP}
-    (hb : (r.belief p).isSome) : |r.G p| ≤ 4 * ε := by
+    (hb : (r.belief p).isSome) : |r.G p| ≤ 4 * (ε * r.beta) := by
   obtain ⟨b, hb'⟩ := Option.isSome_iff_exists.mp hb
   haveI : IsEmpty (Fin (H - r.step.val)) := by
     rw [hlast, Nat.sub_self]; infer_instance
