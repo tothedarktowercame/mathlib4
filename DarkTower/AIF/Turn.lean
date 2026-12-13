@@ -145,9 +145,11 @@ action reaches the agent only through that observation.
   Uniqueness is not shown, and none is required: `Yields` holds of every
   temperature that satisfies the precision equation, so any root is
   admissible and a turn may have several results (DQ9, criterion 2).
-  `precisionError` is not related here to the
-  census `PrecisionFromObservation.precisionError`; that concerns an older
-  module and not the theory.
+  `precisionError` is the older
+  `PrecisionFromObservation.precisionError` where `F` and `G` are finite on
+  every policy and the habit is positive on every policy
+  (`PrecisionCensus`, `Trial.precisionError_eq_census`; DQ9, criterion 4);
+  outside that case the older module has nothing to compare.
 * No generative process is stated: a run takes the observations as given.
   This is the boundary the literature draws. "The hidden states of the
   generative model and the generative process are not the same", and the
