@@ -21,7 +21,10 @@ A trial (`Trial`) has a generative model (A, B, D, C and the habit E, as
 is a sequence of `T` actions covering the whole trial, past and future
 (Friston et al. 2017, section 2.4, eq. 2.7, `refs/friston2017.txt:660–685`:
 the beliefs `s^π_τ` are indexed by policy). The world supplies the
-observations `o 0, o 1, …`; turn `t` reads `o 0 … o t`.
+observations `o 0, o 1, …, o T`: one before each of the `T` actions and one
+after the last. Step `t` reads `o 0 … o t`. Steps `0 … T − 1` are turns, each
+ending in an action. Step `T` is the last: beliefs, `F` and the posterior are
+updated on `o T`, and no action follows.
 
 ## What one turn is
 
@@ -85,6 +88,9 @@ action reaches the agent only through that observation.
 * `F(π) = ⊤` exactly when `π` has been ruled out (`freeEnergy_eq_top_iff`).
 * Some action is always selected (`exists_selects`), and the action masses
   add up to the total posterior mass (`sum_actionMass`).
+* At the last step `G` contributes nothing and the precision condition holds
+  exactly at the prior temperature (`expectedFreeEnergy_final_toReal`,
+  `precisionSettled_final`).
 
 ## What this module does not claim
 
@@ -335,40 +341,44 @@ noncomputable def freeEnergy (π : Policy U T) : ℕ → EReal
   | 0 => x.stepFreeEnergy o π 0
   | t + 1 => freeEnergy π t + x.stepFreeEnergy o π (t + 1)
 
-/-- **G(π)** at turn `t`: the census expected free energy of the actions `π`
-still has to take, from the belief under `π` at `t`, against C from `t` on. -/
-noncomputable def expectedFreeEnergy (π : Policy U T) (t : ℕ) (ht : t < T) : EReal :=
+/-- **G(π)** at step `t`: the census expected free energy of the actions `π`
+still has to take, from the belief under `π` at `t`, against C from `t` on.
+At the last step, `t = T`, no action remains and `G = 0`. -/
+noncomputable def expectedFreeEnergy (π : Policy U T) (t : ℕ) : EReal :=
   match x.beliefUnder o π t with
-  | some s => DarkTower.AIF.expectedFreeEnergy (planningModel x.gen.model s)
-      (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t)
+  | some s =>
+    if ht : t < T then
+      DarkTower.AIF.expectedFreeEnergy (planningModel x.gen.model s)
+        (Nat.sub_pos_of_lt ht) (restOfPolicy π t) (x.gen.C.shift t)
+    else 0
   | none => ⊤
 
 variable [Fintype U]
 
 /-- **The policy posterior** at turn `t` and temperature `β`:
 `σ(ln E − F − γG)`. -/
-noncomputable def policyPosterior (β : PolicyTemperature) (t : ℕ) (ht : t < T)
+noncomputable def policyPosterior (β : PolicyTemperature) (t : ℕ)
     (π : Policy U T) : ENNReal :=
   extendedPolicyPosterior β x.gen.E (fun p => x.freeEnergy o p t)
-    (fun p => x.expectedFreeEnergy o p t ht) π
+    (fun p => x.expectedFreeEnergy o p t) π
 
 /-- The prior over policies `π₀ = σ(ln E − γG)`: the posterior without `F`. -/
-noncomputable def policyPrior (β : PolicyTemperature) (t : ℕ) (ht : t < T)
+noncomputable def policyPrior (β : PolicyTemperature) (t : ℕ)
     (π : Policy U T) : ENNReal :=
   extendedPolicyPosterior β x.gen.E (fun _ => 0)
-    (fun p => x.expectedFreeEnergy o p t ht) π
+    (fun p => x.expectedFreeEnergy o p t) π
 
 /-- The precision error `(β_prior − β) + (π − π₀)·G` (Friston et al. 2017
 eq. 2.8). A policy with infinite `G` has mass 0 in both beliefs and
 contributes nothing. -/
-noncomputable def precisionError (β : PolicyTemperature) (t : ℕ) (ht : t < T) : ℝ :=
+noncomputable def precisionError (β : PolicyTemperature) (t : ℕ) : ℝ :=
   x.betaPrior.beta - β.beta +
-    ∑ π : Policy U T, ((x.policyPosterior o β t ht π).toReal -
-      (x.policyPrior o β t ht π).toReal) * (x.expectedFreeEnergy o π t ht).toReal
+    ∑ π : Policy U T, ((x.policyPosterior o β t π).toReal -
+      (x.policyPrior o β t π).toReal) * (x.expectedFreeEnergy o π t).toReal
 
 /-- **Precision**: `β = β_prior + (π − π₀)·G` (Friston et al. 2017 eq. 2.7). -/
-def PrecisionSettled (β : PolicyTemperature) (t : ℕ) (ht : t < T) : Prop :=
-  x.precisionError o β t ht = 0
+def PrecisionSettled (β : PolicyTemperature) (t : ℕ) : Prop :=
+  x.precisionError o β t = 0
 
 variable [DecidableEq U]
 
@@ -376,7 +386,7 @@ variable [DecidableEq U]
 (Da Costa et al. 2020 eq. 11). -/
 noncomputable def actionMass (β : PolicyTemperature) (t : ℕ) (ht : t < T) (u : U) :
     ENNReal :=
-  ∑ π : Policy U T, if π ⟨t, ht⟩ = u then x.policyPosterior o β t ht π else 0
+  ∑ π : Policy U T, if π ⟨t, ht⟩ = u then x.policyPosterior o β t π else 0
 
 /-- **Action**: `u` carries the most posterior mass. With ties, this holds of
 each of the tied actions. -/
@@ -386,7 +396,7 @@ def Selects (β : PolicyTemperature) (t : ℕ) (ht : t < T) (u : U) : Prop :=
 /-- `r` is a result of turn `t`: precision is settled at its temperature, and
 its action is selected under the posterior at that temperature. -/
 def Yields (t : ℕ) (ht : t < T) (r : TurnOutput U) : Prop :=
-  x.PrecisionSettled o r.temperature t ht ∧ x.Selects o r.temperature t ht r.action
+  x.PrecisionSettled o r.temperature t ∧ x.Selects o r.temperature t ht r.action
 
 omit [Fintype U] [DecidableEq U]
 
@@ -516,10 +526,28 @@ theorem freeEnergy_eq_top_iff (π : Policy U T) (t : ℕ) :
 variable [Fintype U]
 
 /-- A policy ruled out by an observation has posterior mass exactly 0. -/
-theorem policyPosterior_of_ruledOut (β : PolicyTemperature) (t : ℕ) (ht : t < T)
+theorem policyPosterior_of_ruledOut (β : PolicyTemperature) (t : ℕ)
     (π : Policy U T) (h : x.beliefUnder o π t = none) :
-    x.policyPosterior o β t ht π = 0 :=
+    x.policyPosterior o β t π = 0 :=
   extendedPolicyPosterior_top _ _ _ _ _ (x.freeEnergy_of_beliefUnder_none o π t h)
+
+/-! ### The last step: no action remains -/
+
+omit [Fintype U] in
+/-- At the last step `G` contributes nothing: it is 0 for a policy that has a
+belief and `⊤` (read as 0 by the precision sum) for one ruled out. -/
+theorem expectedFreeEnergy_final_toReal (π : Policy U T) :
+    (x.expectedFreeEnergy o π T).toReal = 0 := by
+  unfold expectedFreeEnergy
+  cases x.beliefUnder o π T <;> simp
+
+/-- At the last step the precision condition holds exactly at the prior
+temperature: with no action left to evaluate, nothing moves β. -/
+theorem precisionSettled_final (β : PolicyTemperature) :
+    x.PrecisionSettled o β T ↔ β.beta = x.betaPrior.beta := by
+  simp only [PrecisionSettled, precisionError, expectedFreeEnergy_final_toReal, mul_zero,
+    Finset.sum_const_zero, add_zero]
+  constructor <;> intro h <;> linarith
 
 /-! ### Action -/
 
@@ -528,7 +556,7 @@ variable [DecidableEq U]
 /-- The action masses add up to the total posterior mass: every policy takes
 exactly one action at `t`. -/
 theorem sum_actionMass (β : PolicyTemperature) (t : ℕ) (ht : t < T) :
-    ∑ u : U, x.actionMass o β t ht u = ∑ π : Policy U T, x.policyPosterior o β t ht π := by
+    ∑ u : U, x.actionMass o β t ht u = ∑ π : Policy U T, x.policyPosterior o β t π := by
   simp only [actionMass]
   rw [Finset.sum_comm]
   simp
@@ -614,8 +642,8 @@ theorem freeEnergy_ne :
 
 /-- The ruled-out policy has posterior mass 0 at every temperature. -/
 theorem false_posterior_zero (β : PolicyTemperature) :
-    trial.policyPosterior obs β 1 (by norm_num) (fun _ => false) = 0 :=
-  trial.policyPosterior_of_ruledOut obs β 1 _ _ false_ruledOut
+    trial.policyPosterior obs β 1 (fun _ => false) = 0 :=
+  trial.policyPosterior_of_ruledOut obs β 1 _ false_ruledOut
 
 end TurnExample
 

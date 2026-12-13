@@ -20,10 +20,12 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   and `D` (`Concentrations.model`). The preferences are the normalised read of
   `c`, the same at every step (`Concentrations.preference`). Within a trial the model does not change:
   every turn of `Concentrations.trial` reads the same `Trial`.
-* **A run of a trial** (`TrialRun`): the observations the world supplied and,
-  for each of the `T` turns, a result of that turn (`Trial.Yields`).
+* **A run of a trial** (`TrialRun`): the observations the world supplied
+  (`T + 1` of them are read: one before each action and one after the last)
+  and, for each of the `T` turns, a result of that turn (`Trial.Yields`).
 * **What the run leaves behind**: the posterior over policies at the last
-  turn (`TrialRun.finalPosterior`), and the state estimate at each step, the
+  step, after the observation that follows the last action
+  (`TrialRun.finalPosterior`), and the state estimate at each step, the
   posterior-weighted average of the beliefs under each policy
   (`TrialRun.stateEstimate`; Da Costa et al. 2020 eq. (12),
   `refs/dacosta2020.txt:697–705`).
@@ -47,8 +49,8 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 * The preferences read from `c` are a distribution at every step
   (`preference_isCanonical`).
 * No count decreases in learning (`le_learn_a`, `le_learn_b`, `le_learn_c`,
-  `le_learn_d`, `le_learn_e`), and a trial of `T` steps adds exactly `T` to
-  the total of `c` (`learn_c_total`).
+  `le_learn_d`, `le_learn_e`), and a trial of `T` actions adds exactly
+  `T + 1` to the total of `c`, one per observation (`learn_c_total`).
 * Learning reaches the next trial only through the concentrations: the prior
   temperature is carried over unchanged (`learn_trial_betaPrior`).
 
@@ -66,7 +68,7 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 * How the world produces the observations from the executed actions is not
   stated; `TrialRun` takes the observations as given.
 * That the state estimates sum to 1 (it needs the posterior to sum to 1 over
-  policies not ruled out), and so that a trial adds exactly `T` counts to
+  policies not ruled out), and so that a trial adds exactly `T + 1` counts to
   `a`, is not proved.
 * Forgetting or decay of counts, and Bayesian model reduction between
   trials, are not stated.
@@ -170,14 +172,11 @@ namespace TrialRun
 
 variable [Fintype U] [DecidableEq U] {T : ℕ} {x : Trial S O U T} (r : TrialRun x)
 
-/-- The last turn of the trial. -/
-def lastTurn (_ : TrialRun x) : Fin T := ⟨T - 1, Nat.sub_lt x.horizon_pos one_pos⟩
-
-/-- The posterior over policies at the last turn, at the temperature that
-turn settled at, as a real number. -/
+/-- The posterior over policies at the last step, after the observation that
+follows the last action. `G` is 0 there, so it is `σ(ln E − F)` whatever the
+temperature; the prior temperature is used. -/
 noncomputable def finalPosterior (π : Policy U T) : ℝ :=
-  (x.policyPosterior r.obs (r.out r.lastTurn).temperature r.lastTurn.val
-    r.lastTurn.isLt π).toReal
+  (x.policyPosterior r.obs x.betaPrior T π).toReal
 
 theorem finalPosterior_nonneg (π : Policy U T) : 0 ≤ r.finalPosterior π :=
   ENNReal.toReal_nonneg
@@ -214,7 +213,7 @@ theorem observed_nonneg (τ : ℕ) (o : O) : 0 ≤ r.observed τ o := by
 /-- The trial as the census's learning carrier reads it: one pair
 (observation vector, state estimate) per step. -/
 noncomputable def pairs : DirichletLearning.Trial O S :=
-  List.ofFn fun τ : Fin T => (r.observed τ.val, r.stateEstimate τ.val)
+  List.ofFn fun τ : Fin (T + 1) => (r.observed τ.val, r.stateEstimate τ.val)
 
 theorem pairs_nonneg : DirichletLearning.TrialNonneg r.pairs := by
   intro p hp
@@ -224,7 +223,7 @@ theorem pairs_nonneg : DirichletLearning.TrialNonneg r.pairs := by
 /-- The count a run adds to the move `s → s'` under action `u`
 (Da Costa et al. 2020 eq. 32). -/
 noncomputable def transitionCount (u : U) (s s' : S) : ℝ :=
-  ∑ τ ∈ Finset.range (T - 1), ∑ π : Policy U T,
+  ∑ τ ∈ Finset.range T, ∑ π : Policy U T,
     if x.actionAt π τ = u then
       r.finalPosterior π * (r.beliefMass π (τ + 1) s' * r.beliefMass π τ s)
     else 0
@@ -251,7 +250,7 @@ noncomputable def learn (r : TrialRun (c.trial β hT)) : Concentrations S O U T 
   b := fun u s s' => c.b u s s' + r.transitionCount u s s'
   b_pos := fun u s s' => add_pos_of_pos_of_nonneg (c.b_pos u s s')
     (r.transitionCount_nonneg u s s')
-  c := fun o => c.c o + ∑ τ ∈ Finset.range T, r.observed τ o
+  c := fun o => c.c o + ∑ τ ∈ Finset.range (T + 1), r.observed τ o
   c_pos := fun o => add_pos_of_pos_of_nonneg (c.c_pos o)
     (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
   d := initialPriorLearning c.d (r.stateEstimate 0)
@@ -293,9 +292,9 @@ theorem le_learn_e (π : Policy U T) :
 theorem le_learn_c (o : O) : c.c o ≤ (c.learn β hT r).c o :=
   le_add_of_nonneg_right (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
 
-/-- A trial of `T` steps adds exactly `T` to the total of the preference
+/-- A trial of `T` actions adds exactly `T + 1` to the total of the preference
 counts: one per observation. -/
-theorem learn_c_total : ∑ o, (c.learn β hT r).c o = (∑ o, c.c o) + T := by
+theorem learn_c_total : ∑ o, (c.learn β hT r).c o = (∑ o, c.c o) + (T + 1) := by
   have h1 : ∀ τ : ℕ, ∑ o, r.observed τ o = 1 := fun τ => by simp [TrialRun.observed]
   simp only [learn, Finset.sum_add_distrib]
   rw [Finset.sum_comm]
