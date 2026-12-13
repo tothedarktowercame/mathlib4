@@ -67,8 +67,11 @@ offer the same, so that levels stack to any depth.
   kinds of outcome enter through the join (`FactorLink`), not through
   `Level`.
 * All types here are in one universe.
-* Lengths are fixed: `steps` is `T + 1` for a trial. A run that ends on a
-  condition is DQ4.
+* Lengths are fixed here: `steps` is `T + 1` for a trial, and
+  `tower_totalSteps` is an exact count. A run that ends on a condition is in
+  `Stopping`, where the planned lengths give an upper bound
+  (`Level.towerStopping_totalSteps_le`) and this module's levels are the case
+  of a test that never holds.
 * Existence of a run is not proved, as for `DeepRun`.
 -/
 

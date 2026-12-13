@@ -241,7 +241,9 @@ theorem streamLikelihood_nonneg (s : S) (t : ℕ) : 0 ≤ streamLikelihood K ξ 
 
 /-- The posterior over policies at the last step, after the outcome that
 follows the last action. `G` is 0 there, so it is `σ(ln E − F)` whatever the
-temperature; the prior temperature is used. -/
+temperature; the prior temperature is used, which is the temperature at
+which precision is settled at that step (`Stopping`:
+`Trial.settledFrom_last_iff`). -/
 noncomputable def softFinalPosterior (π : Policy U T) : ℝ :=
   (x.posteriorFrom (x.softBeliefUnder K hK ξ) (x.softFreeEnergy K hK ξ) x.betaPrior T π).toReal
 
