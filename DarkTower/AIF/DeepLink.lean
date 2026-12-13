@@ -1,0 +1,299 @@
+import DarkTower.AIF.SelectThenAct
+
+/-!
+# How two levels are linked in the literature, and how `SelectThenAct` relates
+
+`SelectThenAct` joins two levels by letting the outer *action* pick the inner
+process, and by reading the inner run as one hard outer observation. This
+module states the form the literature gives, and the sense in which
+`SelectThenAct` is a case of it.
+
+## The sources
+
+* Da Costa et al. 2020, Appendix A.4 (`refs/dacosta2020.txt:1287–1301`): a
+  deep temporal model is a POMDP "at the higher level where each outcome is
+  replaced by a POMDP at the lower level"; "a state at the higher level
+  corresponds to a trial of observation epochs at the lower level"; "one
+  computes free energy at the lower level by conditioning the probability
+  distributions from Bayes rule by the variables from the higher levels ...
+  Then, one computes the variational free energy at the higher levels by
+  treating the lower levels as outcomes."
+* The reference implementation, `spm_MDP_VB_X.m` (SPM, `toolbox/DEM`), read
+  by claude-15 and independently by claude-11 on 2026-12-13:
+  - at upper step `t` the predicted upper outcome is `O = A·x`, a
+    distribution over upper outcomes (`:589`);
+  - **descending**: the lower level's prior over its initial state is
+    `D = link·O` (`:590`). Optionally its preferences are `ln(linkC·O)`
+    (`:625`) and its habit is `linkE·O` (`:638`);
+  - the lower level then runs a whole trial (`:647`);
+  - **ascending**: the upper outcome is replaced by `O = linkᵀ·X₁`, the lower
+    level's posterior over its initial state after its trial (`:655`). It is
+    a distribution, not a sampled outcome;
+  - the upper level uses a soft outcome through the likelihood
+    `L(s) = Σ_o A(o|s)·O(o)` (`:768–771`), not `Σ_o O(o)·ln A(o|s)`;
+  - this happens at every upper step `t = 1 … T` (`:445`), the first
+    included, and the upper level acts only `if t < T` (`:1038`);
+  - the lower level's learned counts are carried to its next trial
+    (`:563–568`, `:1452–1456`).
+  Nothing in the reference lets the upper *action* set up the lower level
+  directly: the action enters through `B`, in forming the state belief `x`.
+
+## What is stated
+
+* A **link** (`Link`): for each upper outcome, a distribution over the lower
+  level's initial states. Descending (`Link.descend`) is `link·O`; ascending
+  (`Link.ascend`) is `linkᵀ·X`. A descended distribution is a distribution
+  (`descend_nonneg`, `descend_sum`). The two are adjoint
+  (`ascend_dot_descend`): the upper level's agreement between what came back
+  and what it predicted equals the lower level's agreement between its
+  posterior and the prior it was handed.
+* **What the upper level supplies** (`Trial.withInitial`, `Link.lowerTrial`):
+  the lower trial is one fixed trial with its prior over the initial state
+  replaced by `link·O`. Its `A`, `B`, preferences, habit and temperature are
+  untouched (`withInitial_A`, `withInitial_B`, `withInitial_C`,
+  `withInitial_E`). Joe, 2026-12-13: "the selected task becomes *data* for
+  the inner process"; in the reference that data is this prior.
+* **Soft evidence** (`softLikelihood`, `softEvidence`, `softUpdate`): the
+  update on a distribution over outcomes. On a point mass it is the census's
+  exact update on that outcome (`softLikelihood_point`, `softUpdate_point`),
+  so a hard observation is the case of a point mass.
+* **`SelectThenAct` as a case** (`Link.toSelectThenAct`): when each action
+  brings about one upper outcome for certain (`brings`), and what comes back
+  is read as one outcome (`witness`), the linked levels are a
+  `SelectThenAct` whose inner process for action `u` is the lower trial
+  started from `link (brings u)` (`toSelectThenAct_inner_q₀`).
+
+## What this module does not claim
+
+* The upper `Trial` in `Turn` reads hard observations. A trial that reads a
+  soft outcome at every step, with `F` accumulated from `softEvidence`, is
+  not stated; only the single update is.
+* The linked preferences and habit (`linkC`, `linkE`), and the reweighting
+  of the ascending outcome by them (`:667`, `:678`), are not stated.
+* In the reference the first upper outcome also comes from a lower trial.
+  `toSelectThenAct` inherits `SelectThenAct`'s shape, where the outer
+  observation at step 0 is given.
+* Carrying the lower level's learned counts to its next trial is read from
+  the reference and not stated: `Concentrations.learn` takes a run of the
+  trial the counts give, and a linked lower trial has its initial prior
+  supplied from above.
+* The reference's generative process also sets the lower level's true
+  initial state from the sampled upper outcome (`:594–611`). No generative
+  process is stated in these modules.
+* `brings` is a deterministic summary of `B` then `A`. That a given outer
+  model's actions do bring about one outcome for certain is an assumption of
+  `toSelectThenAct`, not something proved of any model.
+-/
+
+namespace DarkTower.AIF
+
+open DarkTower.WarMachine
+open DarkTower.WarMachine.PolicyRollout
+open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.WarMachine.ExactBeliefTrajectory
+
+/-! ## The link -/
+
+/-- A link between two levels (`MDP.link`): for each upper outcome, a
+distribution over the lower level's initial states. -/
+structure Link (O₂ S₁ : Type*) [Fintype S₁] where
+  toState : O₂ → S₁ → ℝ
+  nonneg : ∀ o s, 0 ≤ toState o s
+  sum_one : ∀ o, ∑ s, toState o s = 1
+
+namespace Link
+
+variable {O₂ S₁ : Type*} [Fintype O₂] [Fintype S₁] (L : Link O₂ S₁)
+
+/-- Descending: the lower level's prior over its initial state, `D = link·O`
+(`spm_MDP_VB_X.m:590`). -/
+def descend (O : O₂ → ℝ) (s : S₁) : ℝ := ∑ o, L.toState o s * O o
+
+/-- Ascending: the upper outcome read from the lower level's posterior over
+its initial state, `O = linkᵀ·X` (`spm_MDP_VB_X.m:655`). -/
+def ascend (X : S₁ → ℝ) (o : O₂) : ℝ := ∑ s, L.toState o s * X s
+
+theorem descend_nonneg (O : O₂ → ℝ) (hO : ∀ o, 0 ≤ O o) (s : S₁) : 0 ≤ L.descend O s :=
+  Finset.sum_nonneg fun o _ => mul_nonneg (L.nonneg o s) (hO o)
+
+/-- A descended distribution is a distribution. -/
+theorem descend_sum (O : O₂ → ℝ) : ∑ s, L.descend O s = ∑ o, O o := by
+  unfold descend
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun o _ => ?_
+  rw [← Finset.sum_mul, L.sum_one, one_mul]
+
+theorem ascend_nonneg (X : S₁ → ℝ) (hX : ∀ s, 0 ≤ X s) (o : O₂) : 0 ≤ L.ascend X o :=
+  Finset.sum_nonneg fun s _ => mul_nonneg (L.nonneg o s) (hX s)
+
+/-- A certain upper outcome hands down that outcome's own distribution. -/
+theorem descend_point [DecidableEq O₂] (o : O₂) (s : S₁) :
+    L.descend (fun o' => if o' = o then 1 else 0) s = L.toState o s := by
+  simp [descend]
+
+/-- A lower posterior certain of one state hands up, for each outcome, the
+chance that outcome gives that state. -/
+theorem ascend_point [DecidableEq S₁] (s : S₁) (o : O₂) :
+    L.ascend (fun s' => if s' = s then 1 else 0) o = L.toState o s := by
+  simp [ascend]
+
+/-- Descending and ascending are adjoint: what came back, weighed against
+what the upper level predicted, is the lower posterior weighed against the
+prior it was handed. -/
+theorem ascend_dot_descend (X : S₁ → ℝ) (O : O₂ → ℝ) :
+    ∑ o, L.ascend X o * O o = ∑ s, X s * L.descend O s := by
+  simp only [ascend, descend, Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun o _ => ?_
+  ring
+
+end Link
+
+/-! ## What the upper level supplies to the lower trial -/
+
+section Lower
+
+variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O] {T : ℕ}
+
+/-- A trial with its prior over the initial state replaced. Nothing else
+changes. -/
+def Trial.withInitial (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : Trial S O U T :=
+  { x with gen := { x.gen with
+      model := { x.gen.model with q₀ := q, q₀_nonneg := hq, q₀_sum := hsum } } }
+
+theorem Trial.withInitial_q₀ (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).gen.model.q₀ = q := rfl
+
+theorem Trial.withInitial_A (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).gen.model.A = x.gen.model.A := rfl
+
+theorem Trial.withInitial_B (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).gen.model.B = x.gen.model.B := rfl
+
+theorem Trial.withInitial_C (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).gen.C = x.gen.C := rfl
+
+theorem Trial.withInitial_E (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).gen.E = x.gen.E := rfl
+
+theorem Trial.withInitial_betaPrior (x : Trial S O U T) (q : S → ℝ) (hq : ∀ s, 0 ≤ q s)
+    (hsum : ∑ s, q s = 1) : (x.withInitial q hq hsum).betaPrior = x.betaPrior := rfl
+
+/-- **The lower trial under an upper outcome**: the fixed lower trial started
+from `link·O`. -/
+def Link.lowerTrial {O₂ : Type*} [Fintype O₂] (L : Link O₂ S) (x : Trial S O U T)
+    (Ou : O₂ → ℝ) (hO : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1) : Trial S O U T :=
+  x.withInitial (L.descend Ou) (L.descend_nonneg Ou hO) ((L.descend_sum Ou).trans hsum)
+
+end Lower
+
+/-! ## Soft evidence -/
+
+section Soft
+
+variable {S O : Type*} [Fintype S] [Fintype O]
+
+/-- The likelihood of a soft outcome, `L(s) = Σ_o A(o|s)·O(o)`
+(`spm_MDP_VB_X.m:768–771`). -/
+def softLikelihood (A : S → O → ℝ) (Ou : O → ℝ) (s : S) : ℝ := ∑ o, A s o * Ou o
+
+/-- The evidence of a soft outcome under a prior over states. -/
+def softEvidence (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) : ℝ :=
+  ∑ s, softLikelihood A Ou s * prior s
+
+open Classical in
+/-- The update on a soft outcome, or `none` when its evidence is zero. -/
+noncomputable def softUpdate (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) :
+    Option (S → ℝ) :=
+  if softEvidence A Ou prior = 0 then none
+  else some fun s => softLikelihood A Ou s * prior s / softEvidence A Ou prior
+
+/-- On a certain outcome the soft likelihood is `A(o|s)`. -/
+theorem softLikelihood_point [DecidableEq O] (A : S → O → ℝ) (o : O) (s : S) :
+    softLikelihood A (fun o' => if o' = o then 1 else 0) s = A s o := by
+  simp [softLikelihood]
+
+/-- A soft update, where defined, is a distribution when its inputs are
+non-negative. -/
+theorem softUpdate_sum (A : S → O → ℝ) (Ou : O → ℝ) (prior : S → ℝ) {q : S → ℝ}
+    (h : softUpdate A Ou prior = some q) : ∑ s, q s = 1 := by
+  classical
+  unfold softUpdate at h
+  split_ifs at h with h0
+  cases h
+  rw [← Finset.sum_div]
+  exact div_self h0
+
+/-- **A hard observation is the soft update on a point mass**: it is the
+census's exact update on that outcome. -/
+theorem softUpdate_point [DecidableEq S] [DecidableEq O] (A : S → O → ℝ)
+    (B : S → S → ℝ) (o : O) (sPrev : S → ℝ) :
+    softUpdate A (fun o' => if o' = o then 1 else 0) (predictedState B sPrev) =
+      exactUpdate A B o sPrev := by
+  classical
+  have hE : softEvidence A (fun o' => if o' = o then 1 else 0) (predictedState B sPrev) =
+      observationProbability A B o sPrev := by
+    simp [softEvidence, softLikelihood_point, observationProbability]
+  unfold softUpdate exactUpdate
+  rw [hE]
+  simp only [softLikelihood_point]
+
+end Soft
+
+/-! ## `SelectThenAct` as the case of certain outcomes -/
+
+section Case
+
+universe u₁ u₂ u₃ u₄ u₅ u₆
+
+variable {S₂ : Type u₁} {O₂ : Type u₂} {U₂ : Type u₃} {T₂ : ℕ}
+  [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
+  {S₁ : Type u₄} {O₁ : Type u₅} {U₁ : Type u₆} {T₁ : ℕ}
+  [Fintype S₁] [DecidableEq S₁] [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+
+/-- The lower trial started from the distribution of one certain upper
+outcome. -/
+def Link.lowerTrialAt (L : Link O₂ S₁) (x : Trial S₁ O₁ U₁ T₁) (o : O₂) :
+    Trial S₁ O₁ U₁ T₁ :=
+  x.withInitial (L.toState o) (L.nonneg o) (L.sum_one o)
+
+/-- Started from a point mass, `lowerTrial` is `lowerTrialAt`: same initial
+prior. -/
+theorem Link.lowerTrial_point_q₀ (L : Link O₂ S₁) (x : Trial S₁ O₁ U₁ T₁) (o : O₂)
+    (hO : ∀ o', 0 ≤ (fun o' => if o' = o then (1 : ℝ) else 0) o')
+    (hsum : ∑ o', (fun o' => if o' = o then (1 : ℝ) else 0) o' = 1) :
+    (L.lowerTrial x _ hO hsum).gen.model.q₀ = (L.lowerTrialAt x o).gen.model.q₀ := by
+  funext s
+  exact L.descend_point o s
+
+/-- **Linked levels with certain outcomes are a `SelectThenAct`.** If each
+outer action brings about one upper outcome for certain, the inner process
+for an action is the lower trial started from that outcome's distribution,
+and what comes back is read as one outcome by `witness`. -/
+def Link.toSelectThenAct (L : Link O₂ S₁) (outer : Concentrations S₂ O₂ U₂ T₂)
+    (outerBeta : PolicyTemperature) (hT : 0 < T₂) (x : Trial S₁ O₁ U₁ T₁)
+    (brings : U₂ → O₂) (witness : U₂ → (ℕ → O₁) → O₂) :
+    SelectThenAct S₂ O₂ U₂ O₁ T₂ where
+  outer := outer
+  outerBeta := outerBeta
+  outer_pos := hT
+  inner := fun u => (L.lowerTrialAt x (brings u)).toProcess
+  witness := witness
+
+/-- In that case, what the selected action supplies to the inner trial is its
+prior over the initial state, and nothing else. -/
+theorem Link.lowerTrialAt_q₀ (L : Link O₂ S₁) (x : Trial S₁ O₁ U₁ T₁) (o : O₂) :
+    (L.lowerTrialAt x o).gen.model.q₀ = L.toState o := rfl
+
+theorem Link.lowerTrialAt_rest (L : Link O₂ S₁) (x : Trial S₁ O₁ U₁ T₁) (o : O₂) :
+    (L.lowerTrialAt x o).gen.model.A = x.gen.model.A ∧
+    (L.lowerTrialAt x o).gen.model.B = x.gen.model.B ∧
+    (L.lowerTrialAt x o).gen.C = x.gen.C ∧
+    (L.lowerTrialAt x o).gen.E = x.gen.E ∧
+    (L.lowerTrialAt x o).betaPrior = x.betaPrior :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+end Case
+
+end DarkTower.AIF

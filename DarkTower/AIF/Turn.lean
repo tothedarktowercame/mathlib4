@@ -104,10 +104,23 @@ action reaches the agent only through that observation.
 * `ExactBeliefTrajectory.exactBeliefAt` starts from `D` without reading the
   first observation. `beliefUnder` reads it, as B.4 does. No theorem relates
   the two.
-* That a temperature satisfying `PrecisionSettled` exists is not proved, so
-  neither is the existence of a result. `precisionError` is not yet proved
-  equal to `PrecisionFromObservation.precisionError` where every `F` and `G`
-  is finite.
+* `PrecisionSettled` is this module's strengthening of the reference. The
+  reference implementation does not solve `β = β_prior + (π − π₀)·G`: it
+  takes 16 half-steps towards it, `β ← β + precisionError/2`
+  (`spm_MDP_VB_X.m:244`, `:963–974`; `β` starts at the prior once per trial
+  and carries between steps, `:433–434`, `:957`; read by claude-11,
+  2026-12-13). The iterated form is not stated here.
+* That a temperature satisfying `PrecisionSettled` exists is not proved in
+  Lean, so neither is the existence of a result. There is an argument by
+  hand (claude-11, checked by claude-15, 2026-12-13), for `β_prior > 0` and
+  `G` finite on the policies not ruled out: with `R = max G − min G`, the
+  term `(π − π₀)·G` lies in `[−R, R]`, so the error is `≤ 0` at
+  `β = β_prior + R`; and as `β → 0` both `π` and `π₀` concentrate on the
+  policies of least `G`, where `(π − π₀)·G → 0`, so the error is `> 0` for
+  small `β`; the error is continuous in `β > 0`, and a root follows.
+  Uniqueness is not shown. `precisionError` is not yet proved equal to
+  `PrecisionFromObservation.precisionError` where every `F` and `G` is
+  finite.
 * Which action is taken among several of equal mass is not fixed: `Selects`
   holds of each of them.
 * Learning of A, C, D and E at the end of a trial, and the nesting of two
