@@ -35,6 +35,10 @@ inference, and proves that `F(π)` is the same whichever is used.
   about any step `τ ≤ t` is `exp(−F(π, t))`. So revising beliefs changes no
   policy's `F` and no policy's posterior mass.
 * The smoothed belief of a trial (`Trial.smoothedBelief`).
+* **`beliefUnder` against the census trajectory**
+  (`Trial.beliefUnder_eq_exactBeliefAt`): the census `exactBeliefAt` never
+  reads the first observation; `beliefUnder` is that trajectory started from
+  the prior updated on the first observation.
 
 ## What this module does not claim
 
@@ -287,6 +291,47 @@ noncomputable def smoothedBelief (π : Policy U T) (τ k : ℕ) : Option (Belief
         (fun _ => x.gen.model.B_nonneg _) x.gen.model.q₀_nonneg τ k,
       Smoothing.smoothed_sum _ _ _ _ τ k h⟩ : Belief S))
     (fun s hs => (x.beliefUnder_eq_fwd o π (τ + k) s hs).1.ne')
+
+/-! ## Relation to the census trajectory -/
+
+/-- **`beliefUnder` is the census trajectory started after the first
+observation.** `ExactBeliefTrajectory.exactBeliefAt` starts from the prior and
+never reads `o 0`; `beliefUnder` reads it, as the reference does at its first
+step (`spm_MDP_VB_X.m:844–846`). If `q₀'` is the prior updated on `o 0`, then
+the beliefs under `π` are the census trajectory from `q₀'` along `π`'s
+actions. -/
+theorem beliefUnder_eq_exactBeliefAt (π : Policy U T) {q₀' : S → ℝ}
+    (h0 : exactUpdate x.gen.model.A noTransition (o 0) x.gen.model.q₀ = some q₀') (t : ℕ) :
+    (x.beliefUnder o π t).map (·.p) =
+      exactBeliefAt x.gen.model.A x.gen.model.B q₀' (x.actionAt π) o t := by
+  induction t with
+  | zero =>
+    change (bayesUpdate x.gen.model noTransition noTransition_nonneg (o 0)
+      (initialBeliefAsBelief x.gen.model)).map (·.p) = some q₀'
+    rw [bayesUpdate_p, exactBeliefUpdate_def]
+    exact h0
+  | succ t ih =>
+    rw [exactBeliefAt_succ, ← ih]
+    cases hs : x.beliefUnder o π t with
+    | none => simp [beliefUnder, hs]
+    | some s =>
+      rw [x.beliefUnder_succ o π t hs, bayesUpdate_p, exactBeliefUpdate_def]
+      rfl
+
+/-- If the first observation is impossible under the prior, no policy has a
+belief at any step. -/
+theorem beliefUnder_eq_none_of_first (π : Policy U T)
+    (h0 : exactUpdate x.gen.model.A noTransition (o 0) x.gen.model.q₀ = none) (t : ℕ) :
+    x.beliefUnder o π t = none := by
+  induction t with
+  | zero =>
+    have h : (x.beliefUnder o π 0).map (·.p) = none := by
+      change (bayesUpdate x.gen.model noTransition noTransition_nonneg (o 0)
+        (initialBeliefAsBelief x.gen.model)).map (·.p) = none
+      rw [bayesUpdate_p, exactBeliefUpdate_def]
+      exact h0
+    simpa using h
+  | succ t ih => exact x.beliefUnder_none_succ o π t ih
 
 end Trial
 
