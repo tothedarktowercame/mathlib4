@@ -92,8 +92,13 @@ reference's form is `DeepRun`; `SelectThenAct` stays as the simpler picture.
   limit to the number of layers one can stack", `refs/dacosta2020.txt:1297`);
   `SelectThenAct` nests to any depth, in the simpler form. A `DeepRun` whose
   lower level is itself a `DeepRun` is not stated.
-* For learning, the upper level's counts of `a` and `c` take `linkᵀ·X`
-  (`DeepRun.passedUp`), which need not sum to 1.
+* **Upper perception and upper learning read what is passed up
+  differently.** Perception reads the lower state estimate `X` through `D`;
+  the counts of `a` and `c` take `linkᵀ·X` (`DeepRun.passedUp`), which need
+  not sum to 1. Under a one-to-one link the two agree; otherwise the upper
+  level learns its likelihood over outcomes its perception did not read
+  directly. The paper does not say how the upper level learns from below;
+  the reference does it this way (`spm_MDP_VB_X.m:1124`, `:1150`).
 * `DeepRun` uses one lower structure throughout. The reference allows a
   different one at each upper step (`MDP.MDP(t)`, `:563–568`).
 * The habit link, the preference link and the generative process are not

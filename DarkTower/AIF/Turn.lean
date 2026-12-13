@@ -114,12 +114,15 @@ action reaches the agent only through that observation.
 * `ExactBeliefTrajectory.exactBeliefAt` starts from `D` without reading the
   first observation. `beliefUnder` reads it, as B.4 does;
   `Smoothing.Trial.beliefUnder_eq_exactBeliefAt` relates the two.
-* **Novelty is stated for the likelihood only**, in the literature's
-  analytic form `(A·s)·W·s` with `W = ½(a⁻¹ − a₀⁻¹)` (Da Costa et al. 2020
-  eq. 58, an asymptotic form of the exact divergence of eq. 56). The exact
-  form with the digamma function, and the corresponding terms for learned
-  transitions and initial states (the reference's `wD`,
-  `spm_MDP_VB_X.m:901–903`), are not stated.
+* **Novelty is stated for the likelihood only**, as the expectation of Da
+  Costa et al. 2020 eq. 42 with the divergence in the asymptotic form of
+  eq. 57, `W = ½(a⁻¹ − a₀⁻¹)`. Eq. 58 and the reference code (`:913`) write
+  `(A·s)·(W·s)`, which equals this only when the state is certain; that
+  form is not stated. Neither is the exact form with the digamma function
+  (eq. 56), nor the corresponding terms for learned transitions and initial
+  states (the reference's `wD`, `spm_MDP_VB_X.m:901–903`). The weight is
+  read from the counts at the start of the trial and is fixed within it,
+  as the model is.
 * One state factor and one outcome modality. The literature allows several
   of each (the likelihood a product over modalities, `G` a sum over them).
 * Precisions on the likelihood and on transitions (`ζ`, `ω`; book eqs
@@ -394,8 +397,11 @@ noncomputable def freeEnergy (π : Policy U T) : ℕ → EReal
   | t + 1 => freeEnergy π t + x.stepFreeEnergy o π (t + 1)
 
 /-- The novelty expected at step `n` of a rollout under the action sequence
-`σ`: `(A·s_n)·W·s_n`, that is `Σ_s Q(s_n = s) Σ_o A(o|s)·W(o, s)` (Da Costa
-et al. 2020 eq. 58, `refs/dacosta2020.txt:1556–1562`). -/
+`σ`: `Σ_s Q(s_n = s) Σ_o A(o|s)·W(o, s)`, the expectation of Da Costa et al.
+2020 eq. 42 (`refs/dacosta2020.txt:1401–1411`) with the divergence in its
+asymptotic form of eq. 57. Eq. 58 and the reference code
+(`spm_MDP_VB_X.m:913`) write `(A·s_n)·(W·s_n)`, with two sums over states;
+that equals this only when the state is certain. -/
 noncomputable def noveltyStep (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) : ℝ :=
   ∑ s, rolloutState M σ n s * ∑ o', M.A s o' * x.novelty o' s
 
