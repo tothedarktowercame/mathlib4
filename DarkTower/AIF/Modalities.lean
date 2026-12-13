@@ -39,12 +39,20 @@ What several kinds add is that the terms of `G` split by kind:
   are independent under the predicted state, for instance when that state is
   certain or there is one kind.
 
-  Which of the two the 2017 paper states for several kinds is its eq. (A.3),
-  which is blank in both copies we hold, so it is unread. The reference code
-  (`spm_MDP_G.m`, called at `spm_MDP_VB_X.m:925`) forms the distribution over
-  whole observations and so agrees with the whole-observation form, with the
-  preference read per kind (`spm_MDP_VB_X.m:931–932`). `Turn` applied to
-  `Modal.whole` is that form. Both are stated here.
+  The paper states the sum over kinds, divided by the number of kinds:
+  eq. (A.3) of Friston et al., "Deep temporal models and active inference"
+  (Neurosci. Biobehav. Rev. 90 (2018) 486–501, p. 498) reads
+  `G_π = (1/M) Σ_{τ,m} G_{π,τ}^{(m)}` with
+  `G^{(m)} = (A^m s)·(ln A^m s − ln C^m) + H^m·s`, the risk and the ambiguity
+  of kind `m`. That is `Modal.kindAverageG`. The same paper derives risk and
+  ambiguity for one undivided outcome (eq. A.10), which for several kinds is
+  `Modal.wholeG`; the reference code computes the entropy of the predicted
+  whole observation (`spm_MDP_G.m`, called at `spm_MDP_VB_X.m:925`) and reads
+  the preference per kind (`:931–932`), with no division by `M`. The two
+  differ by the factor `M` and the total correlation (`wholeG_eq`). Following
+  the papers where the code differs, eq. (A.3) is the specification's form for
+  several kinds; `Turn` applied to `Modal.whole` is the other. Putting
+  `kindAverageG` into `Trial.expectedFreeEnergy` is not done here.
 
 ## State factors
 
@@ -323,6 +331,39 @@ theorem sum_risk_le {q : S → ℝ} (hq : ∀ s, 0 ≤ q s) (h1 : ∑ s, q s = 1
     ∑ m, L.kindRisk q C m ≤ L.jointRisk q C := by
   rw [L.risk_split hq C hC]
   linarith [L.totalCorrelation_nonneg hq h1]
+
+/-! ### The step term of `G` for several kinds -/
+
+/-- Ambiguity of kind `m` under a belief over states. -/
+noncomputable def kindAmbiguity (q : S → ℝ) (m : M) : ℝ :=
+  ∑ s, q s * -(∑ a, L.A m s a * Real.log (L.A m s a))
+
+/-- The paper's step term for several kinds (2018, eq. A.3): the risk plus
+the ambiguity of each kind, averaged over the kinds. -/
+noncomputable def kindAverageG (q : S → ℝ) (C : ∀ m, O m → ℝ) : ℝ :=
+  (Fintype.card M : ℝ)⁻¹ * ∑ m, (L.kindRisk q C m + L.kindAmbiguity q m)
+
+/-- The step term for the whole observation taken as one outcome: its risk
+against the product preference plus its ambiguity. -/
+noncomputable def wholeG (q : S → ℝ) (C : ∀ m, O m → ℝ) : ℝ :=
+  L.jointRisk q C + ∑ s, q s * -(∑ o, L.joint s o * Real.log (L.joint s o))
+
+/-- The whole-observation step term is `M` times the paper's average over
+kinds, plus the total correlation. -/
+theorem wholeG_eq [Nonempty M] {q : S → ℝ} (hq : ∀ s, 0 ≤ q s) (C : ∀ m, O m → ℝ)
+    (hC : ∀ m a, 0 < C m a) :
+    L.wholeG q C =
+      (Fintype.card M : ℝ) * L.kindAverageG q C + L.totalCorrelation q := by
+  have hM : (Fintype.card M : ℝ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  unfold wholeG kindAverageG
+  rw [mul_inv_cancel_left₀ hM, L.risk_split hq C hC, Finset.sum_add_distrib]
+  have : ∑ s, q s * -(∑ o, L.joint s o * Real.log (L.joint s o)) =
+      ∑ m, L.kindAmbiguity q m := by
+    unfold kindAmbiguity
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    rw [← Finset.mul_sum, L.joint_entropy s]
+  rw [this]; ring
 
 /-! ### As forward models -/
 
