@@ -62,7 +62,17 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   step's outcome index is the whole observation, numbered by `whole`. Beside
   the step are recorded each kind's likelihood, the precision the step used
   (the prior precision: one over the prior rate, and exactly 0 for the muted
-  kinds, which are recorded), its preference and its outcome.
+  kinds, which are recorded), its preference and its outcome. The step's
+  likelihood is the product over kinds of the per-kind likelihood made
+  precise; its preference the product of the per-kind preferences; its
+  outcome the whole observation of the per-kind outcomes. `G` is then for
+  the whole observation, since `StepRecord.GValid` rolls out the step's own
+  likelihood (DQ2).
+* `TrialKinds`: **the per-kind tables of a trial**: tables for each step
+  stored, each flattening to its step, all agreeing with the trial's tables
+  on everything but the outcome, and the trial's precision computed from
+  those same tables. So the trial's precision cannot be computed from one
+  set of tables and the steps recorded under another.
 * `TrialPrecision`, `TrialPrecision.Valid`: **the precision of the trial**
   (DQ15), recorded once: 0 on the muted kinds; on the others its rate is
   `KindTables.rateOf`, computed from the recorded end-of-run estimates and
@@ -74,11 +84,8 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   with one learned count off by one proved not valid
   (`Smallest.not_valid_of_wrong_count`). This shows the clauses are
   consistent with each other and that the check is not vacuous. It does not
-  show that a run of `Turn` has a valid record. The step's likelihood is the
-  product over kinds of the per-kind likelihood made precise; its preference
-  the product of the per-kind preferences; its outcome the whole observation
-  of the per-kind outcomes. `G` is then for the whole observation, since
-  `StepRecord.GValid` rolls out the step's own likelihood (DQ2).
+  show that a run of `Turn` has a valid record. `RunRecordExample` has a
+  second record, with two policies and a step that receives nothing.
 * `Concentrations.preference_pos`: **a preference read from counts is
   positive at every step**, so for a trial read from counts
   `StepRecord.PreferenceValid` asks no more than the trial has (the open
@@ -596,6 +603,34 @@ theorem TrialPrecision.Valid.zeta_pos {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO n
   have : P.zeta m s * max P.floor (P.rate m s) ≤ 0 :=
     mul_nonpos_of_nonpos_of_nonneg hle hmax.le
   linarith
+
+/-- **The per-kind tables of a trial.** `k` holds the trial's tables; `kt`
+the tables stored with each step; `P` the trial's precision. -/
+structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (k : KindTables nK nOk nS nO) (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
+    (R : TrialRecord nP nS nO nU H) (P : TrialPrecision nK nS) (ε : ℝ) : Prop where
+  /-- Tables are stored exactly for the steps run. -/
+  stored : ∀ t, (kt t).isSome ↔ t ≤ R.stop
+  /-- Each step's tables flatten to that step. -/
+  flattens : ∀ t k' r, kt t = some k' → R.step t = some r → k'.Flattens r ε
+  /-- Every step's tables are the trial's, but for the outcome. -/
+  same : ∀ t k', kt t = some k' →
+    k'.Ak = k.Ak ∧ k'.zeta = k.zeta ∧ k'.rate0 = k.rate0 ∧ k'.muted = k.muted ∧
+      k'.Ck = k.Ck ∧ k'.whole = k.whole
+  /-- The trial's precision is computed from the trial's tables. -/
+  precision : P.Valid k R ε
+
+/-- The rate of the trial's precision reads the same likelihood, prior rate
+and numbering as any stored step's tables. -/
+theorem TrialKinds.rateOf_eq {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {k : KindTables nK nOk nS nO} {kt : Fin (H + 1) → Option (KindTables nK nOk nS nO)}
+    {R : TrialRecord nP nS nO nU H} {P : TrialPrecision nK nS} {ε : ℝ}
+    (h : TrialKinds k kt R P ε) {t : Fin (H + 1)} {k' : KindTables nK nOk nS nO}
+    (hk : kt t = some k') (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS) :
+    k'.rateOf R z m s = k.rateOf R z m s := by
+  obtain ⟨hA, -, hr, -, -, hw⟩ := h.same t k' hk
+  unfold KindTables.rateOf KindTables.temperedAt KindTables.kindVec
+  rw [hA, hr, hw]
 
 /-! ## A preference read from counts is positive -/
 
