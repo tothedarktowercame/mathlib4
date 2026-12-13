@@ -14,10 +14,11 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 ## What is stated
 
 * **Concentrations** (`Concentrations`): the counts `a` (likelihood), `b`
-  (transitions), `d` (initial state) and the habit `e`. The model a trial
+  (transitions), `c` (preferences), `d` (initial state) and the habit `e`. The model a trial
   uses is their normalised read, `A := E_Q[A] = a ⊘ a₀` (Da Costa et al.
   2020, notation table, `refs/dacosta2020.txt:342`), and likewise for `B`
-  and `D` (`Concentrations.model`). Within a trial the model does not change:
+  and `D` (`Concentrations.model`). The preferences are the normalised read of
+  `c`, the same at every step (`Concentrations.preference`). Within a trial the model does not change:
   every turn of `Concentrations.trial` reads the same `Trial`.
 * **A run of a trial** (`TrialRun`): the observations the world supplied and,
   for each of the `T` turns, a result of that turn (`Trial.Yields`).
@@ -32,8 +33,10 @@ trials". "Trial" here is that term. It is not a test run of a machine.
     `DirichletLearning.accumulate`;
   - `b_u ← b_u + Σ_τ Σ_π δ_{u,π_τ} Q(π) (s^π_{τ+1} ⊗ s^π_τ)` (eq. (32),
     `refs/dacosta2020.txt:1254–1258`);
+  - `c ← c + Σ_τ o_τ` (Parr, Pezzulo & Friston 2022 eq. B.12,
+    `refs/parr2022.txt:12695–12702`);
   - `d ← d + s_1` (eq. (33)), by the census term `initialPriorLearning`;
-  - `e ← e + Q(π)`, by the census term `Habit.accumulate`.
+  - `e ← e + Q(π)` (book eq. B.12), by the census term `Habit.accumulate`.
   The next trial is `Concentrations.trial` of the learned concentrations.
 
 ## What is proved
@@ -41,20 +44,23 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 * The model read from concentrations is a forward model (its rows sum to 1;
   carried in the type), and it is the normalised read
   (`model_A`, `model_B`, `model_q₀`).
-* No count decreases in learning (`le_learn_a`, `le_learn_b`, `le_learn_d`,
-  `le_learn_e`).
-* Learning reaches the next trial only through the concentrations: the
-  preferences and the prior temperature are carried over unchanged
-  (`learn_trial_C`, `learn_trial_betaPrior`).
+* The preferences read from `c` are a distribution at every step
+  (`preference_isCanonical`).
+* No count decreases in learning (`le_learn_a`, `le_learn_b`, `le_learn_c`,
+  `le_learn_d`, `le_learn_e`), and a trial of `T` steps adds exactly `T` to
+  the total of `c` (`learn_c_total`).
+* Learning reaches the next trial only through the concentrations: the prior
+  temperature is carried over unchanged (`learn_trial_betaPrior`).
 
 ## What this module does not claim
 
 * Nothing here is about the War Machine's code or records.
-* **C is not learned here.** The census (`AIF.Learning`) carries preference
-  learning as a proposal whose adoption is the operator's ruling, and has no
-  update for C. A later decision recorded on the supplement page says C is
-  learned from counts as in SPM. The two disagree; this module carries C
-  unchanged until that is ruled.
+* C is learned from counts (Joe, 2026-12-13: "I do want it to be learned").
+  `AIF.Learning` still carries preference change as a proposal adopted by
+  ruling, with no update; that module is not changed here and is superseded
+  on this point. What the outcomes of C are, how its counts are seeded, and
+  whether it is read as the mean (here) or through digamma functions as in
+  SPM, are tuning still to be attended to.
 * The state estimates are averages of filtered beliefs (see `Turn`): a belief
   at step `τ` is not revised by observations after `τ`.
 * How the world produces the observations from the executed actions is not
@@ -78,12 +84,15 @@ variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 /-! ## Concentrations and the model read from them -/
 
 /-- The learned counts: `a` for the likelihood, `b` for the transitions, `d`
-for the initial state, and the habit `e` over policies of length `T`. -/
+for the initial state, `c` for the preferences, and the habit `e` over policies
+of length `T`. -/
 structure Concentrations (S O U : Type*) (T : ℕ) where
   a : DirichletLearning.DirichletParams O S
   /-- `b u s s'`: the count for the move from `s` to `s'` under action `u`. -/
   b : U → S → S → ℝ
   b_pos : ∀ u s s', 0 < b u s s'
+  c : O → ℝ
+  c_pos : ∀ o, 0 < c o
   d : S → ℝ
   d_pos : ∀ s, 0 < d s
   e : Habit (Policy U T)
@@ -122,11 +131,29 @@ theorem model_B (u : U) (s s' : S) :
 
 theorem model_q₀ (s : S) : c.model.q₀ s = c.d s / ∑ s', c.d s' := rfl
 
-/-- The trial these counts give, with preferences `C` and prior temperature
-`β`. Every turn of the trial reads this one model. -/
-noncomputable def trial (C : Preference O) (β : PolicyTemperature) (hT : 0 < T) :
-    Trial S O U T :=
-  ⟨⟨c.model, C, c.e⟩, β, hT⟩
+omit [Fintype S] [DecidableEq S] [DecidableEq O] [Nonempty S] [Nonempty O] in
+theorem c_total_pos [Nonempty O] : 0 < ∑ o, c.c o :=
+  Finset.sum_pos (fun o _ => c.c_pos o) Finset.univ_nonempty
+
+/-- The preferences read from the counts `c`: each count divided by the
+total, the same at every step. -/
+noncomputable def preference : Preference O :=
+  Preference.constant (fun o => c.c o / ∑ o', c.c o')
+    (fun o => div_nonneg (c.c_pos o).le c.c_total_pos.le)
+
+omit [Fintype S] [DecidableEq S] [DecidableEq O] [Nonempty S] in
+/-- The preferences read from counts are a distribution at every step (book
+eq. 4.10). -/
+theorem preference_isCanonical : c.preference.IsCanonical := by
+  intro τ
+  simp only [preference, Preference.constant_mass]
+  rw [← Finset.sum_div]
+  exact div_self c.c_total_pos.ne'
+
+/-- The trial these counts give, with prior temperature `β`. Every turn of
+the trial reads this one model and these preferences. -/
+noncomputable def trial (β : PolicyTemperature) (hT : 0 < T) : Trial S O U T :=
+  ⟨⟨c.model, c.preference, c.e⟩, β, hT⟩
 
 end Concentrations
 
@@ -216,56 +243,67 @@ end TrialRun
 namespace Concentrations
 
 variable [Fintype U] [DecidableEq U] {T : ℕ} [Nonempty S] [Nonempty O]
-  (c : Concentrations S O U T) (C : Preference O) (β : PolicyTemperature) (hT : 0 < T)
+  (c : Concentrations S O U T) (β : PolicyTemperature) (hT : 0 < T)
 
 /-- **Learning at the end of a trial**: the counts for the next trial. -/
-noncomputable def learn (r : TrialRun (c.trial C β hT)) : Concentrations S O U T where
+noncomputable def learn (r : TrialRun (c.trial β hT)) : Concentrations S O U T where
   a := DirichletLearning.accumulate c.a r.pairs r.pairs_nonneg
   b := fun u s s' => c.b u s s' + r.transitionCount u s s'
   b_pos := fun u s s' => add_pos_of_pos_of_nonneg (c.b_pos u s s')
     (r.transitionCount_nonneg u s s')
+  c := fun o => c.c o + ∑ τ ∈ Finset.range T, r.observed τ o
+  c_pos := fun o => add_pos_of_pos_of_nonneg (c.c_pos o)
+    (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
   d := initialPriorLearning c.d (r.stateEstimate 0)
   d_pos := fun s => add_pos_of_pos_of_nonneg (c.d_pos s) (r.stateEstimate_nonneg 0 s)
   e := c.e.accumulate r.finalPosterior r.finalPosterior_nonneg
 
-variable (r : TrialRun (c.trial C β hT))
+variable (r : TrialRun (c.trial β hT))
 
 theorem learn_a :
-    (c.learn C β hT r).a = DirichletLearning.accumulate c.a r.pairs r.pairs_nonneg := rfl
+    (c.learn β hT r).a = DirichletLearning.accumulate c.a r.pairs r.pairs_nonneg := rfl
 
 theorem learn_d (s : S) :
-    (c.learn C β hT r).d s = c.d s + r.stateEstimate 0 s := rfl
+    (c.learn β hT r).d s = c.d s + r.stateEstimate 0 s := rfl
 
 theorem learn_e (π : Policy U T) :
-    (c.learn C β hT r).e.weight π = c.e.weight π + r.finalPosterior π := rfl
+    (c.learn β hT r).e.weight π = c.e.weight π + r.finalPosterior π := rfl
 
 /-- No likelihood count decreases. -/
-theorem le_learn_a (o : O) (s : S) : c.a.conc o s ≤ (c.learn C β hT r).a.conc o s := by
+theorem le_learn_a (o : O) (s : S) : c.a.conc o s ≤ (c.learn β hT r).a.conc o s := by
   rw [learn_a, DirichletLearning.accumulate_conc]
   refine le_add_of_nonneg_right (List.sum_nonneg fun y hy => ?_)
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
   exact mul_nonneg ((r.pairs_nonneg p hp).1 o) ((r.pairs_nonneg p hp).2 s)
 
 /-- No transition count decreases. -/
-theorem le_learn_b (u : U) (s s' : S) : c.b u s s' ≤ (c.learn C β hT r).b u s s' :=
+theorem le_learn_b (u : U) (s s' : S) : c.b u s s' ≤ (c.learn β hT r).b u s s' :=
   le_add_of_nonneg_right (r.transitionCount_nonneg u s s')
 
 /-- No initial-state count decreases. -/
-theorem le_learn_d (s : S) : c.d s ≤ (c.learn C β hT r).d s :=
+theorem le_learn_d (s : S) : c.d s ≤ (c.learn β hT r).d s :=
   le_add_of_nonneg_right (r.stateEstimate_nonneg 0 s)
 
 /-- No habit weight decreases. -/
 theorem le_learn_e (π : Policy U T) :
-    c.e.weight π ≤ (c.learn C β hT r).e.weight π :=
+    c.e.weight π ≤ (c.learn β hT r).e.weight π :=
   le_add_of_nonneg_right (r.finalPosterior_nonneg π)
 
-/-- The next trial has the same preferences: C is not learned here. -/
-theorem learn_trial_C :
-    ((c.learn C β hT r).trial C β hT).gen.C = (c.trial C β hT).gen.C := rfl
+/-- No preference count decreases. -/
+theorem le_learn_c (o : O) : c.c o ≤ (c.learn β hT r).c o :=
+  le_add_of_nonneg_right (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
+
+/-- A trial of `T` steps adds exactly `T` to the total of the preference
+counts: one per observation. -/
+theorem learn_c_total : ∑ o, (c.learn β hT r).c o = (∑ o, c.c o) + T := by
+  have h1 : ∀ τ : ℕ, ∑ o, r.observed τ o = 1 := fun τ => by simp [TrialRun.observed]
+  simp only [learn, Finset.sum_add_distrib]
+  rw [Finset.sum_comm]
+  simp [h1]
 
 /-- The next trial starts from the same prior temperature. -/
 theorem learn_trial_betaPrior :
-    ((c.learn C β hT r).trial C β hT).betaPrior = (c.trial C β hT).betaPrior := rfl
+    ((c.learn β hT r).trial β hT).betaPrior = (c.trial β hT).betaPrior := rfl
 
 end Concentrations
 
