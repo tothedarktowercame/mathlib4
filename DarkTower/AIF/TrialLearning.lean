@@ -76,6 +76,17 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   per step, `:1151–1153`) are not stated: `c` here is one vector.
 * In `b` the reference multiplies each policy's two smoothed marginals. The
   exact pairwise belief about consecutive states is not used, there or here.
+* For `b` the sources differ and the reference code is what is stated. Da
+  Costa et al. 2020 eq. (32) weights each policy's pair by `Q(π)`; the code
+  weights it by the policy posterior at the later step, `u(k,t)`
+  (`spm_MDP_VB_X.m:1136`); book eq. B.12 writes `b` per policy with no
+  weighting. Where the posterior does not change within the trial the first
+  two agree.
+* `learn_c_total` is for hard observations. Under a link the reference adds
+  to `c` the outcomes passed up (`:1150`), which need not sum to 1.
+* The final posterior used for `e`, `d` and `a` is `σ(ln E − F)`, with
+  `G = 0` at the last step (see `Turn`). The reference's `u(:,T)` includes a
+  term of `G` for the last step itself (`for j = t:S`, `:906`).
 * How the world produces the observations from the executed actions is not
   stated; `TrialRun` takes the observations as given.
 * That the state estimates sum to 1 (it needs the posterior to sum to 1 over

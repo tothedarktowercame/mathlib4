@@ -58,6 +58,14 @@ module states the form the literature gives, and the sense in which
   untouched (`withInitial_A`, `withInitial_B`, `withInitial_C`,
   `withInitial_E`). Joe, 2026-12-13: "the selected task becomes *data* for
   the inner process"; in the reference that data is this prior.
+* **The habit handed down** (`HabitLink`, `Trial.withHabit`): the lower
+  level's prior over its policies set from the upper outcome, `E = linkE·O`
+  (`:638`). Parr et al. 2022 (`refs/parr2022.txt:4855–4858`): "the expected
+  observations under high-level states are used to form empirical priors (E)
+  that influence policy selection independently of the expected free
+  energy"; and (`:7553–7555`, `:7566–7567`) the higher level's outcomes
+  "form empirical priors for the lower level", "we start with an empirical
+  prior (D) based on the higher level".
 * **Soft evidence** (`softLikelihood`, `softEvidence`, `softUpdate`): the
   update on a distribution over outcomes. On a point mass it is the census's
   exact update on that outcome (`softLikelihood_point`, `softUpdate_point`),
@@ -91,8 +99,13 @@ from that review.
 * The upper `Trial` in `Turn` reads hard observations. A trial that reads a
   soft outcome at every step, with `F` accumulated from `softEvidence`, is
   not stated; only the single update is.
-* The linked preferences and habit (`linkC`, `linkE`), and the reweighting
-  of the ascending outcome by them (`:667`, `:678`), are not stated.
+* The reweighting of what is passed up by the lower level's final policy
+  posterior (`linkE`, `:678`) is not stated; only the descending habit is
+  (`HabitLink`).
+* Linked preferences (`linkC`, `:625`, `:667`) are out of scope: they are in
+  the reference code only. Neither seat found a passage for them in Parr
+  2022, Da Costa 2020 or Friston 2017, where the empirical priors handed
+  down are `D` and `E`.
 * In the reference the first upper outcome also comes from a lower trial.
   `toSelectThenAct` inherits `SelectThenAct`'s shape, where the outer
   observation at step 0 is given.
@@ -216,8 +229,37 @@ def Link.lowerTrial {O₂ : Type*} [Fintype O₂] (L : Link O₂ S) (x : Trial S
     (Ou : O₂ → ℝ) (hO : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1) : Trial S O U T :=
   x.withInitial (L.descend Ou) (L.descend_nonneg Ou hO) ((L.descend_sum Ou).trans hsum)
 
-end Lower
+/-- A trial with its habit replaced. Nothing else changes. -/
+def Trial.withHabit (x : Trial S O U T) (E : Habit (Policy U T)) : Trial S O U T :=
+  { x with gen := { x.gen with E := E } }
 
+theorem Trial.withHabit_E (x : Trial S O U T) (E : Habit (Policy U T)) :
+    (x.withHabit E).gen.E = E := rfl
+
+theorem Trial.withHabit_model (x : Trial S O U T) (E : Habit (Policy U T)) :
+    (x.withHabit E).gen.model = x.gen.model := rfl
+
+/-- A link for the habit (`MDP.linkE`): for each upper outcome, a weight on
+each lower policy. -/
+structure HabitLink (O₂ P : Type*) where
+  toPolicy : O₂ → P → ℝ
+  nonneg : ∀ o p, 0 ≤ toPolicy o p
+
+/-- Descending: the lower level's habit, `E = linkE·O`
+(`spm_MDP_VB_X.m:638`). -/
+def HabitLink.descend {O₂ P : Type*} [Fintype O₂] (L : HabitLink O₂ P) (Ou : O₂ → ℝ)
+    (hO : ∀ o, 0 ≤ Ou o) : Habit P where
+  weight := fun p => ∑ o, L.toPolicy o p * Ou o
+  nonneg := fun p => Finset.sum_nonneg fun o _ => mul_nonneg (L.nonneg o p) (hO o)
+
+/-- A certain upper outcome hands down that outcome's own habit. -/
+theorem HabitLink.descend_point {O₂ P : Type*} [Fintype O₂] [DecidableEq O₂]
+    (L : HabitLink O₂ P) (o : O₂) (p : P) :
+    (L.descend (fun o' => if o' = o then 1 else 0)
+      (fun o' => by split_ifs <;> norm_num)).weight p = L.toPolicy o p := by
+  simp [HabitLink.descend]
+
+end Lower
 /-! ## Soft evidence -/
 
 section Soft

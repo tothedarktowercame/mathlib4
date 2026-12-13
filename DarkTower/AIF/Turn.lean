@@ -131,6 +131,12 @@ action reaches the agent only through that observation.
   generative process, not the generative model" (`:7747–7748`). Claims
   about what acting brings about in a world need a process and are outside
   these modules.
+* `G` at step `t` covers the steps after `t`: the literature's "future time
+  point τ > t" (Da Costa et al. 2020, `refs/dacosta2020.txt:661`,
+  `:1316`), so it is 0 at the last step. The reference code sums
+  `for j = t:S` (`spm_MDP_VB_X.m:906`), which includes the current step, so
+  its posterior at the last step differs from the one here. The literature
+  is followed; the code's form is not stated.
 * Which action is taken among several of equal mass is not fixed: `Selects`
   holds of each of them.
 * Learning of A, C, D and E at the end of a trial, and the nesting of two

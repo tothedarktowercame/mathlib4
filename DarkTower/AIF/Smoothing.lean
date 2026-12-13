@@ -42,13 +42,19 @@ inference, and proves that `F(π)` is the same whichever is used.
 
 ## What this module does not claim
 
-* This is exact inference. The reference's `F` comes from a mean-field
-  scheme run for 16 iterations (`:244`, `:863–865`) and can differ from the
-  exact value; that is a property of the scheme. The statement here is about
-  the exact quantity (book eq. B.2 at its minimum).
-* The free energy of a whole trajectory, `E_Q[ln Q(s_0…s_t) − ln P(o, s)]`,
-  is not defined here; the equality is stated through the evidence, which is
-  what both are at the exact posterior.
+* This is exact inference. `bwd` is the exact backward message. The
+  reference does not compute it: its backward message is
+  `ln(rB·x_{τ+1})` with `rB` the column-normalised transpose of `B`
+  (`:307–310`, `:856`), applied to the current marginal inside a mean-field
+  iteration of 16 steps (`:244`, `:863–865`). That approximates the exact
+  message and is not equal to it, so the reference's beliefs and `F` can
+  differ from the exact values stated here (claude-11, 2026-12-13).
+* "`F` at the smoothed belief" is not itself a theorem here. The free
+  energy of a whole trajectory, `E_Q[ln Q(s_0…s_t) − ln P(o, s)]`, is not
+  defined; what is proved is that the evidence, which is `exp(−F)` at the
+  exact posterior (book eq. B.2 at its minimum), is the same read at any
+  step. Instantiating the census `variationalFreeEnergy` over trajectories
+  would close this; not done.
 * Learning with smoothed beliefs (`TrialLearning` uses filtered ones), and
   the link's use of `Trial.smoothedBelief`, are not changed here.
 * Smoothing under a policy that an observation has ruled out is not
