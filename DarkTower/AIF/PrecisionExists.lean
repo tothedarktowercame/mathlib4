@@ -38,9 +38,11 @@ prior's (habit).
 ## What this module does not claim
 
 * Uniqueness of the root.
-* That `G` is never `−∞` is a hypothesis of `Trial.exists_settledFrom` and
-  of what follows from it; it is not proved of the census `G`. The other
-  hypothesis is that some policy has positive habit and finite `F` and `G`.
+* The hypothesis of `Trial.exists_yields` is that some policy has positive
+  habit and finite `F` and `G`; without one, every policy has posterior mass
+  0 and the turn has no meaning. That `G` is never `−∞` is proved
+  (`Trial.gFrom_ne_bot`; the observation is claude-11's). For a turn on soft
+  outcomes, `F ≠ −∞` is a further hypothesis.
 * The reference's 16 half-steps (`spm_MDP_VB_X.m:963–974`) are not stated,
   and neither is their convergence to a root.
 -/
@@ -312,14 +314,37 @@ open DarkTower.AIF.PrecisionExists
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
   {T : ℕ} (x : Trial S O U T) [Fintype U]
 
+omit [Fintype U] in
+/-- **`G` is never `−∞`**: each step's risk is `⊤` or a real number, its
+ambiguity is a real number, and `G` is a finite sum of such terms, or 0, or
+`⊤`. No normalisation of the preferences is needed for this. -/
+theorem gFrom_ne_bot (bel : Policy U T → ℕ → Option (Belief S)) (π : Policy U T) (t : ℕ) :
+    x.gFrom bel π t ≠ ⊥ := by
+  unfold gFrom
+  cases bel π t with
+  | none => simp
+  | some s =>
+    by_cases ht : t < T
+    · simp only [dif_pos ht]
+      unfold DarkTower.AIF.expectedFreeEnergy PolicyHorizon.horizonEFE
+      refine Finset.sum_induction _ (· ≠ ⊥)
+        (fun _ _ h1 h2 => EReal.add_ne_bot_iff.mpr ⟨h1, h2⟩) (by simp) fun τ _ => ?_
+      unfold PolicyHorizon.stepTerm
+      refine EReal.add_ne_bot_iff.mpr ⟨?_, EReal.coe_ne_bot _⟩
+      unfold PolicyHorizon.stepRisk
+      split_ifs
+      · simp
+      · exact EReal.coe_ne_bot _
+    · simp [dif_neg ht]
+
 /-- **A settled temperature exists**, for any perception: if no policy has
 `F = −∞` or `G = −∞` and some policy has positive habit and finite `F` and
 `G`. -/
 theorem exists_settledFrom (bel : Policy U T → ℕ → Option (Belief S))
     (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥)
-    (hG : ∀ π, x.gFrom bel π t ≠ ⊥)
     (hex : ∃ π, 0 < x.gen.E.weight π ∧ F π t ≠ ⊤ ∧ x.gFrom bel π t ≠ ⊤) :
     ∃ β : PolicyTemperature, x.SettledFrom bel F β t := by
+  have hG : ∀ π, x.gFrom bel π t ≠ ⊥ := fun π => x.gFrom_ne_bot bel π t
   set u : Policy U T → ℝ := fun π => weightOf (x.gen.E.weight π) (F π t) (x.gFrom bel π t)
   set v : Policy U T → ℝ := fun π => weightOf (x.gen.E.weight π) 0 (x.gFrom bel π t)
   set g : Policy U T → ℝ := fun π => (x.gFrom bel π t).toReal
@@ -352,20 +377,18 @@ theorem exists_settledFrom (bel : Policy U T → ℕ → Option (Belief S))
 
 /-- **`Turn`'s precision equation has a solution.** -/
 theorem exists_precisionSettled (o : ℕ → O) (t : ℕ)
-    (hG : ∀ π, x.expectedFreeEnergy o π t ≠ ⊥)
     (hex : ∃ π, 0 < x.gen.E.weight π ∧ x.freeEnergy o π t ≠ ⊤ ∧
       x.expectedFreeEnergy o π t ≠ ⊤) :
     ∃ β : PolicyTemperature, x.PrecisionSettled o β t :=
   x.exists_settledFrom (x.beliefUnder o) (x.freeEnergy o) t
-    (fun π => x.freeEnergy_ne_bot o π t) hG hex
+    (fun π => x.freeEnergy_ne_bot o π t) hex
 
 /-- **`Turn`'s turn has a result.** -/
 theorem exists_yields [DecidableEq U] [Nonempty U] (o : ℕ → O) (t : ℕ) (ht : t < T)
-    (hG : ∀ π, x.expectedFreeEnergy o π t ≠ ⊥)
     (hex : ∃ π, 0 < x.gen.E.weight π ∧ x.freeEnergy o π t ≠ ⊤ ∧
       x.expectedFreeEnergy o π t ≠ ⊤) :
     ∃ r : TurnOutput U, x.Yields o t ht r := by
-  obtain ⟨β, hβ⟩ := x.exists_precisionSettled o t hG hex
+  obtain ⟨β, hβ⟩ := x.exists_precisionSettled o t hex
   obtain ⟨u, hu⟩ := x.exists_selects o β t ht
   exact ⟨⟨β, u⟩, hβ, hu⟩
 
@@ -374,12 +397,11 @@ theorem exists_yields [DecidableEq U] [Nonempty U] (o : ℕ → O) (t : ℕ) (ht
 theorem exists_softYields [DecidableEq U] [Nonempty U] (ℓ : ℕ → O → ℝ)
     (hℓ : ∀ t o, 0 ≤ ℓ t o) (t : ℕ) (ht : t < T)
     (hF : ∀ π, x.softFreeEnergy ℓ hℓ π t ≠ ⊥)
-    (hG : ∀ π, x.gFrom (x.softBeliefUnder ℓ hℓ) π t ≠ ⊥)
     (hex : ∃ π, 0 < x.gen.E.weight π ∧ x.softFreeEnergy ℓ hℓ π t ≠ ⊤ ∧
       x.gFrom (x.softBeliefUnder ℓ hℓ) π t ≠ ⊤) :
     ∃ r : TurnOutput U, x.SoftYields ℓ hℓ t ht r := by
   obtain ⟨β, hβ⟩ := x.exists_settledFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ) t
-    hF hG hex
+    hF hex
   obtain ⟨u, -, hu⟩ := Finset.exists_max_image Finset.univ
     (x.actionMassFrom (x.softBeliefUnder ℓ hℓ) (x.softFreeEnergy ℓ hℓ) β t ht)
     Finset.univ_nonempty
