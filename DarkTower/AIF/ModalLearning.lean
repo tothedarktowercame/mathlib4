@@ -1,0 +1,224 @@
+import DarkTower.AIF.Modalities
+
+/-!
+# Learning with several kinds of outcome
+
+`TrialLearning` keeps one table of counts for the likelihood and one for the
+preferences, for one outcome type. With several kinds of outcome
+(`Modalities`) the papers and the reference keep **one table per kind**
+(Friston et al. 2017, "Deep temporal models", Table 2: `a^(i,m)`; the
+reference's `a{g}`, `spm_MDP_VB_X.m:1112–1124`). This module states that
+(diagram queue DQ1, criteria 5 and 6, `futon2 wm-defproject.clj`).
+
+* `KindCounts`: for each kind `m`, counts `a m s o` for its likelihood and
+  `c m o` for its preference, all positive. The prior counts are the counts
+  a trial starts with.
+* `KindCounts.likelihood`, `KindCounts.preference`: each table divided by
+  its totals. The preference for a whole observation is the product of the
+  per-kind preferences (`Modalities.prodMass`).
+* `KindCounts.learn`: at the end of a trial each step `τ` adds, to kind `m`,
+  the learning rate times (that kind's outcome vector at `τ`) ⊗ (the state
+  estimate about `τ`); and to the preference counts of kind `m`, the rate
+  times that kind's outcome vector. Joe ruled on 2026-12-13 that C is
+  learned.
+* `KindCounts.novelty`: the weight `½(a⁻¹ − a₀⁻¹)` per kind, and
+  `novelty_whole`: the expected novelty of a whole observation is the **sum**
+  of the per-kind novelties. Unlike risk (`Modal.risk_split`) there is no
+  extra term.
+
+## Declared
+
+* **Per-kind counts are a different prior from one table over whole
+  observations.** A product of Dirichlet distributions, one per kind, is not
+  a Dirichlet distribution on the product of the outcome sets. So learning
+  per kind is not learning a joint table and then reading off the kinds, and
+  nothing here says a joint table factorises (it need not). The per-kind
+  form is the papers' and is what `novelty_whole` relies on: with independent
+  priors per kind, the divergence of the product is the sum of the
+  divergences.
+* **The state estimate `X` is a parameter here.** It is meant to be the
+  smoothed estimate weighted by the final posterior
+  (`Trial.softStateEstimate`), not the filtered belief. It is not yet tied to
+  a `Trial` over whole observations.
+* **Totals grow by the mass of the estimate.** `learn_a_total` says the total
+  of kind `m`'s counts in state `s` grows by `η·Σ_τ X τ s`. Over all states
+  that is `η` per step only where the estimate sums to one; at an upper level
+  what is passed up need not (`DeepTrial`).
+* **Outcome vectors may be soft.** At an upper level kind `m`'s outcome
+  vector is the kind-`m` marginal of what the level below passed up.
+* **Adding a kind** changes no other kind's counts: `learn_a_congr`. (Joe,
+  2026-12-13: "kinds themselves could be extensible later too".)
+* Transition counts, first-state counts and the habit are as in
+  `TrialLearning` and are not restated.
+-/
+
+namespace DarkTower.AIF
+
+open scoped BigOperators
+open Modalities
+
+variable {S : Type*} [Fintype S] [DecidableEq S]
+variable {M : Type*} [Fintype M] [DecidableEq M] {O : M → Type*} [∀ m, Fintype (O m)]
+
+/-- Counts per kind of outcome: `a m s o` for the likelihood of kind `m`,
+`c m o` for its preference. -/
+structure KindCounts (S : Type*) {M : Type*} (O : M → Type*) where
+  a : ∀ m, S → O m → ℝ
+  a_pos : ∀ m s o, 0 < a m s o
+  c : ∀ m, O m → ℝ
+  c_pos : ∀ m o, 0 < c m o
+
+namespace KindCounts
+
+variable (k : KindCounts S O)
+
+/-- The total of kind `m`'s likelihood counts in state `s` (`a₀`). -/
+def aTotal (m : M) (s : S) : ℝ := ∑ o, k.a m s o
+
+/-- The total of kind `m`'s preference counts. -/
+def cTotal (m : M) : ℝ := ∑ o, k.c m o
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+theorem aTotal_pos [∀ m, Nonempty (O m)] (m : M) (s : S) : 0 < k.aTotal m s :=
+  Finset.sum_pos (fun o _ => k.a_pos m s o) Finset.univ_nonempty
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+theorem cTotal_pos [∀ m, Nonempty (O m)] (m : M) : 0 < k.cTotal m :=
+  Finset.sum_pos (fun o _ => k.c_pos m o) Finset.univ_nonempty
+
+/-- The likelihood read from the counts: one table per kind, each count
+divided by its total. -/
+noncomputable def likelihood [∀ m, Nonempty (O m)] : Modal S O where
+  A := fun m s o => k.a m s o / k.aTotal m s
+  A_nonneg := fun m s o => div_nonneg (k.a_pos m s o).le (k.aTotal_pos m s).le
+  A_sum := fun m s => by
+    rw [← Finset.sum_div]
+    exact div_self (k.aTotal_pos m s).ne'
+
+/-- The preference of kind `m` read from its counts. -/
+noncomputable def preference (m : M) (o : O m) : ℝ := k.c m o / k.cTotal m
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+/-- A preference read from counts is positive, so risk against it is finite. -/
+theorem preference_pos [∀ m, Nonempty (O m)] (m : M) (o : O m) : 0 < k.preference m o :=
+  div_pos (k.c_pos m o) (k.cTotal_pos m)
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+theorem preference_sum [∀ m, Nonempty (O m)] (m : M) : ∑ o, k.preference m o = 1 := by
+  unfold preference
+  rw [← Finset.sum_div]
+  exact div_self (k.cTotal_pos m).ne'
+
+omit [Fintype S] [DecidableEq S] in
+/-- The preference for a whole observation, the product over kinds, is a
+distribution. -/
+theorem preference_whole_sum [∀ m, Nonempty (O m)] :
+    ∑ o : ∀ m, O m, prodMass k.preference o = 1 :=
+  sum_prodMass k.preference k.preference_sum
+
+/-! ### Novelty -/
+
+/-- The novelty weight of kind `m`: `½(a⁻¹ − a₀⁻¹)` (Da Costa et al. 2020
+eq. 57, as `Concentrations.trial` has for one kind). -/
+noncomputable def novelty (m : M) (o : O m) (s : S) : ℝ :=
+  (1 / k.a m s o - 1 / k.aTotal m s) / 2
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+theorem novelty_nonneg (m : M) (o : O m) (s : S) : 0 ≤ k.novelty m o s := by
+  have hpos := k.a_pos m s o
+  have hle : k.a m s o ≤ k.aTotal m s :=
+    Finset.single_le_sum (f := fun o' => k.a m s o') (fun o' _ => (k.a_pos m s o').le)
+      (Finset.mem_univ o)
+  have := one_div_le_one_div_of_le hpos hle
+  unfold novelty
+  linarith
+
+/-- The novelty weight of a whole observation: the sum of its kinds'. -/
+noncomputable def noveltyWhole (o : ∀ m, O m) (s : S) : ℝ := ∑ m, k.novelty m (o m) s
+
+omit [Fintype S] [DecidableEq S] [DecidableEq M] in
+theorem noveltyWhole_nonneg (o : ∀ m, O m) (s : S) : 0 ≤ k.noveltyWhole o s :=
+  Finset.sum_nonneg fun m _ => k.novelty_nonneg m (o m) s
+
+/-- **(DQ1, criterion 6.)** The novelty expected under a belief `q` over
+states, for the whole observation, is the sum over kinds of the novelty
+expected for each kind. This is the body of `Trial.noveltyStep` with `q` the
+predicted state. There is no term for correlation between kinds. -/
+theorem novelty_whole [∀ m, Nonempty (O m)] [∀ m, DecidableEq (O m)] (q : S → ℝ) :
+    ∑ s, q s * ∑ o : ∀ m, O m, k.likelihood.joint s o * k.noveltyWhole o s =
+      ∑ m, ∑ s, q s * ∑ a, k.likelihood.A m s a * k.novelty m a s := by
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun s _ => ?_
+  rw [← Finset.mul_sum]
+  congr 1
+  simp only [noveltyWhole, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun m _ =>
+    k.likelihood.sum_joint_mul s m (fun a => k.novelty m a s)
+
+/-! ### Learning at the end of a trial -/
+
+section Learn
+
+variable (T : ℕ) (η : ℝ) (hη : 0 ≤ η)
+  (ℓ : ℕ → ∀ m, O m → ℝ) (hℓ : ∀ τ m o, 0 ≤ ℓ τ m o)
+  (X : ℕ → S → ℝ) (hX : ∀ τ s, 0 ≤ X τ s)
+
+/-- **Learning per kind** over the steps `0 … T` of a trial. `ℓ τ m` is kind
+`m`'s outcome vector at step `τ`; `X τ` the state estimate about step `τ`. -/
+def learn : KindCounts S O where
+  a := fun m s o => k.a m s o + η * ∑ τ ∈ Finset.range (T + 1), ℓ τ m o * X τ s
+  a_pos := fun m s o => add_pos_of_pos_of_nonneg (k.a_pos m s o)
+    (mul_nonneg hη (Finset.sum_nonneg fun τ _ => mul_nonneg (hℓ τ m o) (hX τ s)))
+  c := fun m o => k.c m o + η * ∑ τ ∈ Finset.range (T + 1), ℓ τ m o
+  c_pos := fun m o => add_pos_of_pos_of_nonneg (k.c_pos m o)
+    (mul_nonneg hη (Finset.sum_nonneg fun τ _ => hℓ τ m o))
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, Fintype (O m)] in
+/-- No likelihood count decreases. -/
+theorem le_learn_a (m : M) (s : S) (o : O m) :
+    k.a m s o ≤ (k.learn T η hη ℓ hℓ X hX).a m s o :=
+  le_add_of_nonneg_right
+    (mul_nonneg hη (Finset.sum_nonneg fun τ _ => mul_nonneg (hℓ τ m o) (hX τ s)))
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, Fintype (O m)] in
+/-- No preference count decreases. -/
+theorem le_learn_c (m : M) (o : O m) : k.c m o ≤ (k.learn T η hη ℓ hℓ X hX).c m o :=
+  le_add_of_nonneg_right (mul_nonneg hη (Finset.sum_nonneg fun τ _ => hℓ τ m o))
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+/-- Where each kind's outcome vector sums to one, kind `m`'s total in state
+`s` grows by the learning rate times the mass the estimates give `s`. -/
+theorem learn_a_total (hℓ1 : ∀ τ m, ∑ o, ℓ τ m o = 1) (m : M) (s : S) :
+    (k.learn T η hη ℓ hℓ X hX).aTotal m s =
+      k.aTotal m s + η * ∑ τ ∈ Finset.range (T + 1), X τ s := by
+  simp only [aTotal, learn, Finset.sum_add_distrib, ← Finset.mul_sum]
+  rw [Finset.sum_comm]
+  congr 2
+  refine Finset.sum_congr rfl fun τ _ => ?_
+  rw [← Finset.sum_mul, hℓ1 τ m, one_mul]
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] in
+/-- Where each kind's outcome vector sums to one, kind `m`'s preference
+total grows by the learning rate at each of the `T + 1` steps. -/
+theorem learn_c_total (hℓ1 : ∀ τ m, ∑ o, ℓ τ m o = 1) (m : M) :
+    (k.learn T η hη ℓ hℓ X hX).cTotal m = k.cTotal m + η * (T + 1) := by
+  simp only [cTotal, learn, Finset.sum_add_distrib, ← Finset.mul_sum]
+  rw [Finset.sum_comm]
+  simp [hℓ1]
+
+omit [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, Fintype (O m)] in
+/-- **A kind's counts depend only on that kind's outcomes.** Whatever the
+other kinds observed, and whichever other kinds there are, kind `m` learns
+the same. -/
+theorem learn_a_congr (ℓ' : ℕ → ∀ m, O m → ℝ) (hℓ' : ∀ τ m o, 0 ≤ ℓ' τ m o) (m : M)
+    (h : ∀ τ, ℓ τ m = ℓ' τ m) :
+    (k.learn T η hη ℓ hℓ X hX).a m = (k.learn T η hη ℓ' hℓ' X hX).a m := by
+  funext s o
+  simp only [learn, h]
+
+end Learn
+
+end KindCounts
+
+end DarkTower.AIF
