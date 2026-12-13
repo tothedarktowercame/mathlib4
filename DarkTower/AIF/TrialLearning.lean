@@ -1,4 +1,4 @@
-import DarkTower.AIF.Turn
+import DarkTower.AIF.Smoothing
 import DarkTower.AIF.Learning
 
 /-!
@@ -39,6 +39,12 @@ trials". "Trial" here is that term. It is not a test run of a machine.
     `refs/parr2022.txt:12695–12702`);
   - `d ← d + s_1` (eq. (33)), by the census term `initialPriorLearning`;
   - `e ← e + Q(π)` (book eq. B.12), by the census term `Habit.accumulate`.
+  As in the reference (`spm_MDP_VB_X.m:1112–1175`, read 2026-12-13): the
+  increments of `a`, `b`, `c` and `e` are scaled by a learning rate `η`
+  (`eta`), and that of `d` is not; the beliefs used are the smoothed ones
+  (`Smoothing`), read after every observation of the trial; in `b` each
+  policy's pair of beliefs is weighted by that policy's posterior at the
+  later step.
   The next trial is `Concentrations.trial` of the learned concentrations.
 
 ## What is proved
@@ -50,7 +56,7 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   (`preference_isCanonical`).
 * No count decreases in learning (`le_learn_a`, `le_learn_b`, `le_learn_c`,
   `le_learn_d`, `le_learn_e`), and a trial of `T` actions adds exactly
-  `T + 1` to the total of `c`, one per observation (`learn_c_total`).
+  `η·(T + 1)` to the total of `c`, `η` per observation (`learn_c_total`).
 * Learning reaches the next trial only through the concentrations: the prior
   temperature is carried over unchanged (`learn_trial_betaPrior`).
 
@@ -63,13 +69,18 @@ trials". "Trial" here is that term. It is not a test run of a machine.
   on this point. What the outcomes of C are, how its counts are seeded, and
   whether it is read as the mean (here) or through digamma functions as in
   SPM, are tuning still to be attended to.
-* The state estimates are averages of filtered beliefs (see `Turn`): a belief
-  at step `τ` is not revised by observations after `τ`.
+* The reference adds a count only where the prior count is positive
+  (`da.*(a > 0)` and the like). Every count in `Concentrations` is positive,
+  so the mask removes nothing here; a model with structural zeros in its
+  counts is not expressible. Preference counts per step (`c` with a column
+  per step, `:1151–1153`) are not stated: `c` here is one vector.
+* In `b` the reference multiplies each policy's two smoothed marginals. The
+  exact pairwise belief about consecutive states is not used, there or here.
 * How the world produces the observations from the executed actions is not
   stated; `TrialRun` takes the observations as given.
 * That the state estimates sum to 1 (it needs the posterior to sum to 1 over
-  policies not ruled out), and so that a trial adds exactly `T + 1` counts to
-  `a`, is not proved.
+  policies not ruled out), and so that a trial adds exactly `η·(T + 1)`
+  counts to `a`, is not proved.
 * Forgetting or decay of counts, and Bayesian model reduction between
   trials, are not stated.
 * The nesting of two levels is not in this module.
@@ -181,22 +192,38 @@ noncomputable def finalPosterior (π : Policy U T) : ℝ :=
 theorem finalPosterior_nonneg (π : Policy U T) : 0 ≤ r.finalPosterior π :=
   ENNReal.toReal_nonneg
 
-/-- The mass the belief under `π` at step `τ` gives state `s`; 0 where `π`
-has no belief. -/
+/-- The mass the belief under `π` about step `τ` gives state `s`, once every
+observation of the trial has been read (the smoothed belief,
+`Trial.smoothedBelief`; the reference's `x(:,τ,π)` at the end of the trial,
+`spm_MDP_VB_X.m:853–857`). 0 where `π` has been ruled out. -/
 noncomputable def beliefMass (π : Policy U T) (τ : ℕ) (s : S) : ℝ :=
-  match x.beliefUnder r.obs π τ with
+  match x.smoothedBelief r.obs π τ (T - τ) with
   | some b => b.p s
   | none => 0
 
 theorem beliefMass_nonneg (π : Policy U T) (τ : ℕ) (s : S) :
     0 ≤ r.beliefMass π τ s := by
   unfold beliefMass
-  cases x.beliefUnder r.obs π τ with
+  cases x.smoothedBelief r.obs π τ (T - τ) with
   | some b => exact b.nonneg s
   | none => exact le_rfl
 
-/-- The state estimate at step `τ`: the beliefs under each policy, averaged
-by the final posterior (Da Costa et al. 2020 eq. 12). -/
+/-- The posterior over policies at step `t`, at the temperature that turn
+settled at; at the last step it is `finalPosterior` (the reference's
+`u(:,t)`). -/
+noncomputable def posteriorAt (t : ℕ) (π : Policy U T) : ℝ :=
+  if h : t < T then (x.policyPosterior r.obs (r.out ⟨t, h⟩).temperature t π).toReal
+  else r.finalPosterior π
+
+theorem posteriorAt_nonneg (t : ℕ) (π : Policy U T) : 0 ≤ r.posteriorAt t π := by
+  unfold posteriorAt
+  split_ifs
+  · exact ENNReal.toReal_nonneg
+  · exact r.finalPosterior_nonneg π
+
+/-- The state estimate about step `τ` at the end of the trial: the smoothed
+beliefs under each policy, averaged by the final posterior (Da Costa et al.
+2020 eq. 12; the reference's `X(:,τ)`). -/
 noncomputable def stateEstimate (τ : ℕ) (s : S) : ℝ :=
   ∑ π : Policy U T, r.finalPosterior π * r.beliefMass π τ s
 
@@ -211,27 +238,31 @@ theorem observed_nonneg (τ : ℕ) (o : O) : 0 ≤ r.observed τ o := by
   unfold observed; split_ifs <;> norm_num
 
 /-- The trial as the census's learning carrier reads it: one pair
-(observation vector, state estimate) per step. -/
-noncomputable def pairs : DirichletLearning.Trial O S :=
-  List.ofFn fun τ : Fin (T + 1) => (r.observed τ.val, r.stateEstimate τ.val)
+(observation vector scaled by the learning rate `η`, state estimate) per
+step. -/
+noncomputable def pairs (η : ℝ) : DirichletLearning.Trial O S :=
+  List.ofFn fun τ : Fin (T + 1) =>
+    ((fun o => η * r.observed τ.val o), r.stateEstimate τ.val)
 
-theorem pairs_nonneg : DirichletLearning.TrialNonneg r.pairs := by
+theorem pairs_nonneg (η : ℝ) (hη : 0 ≤ η) : DirichletLearning.TrialNonneg (r.pairs η) := by
   intro p hp
   obtain ⟨τ, rfl⟩ := List.mem_ofFn.mp hp
-  exact ⟨r.observed_nonneg τ.val, r.stateEstimate_nonneg τ.val⟩
+  exact ⟨fun o => mul_nonneg hη (r.observed_nonneg τ.val o), r.stateEstimate_nonneg τ.val⟩
 
 /-- The count a run adds to the move `s → s'` under action `u`
-(Da Costa et al. 2020 eq. 32). -/
+(Da Costa et al. 2020 eq. 32). Each policy's pair of smoothed beliefs is
+weighted by that policy's posterior at the later step, as in the reference
+(`db = u(k,t)·x(:,t,k)·x(:,t−1,k)'`, `spm_MDP_VB_X.m:1133–1139`). -/
 noncomputable def transitionCount (u : U) (s s' : S) : ℝ :=
   ∑ τ ∈ Finset.range T, ∑ π : Policy U T,
     if x.actionAt π τ = u then
-      r.finalPosterior π * (r.beliefMass π (τ + 1) s' * r.beliefMass π τ s)
+      r.posteriorAt (τ + 1) π * (r.beliefMass π (τ + 1) s' * r.beliefMass π τ s)
     else 0
 
 theorem transitionCount_nonneg (u : U) (s s' : S) : 0 ≤ r.transitionCount u s s' :=
   Finset.sum_nonneg fun τ _ => Finset.sum_nonneg fun π _ => by
     split_ifs
-    · exact mul_nonneg (r.finalPosterior_nonneg π)
+    · exact mul_nonneg (r.posteriorAt_nonneg (τ + 1) π)
         (mul_nonneg (r.beliefMass_nonneg π (τ + 1) s') (r.beliefMass_nonneg π τ s))
     · exact le_rfl
 
@@ -244,65 +275,74 @@ namespace Concentrations
 variable [Fintype U] [DecidableEq U] {T : ℕ} [Nonempty S] [Nonempty O]
   (c : Concentrations S O U T) (β : PolicyTemperature) (hT : 0 < T)
 
-/-- **Learning at the end of a trial**: the counts for the next trial. -/
-noncomputable def learn (r : TrialRun (c.trial β hT)) : Concentrations S O U T where
-  a := DirichletLearning.accumulate c.a r.pairs r.pairs_nonneg
-  b := fun u s s' => c.b u s s' + r.transitionCount u s s'
+/-- **Learning at the end of a trial**: the counts for the next trial, with
+learning rate `η` (the reference's `eta`, `spm_MDP_VB_X.m:1112–1175`). The
+initial-state counts take no `η` there (`:1167`), and none here. -/
+noncomputable def learn (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT)) :
+    Concentrations S O U T where
+  a := DirichletLearning.accumulate c.a (r.pairs η) (r.pairs_nonneg η hη)
+  b := fun u s s' => c.b u s s' + η * r.transitionCount u s s'
   b_pos := fun u s s' => add_pos_of_pos_of_nonneg (c.b_pos u s s')
-    (r.transitionCount_nonneg u s s')
-  c := fun o => c.c o + ∑ τ ∈ Finset.range (T + 1), r.observed τ o
+    (mul_nonneg hη (r.transitionCount_nonneg u s s'))
+  c := fun o => c.c o + η * ∑ τ ∈ Finset.range (T + 1), r.observed τ o
   c_pos := fun o => add_pos_of_pos_of_nonneg (c.c_pos o)
-    (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
+    (mul_nonneg hη (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o))
   d := initialPriorLearning c.d (r.stateEstimate 0)
   d_pos := fun s => add_pos_of_pos_of_nonneg (c.d_pos s) (r.stateEstimate_nonneg 0 s)
-  e := c.e.accumulate r.finalPosterior r.finalPosterior_nonneg
+  e := c.e.accumulate (fun π => η * r.finalPosterior π)
+    (fun π => mul_nonneg hη (r.finalPosterior_nonneg π))
 
-variable (r : TrialRun (c.trial β hT))
+variable (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (c.trial β hT))
 
 theorem learn_a :
-    (c.learn β hT r).a = DirichletLearning.accumulate c.a r.pairs r.pairs_nonneg := rfl
+    (c.learn β hT η hη r).a =
+      DirichletLearning.accumulate c.a (r.pairs η) (r.pairs_nonneg η hη) := rfl
 
 theorem learn_d (s : S) :
-    (c.learn β hT r).d s = c.d s + r.stateEstimate 0 s := rfl
+    (c.learn β hT η hη r).d s = c.d s + r.stateEstimate 0 s := rfl
 
 theorem learn_e (π : Policy U T) :
-    (c.learn β hT r).e.weight π = c.e.weight π + r.finalPosterior π := rfl
+    (c.learn β hT η hη r).e.weight π = c.e.weight π + η * r.finalPosterior π := rfl
 
 /-- No likelihood count decreases. -/
-theorem le_learn_a (o : O) (s : S) : c.a.conc o s ≤ (c.learn β hT r).a.conc o s := by
+theorem le_learn_a (o : O) (s : S) : c.a.conc o s ≤ (c.learn β hT η hη r).a.conc o s := by
   rw [learn_a, DirichletLearning.accumulate_conc]
   refine le_add_of_nonneg_right (List.sum_nonneg fun y hy => ?_)
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
-  exact mul_nonneg ((r.pairs_nonneg p hp).1 o) ((r.pairs_nonneg p hp).2 s)
+  exact mul_nonneg ((r.pairs_nonneg η hη p hp).1 o) ((r.pairs_nonneg η hη p hp).2 s)
 
 /-- No transition count decreases. -/
-theorem le_learn_b (u : U) (s s' : S) : c.b u s s' ≤ (c.learn β hT r).b u s s' :=
-  le_add_of_nonneg_right (r.transitionCount_nonneg u s s')
+theorem le_learn_b (u : U) (s s' : S) : c.b u s s' ≤ (c.learn β hT η hη r).b u s s' :=
+  le_add_of_nonneg_right (mul_nonneg hη (r.transitionCount_nonneg u s s'))
 
 /-- No initial-state count decreases. -/
-theorem le_learn_d (s : S) : c.d s ≤ (c.learn β hT r).d s :=
+theorem le_learn_d (s : S) : c.d s ≤ (c.learn β hT η hη r).d s :=
   le_add_of_nonneg_right (r.stateEstimate_nonneg 0 s)
 
 /-- No habit weight decreases. -/
 theorem le_learn_e (π : Policy U T) :
-    c.e.weight π ≤ (c.learn β hT r).e.weight π :=
-  le_add_of_nonneg_right (r.finalPosterior_nonneg π)
+    c.e.weight π ≤ (c.learn β hT η hη r).e.weight π :=
+  le_add_of_nonneg_right (mul_nonneg hη (r.finalPosterior_nonneg π))
 
 /-- No preference count decreases. -/
-theorem le_learn_c (o : O) : c.c o ≤ (c.learn β hT r).c o :=
-  le_add_of_nonneg_right (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o)
+theorem le_learn_c (o : O) : c.c o ≤ (c.learn β hT η hη r).c o :=
+  le_add_of_nonneg_right
+    (mul_nonneg hη (Finset.sum_nonneg fun τ _ => r.observed_nonneg τ o))
 
-/-- A trial of `T` actions adds exactly `T + 1` to the total of the preference
-counts: one per observation. -/
-theorem learn_c_total : ∑ o, (c.learn β hT r).c o = (∑ o, c.c o) + (T + 1) := by
+/-- A trial of `T` actions adds exactly `η·(T + 1)` to the total of the
+preference counts: `η` per observation (`dc*eta`, `spm_MDP_VB_X.m:1146–1157`;
+the reference's mask `c > 0` removes nothing here, every count being
+positive). -/
+theorem learn_c_total :
+    ∑ o, (c.learn β hT η hη r).c o = (∑ o, c.c o) + η * (T + 1) := by
   have h1 : ∀ τ : ℕ, ∑ o, r.observed τ o = 1 := fun τ => by simp [TrialRun.observed]
-  simp only [learn, Finset.sum_add_distrib]
+  simp only [learn, Finset.sum_add_distrib, ← Finset.mul_sum]
   rw [Finset.sum_comm]
   simp [h1]
 
 /-- The next trial starts from the same prior temperature. -/
 theorem learn_trial_betaPrior :
-    ((c.learn β hT r).trial β hT).betaPrior = (c.trial β hT).betaPrior := rfl
+    ((c.learn β hT η hη r).trial β hT).betaPrior = (c.trial β hT).betaPrior := rfl
 
 end Concentrations
 

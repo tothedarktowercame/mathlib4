@@ -190,17 +190,21 @@ theorem outer_obs_succ (R : NestedRun N) (t : Fin T₂) :
 
 /-- **Outer learning**: the outer counts after the outer trial, by the same
 learning step as any trial. -/
-noncomputable def learnOuter (R : NestedRun N) : Concentrations S₂ O₂ U₂ T₂ :=
-  N.outer.learn N.outerBeta N.outer_pos R.outerRun
+noncomputable def learnOuter (R : NestedRun N) (η : ℝ) (hη : 0 ≤ η) :
+    Concentrations S₂ O₂ U₂ T₂ :=
+  N.outer.learn N.outerBeta N.outer_pos η hη R.outerRun
 
 /-- The nesting for the next outer trial: the outer counts are the learned
 ones; the rest is carried over. -/
-noncomputable def next (R : NestedRun N) : SelectThenAct S₂ O₂ U₂ O₁ T₂ :=
-  { N with outer := R.learnOuter }
+noncomputable def next (R : NestedRun N) (η : ℝ) (hη : 0 ≤ η) :
+    SelectThenAct S₂ O₂ U₂ O₁ T₂ :=
+  { N with outer := R.learnOuter η hη }
 
-theorem next_inner (R : NestedRun N) : R.next.inner = N.inner := rfl
+theorem next_inner (R : NestedRun N) (η : ℝ) (hη : 0 ≤ η) :
+    (R.next η hη).inner = N.inner := rfl
 
-theorem next_witness (R : NestedRun N) : R.next.witness = N.witness := rfl
+theorem next_witness (R : NestedRun N) (η : ℝ) (hη : 0 ≤ η) :
+    (R.next η hη).witness = N.witness := rfl
 
 end NestedRun
 
