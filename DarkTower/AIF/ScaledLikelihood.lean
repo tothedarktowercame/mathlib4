@@ -1,4 +1,5 @@
 import DarkTower.AIF.Turn
+import DarkTower.AIF.PrecisionExists
 
 /-!
 # A likelihood scaled by a factor that does not depend on the state
@@ -26,8 +27,11 @@ Then, for any observations `o'` of `x'`, against `x` observing `ρ ∘ o'`:
    the prior over policies are equal at every temperature, and the same
    actions are selected.
 
-Not here: that the precision equation has the same roots (5); the instance
-for one more kind of outcome, and its `G` (3); runs and learning (6, 7).
+5. `precisionError_eq`, `yields_iff`: the precision equation has the same
+   roots, so a turn yields the same temperature and action.
+
+Not here: the instance for one more kind of outcome, and its `G` (3); runs
+and learning (6, 7).
 -/
 
 namespace DarkTower.AIF
@@ -272,6 +276,134 @@ theorem selects_iff (β : PolicyTemperature) (t : ℕ) (ht : t < T) (g : ℝ)
     unfold Trial.actionMass
     exact Finset.sum_congr rfl fun π _ => by rw [h.policyPosterior_eq o' β t g hG π]
   simp only [Trial.Selects, hm]
+
+end ReadsThrough
+
+/-! ## The precision equation under a shift of `G` -/
+
+namespace PrecisionExists
+
+open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+
+variable {P : Type*} [Fintype P] (t : PolicyTemperature) (E : Habit P) (F G : P → EReal)
+
+/-- Where some policy has a nonzero weight, the posterior masses add to one. -/
+theorem sum_toReal_posterior (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥)
+    (hex : ∃ π, weightOf (E.weight π) (F π) (G π) ≠ 0) :
+    ∑ π, (extendedPolicyPosterior t E F G π).toReal = 1 := by
+  simp only [toReal_posterior t E F G hF hG]
+  rw [← Finset.sum_div]
+  exact div_self (Z_pos _ _ _ (fun j => weightOf_nonneg _ (E.nonneg j) _ _) hex).ne'
+
+/-- A policy with weight zero has posterior mass zero. -/
+theorem toReal_posterior_of_weight_zero (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥) (π : P)
+    (h0 : weightOf (E.weight π) (F π) (G π) = 0) :
+    (extendedPolicyPosterior t E F G π).toReal = 0 := by
+  rw [toReal_posterior t E F G hF hG, h0]
+  simp
+
+omit [Fintype P] in
+theorem weightOf_ne_zero_iff (e : ℝ) (f g : EReal) :
+    weightOf e f g ≠ 0 ↔ e ≠ 0 ∧ f ≠ ⊤ ∧ g ≠ ⊤ := by
+  unfold weightOf
+  split_ifs with h
+  · simp only [ne_eq, not_true_eq_false, false_iff]
+    rcases h with h | h <;> simp [h]
+  · rw [not_or] at h
+    simp [h.1, h.2, (Real.exp_pos _).ne']
+
+/-- **The precision equation does not see a constant added to `G`.** The
+posterior and the prior over policies have the same total mass, since a
+policy with `F = ⊤` has `G = ⊤`; so a constant added to every finite `G`
+cancels in `(π − π₀)·G`. -/
+theorem sum_sub_mul_shift (g : ℝ) (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥)
+    (hFG : ∀ π, F π = ⊤ → G π = ⊤) :
+    ∑ π, ((extendedPolicyPosterior t E F G π).toReal -
+        (extendedPolicyPosterior t E (fun _ => 0) G π).toReal) * (G π + (g : EReal)).toReal =
+      ∑ π, ((extendedPolicyPosterior t E F G π).toReal -
+        (extendedPolicyPosterior t E (fun _ => 0) G π).toReal) * (G π).toReal := by
+  have h0 : ∀ π : P, (fun _ : P => (0 : EReal)) π ≠ ⊥ := fun _ => by simp
+  have hreal : ∀ a : EReal, a ≠ ⊥ → a ≠ ⊤ → (a + (g : EReal)).toReal = a.toReal + g := by
+    intro a
+    induction a using EReal.rec with
+    | bot => intro h; exact absurd rfl h
+    | top => intro _ h; exact absurd rfl h
+    | coe a => intro _ _; rw [← EReal.coe_add, EReal.toReal_coe, EReal.toReal_coe]
+  have hterm : ∀ π, ((extendedPolicyPosterior t E F G π).toReal -
+        (extendedPolicyPosterior t E (fun _ => 0) G π).toReal) * (G π + (g : EReal)).toReal =
+      ((extendedPolicyPosterior t E F G π).toReal -
+        (extendedPolicyPosterior t E (fun _ => 0) G π).toReal) * (G π).toReal +
+      g * ((extendedPolicyPosterior t E F G π).toReal -
+        (extendedPolicyPosterior t E (fun _ => 0) G π).toReal) := by
+    intro π
+    by_cases hG' : G π = ⊤
+    · have hp := toReal_posterior_of_weight_zero t E F G hF hG π (by simp [weightOf, hG'])
+      have hq := toReal_posterior_of_weight_zero t E (fun _ => 0) G h0 hG π
+        (by simp [weightOf, hG'])
+      rw [hp, hq]; simp
+    · rw [hreal (G π) (hG π) hG']; ring
+  rw [Finset.sum_congr rfl fun π _ => hterm π, Finset.sum_add_distrib, ← Finset.mul_sum,
+    Finset.sum_sub_distrib]
+  suffices hs : ∑ π, (extendedPolicyPosterior t E F G π).toReal =
+      ∑ π, (extendedPolicyPosterior t E (fun _ => 0) G π).toReal by
+    rw [hs]; simp
+  by_cases hex : ∃ π, weightOf (E.weight π) (F π) (G π) ≠ 0
+  · have hex' : ∃ π, weightOf (E.weight π) ((fun _ : P => (0 : EReal)) π) (G π) ≠ 0 := by
+      obtain ⟨π, hπ⟩ := hex
+      refine ⟨π, ?_⟩
+      rw [weightOf_ne_zero_iff] at hπ ⊢
+      exact ⟨hπ.1, by simp, hπ.2.2⟩
+    rw [sum_toReal_posterior t E F G hF hG hex,
+      sum_toReal_posterior t E (fun _ => 0) G h0 hG hex']
+  · simp only [not_exists, not_not] at hex
+    have hq0 : ∀ π, weightOf (E.weight π) ((fun _ : P => (0 : EReal)) π) (G π) = 0 := by
+      intro π
+      by_contra hne0
+      have hne := (weightOf_ne_zero_iff _ _ _).mp hne0
+      have : weightOf (E.weight π) (F π) (G π) ≠ 0 :=
+        (weightOf_ne_zero_iff _ _ _).mpr ⟨hne.1, fun hF' => hne.2.2 (hFG π hF'), hne.2.2⟩
+      exact this (hex π)
+    rw [Finset.sum_congr rfl fun π _ => toReal_posterior_of_weight_zero t E F G hF hG π (hex π),
+      Finset.sum_congr rfl fun π _ =>
+        toReal_posterior_of_weight_zero t E (fun _ => 0) G h0 hG π (hq0 π)]
+
+end PrecisionExists
+
+namespace ReadsThrough
+
+variable {x : Trial S O U T} {x' : Trial S O' U T} {ρ : O' → O} {κ : O' → ℝ}
+  (h : ReadsThrough x x' ρ κ) (o' : ℕ → O') [Fintype U]
+
+include h
+
+/-- The precision error is the same, at every temperature. -/
+theorem precisionError_eq (β : PolicyTemperature) (t : ℕ) (g : ℝ)
+    (hG : ∀ π, x'.expectedFreeEnergy o' π t =
+      x.expectedFreeEnergy (fun τ => ρ (o' τ)) π t + ↑g) :
+    x'.precisionError o' β t = x.precisionError (fun τ => ρ (o' τ)) β t := by
+  unfold Trial.precisionError
+  rw [h.beta]
+  congr 1
+  simp only [h.policyPosterior_eq o' β t g hG, h.policyPrior_eq o' β t g hG, hG]
+  exact PrecisionExists.sum_sub_mul_shift β x.gen.E
+    (fun p => x.freeEnergy (fun τ => ρ (o' τ)) p t)
+    (fun p => x.expectedFreeEnergy (fun τ => ρ (o' τ)) p t) g
+    (fun π => x.freeEnergy_ne_bot _ π t)
+    (fun π => x.gFrom_ne_bot (x.beliefUnder (fun τ => ρ (o' τ))) π t)
+    (fun π hF => by
+      have hb := (x.freeEnergy_eq_top_iff _ π t).mp hF
+      simp [Trial.expectedFreeEnergy, hb])
+
+variable [DecidableEq U]
+
+/-- **(5) A turn yields the same temperature and action.** The precision
+equation has the same roots, and at each the same actions are selected. -/
+theorem yields_iff (t : ℕ) (ht : t < T) (g : ℝ)
+    (hG : ∀ π, x'.expectedFreeEnergy o' π t =
+      x.expectedFreeEnergy (fun τ => ρ (o' τ)) π t + ↑g) (r : TurnOutput U) :
+    x'.Yields o' t ht r ↔ x.Yields (fun τ => ρ (o' τ)) t ht r := by
+  unfold Trial.Yields Trial.PrecisionSettled
+  rw [h.precisionError_eq o' r.temperature t g hG, h.selects_iff o' r.temperature t ht g hG]
 
 end ReadsThrough
 
