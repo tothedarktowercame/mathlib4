@@ -14,17 +14,20 @@ and Friston 2022, appendix B.2.4 (eqs B.13 to B.20; read from the PDF, pp.
 * `Modal.partition`: `Z(ζ)_j = Σ_i (A_ij)^ζ` (B.18).
 * `Modal.temper`: the likelihood with precision, `σ(ζ ln A)`: each entry
   raised to the precision and renormalised over outcomes. It is again a
-  `Modal`, so everything stated for several kinds (the split of risk and
-  ambiguity, the trial's `G`, conservativity) holds of it as it stands.
+  `Modal`, so what is stated for any `Modal` (the split of risk and
+  ambiguity, the step of `G` for the whole observation) holds of it as it
+  stands. Conservativity in `AddKind` is stated for a kind whose counts do
+  not vary with the state, and a muted kind is not an instance of that.
 * `temper_one`: at precision one it is the likelihood itself.
 * `temper_zero`, `temper_zero_const`: at precision zero every outcome of the
   kind is equally likely in every state, so the kind says nothing about the
-  state. Such a kind changes no belief, and `F` only by a constant
-  (`ScaledLikelihood`). **Whether it changes the choice depends on its
-  novelty**: in `KindCounts.trialζ` novelty stays on the counts, which do
-  vary with the state, so a muted kind can still draw exploration. The
-  choice is unchanged only where that kind's novelty does not vary with the
-  belief. Joe, 2026-12-13: "giving it a chance of being explored seems fair.
+  state. Such a kind changes no belief, and `F` only by a constant: that
+  follows from `ScaledLikelihood.ReadsThrough`, but the instance for a muted
+  kind in `trialζ` is not stated here (DQ15). **Whether it changes the
+  choice depends on its novelty**: in `KindCounts.trialζ` novelty stays on
+  the counts, which do vary with the state, so a muted kind can still draw
+  exploration. The choice is unchanged where that kind's novelty does not
+  vary with the belief; otherwise it can change. Joe, 2026-12-13: "giving it a chance of being explored seems fair.
   If we really want it gone we can delete it." So a muted kind keeps its
   novelty, and a kind is removed by taking it out of the model.
 * `precisionRate`, `PrecisionSettled`: the update of the rate and the
@@ -150,7 +153,9 @@ noncomputable def temperedOutcome (X : S → ℝ) (m : M) (a : O m) : ℝ :=
 /-- **The rate of the precision after a trial**: the prior rate plus, over
 the steps `0 … T`, the belief in state `s` times (the outcomes expected in
 that state under the precise likelihood, less those observed), against
-`ln A` in that state. This is the derivative of the book's `F_π` (B.17).
+`ln A` in that state. This is the derivative of the book's `F_π` (B.17),
+worked by hand (claude-11, whistle r18); B.16 and B.17 are not stated in
+Lean, so it is not proved here.
 **Correction of the literature**: the book's printed update (B.19,
 `precisionRatePrinted`) is not this derivative; see the header.
 `ℓ τ m` is kind `m`'s outcome vector at step `τ` and `X τ` the belief about
