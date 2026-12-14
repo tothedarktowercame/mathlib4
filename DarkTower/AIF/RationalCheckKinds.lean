@@ -14,6 +14,11 @@ point and the other receives nothing.  The latter kind's likelihood counts
 are forgotten but not incremented.  The example is not claimed to pass the
 run check; only its per-kind count clauses are exercised here.
 
+A second evaluated example has two kinds and two states.  One kind is muted
+and has exponent zero; the other has exponent two.  Its certified tempered
+tables and flattening pass.  A table stored at the wrong exponent and a
+muted kind with non-zero precision are each refused.
+
 ## Declared
 
 * The precision record is not checked here.
@@ -758,5 +763,134 @@ theorem check_wrongCounts_value :
   decide +kernel
 
 end QKindsExample
+
+/-! ## Tempered tables and flattening, evaluated -/
+
+namespace QTemperedExample
+
+abbrev nOk : Fin 2 → ℕ := fun _ => 2
+abbrev nO : ℕ := ∏ _ : Fin 2, 2
+
+def v2 (a b : ℚ) : Fin 2 → ℚ := fun i => if i = 0 then a else b
+
+/-- Two kinds and two states.  Kind zero is muted, while kind one has
+precision two and prior rate one half. -/
+abbrev tables : QKindTables 2 nOk 2 nO where
+  nΩ := ∑ _ : Fin 2, 2
+  tagged := finSigmaFinEquiv.symm
+  Ak := fun _ _ _ => 1 / 2
+  zeta := fun m => if m = 0 then 0 else 2
+  rate0 := fun m => if m = 0 then 1 else 1 / 2
+  muted := fun m => m = 0
+  rcvK := fun _ => true
+  vecK := fun _ => v2 1 0
+  Az := fun _ _ _ => 1 / 2
+  Ck := fun _ _ => 1 / 2
+  obsK := fun _ => 0
+  whole := finPiFinEquiv.symm
+
+/-- The first logarithm certifies `ln (1/2)`.  For the muted kind the
+tempered weight is one; for the other it is `(1/2)^2 = 1/4`. -/
+abbrev cert : QTemperCert 2 nOk 2 where
+  logA := fun _ _ _ => -6931 / 10000
+  w := fun m _ _ => if m = 0 then 1 else 1 / 4
+
+abbrev step : QStepRecord 1 2 nO 1 0 where
+  step := 0
+  A := fun _ _ => 1 / 4
+  B := fun _ _ _ => 1 / 2
+  D := fun _ => 1 / 2
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 4
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ t => t.elim0
+  obs := ⟨0, by decide⟩
+  priorUnder := fun _ => some fun _ => 1 / 2
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some fun _ => 1 / 2
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := fun _ => 1 / 2
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1 / 2
+
+abbrev δ : ℚ := 1 / 10
+abbrev δl : ℚ := 1 / 200
+abbrev B : ℚ := 2
+abbrev terms : ℕ := 256
+
+/-- A table stored with a non-uniform row although the certified weights
+are uniform: it was computed at the wrong precision. -/
+abbrev wrongAz : QKindTables 2 nOk 2 nO :=
+  { tables with Az := fun m _ a =>
+      if m = 0 then 1 / 2 else if a = 0 then 3 / 4 else 1 / 4 }
+
+/-- A muted kind carrying non-zero precision. -/
+abbrev wrongMuted : QKindTables 2 nOk 2 nO :=
+  { tables with zeta := fun m => if m = 0 then 1 else 2 }
+
+/-- The logarithms and normalized tempered tables pass. -/
+theorem check_tempered :
+    QTempered tables.Ak tables.zeta cert tables.Az δ δl B terms := by
+  decide +kernel
+
+/-- The complete flattening check passes for two states and two kinds. -/
+theorem check_flattens : QFlattens tables cert step δ δl B terms := by
+  decide +kernel
+
+/-- A precise table computed at the wrong exponent is refused. -/
+theorem check_wrongAz : ¬QFlattens wrongAz cert step δ δl B terms := by
+  decide +kernel
+
+/-- The wrong precise table fails specifically at `QTempered`'s rational
+normalization residual. -/
+theorem check_wrongAz_stored :
+    ¬QTempered wrongAz.Ak wrongAz.zeta cert wrongAz.Az δ δl B terms := by
+  decide +kernel
+
+/-- A muted kind with non-zero precision is refused. -/
+theorem check_wrongMuted : ¬QFlattens wrongMuted cert step δ δl B terms := by
+  decide +kernel
+
+/-- The preceding refusal includes the `precision` clause itself. -/
+theorem check_wrongMuted_precision :
+    ¬(∀ m, (wrongMuted.muted m = true → wrongMuted.zeta m = 0) ∧
+      (wrongMuted.muted m = false → 0 < wrongMuted.rate0 m ∧
+        |wrongMuted.zeta m * wrongMuted.rate0 m - 1| ≤ δ)) := by
+  decide +kernel
+
+/-- Kernel-evaluated Boolean form of the passing tempered certificate. -/
+theorem check_tempered_value :
+    decide (QTempered tables.Ak tables.zeta cert tables.Az δ δl B terms) = true := by
+  decide +kernel
+
+/-- Kernel-evaluated Boolean form of the passing flattening check. -/
+theorem check_flattens_value :
+    decide (QFlattens tables cert step δ δl B terms) = true := by
+  decide +kernel
+
+/-- Kernel-evaluated Boolean form of the wrong-table refusal. -/
+theorem check_wrongAz_value :
+    decide (QFlattens wrongAz cert step δ δl B terms) = false := by
+  decide +kernel
+
+/-- Kernel-evaluated Boolean form of the muted-precision refusal. -/
+theorem check_wrongMuted_value :
+    decide (QFlattens wrongMuted cert step δ δl B terms) = false := by
+  decide +kernel
+
+end QTemperedExample
 
 end DarkTower.AIF
