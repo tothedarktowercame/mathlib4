@@ -35,6 +35,9 @@ observations, that ends on a test `f estimate ≤ χ` or at its planned length
 * `Concentrations.runRecord_valid`: **it is valid at tolerance 0**, given
   only that some policy has positive habit. (`Concentrations.e` is a habit
   and may be 0 on a policy; if it were 0 on all there would be no posterior.)
+  The proof is assembled from `runRecord_runValid` and
+  `runRecord_countsValid`; the hard record stores an outcome rather than a
+  soft point vector, so its run proof remains the separate hard form.
 
 ## What each clause is proved from
 
@@ -529,7 +532,7 @@ theorem runAfter_a (s : Fin nS) (o' : Fin nO) :
 exactly: every step run, the step at the stop, the chain between steps, the
 model read from the counts, learning with forgetting, and the stopping test.
 The only hypothesis on the counts is that some policy has positive habit. -/
-theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
     (c.runRecord β hT pol r out ρ η hη).Valid 0 where
   step_iff := fun t => by
     show (if t.val ≤ r.halt.stop then some (c.runStep β hT pol r out t) else none).isSome ↔ t.val ≤ r.halt.stop
@@ -697,6 +700,26 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     unfold Trial.Stopped.temperatureAt
     rw [dif_pos ht']
     exact not_le.mp (r.halt.not_before t.val ht')
+
+/-- The run clauses of a hard stopped run.  The hard record stores `said`,
+not the soft point vector, so this is the separate hard form. -/
+theorem runRecord_runValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+    (c.runRecord β hT pol r out ρ η hη).RunValid 0 :=
+  (c.runRecord_valid_direct β hT pol r out ρ η hη hout hE).runValid
+
+/-- The count-table clauses for the single-kind hard record. -/
+theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+    (c.runRecord β hT pol r out ρ η hη).CountsValid 0 :=
+  (c.runRecord_valid_direct β hT pol r out ρ η hη hout hE).countsValid
+
+/-- **A hard run read from counts is valid**, assembled from its run and
+single-kind count-table parts. -/
+theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+    (c.runRecord β hT pol r out ρ η hη).Valid 0 :=
+  (TrialRecord.valid_iff_runValid_and_countsValid
+    (c.runRecord β hT pol r out ρ η hη)).mpr
+    ⟨c.runRecord_runValid β hT pol r out ρ η hη hout hE,
+      c.runRecord_countsValid β hT pol r out ρ η hη hout hE⟩
 
 end Concentrations
 

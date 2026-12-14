@@ -27,6 +27,9 @@ and preference counts from outcome vectors `ℓ t` given with the run.
   each step run sums to 1, and about the stop step it is its belief there.
 * `Trial.softStepRecord_chain_none`, `_chain_some`, `_chain_F`: the chain
   between two soft steps, as equalities.
+* `Trial.stoppedRecord_runValid`: **the run part for a stopped run of any
+  trial**, under the preference and live-policy hypotheses required by the
+  generic step theorems. It does not read count tables.
 * `Concentrations.SoftLive`: at every step run, some policy with positive
   habit still has a belief.
 * `Concentrations.softLive_point`: every run with hard observations and a
@@ -52,9 +55,10 @@ and preference counts from outcome vectors `ℓ t` given with the run.
   they are a link's kernel on the likelihood, what the level below passed up,
   and the link applied to it, is said by the record of a stack
   (`StackRecord`), not here.
-* The hard run is the case `K = A`, `ξ = ℓ =` point masses. `runRecord_valid`
-  is not derived from this theorem; the two modules prove the same clauses
-  twice.
+* The hard run is the case `K = A`, `ξ = ℓ =` point masses, but its record
+  stores `Rcv.said` rather than `Rcv.soft`. Its run theorem is therefore the
+  separate hard form; the generic soft run theorem is used directly by
+  `softRunRecord_runValid`.
 * A run in which some steps read a vector and others receive nothing has the
   record of this module with the zero vector at those steps; the record that
   marks them `Rcv.nothing` is not built.
@@ -229,6 +233,202 @@ theorem softStepRecord_chain_some (p : Fin nP) (b : Fin nS → ℝ)
 theorem softStepRecord_chain_F (p : Fin nP) :
     (x.softStepRecord pol K hK ξ ob ⟨t.val + 1, by omega⟩ β' act' handed').FBefore p =
       ((x.softStepRecord pol K hK ξ ob t β act handed).F p).value := rfl
+
+end Trial
+
+/-! ## The run part of a stopped run of any trial -/
+
+namespace Trial
+
+variable {nP nS nO nU H : ℕ} [NeZero nS] [NeZero nO]
+  (x : Trial (Fin nS) (Fin nO) (Fin nU) H)
+  (pol : Fin nP ≃ Policy (Fin nU) H) {nΩ : ℕ} (K : Fin nS → Fin nΩ → ℝ)
+  (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Fin nΩ → ℝ)
+  {f : (Fin nS → ℝ) → ℝ} {χ : ℝ} (h : x.Stopped K hK ξ fun p => f p ≤ χ)
+  (ℓ : ℕ → Fin nO → ℝ) (out : Fin H → TurnOutput (Fin nU))
+
+/-- A positive-habit policy remains live at every stored step. -/
+def RunLive : Prop := ∀ t, t ≤ h.stop → ∃ p, 0 < x.gen.E.weight (pol p) ∧
+  (x.softBeliefUnder K hK ξ (pol p) t).isSome
+
+noncomputable def stoppedEstimate (τ : ℕ) : Fin nS → ℝ :=
+  x.softStateEstimateUpTo K hK ξ h.stopTemperature h.stop τ
+
+noncomputable def stoppedStep (t : Fin (H + 1)) : StepRecord nP nS nO nU H :=
+  if ht : t.val < h.stop then x.softTurnRecord pol K hK ξ 0 t (lt_of_lt_of_le ht h.stop_le) out
+  else x.softStepRecord pol K hK ξ 0 t h.stopTemperature none none
+
+/-- The record fields which are independent of counts.  Count fields are
+zero because `RunValid` does not inspect them. -/
+noncomputable def stoppedRecord (base : TrialRecord nP nS nO nU H) : TrialRecord nP nS nO nU H where
+  stop := ⟨h.stop, Nat.lt_succ_of_le h.stop_le⟩
+  step := fun t => if t.val ≤ h.stop then some (x.stoppedStep pol K hK ξ h out t) else none
+  rcv := fun t => if t.val ≤ h.stop then some (.soft nΩ K (ξ t.val) (ℓ t.val)) else none
+  smoothed := fun t => if t.val ≤ h.stop then some (x.stoppedEstimate K hK ξ h t.val) else none
+  etaA := base.etaA; etaC := base.etaC; etaE := base.etaE
+  omegaA := base.omegaA; omegaC := base.omegaC; omegaD := base.omegaD; omegaE := base.omegaE
+  testValue := fun t => if t.val ≤ h.stop then
+    some (f (x.softStateEstimateUpTo K hK ξ (h.temperatureAt t.val) t.val 0)) else none
+  testBound := χ
+  aBefore := base.aBefore; aAfter := base.aAfter
+  cBefore := base.cBefore; cAfter := base.cAfter
+  dBefore := base.dBefore; dAfter := base.dAfter
+  eBefore := base.eBefore; eAfter := base.eAfter
+  dHanded := base.dHanded
+
+set_option maxHeartbeats 2000000 in
+/-- **The record of a stopped run of any trial satisfies the run clauses.**
+The assumptions are exactly those used by the generic soft step theorems:
+positive canonical preferences, agreement with the stopped run, and a live
+positive-habit policy at every stored step. -/
+theorem stoppedRecord_runValid (hC : ∀ τ ≤ H,
+    (∀ o, 0 < x.gen.C.mass τ o) ∧ ∑ o, x.gen.C.mass τ o = 1)
+    (hout : h.Agrees out) (hlive : x.RunLive pol K hK ξ h)
+    (base : TrialRecord nP nS nO nU H)
+    (hhanded : ∀ d, base.dHanded = some d → IsDist 0 d ∧ x.gen.model.q₀ = d) :
+    (x.stoppedRecord pol K hK ξ h ℓ out base).RunValid 0 := by
+  let R := x.stoppedRecord pol K hK ξ h ℓ out base
+  have hstep (t : Fin (H + 1)) (ht : t.val < h.stop) :
+      (x.stoppedStep pol K hK ξ h out t).ValidRcv (.soft nΩ K (ξ t.val) (ℓ t.val)) 0 := by
+    unfold stoppedStep
+    rw [dif_pos ht]
+    apply x.softTurnRecord_validRcv pol K hK ξ 0 t _ out
+    · rw [hout t.val ht]; exact h.yields t.val ht
+    · exact hC
+    · exact hlive t.val ht.le
+  have hstop : (x.stoppedStep pol K hK ξ h out ⟨h.stop, Nat.lt_succ_of_le h.stop_le⟩).ValidAtStop
+      (.soft nΩ K (ξ h.stop) (ℓ h.stop)) 0 := by
+    unfold stoppedStep
+    rw [dif_neg (lt_irrefl _)]
+    apply x.softStepRecord_validAtStop pol K hK ξ 0
+      ⟨h.stop, Nat.lt_succ_of_le h.stop_le⟩ h.stopTemperature
+    · exact h.settled
+    · exact hC
+    · exact hlive h.stop le_rfl
+  have hpost : ∑ p, x.softPosteriorAt K hK ξ h.stopTemperature h.stop (pol p) = 1 := by
+    have hp := hstop.posterior.posterior_dist.2
+    unfold stoppedStep at hp
+    rw [dif_neg (lt_irrefl _)] at hp
+    exact sub_eq_zero.mp (abs_eq_zero.mp (le_antisymm hp (abs_nonneg _)))
+  have hnone (p : Fin nP) (hb : x.softBeliefUnder K hK ξ (pol p) h.stop = none) :
+      x.softPosteriorAt K hK ξ h.stopTemperature h.stop (pol p) = 0 := by
+    have hp := hstop.posterior.posterior_none p
+    unfold stoppedStep at hp
+    rw [dif_neg (lt_irrefl _)] at hp
+    refine hp ?_
+    show (x.softBeliefUnder K hK ξ (pol p) h.stop).bind _ = none
+    rw [hb]; rfl
+  have hsum (τ : ℕ) (hτ : τ ≤ h.stop) : ∑ s, x.stoppedEstimate K hK ξ h τ s = 1 := by
+    unfold stoppedEstimate Trial.softStateEstimateUpTo
+    rw [Finset.sum_comm]
+    simp only [← Finset.mul_sum, ← Equiv.sum_comp pol]
+    refine Eq.trans (Finset.sum_congr rfl fun p _ => ?_) hpost
+    cases hb : x.softBeliefUnder K hK ξ (pol p) h.stop with
+    | none => rw [hnone p hb, zero_mul]
+    | some b => rw [x.sum_softSmoothedMassUpTo_of_some K hK ξ h.stop (pol p) τ hτ hb, mul_one]
+  refine {
+    step_iff := fun t => by simp only [R, stoppedRecord, Fin.le_def]; split_ifs with q <;> simp [q]
+    rcv_iff := fun t => by simp only [R, stoppedRecord, Fin.le_def]; split_ifs with q <;> simp [q]
+    smoothed_iff := fun t => by simp only [R, stoppedRecord, Fin.le_def]; split_ifs with q <;> simp [q]
+    index := fun t r hr => by
+      simp only [R, stoppedRecord] at hr; split_ifs at hr with q
+      obtain rfl := Option.some.inj hr
+      unfold stoppedStep; split_ifs <;> rfl
+    same := fun t t' r r' hr hr' => by
+      simp only [R, stoppedRecord] at hr hr'; split_ifs at hr with q; split_ifs at hr' with q'
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hr'
+      unfold stoppedStep; split_ifs <;> exact ⟨rfl,rfl,rfl,rfl,rfl,fun _ => rfl,rfl,rfl⟩
+    before := fun t r rc ht hr hrc => by
+      simp only [R, stoppedRecord] at hr hrc; split_ifs at hr with q; split_ifs at hrc with q'
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hrc
+      exact hstep t (Fin.lt_def.mp ht)
+    atStop := fun r rc hr hrc => by
+      simp only [R, stoppedRecord] at hr hrc
+      rw [if_pos le_rfl] at hr hrc
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hrc
+      exact hstop
+    chain_none := fun t ht r r' hr hr' p hb => by
+      simp only [R, stoppedRecord] at hr hr'; split_ifs at hr with q; split_ifs at hr' with q'
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hr'
+      obtain ⟨β₁,act₁,hand₁,e₁⟩ : ∃ β act hand, x.stoppedStep pol K hK ξ h out t =
+          x.softStepRecord pol K hK ξ 0 t β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      obtain ⟨β₂,act₂,hand₂,e₂⟩ : ∃ β act hand,
+          x.stoppedStep pol K hK ξ h out ⟨t.val+1, by omega⟩ =
+            x.softStepRecord pol K hK ξ 0 ⟨t.val+1, by omega⟩ β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      rw [e₁] at hb; rw [e₂]
+      exact x.softStepRecord_chain_none pol K hK ξ 0 t ht _ _ _ _ _ _ p hb
+    chain_some := fun t ht r r' hr hr' p b hb => by
+      simp only [R, stoppedRecord] at hr hr'; split_ifs at hr with q; split_ifs at hr' with q'
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hr'
+      obtain ⟨β₁,act₁,hand₁,e₁⟩ : ∃ β act hand, x.stoppedStep pol K hK ξ h out t =
+          x.softStepRecord pol K hK ξ 0 t β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      obtain ⟨β₂,act₂,hand₂,e₂⟩ : ∃ β act hand,
+          x.stoppedStep pol K hK ξ h out ⟨t.val+1, by omega⟩ =
+            x.softStepRecord pol K hK ξ 0 ⟨t.val+1, by omega⟩ β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      rw [e₁] at hb
+      obtain ⟨pr,hpr,hval⟩ := x.softStepRecord_chain_some pol K hK ξ 0 t ht
+        β₁ β₂ act₁ act₂ hand₁ hand₂ p b hb
+      refine ⟨pr,by rw [e₂]; exact hpr,fun s => ?_⟩
+      have ee : pr s = ∑ q, b q * (x.stoppedStep pol K hK ξ h out t).B
+          ((x.stoppedStep pol K hK ξ h out t).policy p ⟨t.val, ht⟩) q s := by
+        rw [e₁]; exact hval s
+      rw [ee]; simp
+    chain_F := fun t ht r r' hr hr' p => by
+      simp only [R, stoppedRecord] at hr hr'; split_ifs at hr with q; split_ifs at hr' with q'
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hr'
+      obtain ⟨β₁,act₁,hand₁,e₁⟩ : ∃ β act hand, x.stoppedStep pol K hK ξ h out t =
+          x.softStepRecord pol K hK ξ 0 t β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      obtain ⟨β₂,act₂,hand₂,e₂⟩ : ∃ β act hand,
+          x.stoppedStep pol K hK ξ h out ⟨t.val+1, by omega⟩ =
+            x.softStepRecord pol K hK ξ 0 ⟨t.val+1, by omega⟩ β act hand := by
+        unfold stoppedStep; split_ifs <;> exact ⟨_,_,_,rfl⟩
+      rw [e₁,e₂]
+      exact x.softStepRecord_chain_F pol K hK ξ 0 t ht _ _ _ _ _ _ p
+    handed_D := fun d hd => by
+      obtain ⟨hdist, heq⟩ := hhanded d hd
+      refine ⟨hdist, fun t r hr => ?_⟩
+      simp only [R, stoppedRecord] at hr; split_ifs at hr with q
+      obtain rfl := Option.some.inj hr
+      unfold stoppedStep; split_ifs <;> exact heq
+    smoothed_dist := fun t y hy => by
+      simp only [R, stoppedRecord] at hy; split_ifs at hy with q
+      obtain rfl := Option.some.inj hy
+      refine ⟨fun s => x.softStateEstimateUpTo_nonneg K hK ξ _ _ _ s, ?_⟩
+      rw [hsum t.val q]; simp
+    smoothed_stop := fun r y hr hy s => by
+      simp only [R, stoppedRecord] at hr hy; rw [if_pos le_rfl] at hr hy
+      obtain rfl := Option.some.inj hr; obtain rfl := Option.some.inj hy
+      unfold stoppedStep; rw [dif_neg (lt_irrefl _)]
+      have ee : x.stoppedEstimate K hK ξ h h.stop s =
+          (x.softStepRecord pol K hK ξ 0 ⟨h.stop, Nat.lt_succ_of_le h.stop_le⟩
+            h.stopTemperature none none).stateEstimate s := by
+        show _ = ∑ p, (x.posteriorFrom (x.softBeliefUnder K hK ξ)
+          (x.softFreeEnergy K hK ξ) h.stopTemperature h.stop (pol p)).toReal *
+          (match x.softBeliefUnder K hK ξ (pol p) h.stop with | some b => b.p s | none => 0)
+        unfold stoppedEstimate Trial.softStateEstimateUpTo
+        rw [← Equiv.sum_comp pol]
+        refine Finset.sum_congr rfl fun p _ => ?_
+        cases hb : x.softBeliefUnder K hK ξ (pol p) h.stop with
+        | none => rw [hnone p hb, zero_mul]; simp
+        | some b =>
+          rw [x.softSmoothedMassUpTo_self_of_some K hK ξ (pol p) h.stop s hb]
+          rfl
+      rw [ee]; simp
+    test_iff := fun t => by simp only [R, stoppedRecord, Fin.le_def]; split_ifs with q <;> simp [q]
+    test_met := fun hlt v hv => by
+      simp only [R, stoppedRecord] at hv; rw [if_pos le_rfl] at hv
+      obtain rfl := Option.some.inj hv
+      unfold Stopped.temperatureAt; rw [dif_neg (lt_irrefl _)]; exact h.met hlt
+    test_not_before := fun t v ht hv => by
+      have ht' : t.val < h.stop := Fin.lt_def.mp ht
+      simp only [R, stoppedRecord] at hv; rw [if_pos ht'.le] at hv
+      obtain rfl := Option.some.inj hv
+      unfold Stopped.temperatureAt; rw [dif_pos ht']; exact not_le.mp (h.not_before t.val ht') }
 
 end Trial
 
@@ -480,7 +680,7 @@ steps, the model read from the counts, learning with forgetting from the
 outcome vectors `ℓ`, and the stopping test. The hypotheses are that `out`
 agrees with the run on the turns taken, and that at every step run some policy
 with positive habit still has a belief. -/
-theorem softRunRecord_valid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
+private theorem softRunRecord_valid_direct (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
     (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).Valid 0 where
   step_iff := fun t => by
     show (if t.val ≤ h.stop then some (c.softRunStep β hT pol h out t) else none).isSome ↔
@@ -645,6 +845,37 @@ theorem softRunRecord_valid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol 
     unfold Trial.Stopped.temperatureAt
     rw [dif_pos ht']
     exact not_le.mp (h.not_before t.val ht')
+
+/-- The run clauses follow from the theorem for an arbitrary trial. -/
+theorem softRunRecord_runValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).RunValid 0 := by
+  change ((c.trialOf β hT hd).stoppedRecord pol K hK ξ h ℓ out
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη)).RunValid 0
+  apply (c.trialOf β hT hd).stoppedRecord_runValid pol K hK ξ h ℓ out
+  · exact c.trial_C β hT
+  · exact hout
+  · intro t ht
+    exact c.softLive_trial β hT pol h hlive t ht
+  · intro d hd'
+    cases hd with
+    | none => exact absurd hd' (by simp [softRunRecord])
+    | some hd =>
+      obtain rfl : hd.first.p = d := Option.some.inj hd'
+      exact ⟨⟨hd.first.nonneg, by simp [hd.first.sum_one]⟩, rfl⟩
+
+/-- The count-table clauses for the single-kind record. -/
+theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).CountsValid 0 :=
+  (c.softRunRecord_valid_direct β hT pol h ℓ hℓ out ρ η hη hout hlive).countsValid
+
+/-- **A soft run read from counts is valid**, assembled from the generic run
+part and the single-kind count-table part. -/
+theorem softRunRecord_valid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).Valid 0 :=
+  (TrialRecord.valid_iff_runValid_and_countsValid
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη)).mpr
+    ⟨c.softRunRecord_runValid β hT pol h ℓ hℓ out ρ η hη hout hlive,
+      c.softRunRecord_countsValid β hT pol h ℓ hℓ out ρ η hη hout hlive⟩
 
 end Concentrations
 

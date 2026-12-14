@@ -25,6 +25,10 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   handed down.
 * `TrialRecord`, `TrialRecord.Valid`: **the record of a trial**, stopped or
   run to its planned length.
+  `RunValid` holds the stored steps, chain, estimates, handed belief and
+  stopping test. `CountsValid` holds the model and learning clauses which
+  read the count fields. `valid_iff_runValid_and_countsValid` proves that
+  the existing `Valid` structure is exactly their conjunction.
   - A step, what was received at it, and the end-of-run estimate about it
     are stored exactly for the steps up to the stop: **nothing is stored for
     a step after the stop** (`Valid.step_none_after`, `rcv_none_after`).
@@ -422,6 +426,55 @@ def smoothedAt (t : Fin (H + 1)) : Fin nS → ℝ :=
   | some x => x
   | none => fun _ => 0
 
+/-- The clauses of a trial record which do not read its count tables. -/
+structure RunValid (ε : ℝ) : Prop where
+  step_iff : ∀ t, (R.step t).isSome ↔ t ≤ R.stop
+  rcv_iff : ∀ t, (R.rcv t).isSome ↔ t ≤ R.stop
+  smoothed_iff : ∀ t, (R.smoothed t).isSome ↔ t ≤ R.stop
+  index : ∀ t r, R.step t = some r → r.step = t
+  same : ∀ t t' r r', R.step t = some r → R.step t' = some r' →
+    r.A = r'.A ∧ r.B = r'.B ∧ r.D = r'.D ∧ r.W = r'.W ∧ r.C = r'.C ∧
+      (∀ p, (r.E p).value = (r'.E p).value) ∧ r.beta0 = r'.beta0 ∧ r.policy = r'.policy
+  before : ∀ t r rc, t < R.stop → R.step t = some r → R.rcv t = some rc → r.ValidRcv rc ε
+  atStop : ∀ r rc, R.step R.stop = some r → R.rcv R.stop = some rc → r.ValidAtStop rc ε
+  chain_none : ∀ (t : Fin (H + 1)) (ht : t.val < H) r r', R.step t = some r →
+    R.step ⟨t.val + 1, by omega⟩ = some r' → ∀ p, r.belief p = none → r'.priorUnder p = none
+  chain_some : ∀ (t : Fin (H + 1)) (ht : t.val < H) r r', R.step t = some r →
+    R.step ⟨t.val + 1, by omega⟩ = some r' → ∀ p b, r.belief p = some b →
+      ∃ pr, r'.priorUnder p = some pr ∧ ∀ s',
+        |pr s' - ∑ s, b s * r.B (r.policy p ⟨t.val, ht⟩) s s'| ≤ ε ∧
+          (pr s' = 0 ↔ ∑ s, b s * r.B (r.policy p ⟨t.val, ht⟩) s s' = 0)
+  chain_F : ∀ (t : Fin (H + 1)) (ht : t.val < H) r r', R.step t = some r →
+    R.step ⟨t.val + 1, by omega⟩ = some r' → ∀ p, r'.FBefore p = (r.F p).value
+  handed_D : ∀ d, R.dHanded = some d → IsDist ε d ∧ ∀ t r, R.step t = some r → r.D = d
+  smoothed_dist : ∀ t x, R.smoothed t = some x → IsDist ε x
+  smoothed_stop : ∀ r x, R.step R.stop = some r → R.smoothed R.stop = some x →
+    ∀ s, |x s - r.stateEstimate s| ≤ ε
+  test_iff : ∀ t, (R.testValue t).isSome ↔ t ≤ R.stop
+  test_met : R.stop.val < H → ∀ v, R.testValue R.stop = some v → v ≤ R.testBound
+  test_not_before : ∀ t v, t < R.stop → R.testValue t = some v → R.testBound < v
+
+/-- The clauses of a trial record which read or update its count tables. -/
+structure CountsValid (ε : ℝ) : Prop where
+  counts_pos : (∀ s o, 0 < R.aBefore s o) ∧ (∀ o, 0 < R.cBefore o) ∧
+    (∀ s, 0 < R.dBefore s) ∧ (∀ p, 0 ≤ R.eBefore p)
+  model_A : ∀ t r, R.step t = some r → ∀ s o,
+    |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ ε
+  model_C : ∀ t r, R.step t = some r → ∀ τ o,
+    |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ ε
+  model_D : R.dHanded = none → ∀ t r, R.step t = some r → ∀ s,
+    |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
+  model_E : ∀ t r, R.step t = some r → ∀ p, (r.E p).value = R.eBefore p
+  eta_nonneg : 0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE
+  omega_rate : (0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
+    (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)
+  learn_a : ∀ s o, |R.aAfter s o -
+    (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
+  learn_c : ∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
+  learn_d : ∀ s, |R.dAfter s - (R.omegaD * R.dBefore s + R.smoothedAt 0 s)| ≤ ε
+  learn_e : ∀ r, R.step R.stop = some r →
+    ∀ p, |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ ε
+
 /-- **A valid record of a trial**, at tolerance `ε`. -/
 structure Valid (ε : ℝ) : Prop where
   /-- Stored exactly for the steps up to the stop. -/
@@ -489,6 +542,34 @@ structure Valid (ε : ℝ) : Prop where
   test_iff : ∀ t, (R.testValue t).isSome ↔ t ≤ R.stop
   test_met : R.stop.val < H → ∀ v, R.testValue R.stop = some v → v ≤ R.testBound
   test_not_before : ∀ t v, t < R.stop → R.testValue t = some v → R.testBound < v
+
+def Valid.runValid {ε : ℝ} (h : R.Valid ε) : R.RunValid ε where
+  step_iff := h.step_iff; rcv_iff := h.rcv_iff; smoothed_iff := h.smoothed_iff
+  index := h.index; same := h.same; before := h.before; atStop := h.atStop
+  chain_none := h.chain_none; chain_some := h.chain_some; chain_F := h.chain_F
+  handed_D := h.handed_D; smoothed_dist := h.smoothed_dist; smoothed_stop := h.smoothed_stop
+  test_iff := h.test_iff; test_met := h.test_met; test_not_before := h.test_not_before
+
+def Valid.countsValid {ε : ℝ} (h : R.Valid ε) : R.CountsValid ε where
+  counts_pos := h.counts_pos; model_A := h.model_A; model_C := h.model_C; model_D := h.model_D
+  model_E := h.model_E; eta_nonneg := h.eta_nonneg; omega_rate := h.omega_rate
+  learn_a := h.learn_a; learn_c := h.learn_c; learn_d := h.learn_d; learn_e := h.learn_e
+
+theorem valid_iff_runValid_and_countsValid {ε : ℝ} :
+    R.Valid ε ↔ R.RunValid ε ∧ R.CountsValid ε := by
+  constructor
+  · intro h; exact ⟨h.runValid, h.countsValid⟩
+  · rintro ⟨hr, hc⟩
+    exact {
+      step_iff := hr.step_iff, rcv_iff := hr.rcv_iff, smoothed_iff := hr.smoothed_iff,
+      index := hr.index, same := hr.same, before := hr.before, atStop := hr.atStop,
+      chain_none := hr.chain_none, chain_some := hr.chain_some, chain_F := hr.chain_F,
+      counts_pos := hc.counts_pos, model_A := hc.model_A, model_C := hc.model_C,
+      model_D := hc.model_D, handed_D := hr.handed_D, model_E := hc.model_E,
+      eta_nonneg := hc.eta_nonneg, omega_rate := hc.omega_rate,
+      smoothed_dist := hr.smoothed_dist, smoothed_stop := hr.smoothed_stop,
+      learn_a := hc.learn_a, learn_c := hc.learn_c, learn_d := hc.learn_d, learn_e := hc.learn_e,
+      test_iff := hr.test_iff, test_met := hr.test_met, test_not_before := hr.test_not_before }
 
 variable {R} {ε : ℝ}
 
