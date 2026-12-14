@@ -188,7 +188,10 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   over one indexed state type** (`RecLevel nS`): several state factors
   (`FactorLink`), a state with an outside kind (`OutsideKind`) and the
   per-kind tables of an upper level enter by numbering the whole state, and
-  are not written out (claude-11, r48 Q4).
+  are represented by `KindsStackRecord`.  Its `linked` kind is tied to what
+  the lower record passed up; every other kind has an optional outside
+  vector, tied to that kind's mask.  `RecLevel.stackKinds` makes this node
+  available beneath another stack.
 * **The tie to the settings a run was made under** (the file that holds the
   starting counts and the rates) is outside the Lean: the record holds the
   counts and rates it used, and nothing here says where they came from.
@@ -1108,6 +1111,112 @@ structure TrialRecord.KindsValid {nK : ℕ} {nOk : Fin nK → ℕ}
   run : R.RunValid ε
   kinds : TrialKinds k kt R P ε
   counts : R.KindCountsValid kc k kt ε
+
+/-- All data belonging to one trial record with kinds, bundled so that it
+can be used as one node of a level record. -/
+structure KindsTrialRecord (nK : ℕ) (nOk : Fin nK → ℕ)
+    (nP nS nO nU H : ℕ) where
+  record : TrialRecord nP nS nO nU H
+  table : KindTables nK nOk nS nO
+  tables : Fin (H + 1) → Option (KindTables nK nOk nS nO)
+  precision : TrialPrecision nK
+  counts : KindCountTables nK nOk nS
+
+namespace KindsTrialRecord
+
+variable {nK : ℕ} {nOk : Fin nK → ℕ} {nP nS nO nU H : ℕ}
+
+/-- The bundled kinds record is valid when its shared trial table and stored
+tables satisfy all three parts of `TrialRecord.KindsValid`. -/
+def Valid (R : KindsTrialRecord nK nOk nP nS nO nU H) (ε : ℝ) : Prop :=
+  R.record.KindsValid R.table R.tables R.precision R.counts ε
+
+/-- What one kinds trial left is what the next started from. -/
+def Carries (R R' : KindsTrialRecord nK nOk nP nS nO nU H) : Prop :=
+  R.record.KindsCarries R'.record R.counts R'.counts R.precision R'.precision
+    R.table R'.table
+
+end KindsTrialRecord
+
+/-- A record with kinds can itself be the lower node of another recorded
+level.  Its handed belief, passed estimate, and first-state counts are the
+same fields used by an ordinary trial record. -/
+def RecLevel.ofKinds (nK : ℕ) (nOk : Fin nK → ℕ)
+    (nP nS nO nU H : ℕ) : RecLevel nS where
+  Rec := KindsTrialRecord nK nOk nP nS nO nU H
+  Valid := KindsTrialRecord.Valid
+  handed := fun R => R.record.dHanded
+  passed := fun R => R.record.smoothed 0
+  dCounts := fun R => R.record.dBefore
+  Carries := KindsTrialRecord.Carries
+
+/-- A level record whose upper node has kinds.  `linked` names the kind fed
+from the level below.  Every other kind may instead carry a vector supplied
+from outside the pair. -/
+structure KindsStackRecord {nS₁ : ℕ} (below : RecLevel nS₁)
+    (nK : ℕ) (nOk : Fin nK → ℕ) (nP nS nO nU H : ℕ) where
+  upper : KindsTrialRecord nK nOk nP nS nO nU H
+  lower : Fin (H + 1) → Option below.Rec
+  linked : Fin nK
+  link : Fin (nOk linked) → Fin nS₁ → ℝ
+  passed : Fin (H + 1) → Option (Fin nS₁ → ℝ)
+  outside : (t : Fin (H + 1)) → (m : Fin nK) → Option (Fin (nOk m) → ℝ)
+
+namespace KindsStackRecord
+
+variable {nS₁ : ℕ} {below : RecLevel nS₁} {nK : ℕ} {nOk : Fin nK → ℕ}
+  {nP nS nO nU H : ℕ}
+
+/-- What the upper trial handed down at a stored step. -/
+def handedFor (R : KindsStackRecord below nK nOk nP nS nO nU H)
+    (t : Fin (H + 1)) : Option (Fin nO → ℝ) :=
+  if h : t.val = 0 then (R.upper.record.step t).bind fun r => r.handedFirst
+  else (R.upper.record.step ⟨t.val - 1, by omega⟩).bind fun r => r.handedDown
+
+/-- Validity of a stacked record whose upper node has kinds.  The linked
+kind is the marginal passed up from the lower record.  Every other received
+kind is tied to the vector stored in `outside`; absence there is tied to the
+kind's mask. -/
+structure Valid (R : KindsStackRecord below nK nOk nP nS nO nU H)
+    (ε : ℝ) : Prop where
+  upper : R.upper.Valid ε
+  link_dist : ∀ o, IsDist ε (R.link o)
+  lower_iff : ∀ t, (R.lower t).isSome ↔ t ≤ R.upper.record.stop
+  passed_iff : ∀ t, (R.passed t).isSome ↔ t ≤ R.upper.record.stop
+  lower_valid : ∀ t L, R.lower t = some L → below.Valid L ε
+  descend : ∀ t L d, R.lower t = some L → R.handedFor t = some d →
+    ∃ d₁, below.handed L = some d₁ ∧
+      ∀ s, |d₁ s - ∑ o, R.link (R.upper.table.whole o R.linked) s * d o| ≤ ε
+  handed_some : ∀ t, t ≤ R.upper.record.stop → (R.handedFor t).isSome
+  ascend : ∀ t L, R.lower t = some L → R.passed t = below.passed L
+  linked_received : ∀ t x k', R.passed t = some x → R.upper.tables t = some k' →
+    k'.rcvK R.linked = true ∧
+      ∀ o, |k'.vecK R.linked o - ∑ s, R.link o s * x s| ≤ ε
+  outside_received : ∀ t m k', m ≠ R.linked → R.upper.tables t = some k' →
+    ((R.outside t m).isSome ↔ k'.rcvK m = true) ∧
+      ∀ v, R.outside t m = some v → ∀ o, |k'.vecK m o - v o| ≤ ε
+  carried : ∀ (t : Fin (H + 1)) (ht : t.val < H) L L',
+    R.lower t = some L → R.lower ⟨t.val + 1, by omega⟩ = some L' → below.Carries L L'
+
+/-- What one stacked kinds run left is what the next started from. -/
+def Carries (R R' : KindsStackRecord below nK nOk nP nS nO nU H) : Prop :=
+  R.upper.Carries R'.upper ∧ R'.linked = R.linked ∧
+    (HEq R'.link R.link) ∧
+    ∀ L L', R.lower R.upper.record.stop = some L → R'.lower 0 = some L' →
+      below.Carries L L'
+
+end KindsStackRecord
+
+/-- Stacking a kinds node over any recorded lower level gives another
+record level, so it may itself be used below a further stack. -/
+def RecLevel.stackKinds {nS₁ : ℕ} (below : RecLevel nS₁)
+    (nK : ℕ) (nOk : Fin nK → ℕ) (nP nS nO nU H : ℕ) : RecLevel nS where
+  Rec := KindsStackRecord below nK nOk nP nS nO nU H
+  Valid := KindsStackRecord.Valid
+  handed := fun R => R.upper.record.dHanded
+  passed := fun R => R.upper.record.smoothed 0
+  dCounts := fun R => R.upper.record.dBefore
+  Carries := KindsStackRecord.Carries
 
 /-! ## A preference read from counts is positive -/
 
