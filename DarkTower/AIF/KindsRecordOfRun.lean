@@ -1,4 +1,5 @@
 import DarkTower.AIF.KindsSoftRun
+import DarkTower.AIF.LevelRecordOfRun
 import DarkTower.AIF.ReindexObservations
 import DarkTower.AIF.ReindexSoftInput
 
@@ -44,8 +45,10 @@ product of normalized per-kind preferences.
   not apply forgetting and the recorded masked per-kind vector updates.
 * `KindCountsValid.learn_d` and `learn_e` refuse after counts that do not use
   the initial smoothed state and the stopped policy posterior.
-* Liveness remains a hypothesis.  The combined theorem assumes the original
-  run is live and is supplied a
+* Positive weight for one habit policy implies liveness: positive kind counts
+  make every entry of the union kernel positive.  The original `record_valid`
+  theorem still accepts liveness explicitly, while `record_valid_of_habit`
+  derives it from the positive habit.  The combined theorems are supplied a
   settled precision `z`.  Such a `z` exists by
   `KindConcentrations.exists_isStoppedPrecisionKind`.
 * Part C assumes at least one kind (`NeZero nK`): with no kinds,
@@ -104,6 +107,17 @@ def numberedVector : ℕ → Fin nΩ → ℝ := fun t i => rawVector v t (tagged
 theorem numberedKernel_nonneg (s i) : 0 ≤ numberedKernel c σ rate₀ tagged s i :=
   KindConcentrations.unionKernel_nonneg c _ _ _
 
+/-- Positive kind counts make every entry of the union kernel positive,
+including a muted kind whose tempering exponent is zero. -/
+theorem rawKernel_pos (s : Fin nS) (o : Tagged nK nOk) :
+    0 < rawKernel c σ rate₀ s o := by
+  rcases o with ⟨m, a⟩
+  unfold rawKernel KindConcentrations.unionKernel Modal.temper
+  apply div_pos
+  · apply Real.rpow_pos_of_pos
+    exact div_pos (c.kinds.a_pos m s a) (c.kinds.aTotal_pos m s)
+  · exact Modal.partition_pos _ _ m s
+
 theorem numbered_likelihood (t s) :
     softLikelihood (numberedKernel c σ rate₀ tagged) (numberedVector tagged v t) s =
       softLikelihood (rawKernel c σ rate₀) (rawVector v t) s :=
@@ -140,6 +154,19 @@ def OriginalRunLive (pol : Fin nP ≃ Policy (Fin nU) H) : Prop :=
     ((c.trialζ (σ.priorPrecision rate₀) F β hT).softBeliefUnder
       (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
       (rawVector v) (pol p) t).isSome
+
+/-- A positive habit policy is live at every stored step because the union
+kernel read from positive counts has no zero entry. -/
+theorem originalRunLive_of_habit (pol : Fin nP ≃ Policy (Fin nU) H)
+    (hE : ∃ π, 0 < c.e.weight π) :
+    OriginalRunLive c σ rate₀ F β hT v h pol := by
+  obtain ⟨π, hπ⟩ := hE
+  intro t ht
+  refine ⟨pol.symm π, ?_, ?_⟩
+  · simpa [KindConcentrations.trialζ, KindCounts.trialζ] using hπ
+  · apply (c.trialζ (σ.priorPrecision rate₀) F β hT).softBeliefUnder_isSome_of_pos
+      (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+      (rawVector v) (rawKernel_pos c σ rate₀) (pol (pol.symm π)) t
 
 variable (pol : Fin nP ≃ Policy (Fin nU) H) (out : Fin H → TurnOutput (Fin nU))
 
@@ -723,6 +750,28 @@ theorem record_valid (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
     record_trialKinds c σ rate₀ F β hT whole tagged obs v rcv hv h pol out
       hRate₀ ρ η hη z hz hsome,
     record_kindCountsValid c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη⟩
+
+/-- The combined validity theorem with liveness discharged by one positive
+habit weight. -/
+theorem record_valid_of_habit (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
+    (hout : h.Agrees out) (hE : ∃ π, 0 < c.e.weight π)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT v rcv h z)
+    (hsome : ∀ t ≤ h.stop, ∃ m, rcv t m = true) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).RunValid 0 ∧
+      TrialKinds (trialKindTable c σ rate₀ whole tagged obs v rcv)
+        (kindTables c σ rate₀ F β hT whole tagged obs v rcv h)
+        (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη)
+        (precisionRecord c σ rate₀ F β hT v rcv h z) 0 ∧
+      (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).KindCountsValid
+        (kindCountTables c σ rate₀ F β hT v rcv hv h ρ η hη)
+        (trialKindTable c σ rate₀ whole tagged obs v rcv)
+        (kindTables c σ rate₀ F β hT whole tagged obs v rcv h) 0 := by
+  apply record_valid c σ rate₀ F β hT whole tagged obs v rcv hv h pol out
+    hRate₀ ρ η hη z hout
+  · exact originalRunLive_of_habit c σ rate₀ F β hT v h pol hE
+  · exact hz
+  · exact hsome
 
 /-- The former all-points theorem is the all-true-mask specialization of
 `record_valid`. -/
