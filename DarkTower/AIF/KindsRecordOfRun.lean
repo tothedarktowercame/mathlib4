@@ -117,22 +117,27 @@ def OriginalRunLive (pol : Fin nP ≃ Policy (Fin nU) H) : Prop :=
 
 variable (pol : Fin nP ≃ Policy (Fin nU) H) (out : Fin H → TurnOutput (Fin nU))
 
-noncomputable def baseRecord (χ0 : ℝ) : TrialRecord nP nS nO nU H where
+noncomputable def baseRecord
+    (after : KindConcentrations (Fin nS) (fun m : Fin nK => Fin (nOk m)) (Fin nU) H)
+    (ρ : ForgetRates) (η : ℝ) (χ0 : ℝ) : TrialRecord nP nS nO nU H where
   stop := 0; step := fun _ => none; rcv := fun _ => none; smoothed := fun _ => none
-  etaA := 0; etaC := 0; etaE := 0
-  omegaA := 1; omegaC := 1; omegaD := 1; omegaE := 1
+  etaA := η; etaC := η; etaE := η
+  omegaA := ρ.a.val; omegaC := ρ.c.val; omegaD := ρ.d.val; omegaE := ρ.e.val
   testValue := fun _ => none; testBound := χ0
   aBefore := fun _ _ => 1; aAfter := fun _ _ => 1
   cBefore := fun _ => 1; cAfter := fun _ => 1
-  dBefore := c.d; dAfter := c.d
-  eBefore := fun p => c.e.weight (pol p); eAfter := fun p => c.e.weight (pol p)
+  dBefore := c.d; dAfter := after.d
+  eBefore := fun p => c.e.weight (pol p); eAfter := fun p => after.e.weight (pol p)
   dHanded := none
 
-noncomputable def record : TrialRecord nP nS nO nU H :=
+noncomputable def record (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    TrialRecord nP nS nO nU H :=
   let x := (c.trialζ (σ.priorPrecision rate₀) F β hT).reindexObs whole
+  let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+    (pointMasked obs) ρ η hη
   x.stoppedRecord pol (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
     (numberedVector tagged obs) (recordStopped c σ rate₀ F β hT whole tagged obs h)
-    (wholeVector whole obs) out (baseRecord c pol χ)
+    (wholeVector whole obs) out (baseRecord c pol after ρ η χ)
 
 noncomputable def kindTableAt (t : ℕ) : KindTables nK nOk nS nO where
   Ak := c.kinds.likelihood.A
@@ -171,9 +176,9 @@ noncomputable def kindCountTables (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     cAfter := after.kinds.c }
 
 /-- The constructed stopped record satisfies the run clauses. -/
-theorem record_runValid (hout : h.Agrees out)
+theorem record_runValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (hout : h.Agrees out)
     (hlive : OriginalRunLive c σ rate₀ F β hT obs h pol) :
-    (record c σ rate₀ F β hT whole tagged obs h pol out).RunValid 0 := by
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).RunValid 0 := by
   let x := c.trialζ (σ.priorPrecision rate₀) F β hT
   let hn := numberedStopped c σ rate₀ F β hT tagged obs h
   let hr := recordStopped c σ rate₀ F β hT whole tagged obs h
