@@ -104,6 +104,218 @@ def toReal {nK : ℕ} (P : QTrialPrecision nK) : TrialPrecision nK where
 
 end QTrialPrecision
 
+/-! ## Certified tempered tables -/
+
+/-- Stored logarithms of a likelihood table and stored unnormalised
+tempered entries.  One certificate can be reused with any table of
+exponents. -/
+structure QTemperCert (nK : ℕ) (nOk : Fin nK → ℕ) (nS : ℕ) where
+  logA : ∀ m, Fin nS → Fin (nOk m) → ℚ
+  w : ∀ m, Fin nS → Fin (nOk m) → ℚ
+
+/-- A rational table is a certified normalization of `Ak ^ expo`.
+`B` bounds the absolute exponent.  The normalization check uses the
+cross-multiplied residual
+`|tbl * sum w - w| ≤ δ * sum w`; it therefore contains no division.  The
+stored table is also required to lie in `[0,1]`, which later bounds products
+of kind likelihoods. -/
+def QTempered {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
+    (Ak : ∀ m, Fin nS → Fin (nOk m) → ℚ) (expo : Fin nK → ℚ)
+    (cert : QTemperCert nK nOk nS) (tbl : ∀ m, Fin nS → Fin (nOk m) → ℚ)
+    (δ δl B : ℚ) (n : ℕ) : Prop :=
+  0 ≤ δ ∧ 0 ≤ δl ∧ 0 ≤ B ∧
+  (∀ m, |expo m| ≤ B) ∧
+  ∀ m s a,
+    0 < Ak m s a ∧
+    LogCert n δl (cert.logA m s a) (Ak m s a) ∧
+    LogCert n δl (expo m * cert.logA m s a) (cert.w m s a) ∧
+    0 ≤ tbl m s a ∧ tbl m s a ≤ 1 ∧
+    |tbl m s a * ∑ b, cert.w m s b - cert.w m s a| ≤
+      δ * ∑ b, cert.w m s b
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
+    (Ak : ∀ m, Fin nS → Fin (nOk m) → ℚ) (expo : Fin nK → ℚ)
+    (cert : QTemperCert nK nOk nS) (tbl : ∀ m, Fin nS → Fin (nOk m) → ℚ)
+    (δ δl B : ℚ) (n : ℕ) : Decidable (QTempered Ak expo cert tbl δ δl B n) := by
+  unfold QTempered
+  infer_instance
+
+/-- Normalizing two positive vectors whose entries differ by a factor
+`exp κ` changes each normalized entry by at most `exp (2κ) - 1`. -/
+private theorem normalized_close_of_factor {ι : Type*} [Fintype ι]
+    (x w : ι → ℝ) (a : ι) {κ : ℝ} (hκ : 0 ≤ κ)
+    (hx : ∀ i, 0 < x i) (hw : ∀ i, 0 < w i)
+    (hlo : ∀ i, x i * Real.exp (-κ) ≤ w i)
+    (hhi : ∀ i, w i ≤ x i * Real.exp κ) :
+    |w a / ∑ i, w i - x a / ∑ i, x i| ≤ Real.exp (2 * κ) - 1 := by
+  set q := Real.exp κ with hq
+  have hq0 : 0 < q := Real.exp_pos κ
+  have hq1 : 1 ≤ q := Real.one_le_exp hκ
+  have hqi : Real.exp (-κ) = q⁻¹ := Real.exp_neg κ
+  have hq2 : Real.exp (2 * κ) = q ^ 2 := by rw [two_mul, Real.exp_add, sq]
+  have hX : 0 < ∑ i, x i :=
+    lt_of_lt_of_le (hx a)
+      (Finset.single_le_sum (fun i _ => (hx i).le) (Finset.mem_univ a))
+  have hW : 0 < ∑ i, w i :=
+    lt_of_lt_of_le (hw a)
+      (Finset.single_le_sum (fun i _ => (hw i).le) (Finset.mem_univ a))
+  have hloSum : (∑ i, x i) * q⁻¹ ≤ ∑ i, w i := by
+    rw [Finset.sum_mul]
+    exact Finset.sum_le_sum fun i _ => by simpa [hqi] using hlo i
+  have hhiSum : (∑ i, w i) ≤ (∑ i, x i) * q := by
+    rw [Finset.sum_mul]
+    exact Finset.sum_le_sum fun i _ => hhi i
+  set X := ∑ i, x i
+  set W := ∑ i, w i
+  set p := x a / X with hp
+  have hxaX : x a ≤ X := Finset.single_le_sum (fun i _ => (hx i).le) (Finset.mem_univ a)
+  have hp0 : 0 ≤ p := div_nonneg (hx a).le hX.le
+  have hp1 : p ≤ 1 := (div_le_one hX).mpr hxaX
+  have hpX : p * X = x a := by rw [hp]; field_simp
+  have hqi0 : 0 < q⁻¹ := inv_pos.mpr hq0
+  have hqiq : q⁻¹ * q = 1 := inv_mul_cancel₀ hq0.ne'
+  have hup : w a / W ≤ p * q ^ 2 := by
+    rw [div_le_iff₀ hW]
+    have hmul : p * q ^ 2 * (X * q⁻¹) ≤ p * q ^ 2 * W :=
+      mul_le_mul_of_nonneg_left hloSum (by positivity)
+    have heq : p * q ^ 2 * (X * q⁻¹) = x a * q := by
+      calc p * q ^ 2 * (X * q⁻¹) = (p * X) * q * (q⁻¹ * q) := by ring
+        _ = x a * q := by rw [hpX, hqiq, mul_one]
+    linarith [hhi a]
+  have hdn : p * (q⁻¹) ^ 2 ≤ w a / W := by
+    rw [le_div_iff₀ hW]
+    have hmul : p * (q⁻¹) ^ 2 * W ≤ p * (q⁻¹) ^ 2 * (X * q) :=
+      mul_le_mul_of_nonneg_left hhiSum (by positivity)
+    have heq : p * (q⁻¹) ^ 2 * (X * q) = x a * q⁻¹ := by
+      calc p * (q⁻¹) ^ 2 * (X * q) = (p * X) * q⁻¹ * (q⁻¹ * q) := by ring
+        _ = x a * q⁻¹ := by rw [hpX, hqiq, mul_one]
+    have hloa : x a * q⁻¹ ≤ w a := by simpa [hqi] using hlo a
+    linarith [hloa]
+  have hqsq : 1 ≤ q ^ 2 := by nlinarith
+  have hqi1 : q⁻¹ ≤ 1 := inv_le_one_of_one_le₀ hq1
+  have hinvsq : 2 - q ^ 2 ≤ (q⁻¹) ^ 2 := by
+    have hprod : q ^ 2 * (q⁻¹) ^ 2 = 1 := by
+      rw [← mul_pow, mul_inv_cancel₀ hq0.ne', one_pow]
+    nlinarith [sq_nonneg (q ^ 2 - 1), sq_nonneg (q - q⁻¹), sq_nonneg (q⁻¹)]
+  rw [hq2, abs_le]
+  constructor
+  · have := mul_le_mul_of_nonneg_left hinvsq hp0
+    nlinarith
+  · nlinarith
+
+/-- **A certified rational tempered table is close to the normalized real
+power table.**  Its error is
+`δ + (exp (2 * (B + 1) * δl) - 1)`: `δ` is the rational normalization
+residual and the exponential term is the two logarithm certificates. -/
+theorem QTempered.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
+    {Ak : ∀ m, Fin nS → Fin (nOk m) → ℚ} {expo : Fin nK → ℚ}
+    {cert : QTemperCert nK nOk nS} {tbl : ∀ m, Fin nS → Fin (nOk m) → ℚ}
+    {δ δl B : ℚ} {n : ℕ} (h : QTempered Ak expo cert tbl δ δl B n) :
+    ∀ m s a,
+      |(tbl m s a : ℝ) - (Ak m s a : ℝ) ^ (expo m : ℝ) /
+        ∑ b, (Ak m s b : ℝ) ^ (expo m : ℝ)| ≤
+      (δ : ℝ) + (Real.exp (2 * ((B : ℝ) + 1) * (δl : ℝ)) - 1) := by
+  obtain ⟨hδ, hδl, hB, hexpo, hall⟩ := h
+  intro m s a
+  let x : Fin (nOk m) → ℝ := fun b => (Ak m s b : ℝ) ^ (expo m : ℝ)
+  let w : Fin (nOk m) → ℝ := fun b => (cert.w m s b : ℝ)
+  let κ : ℝ := ((B : ℝ) + 1) * (δl : ℝ)
+  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hδl' : (0 : ℝ) ≤ (δl : ℝ) := by exact_mod_cast hδl
+  have hB' : (0 : ℝ) ≤ (B : ℝ) := by exact_mod_cast hB
+  have hκ : 0 ≤ κ := mul_nonneg (by linarith) hδl'
+  have hx : ∀ b, 0 < x b := fun b => Real.rpow_pos_of_pos (by exact_mod_cast (hall m s b).1) _
+  have hw : ∀ b, 0 < w b := fun b => (hall m s b).2.2.1.pos
+  have hfactor : ∀ b, x b * Real.exp (-κ) ≤ w b ∧ w b ≤ x b * Real.exp κ := by
+    intro b
+    obtain ⟨hApos, hlogA, hlogw, -, -, -⟩ := hall m s b
+    have hla := hlogA.abs_log_sub_le
+    have hlw := hlogw.abs_log_sub_le
+    have he : |(expo m : ℝ)| ≤ (B : ℝ) := by exact_mod_cast hexpo m
+    have hdiff : |Real.log (w b) - (expo m : ℝ) * Real.log (Ak m s b)| ≤ κ := by
+      have htri := abs_add_le (Real.log (w b) - (expo m : ℝ) * (cert.logA m s b : ℝ))
+        ((expo m : ℝ) * ((cert.logA m s b : ℝ) - Real.log (Ak m s b)))
+      have heq : (Real.log (w b) - (expo m : ℝ) * (cert.logA m s b : ℝ)) +
+          (expo m : ℝ) * ((cert.logA m s b : ℝ) - Real.log (Ak m s b)) =
+          Real.log (w b) - (expo m : ℝ) * Real.log (Ak m s b) := by ring
+      rw [heq] at htri
+      have hmul : |(expo m : ℝ) * ((cert.logA m s b : ℝ) - Real.log (Ak m s b))| ≤
+          (B : ℝ) * (δl : ℝ) := by
+        rw [abs_mul, abs_sub_comm]
+        exact mul_le_mul he hla (abs_nonneg _) hB'
+      have hwlog : |Real.log (w b) - (expo m : ℝ) * (cert.logA m s b : ℝ)| ≤
+          (δl : ℝ) := by simpa [w, Rat.cast_mul] using hlw
+      dsimp [κ]
+      linarith
+    have hxlog : x b = Real.exp ((expo m : ℝ) * Real.log (Ak m s b)) := by
+      dsimp [x]
+      rw [Real.rpow_def_of_pos (by exact_mod_cast hApos)]
+      congr 1
+      ring
+    have hwexp : w b = Real.exp (Real.log (w b)) := (Real.exp_log (hw b)).symm
+    rw [abs_le] at hdiff
+    constructor
+    · rw [hxlog, hwexp, ← Real.exp_add]
+      exact Real.exp_le_exp.mpr (by linarith)
+    · rw [hxlog, hwexp, ← Real.exp_add]
+      exact Real.exp_le_exp.mpr (by linarith)
+  have hnorm := normalized_close_of_factor x w a hκ hx hw
+    (fun b => (hfactor b).1) (fun b => (hfactor b).2)
+  obtain ⟨-, -, -, htbl0, htbl1, hres⟩ := hall m s a
+  have hW : 0 < ∑ b, w b :=
+    lt_of_lt_of_le (hw a)
+      (Finset.single_le_sum (fun b _ => (hw b).le) (Finset.mem_univ a))
+  have hres0 : |(tbl m s a : ℝ) * ∑ b, (cert.w m s b : ℝ) -
+      (cert.w m s a : ℝ)| ≤ (δ : ℝ) * ∑ b, (cert.w m s b : ℝ) := by
+    exact_mod_cast hres
+  have hres' : |(tbl m s a : ℝ) * ∑ b, w b - w a| ≤
+      (δ : ℝ) * ∑ b, w b := by simpa [w] using hres0
+  have hrat : |(tbl m s a : ℝ) - w a / ∑ b, w b| ≤ (δ : ℝ) := by
+    rw [show (tbl m s a : ℝ) - w a / ∑ b, w b =
+        ((tbl m s a : ℝ) * (∑ b, w b) - w a) / (∑ b, w b) by field_simp,
+      abs_div, abs_of_pos hW, div_le_iff₀ hW]
+    exact hres'
+  have htri := abs_sub_le (tbl m s a : ℝ) (w a / ∑ b, w b) (x a / ∑ b, x b)
+  change |(tbl m s a : ℝ) - _| ≤ _
+  dsimp [κ, x, w] at hnorm ⊢
+  have hnorm' :
+      |(cert.w m s a : ℝ) / ∑ i, (cert.w m s i : ℝ) -
+          (Ak m s a : ℝ) ^ (expo m : ℝ) /
+            ∑ i, (Ak m s i : ℝ) ^ (expo m : ℝ)| ≤
+        Real.exp (2 * ((B : ℝ) + 1) * (δl : ℝ)) - 1 := by
+    convert hnorm using 1 <;> ring
+  linarith [htri, hrat, hnorm']
+
+/-- Under rational side conditions, the generic tempered-table error is at
+most `2δ`. -/
+theorem QTempered.sound_two_mul {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
+    {Ak : ∀ m, Fin nS → Fin (nOk m) → ℚ} {expo : Fin nK → ℚ}
+    {cert : QTemperCert nK nOk nS} {tbl : ∀ m, Fin nS → Fin (nOk m) → ℚ}
+    {δ δl B : ℚ} {n : ℕ} (h : QTempered Ak expo cert tbl δ δl B n)
+    (hδ1 : δ ≤ 1) (hside : 4 * (B + 1) * δl ≤ δ) :
+    ∀ m s a,
+      |(tbl m s a : ℝ) - (Ak m s a : ℝ) ^ (expo m : ℝ) /
+        ∑ b, (Ak m s b : ℝ) ^ (expo m : ℝ)| ≤ 2 * (δ : ℝ) := by
+  have hs := QTempered.sound h
+  obtain ⟨hδ, hδl, hB, -, -⟩ := h
+  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hδ1' : (δ : ℝ) ≤ 1 := by exact_mod_cast hδ1
+  have hside' : 4 * ((B : ℝ) + 1) * (δl : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hside
+  have hx0 : 0 ≤ 2 * ((B : ℝ) + 1) * (δl : ℝ) := by
+    have : (0 : ℝ) ≤ (B : ℝ) := by exact_mod_cast hB
+    have : (0 : ℝ) ≤ (δl : ℝ) := by exact_mod_cast hδl
+    positivity
+  have hx1 : 2 * ((B : ℝ) + 1) * (δl : ℝ) < 1 := by linarith
+  have hexp := Real.exp_bound_div_one_sub_of_interval hx0 hx1
+  have hden : 0 < 1 - 2 * ((B : ℝ) + 1) * (δl : ℝ) := by linarith
+  have hbound : Real.exp (2 * ((B : ℝ) + 1) * (δl : ℝ)) - 1 ≤ (δ : ℝ) := by
+    have hfrac : 1 / (1 - 2 * ((B : ℝ) + 1) * (δl : ℝ)) ≤ 1 + (δ : ℝ) := by
+      rw [div_le_iff₀ hden]
+      nlinarith
+    linarith
+  intro m s a
+  exact (hs m s a).trans (by linarith)
+
 namespace QTrialRecord
 
 variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
