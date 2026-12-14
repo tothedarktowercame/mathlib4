@@ -278,5 +278,17 @@ theorem record_kindVecAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
   · rw [if_neg ht]
     simp [TrialRecord.kindVecAt, kindTables, ht]
 
+/-- A sum over all planned record indices reduces to the indices through
+the stop when every later summand is zero. -/
+theorem sum_fin_to_stop (g : Fin (H + 1) → ℝ)
+    (hzero : ∀ t : Fin (H + 1), h.stop < t.val → g t = 0) :
+    ∑ t, g t = ∑ t ∈ Finset.univ.filter (fun t : Fin (H + 1) => t.val ≤ h.stop), g t := by
+  rw [Finset.sum_filter]
+  apply Finset.sum_congr rfl
+  intro t ht
+  by_cases hle : t.val ≤ h.stop
+  · simp [hle]
+  · simp [hle, hzero t (by omega)]
+
 end KindsRecordOfRun
 end DarkTower.AIF
