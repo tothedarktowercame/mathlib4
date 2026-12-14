@@ -622,7 +622,7 @@ theorem record_trialKinds (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ 
     · simp [kindTableAt]
     · intro htrue a
       exact pointVectors_nonneg obs t.val m a
-  · intro t k' r hk hr
+  · intro t k' r hk hr _
     have ht : t.val ≤ h.stop := by
       simp only [kindTables] at hk
       split at hk

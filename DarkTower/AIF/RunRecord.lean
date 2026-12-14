@@ -1027,10 +1027,12 @@ structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
   vectors : ∀ t k', kt t = some k' → ∀ m,
     (k'.rcvK m = false → k'.vecK m = 0) ∧
     (k'.rcvK m = true → ∀ a, 0 ≤ k'.vecK m a)
-  /-- A stored kinds step's soft input is the numbered precise likelihood
-  and the concatenation of its per-kind vectors.  For point vectors, its
+  /-- A stored kinds step at which some kind received has a soft input: the
+  numbered precise likelihood and the concatenation of its per-kind vectors.
+  (When no kind received, `mask` makes the receipt `nothing`; asking for a
+  soft receipt there would contradict it.)  For point vectors, its
   whole vector is the corresponding one-hot whole observation. -/
-  input : ∀ t k' r, kt t = some k' → R.step t = some r →
+  input : ∀ t k' r, kt t = some k' → R.step t = some r → (∃ m, k'.rcvK m = true) →
     ∃ K : Fin nS → Fin k'.nΩ → ℝ, ∃ ξ : Fin k'.nΩ → ℝ, ∃ ℓ : Fin nO → ℝ,
       R.rcv t = some (.soft k'.nΩ K ξ ℓ) ∧
       (∀ s i, |K s i - k'.Az (k'.tagged i).1 s (k'.tagged i).2| ≤ ε) ∧
