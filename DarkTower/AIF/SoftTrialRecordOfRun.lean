@@ -682,69 +682,8 @@ steps, the model read from the counts, learning with forgetting from the
 outcome vectors `ℓ`, and the stopping test. The hypotheses are that `out`
 agrees with the run on the turns taken, and that at every step run some policy
 with positive habit still has a belief. -/
-private theorem softRunRecord_valid_direct (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
-    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).Valid 0 where
-  step_iff := fun t => by
-    show (if t.val ≤ h.stop then some (c.softRunStep β hT pol h out t) else none).isSome ↔
-      t.val ≤ h.stop
-    split_ifs with h' <;> simp [h']
-  rcv_iff := fun t => by
-    show (if t.val ≤ h.stop then some (Rcv.soft nΩ K (ξ t.val) (ℓ t.val) : Rcv nS nO)
-      else none).isSome ↔ t.val ≤ h.stop
-    split_ifs with h' <;> simp [h']
-  smoothed_iff := fun t => by
-    show (if t.val ≤ h.stop then some (c.softRunEstimate β hT h t.val) else none).isSome ↔
-      t.val ≤ h.stop
-    split_ifs with h' <;> simp [h']
-  index := fun t r' hr => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
-    obtain ⟨β', act, handed, e⟩ := c.softRunStep_eq β hT pol h out t
-    rw [e]; rfl
-  same := fun t t' r₁ r₂ h₁ h₂ => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₁
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₂
-    obtain ⟨β₁, act₁, handed₁, e₁⟩ := c.softRunStep_eq β hT pol h out t
-    obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.softRunStep_eq β hT pol h out t'
-    rw [e₁, e₂]
-    exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, rfl⟩
-  before := fun t r' rc ht hr hrc => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_rcv β hT pol h ℓ hℓ out ρ η hη hrc
-    exact c.softRunStep_validRcv β hT pol h ℓ out hout hlive t (Fin.lt_def.mp ht)
-  atStop := fun r' rc hr hrc => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_rcv β hT pol h ℓ hℓ out ρ η hη hrc
-    exact c.softRunStep_validAtStop β hT pol h ℓ out hlive
-  chain_none := fun t ht r₁ r₂ h₁ h₂ p hb => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₁
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₂
-    obtain ⟨β₁, act₁, handed₁, e₁⟩ := c.softRunStep_eq β hT pol h out t
-    obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.softRunStep_eq β hT pol h out ⟨t.val + 1, by omega⟩
-    rw [e₁] at hb
-    rw [e₂]
-    exact (c.trialOf β hT hd).softStepRecord_chain_none pol K hK ξ 0 t ht _ _ _ _ _ _ p hb
-  chain_some := fun t ht r₁ r₂ h₁ h₂ p b hb => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₁
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₂
-    obtain ⟨β₁, act₁, handed₁, e₁⟩ := c.softRunStep_eq β hT pol h out t
-    obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.softRunStep_eq β hT pol h out ⟨t.val + 1, by omega⟩
-    rw [e₁] at hb
-    obtain ⟨pr, hpr, hval⟩ :=
-      (c.trialOf β hT hd).softStepRecord_chain_some pol K hK ξ 0 t ht β₁ β₂ act₁ act₂ handed₁
-        handed₂ p b hb
-    refine ⟨pr, by rw [e₂]; exact hpr, fun s' => ?_⟩
-    have e : pr s' = ∑ s, b s * (c.softRunStep β hT pol h out t).B
-        ((c.softRunStep β hT pol h out t).policy p ⟨t.val, ht⟩) s s' := by
-      rw [e₁]; exact hval s'
-    rw [e]
-    simp
-  chain_F := fun t ht r₁ r₂ h₁ h₂ p => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₁
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη h₂
-    obtain ⟨β₁, act₁, handed₁, e₁⟩ := c.softRunStep_eq β hT pol h out t
-    obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.softRunStep_eq β hT pol h out ⟨t.val + 1, by omega⟩
-    rw [e₁, e₂]
-    exact (c.trialOf β hT hd).softStepRecord_chain_F pol K hK ξ 0 t ht _ _ _ _ _ _ p
+theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
+    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).CountsValid 0 where
   counts_pos := ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
   model_A := fun t r' hr s o' => by
     obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
@@ -763,15 +702,6 @@ private theorem softRunRecord_valid_direct (hout : h.Agrees out) (hlive : c.Soft
     cases hd with
     | none => exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
     | some h' => exact absurd hnone (by simp [softRunRecord])
-  handed_D := fun d hd' => by
-    cases hd with
-    | none => exact absurd hd' (by simp [softRunRecord])
-    | some h' =>
-      obtain rfl : h'.first.p = d := Option.some.inj hd'
-      refine ⟨⟨h'.first.nonneg, by simp [h'.first.sum_one]⟩, fun t r' hr => ?_⟩
-      obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
-      obtain ⟨β', act, handed, e⟩ := c.softRunStep_eq β hT pol h out t
-      rw [e]; rfl
   model_E := fun t r' hr p => by
     obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.softRunStep_eq β hT pol h out t
@@ -780,22 +710,6 @@ private theorem softRunRecord_valid_direct (hout : h.Agrees out) (hlive : c.Soft
   eta_nonneg := ⟨hη, hη, hη⟩
   omega_rate := ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩, ⟨ρ.d.pos, ρ.d.le_one⟩,
     ⟨ρ.e.pos, ρ.e.le_one⟩⟩
-  smoothed_dist := fun t x' hx => by
-    have h' : (if t.val ≤ h.stop then some (c.softRunEstimate β hT h t.val) else none) =
-      some x' := hx
-    split_ifs at h' with hle
-    obtain rfl := Option.some.inj h'
-    refine ⟨fun s => (c.trialOf β hT hd).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
-    rw [c.softRunEstimate_sum β hT pol h ℓ out hlive t.val hle]
-    simp
-  smoothed_stop := fun r' x' hr hx s => by
-    obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
-    have h' : (if h.stop ≤ h.stop then some (c.softRunEstimate β hT h h.stop)
-      else none) = some x' := hx
-    rw [if_pos le_rfl] at h'
-    obtain rfl := Option.some.inj h'
-    rw [c.softRunEstimate_stop β hT pol h ℓ out hlive s]
-    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
   learn_a := fun s o' => by
     have e : ∀ t : Fin (H + 1), (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).vecAt t o' *
         (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).smoothedAt t s =
@@ -825,28 +739,6 @@ private theorem softRunRecord_valid_direct (hout : h.Agrees out) (hlive : c.Soft
       rfl
     rw [e]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  test_iff := fun t => by
-    show (if t.val ≤ h.stop then some _ else none : Option ℝ).isSome ↔ t.val ≤ h.stop
-    split_ifs with h' <;> simp [h']
-  test_met := fun hlt v hv => by
-    have h' : (if h.stop ≤ h.stop then
-      some (f ((c.trialOf β hT hd).softStateEstimateUpTo K hK ξ (h.temperatureAt h.stop)
-        h.stop 0)) else none) = some v := hv
-    rw [if_pos le_rfl] at h'
-    obtain rfl := Option.some.inj h'
-    unfold Trial.Stopped.temperatureAt
-    rw [dif_neg (lt_irrefl _)]
-    exact h.met hlt
-  test_not_before := fun t v ht hv => by
-    have ht' : t.val < h.stop := Fin.lt_def.mp ht
-    have h' : (if t.val ≤ h.stop then
-      some (f ((c.trialOf β hT hd).softStateEstimateUpTo K hK ξ (h.temperatureAt t.val)
-        t.val 0)) else none) = some v := hv
-    rw [if_pos ht'.le] at h'
-    obtain rfl := Option.some.inj h'
-    unfold Trial.Stopped.temperatureAt
-    rw [dif_pos ht']
-    exact not_le.mp (h.not_before t.val ht')
 
 /-- The run clauses follow from the theorem for an arbitrary trial. -/
 theorem softRunRecord_runValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
@@ -865,11 +757,6 @@ theorem softRunRecord_runValid (hout : h.Agrees out) (hlive : c.SoftLive β hT p
       obtain rfl : hd.first.p = d := Option.some.inj hd'
       exact ⟨⟨hd.first.nonneg, by simp [hd.first.sum_one]⟩, rfl⟩
 
-/-- The count-table clauses for the single-kind record. -/
-theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
-    (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).CountsValid 0 :=
-  (c.softRunRecord_valid_direct β hT pol h ℓ hℓ out ρ η hη hout hlive).countsValid
-
 /-- **A soft run read from counts is valid**, assembled from the generic run
 part and the single-kind count-table part. -/
 theorem softRunRecord_valid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
@@ -882,5 +769,3 @@ theorem softRunRecord_valid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol 
 end Concentrations
 
 end DarkTower.AIF
-
-#print axioms DarkTower.AIF.Concentrations.softRunRecord_valid

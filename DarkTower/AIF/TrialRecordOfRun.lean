@@ -532,8 +532,8 @@ theorem runAfter_a (s : Fin nS) (o' : Fin nO) :
 exactly: every step run, the step at the stop, the chain between steps, the
 model read from the counts, learning with forgetting, and the stopping test.
 The only hypothesis on the counts is that some policy has positive habit. -/
-private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
-    (c.runRecord β hT pol r out ρ η hη).Valid 0 where
+theorem runRecord_runValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+    (c.runRecord β hT pol r out ρ η hη).RunValid 0 where
   step_iff := fun t => by
     show (if t.val ≤ r.halt.stop then some (c.runStep β hT pol r out t) else none).isSome ↔ t.val ≤ r.halt.stop
     split_ifs with h <;> simp [h]
@@ -591,6 +591,59 @@ private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 
     obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.runStep_eq β hT pol r out ⟨t.val + 1, by omega⟩
     rw [e₁, e₂]
     exact (c.trialOf β hT hd).toStepRecord_chain_F pol r.obs t ht _ _ _ _ _ _ p
+  handed_D := fun d hd' => by
+    cases hd with
+    | none => exact absurd hd' (by simp [runRecord])
+    | some h =>
+      obtain rfl : h.first.p = d := Option.some.inj hd'
+      refine ⟨⟨h.first.nonneg, by simp [h.first.sum_one]⟩, fun t r' hr => ?_⟩
+      obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
+      obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
+      rw [e]; rfl
+  smoothed_dist := fun t x' hx => by
+    have h' : (if t.val ≤ r.halt.stop then some (c.runEstimate β hT r t.val) else none) =
+      some x' := hx
+    split_ifs at h' with hle
+    obtain rfl := Option.some.inj h'
+    refine ⟨fun s => (c.trialOf β hT hd).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
+    rw [c.runEstimate_sum β hT pol r out hE]
+    simp
+  smoothed_stop := fun r' x' hr hx s => by
+    obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
+    have h' : (if r.halt.stop ≤ r.halt.stop then some (c.runEstimate β hT r r.halt.stop)
+      else none) = some x' := hx
+    rw [if_pos le_rfl] at h'
+    obtain rfl := Option.some.inj h'
+    rw [c.runEstimate_stop β hT pol r out s]
+    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
+  test_iff := fun t => by
+    show (if t.val ≤ r.halt.stop then some _ else none : Option ℝ).isSome ↔ t.val ≤ r.halt.stop
+    split_ifs with h <;> simp [h]
+  test_met := fun hlt v hv => by
+    have h' : (if r.halt.stop ≤ r.halt.stop then
+      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
+        (r.halt.temperatureAt r.halt.stop) r.halt.stop 0)) else none) = some v := hv
+    rw [if_pos le_rfl] at h'
+    obtain rfl := Option.some.inj h'
+    unfold Trial.Stopped.temperatureAt
+    rw [dif_neg (lt_irrefl _)]
+    exact r.halt.met hlt
+  test_not_before := fun t v ht hv => by
+    have ht' : t.val < r.halt.stop := Fin.lt_def.mp ht
+    have h' : (if t.val ≤ r.halt.stop then
+      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
+        (r.halt.temperatureAt t.val) t.val 0)) else none) = some v := hv
+    rw [if_pos ht'.le] at h'
+    obtain rfl := Option.some.inj h'
+    unfold Trial.Stopped.temperatureAt
+    rw [dif_pos ht']
+    exact not_le.mp (r.halt.not_before t.val ht')
+
+/-- The count-table clauses for the single-kind hard record. -/
+theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
+    (c.runRecord β hT pol r out ρ η hη).CountsValid 0 where
   counts_pos := ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
   model_A := fun t r' hr s o' => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
@@ -609,15 +662,6 @@ private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 
     cases hd with
     | none => exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
     | some h => exact absurd hnone (by simp [runRecord])
-  handed_D := fun d hd' => by
-    cases hd with
-    | none => exact absurd hd' (by simp [runRecord])
-    | some h =>
-      obtain rfl : h.first.p = d := Option.some.inj hd'
-      refine ⟨⟨h.first.nonneg, by simp [h.first.sum_one]⟩, fun t r' hr => ?_⟩
-      obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
-      obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
-      rw [e]; rfl
   model_E := fun t r' hr p => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
@@ -626,22 +670,6 @@ private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 
   eta_nonneg := ⟨hη, hη, hη⟩
   omega_rate := ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩, ⟨ρ.d.pos, ρ.d.le_one⟩,
     ⟨ρ.e.pos, ρ.e.le_one⟩⟩
-  smoothed_dist := fun t x' hx => by
-    have h' : (if t.val ≤ r.halt.stop then some (c.runEstimate β hT r t.val) else none) =
-      some x' := hx
-    split_ifs at h' with hle
-    obtain rfl := Option.some.inj h'
-    refine ⟨fun s => (c.trialOf β hT hd).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
-    rw [c.runEstimate_sum β hT pol r out hE]
-    simp
-  smoothed_stop := fun r' x' hr hx s => by
-    obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
-    have h' : (if r.halt.stop ≤ r.halt.stop then some (c.runEstimate β hT r r.halt.stop)
-      else none) = some x' := hx
-    rw [if_pos le_rfl] at h'
-    obtain rfl := Option.some.inj h'
-    rw [c.runEstimate_stop β hT pol r out s]
-    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
   learn_a := fun s o' => by
     have e : ∀ t : Fin (H + 1), (c.runRecord β hT pol r out ρ η hη).vecAt t o' *
         (c.runRecord β hT pol r out ρ η hη).smoothedAt t s =
@@ -676,41 +704,6 @@ private theorem runRecord_valid_direct (hout : r.halt.Agrees out) (hE : ∃ π, 
       rfl
     rw [e]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  test_iff := fun t => by
-    show (if t.val ≤ r.halt.stop then some _ else none : Option ℝ).isSome ↔ t.val ≤ r.halt.stop
-    split_ifs with h <;> simp [h]
-  test_met := fun hlt v hv => by
-    have h' : (if r.halt.stop ≤ r.halt.stop then
-      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
-        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
-        (r.halt.temperatureAt r.halt.stop) r.halt.stop 0)) else none) = some v := hv
-    rw [if_pos le_rfl] at h'
-    obtain rfl := Option.some.inj h'
-    unfold Trial.Stopped.temperatureAt
-    rw [dif_neg (lt_irrefl _)]
-    exact r.halt.met hlt
-  test_not_before := fun t v ht hv => by
-    have ht' : t.val < r.halt.stop := Fin.lt_def.mp ht
-    have h' : (if t.val ≤ r.halt.stop then
-      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
-        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
-        (r.halt.temperatureAt t.val) t.val 0)) else none) = some v := hv
-    rw [if_pos ht'.le] at h'
-    obtain rfl := Option.some.inj h'
-    unfold Trial.Stopped.temperatureAt
-    rw [dif_pos ht']
-    exact not_le.mp (r.halt.not_before t.val ht')
-
-/-- The run clauses of a hard stopped run.  The hard record stores `said`,
-not the soft point vector, so this is the separate hard form. -/
-theorem runRecord_runValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
-    (c.runRecord β hT pol r out ρ η hη).RunValid 0 :=
-  (c.runRecord_valid_direct β hT pol r out ρ η hη hout hE).runValid
-
-/-- The count-table clauses for the single-kind hard record. -/
-theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
-    (c.runRecord β hT pol r out ρ η hη).CountsValid 0 :=
-  (c.runRecord_valid_direct β hT pol r out ρ η hη hout hE).countsValid
 
 /-- **A hard run read from counts is valid**, assembled from its run and
 single-kind count-table parts. -/
@@ -724,5 +717,3 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
 end Concentrations
 
 end DarkTower.AIF
-
-#print axioms DarkTower.AIF.Concentrations.runRecord_valid
