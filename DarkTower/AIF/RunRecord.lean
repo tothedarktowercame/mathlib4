@@ -98,10 +98,12 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   not optional. In a step whose `Rcv` is `soft` or `nothing` it is not read
   by `ValidRcv`; a producer must not take it as what was observed. Making it
   optional changes `StepRecord` and is not done here.
-* **Not checked: that the end-of-run estimates are the smoothing of the
-  recorded beliefs.** `smoothed` is recorded and checked to be a
-  distribution; the backward pass that produces it is not restated over
-  records. The transition counts, which need pairwise smoothing, are not in
+* **Not checked: that the end-of-run estimates about the steps before the
+  stop are the smoothing of the recorded beliefs.** `smoothed` is recorded
+  and checked to be a distribution, and at the stop step it is checked to be
+  that step's state estimate (`Valid.smoothed_stop`; claude-11, r41). The
+  backward pass that produces the earlier ones is not restated over records,
+  so a producer could record other estimates there and learn from them. The transition counts, which need pairwise smoothing, are not in
   the record.
 * **What is proved of a run.** `TurnRecord` proves that the quantities `Turn`
   defines give a valid `StepRecord` at a turn and at the last step.
@@ -377,6 +379,10 @@ structure Valid (ε : ℝ) : Prop where
   omega_rate : (0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
     (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)
   smoothed_dist : ∀ t x, R.smoothed t = some x → IsDist ε x
+  /-- The end-of-run estimate about the stop step is that step's recorded
+  state estimate: nothing was read after it. -/
+  smoothed_stop : ∀ r x, R.step R.stop = some r → R.smoothed R.stop = some x →
+    ∀ s, |x s - r.stateEstimate s| ≤ ε
   learn_a : ∀ s o, |R.aAfter s o -
     (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
   learn_c : ∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
@@ -867,6 +873,11 @@ theorem valid : (trial 2).Valid 0 where
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [IsDist]
+  smoothed_stop := fun r x h hx s => by
+    simp only [trial, Option.some.injEq] at h hx
+    subst h
+    subst hx
+    simp [step]
   learn_a := fun s o => by
     simp only [vecAt_trial, smoothedAt_trial]
     simp [trial]

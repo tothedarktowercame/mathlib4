@@ -344,6 +344,11 @@ theorem valid : (trial 2).Valid 0 where
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [IsDist]
+  smoothed_stop := fun r x h hx s => by
+    simp only [trial, Option.some.injEq] at h hx
+    subst h
+    subst hx
+    simp [base]
   learn_a := fun s o => by
     rw [Fin.sum_univ_two, vecAt_zero, vecAt_one, smoothedAt_trial, smoothedAt_trial]
     simp [trial]

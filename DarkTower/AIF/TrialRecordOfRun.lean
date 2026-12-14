@@ -45,6 +45,9 @@ observations, that ends on a test `f estimate ≤ χ` or at its planned length
   likelihood counts;
 * the end-of-run estimates are distributions: `Smoothing.smoothed_sum`, the
   evidence being positive, and the posterior over policies summing to 1;
+* the estimate about the stop step is the stop step's state estimate
+  (`runEstimate_stop`): with no later observation each policy's smoothed
+  belief is its belief (`Trial.softSmoothedMassUpTo_self`);
 * the test: `Trial.Stopped.met` and `not_before`.
 
 ## Declared
@@ -186,6 +189,42 @@ theorem sum_softSmoothedMassUpTo_of_pos (hA : ∀ s o', 0 < x.gen.model.A s o') 
   unfold softSmoothedMassUpTo
   simp only [if_neg hpos.ne']
   exact Smoothing.smoothed_sum _ _ _ _ τ (n - τ) hpos.ne'
+
+/-- On certain outcomes the forward quantity read from the stream is the
+trial's. -/
+theorem fwd_pointStream (π : Policy U T) : ∀ (t : ℕ) (s : S),
+    Smoothing.fwd (streamLikelihood x.gen.model.A (pointStream o))
+      (fun τ' => x.gen.model.B (x.actionAt π τ')) x.gen.model.q₀ id t s = x.fwd o π t s
+  | 0, s => by
+    show softLikelihood x.gen.model.A (pointStream o 0) s * x.gen.model.q₀ s =
+      x.gen.model.A s (o 0) * x.gen.model.q₀ s
+    unfold pointStream
+    rw [softLikelihood_point]
+  | t + 1, s' => by
+    show softLikelihood x.gen.model.A (pointStream o (t + 1)) s' *
+        ∑ s, x.gen.model.B (x.actionAt π t) s s' *
+          Smoothing.fwd (streamLikelihood x.gen.model.A (pointStream o))
+            (fun τ' => x.gen.model.B (x.actionAt π τ')) x.gen.model.q₀ id t s =
+      x.gen.model.A s' (o (t + 1)) * ∑ s, x.gen.model.B (x.actionAt π t) s s' * x.fwd o π t s
+    unfold pointStream
+    rw [softLikelihood_point]
+    congr 1
+    exact Finset.sum_congr rfl fun s _ => congrArg _ (fwd_pointStream π t s)
+
+/-- **With no later observation the smoothed mass is the belief**: at the
+step a run has reached, each policy's smoothed belief about that step is its
+belief there. -/
+theorem softSmoothedMassUpTo_self (π : Policy U T) (n : ℕ) (s : S) {b : Belief S}
+    (hb : x.beliefUnder o π n = some b) :
+    x.softSmoothedMassUpTo x.gen.model.A (pointStream o) n π n s = b.p s := by
+  obtain ⟨hpos, hp⟩ := x.beliefUnder_eq_fwd o π n b hb
+  have hev : Smoothing.evidence (streamLikelihood x.gen.model.A (pointStream o))
+      (fun τ' => x.gen.model.B (x.actionAt π τ')) x.gen.model.q₀ id n = x.evidence o π n := by
+    unfold Smoothing.evidence Trial.evidence Smoothing.evidence
+    exact Finset.sum_congr rfl fun z _ => x.fwd_pointStream o π n z
+  unfold softSmoothedMassUpTo
+  simp only [Nat.sub_self, Nat.add_zero]
+  rw [if_neg (by rw [hev]; exact hpos.ne'), Smoothing.smoothed_zero, hev, fwd_pointStream, hp]
 
 end General
 
@@ -407,6 +446,27 @@ theorem runEstimate_sum (hE : ∃ π, 0 < c.e.weight π) (τ : ℕ) :
     Trial.softPosteriorAt_point]
   exact c.sum_policyPosterior_stop β hT pol r out hE
 
+/-- **The end-of-run estimate about the stop step is the stop step's state
+estimate.** -/
+theorem runEstimate_stop (s : Fin nS) :
+    c.runEstimate β hT r r.halt.stop s =
+      (c.runStep β hT pol r out ⟨r.halt.stop, Nat.lt_succ_of_le r.halt.stop_le⟩).stateEstimate
+        s := by
+  unfold runStep
+  rw [dif_neg (lt_irrefl _)]
+  show _ = ∑ p, ((c.trial β hT).policyPosterior r.obs r.halt.stopTemperature r.halt.stop
+      (pol p)).toReal *
+    (match (c.trial β hT).beliefUnder r.obs (pol p) r.halt.stop with
+     | some b => b.p s
+     | none => 0)
+  unfold runEstimate Trial.softStateEstimateUpTo
+  rw [← Equiv.sum_comp pol]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp
+    ((c.trial β hT).beliefUnder_isSome_of_pos r.obs (c.trial_A_pos β hT) (pol p) r.halt.stop)
+  rw [Trial.softPosteriorAt_point, (c.trial β hT).softSmoothedMassUpTo_self r.obs (pol p) _ s hb,
+    hb]
+
 /-! ### Learning -/
 
 theorem runRecord_vecAt (t : Fin (H + 1)) (o' : Fin nO) :
@@ -542,6 +602,14 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     refine ⟨fun s => (c.trial β hT).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
     rw [c.runEstimate_sum β hT pol r out hE]
     simp
+  smoothed_stop := fun r' x' hr hx s => by
+    obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
+    have h' : (if r.halt.stop ≤ r.halt.stop then some (c.runEstimate β hT r r.halt.stop)
+      else none) = some x' := hx
+    rw [if_pos le_rfl] at h'
+    obtain rfl := Option.some.inj h'
+    rw [c.runEstimate_stop β hT pol r out s]
+    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
   learn_a := fun s o' => by
     have e : ∀ t : Fin (H + 1), (c.runRecord β hT pol r out ρ η hη).vecAt t o' *
         (c.runRecord β hT pol r out ρ η hη).smoothedAt t s =
