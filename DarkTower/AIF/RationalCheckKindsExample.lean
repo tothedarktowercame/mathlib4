@@ -376,9 +376,22 @@ theorem record_valid :
 abbrev wrongSettled : QTrialPrecision 2 :=
   { precision with zeta := fun m => if m = 0 then 0 else 11 / 10 }
 
+abbrev wrongSettledB : ℚ := 11 / 10
+
+abbrev wrongSettledPrecisionCert : QPrecisionCert 2 nOk 2 where
+  temper := {
+    logA := flattenCert.logA
+    w := fun m _ _ => if m = 0 then 1 else 46652 / 100000 }
+  Tz := precisionCert.Tz
+
+abbrev wrongSettledCerts : QTrialKindsCert 2 nOk 2 1 where
+  flatten := certs.flatten
+  precision := wrongSettledPrecisionCert
+
 /-- A ten-percent error in settled precision is refused at the same tolerance. -/
 theorem check_wrongSettled :
-    checkKinds record table tables wrongSettled counts certs δ δl B terms ε = false := by
+    checkKinds record table tables wrongSettled counts wrongSettledCerts
+      δ δl wrongSettledB terms ε = false := by
   decide +kernel
 
 end Tight
