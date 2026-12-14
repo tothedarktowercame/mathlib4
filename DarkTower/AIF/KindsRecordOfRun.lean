@@ -839,5 +839,91 @@ theorem record_next_trial (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
         c.nextRateStopped σ rate₀ F β hT (v) rcv h z) := by
   exact ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
 
+/-- Fields with which any constructed kinds record starts. -/
+theorem record_start_fields (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    let R := record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη
+    R.dBefore = c.d ∧ R.eBefore = (fun p => c.e.weight (pol p)) ∧
+      (R.etaA = η ∧ R.etaC = η ∧ R.etaE = η) ∧
+      (R.omegaA = ρ.a.val ∧ R.omegaC = ρ.c.val ∧ R.omegaD = ρ.d.val ∧
+        R.omegaE = ρ.e.val) ∧ R.testBound = χ := by
+  exact ⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+
+/-- Fields with which any constructed per-kind count table starts. -/
+theorem kindCountTables_start (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    let kc := kindCountTables c σ rate₀ F β hT v rcv hv h ρ η hη
+    kc.aBefore = c.kinds.a ∧ kc.cBefore = c.kinds.c := by
+  exact ⟨rfl, rfl⟩
+
+/-- The record settings and trial table settings copied from `σ`. -/
+theorem precision_start_fields (z : Fin nK → ℝ) :
+    let P := precisionRecord c σ rate₀ F β hT v rcv h z
+    let k := trialKindTable c σ rate₀ whole tagged obs v rcv
+    P.rate1 = σ.rate₁ ∧ P.omega = σ.omega ∧ P.floor = σ.floor ∧
+      k.rate0 = rate₀ ∧ k.muted = σ.muted := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The concentrations used by the kinds trial after this stopped run. -/
+noncomputable def nextConcentrations (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :=
+  c.learnStoppedMasked σ rate₀ F β hT v rcv h hv ρ η hη
+
+/-- The prior rate used by the kinds trial after this stopped run. -/
+noncomputable def nextPriorRate (z : Fin nK → ℝ) :=
+  c.nextRateStopped σ rate₀ F β hT v rcv h z
+
+/-- The record of the next stopped kinds run carries the learned per-kind,
+first-state and habit counts, record rates, and precision of this run. -/
+theorem record_carries (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (z : Fin nK → ℝ)
+    (obs' : ℕ → Obs nK nOk)
+    (v' : ℕ → ∀ m, Fin (nOk m) → ℝ) (rcv' : ℕ → Fin nK → Bool)
+    (hv' : KindConcentrations.MaskedVectors v' rcv')
+    (h' : ((nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη).trialζ
+      (σ.priorPrecision (nextPriorRate c σ rate₀ F β hT v rcv h z)) F β hT).Stopped
+      (rawKernel (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+        (nextPriorRate c σ rate₀ F β hT v rcv h z))
+      (KindConcentrations.unionKernel_nonneg
+        (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) _)
+      (rawVector v') (fun p => f p ≤ χ))
+    (out' : Fin H → TurnOutput (Fin nU)) (z' : Fin nK → ℝ) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).KindsCarries
+      (record (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+        (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT whole tagged obs' v' rcv' hv'
+        h' pol out' ρ η hη)
+      (kindCountTables c σ rate₀ F β hT v rcv hv h ρ η hη)
+      (kindCountTables (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+        (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT v' rcv' hv' h' ρ η hη)
+      (precisionRecord c σ rate₀ F β hT v rcv h z)
+      (precisionRecord (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+        (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT v' rcv' h' z')
+      (trialKindTable c σ rate₀ whole tagged obs v rcv)
+      (trialKindTable (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+        (nextPriorRate c σ rate₀ F β hT v rcv h z) whole tagged obs' v' rcv') := by
+  obtain ⟨ha, hc, hd, he, hn⟩ :=
+    record_next_trial c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη z
+  obtain ⟨ha', hc'⟩ := kindCountTables_start
+    (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+    (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT v' rcv' hv' h' ρ η hη
+  obtain ⟨hd', he', heta', homega', hχ'⟩ := record_start_fields
+    (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+    (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT whole tagged obs' v' rcv' hv'
+    h' pol out' ρ η hη
+  obtain ⟨_, _, heta, homega, hχ⟩ :=
+    record_start_fields c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη
+  obtain ⟨hrate1, homegaP, hfloor, -, hmuted⟩ :=
+    precision_start_fields c σ rate₀ F β hT whole tagged obs v rcv h z
+  obtain ⟨hrate1', homegaP', hfloor', hrate0', hmuted'⟩ :=
+    precision_start_fields
+      (nextConcentrations c σ rate₀ F β hT v rcv hv h ρ η hη) σ
+      (nextPriorRate c σ rate₀ F β hT v rcv h z) F β hT whole tagged obs' v' rcv' h' z'
+  refine {
+    counts_a := ha'.trans ha.symm
+    counts_c := hc'.trans hc.symm
+    counts_de := ⟨hd'.trans hd.symm, he'.trans (funext he).symm⟩
+    rates := ⟨heta'.trans heta.symm, homega'.trans homega.symm, hχ'.trans hχ.symm⟩
+    follows := ?_ }
+  refine ⟨fun m => ?_, hrate1'.trans hrate1.symm, homegaP'.trans homegaP.symm,
+    hfloor'.trans hfloor.symm, hmuted'.trans hmuted.symm⟩
+  exact congrFun hrate0' m |>.trans (congrFun hn m).symm
+
 end KindsRecordOfRun
 end DarkTower.AIF
