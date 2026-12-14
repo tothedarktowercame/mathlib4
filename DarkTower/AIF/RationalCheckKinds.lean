@@ -126,7 +126,7 @@ theorem kindVecAt_cast
       (qkindVecAt kt t m a : ℝ) := by
   unfold TrialRecord.kindVecAt qkindVecAt
   cases hkt : kt t with
-  | none => simp
+  | none => simp only [hkt, Option.map_none]; norm_num
   | some k =>
     simp only [hkt, Option.map_some]
     change (if k.rcvK m = true then (k.vecK m a : ℝ) else 0) = _
