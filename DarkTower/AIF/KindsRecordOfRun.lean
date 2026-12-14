@@ -1,0 +1,204 @@
+import DarkTower.AIF.KindsSoftRun
+import DarkTower.AIF.ReindexObservations
+import DarkTower.AIF.ReindexSoftInput
+
+/-!
+# The record of a stopped run with kinds
+
+This module constructs the record-side objects for a stopped kinds run.
+The run is first transported from the dependent sum of kind outcomes to an
+explicit `Fin` numbering of that sum, then its whole observations are
+renamed by the supplied numbering.  The resulting `TrialRecord` satisfies
+`RunValid` by the generic stopped-run theorem.
+
+`Flattens.stored` records per-kind tempering, `Flattens.likelihood` records
+the product of those tempered tables, and `Flattens.preference` records the
+product of normalized per-kind preferences.
+
+## Declared
+
+* Every stored step contains point vectors and every kind is received.
+  General soft vectors and missing kinds belong to packet P5.
+* The ordinary whole-observation count fields copied by `stoppedRecord` are
+  placeholders.  `CountsValid` is not claimed; `KindCountsValid` is the
+  applicable count relation.
+* No worked instance is given.
+* The stopped precision relation here supersedes P1's full-`TrialRun`
+  relation for stopped kinds runs; no equality between those relations is
+  claimed.
+* This commit proves Part A only.  Per-kind count validity and `TrialKinds`
+  are proved in the following parts.
+-/
+
+namespace DarkTower.AIF
+
+open scoped BigOperators
+open DarkTower.WarMachine
+open DarkTower.WarMachine.PolicyRollout
+open DarkTower.WarMachine.PolicyPrecision
+open Modalities
+
+namespace KindsRecordOfRun
+
+variable {nK : ℕ} {nOk : Fin nK → ℕ} {nP nS nO nU nΩ H : ℕ}
+  [NeZero nS] [NeZero nO] [∀ m, NeZero (nOk m)]
+
+abbrev Obs (nK : ℕ) (nOk : Fin nK → ℕ) := ∀ m, Fin (nOk m)
+abbrev Tagged (nK : ℕ) (nOk : Fin nK → ℕ) := Σ m, Fin (nOk m)
+
+def pointVectors (obs : ℕ → Obs nK nOk) : ℕ → ∀ m, Fin (nOk m) → ℝ :=
+  fun t m a => if a = obs t m then 1 else 0
+
+theorem pointVectors_nonneg (obs : ℕ → Obs nK nOk) :
+    ∀ t m a, 0 ≤ pointVectors obs t m a := by
+  intro t m a; unfold pointVectors; split_ifs <;> norm_num
+
+def pointMasked (obs : ℕ → Obs nK nOk) :
+    KindConcentrations.MaskedVectors (pointVectors obs) (fun _ _ => true) where
+  nonneg := pointVectors_nonneg obs
+  zero_of_not_received := by simp
+
+variable (c : KindConcentrations (Fin nS) (fun m : Fin nK => Fin (nOk m)) (Fin nU) H)
+  (σ : PrecisionSettings (Fin nK)) (rate₀ : Fin nK → ℝ)
+  (F : ForwardModel (Fin nS) (Fin nO) (Fin nU)) (β : PolicyTemperature) (hT : 0 < H)
+  (whole : Fin nO ≃ Obs nK nOk) (tagged : Fin nΩ ≃ Tagged nK nOk)
+  (obs : ℕ → Obs nK nOk)
+
+noncomputable def rawKernel : Fin nS → Tagged nK nOk → ℝ :=
+  c.unionKernel (σ.priorPrecision rate₀)
+
+def rawVector : ℕ → Tagged nK nOk → ℝ :=
+  fun t => KindConcentrations.unionVector (pointVectors obs t)
+
+noncomputable def numberedKernel : Fin nS → Fin nΩ → ℝ :=
+  fun s i => rawKernel c σ rate₀ s (tagged i)
+
+def numberedVector : ℕ → Fin nΩ → ℝ := fun t i => rawVector obs t (tagged i)
+
+theorem numberedKernel_nonneg (s i) : 0 ≤ numberedKernel c σ rate₀ tagged s i :=
+  KindConcentrations.unionKernel_nonneg c _ _ _
+
+theorem numbered_likelihood (t s) :
+    softLikelihood (numberedKernel c σ rate₀ tagged) (numberedVector tagged obs t) s =
+      softLikelihood (rawKernel c σ rate₀) (rawVector obs t) s :=
+  softLikelihood_equiv tagged _ _ _
+
+variable {f : (Fin nS → ℝ) → ℝ} {χ : ℝ}
+  (h : (c.trialζ (σ.priorPrecision rate₀) F β hT).Stopped
+    (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+    (rawVector obs) (fun p => f p ≤ χ))
+
+noncomputable def numberedStopped
+    (h0 : (c.trialζ (σ.priorPrecision rate₀) F β hT).Stopped
+      (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+      (rawVector obs) (fun p => f p ≤ χ)) :
+    (c.trialζ (σ.priorPrecision rate₀) F β hT).Stopped
+      (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
+      (numberedVector tagged obs) (fun p => f p ≤ χ) :=
+  Trial.Stopped.reindexInput _ _ _ _ _ _ _ (numbered_likelihood c σ rate₀ tagged obs) h0
+
+noncomputable def recordStopped
+    (h0 : (c.trialζ (σ.priorPrecision rate₀) F β hT).Stopped
+      (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+      (rawVector obs) (fun p => f p ≤ χ)) :
+    ((c.trialζ (σ.priorPrecision rate₀) F β hT).reindexObs whole).Stopped
+      (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
+      (numberedVector tagged obs) (fun p => f p ≤ χ) :=
+  (numberedStopped c σ rate₀ F β hT tagged obs h0).reindexObs whole
+
+def wholeVector : ℕ → Fin nO → ℝ := fun t o => if o = whole.symm (obs t) then 1 else 0
+
+/-- Liveness stated on the original dependent-sum input. -/
+def OriginalRunLive (pol : Fin nP ≃ Policy (Fin nU) H) : Prop :=
+  ∀ t, t ≤ h.stop → ∃ p, 0 < (c.trialζ (σ.priorPrecision rate₀) F β hT).gen.E.weight (pol p) ∧
+    ((c.trialζ (σ.priorPrecision rate₀) F β hT).softBeliefUnder
+      (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+      (rawVector obs) (pol p) t).isSome
+
+variable (pol : Fin nP ≃ Policy (Fin nU) H) (out : Fin H → TurnOutput (Fin nU))
+
+noncomputable def baseRecord (χ0 : ℝ) : TrialRecord nP nS nO nU H where
+  stop := 0; step := fun _ => none; rcv := fun _ => none; smoothed := fun _ => none
+  etaA := 0; etaC := 0; etaE := 0
+  omegaA := 1; omegaC := 1; omegaD := 1; omegaE := 1
+  testValue := fun _ => none; testBound := χ0
+  aBefore := fun _ _ => 1; aAfter := fun _ _ => 1
+  cBefore := fun _ => 1; cAfter := fun _ => 1
+  dBefore := c.d; dAfter := c.d
+  eBefore := fun p => c.e.weight (pol p); eAfter := fun p => c.e.weight (pol p)
+  dHanded := none
+
+noncomputable def record : TrialRecord nP nS nO nU H :=
+  let x := (c.trialζ (σ.priorPrecision rate₀) F β hT).reindexObs whole
+  x.stoppedRecord pol (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
+    (numberedVector tagged obs) (recordStopped c σ rate₀ F β hT whole tagged obs h)
+    (wholeVector whole obs) out (baseRecord c pol χ)
+
+noncomputable def kindTableAt (t : ℕ) : KindTables nK nOk nS nO where
+  Ak := c.kinds.likelihood.A
+  zeta := fun m => σ.priorPrecision rate₀ m (0 : Fin nS)
+  rate0 := rate₀
+  muted := σ.muted
+  rcvK := fun _ => true
+  Az := (c.kinds.likelihood.temper (σ.priorPrecision rate₀)).A
+  Ck := c.kinds.preference
+  obsK := obs t
+  whole := whole
+
+noncomputable def kindTables : Fin (H + 1) → Option (KindTables nK nOk nS nO) :=
+  fun t => if t.val ≤ h.stop then some (kindTableAt c σ rate₀ whole obs t.val) else none
+
+noncomputable def trialKindTable : KindTables nK nOk nS nO :=
+  kindTableAt c σ rate₀ whole obs 0
+
+noncomputable def precisionRecord (z : Fin nK → ℝ) : TrialPrecision nK where
+  zeta := z
+  rate := fun m => c.kinds.likelihood.precisionRateKind (fun m _ => z m)
+    (fun _ _ => true) rate₀ h.stop (pointVectors obs)
+    (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m
+  floor := σ.floor
+  rate1 := σ.rate₁
+  omega := σ.omega
+  next := c.nextRateStopped σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h z
+
+noncomputable def kindCountTables (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    KindCountTables nK nOk nS :=
+  let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+    (pointMasked obs) ρ η hη
+  { aBefore := c.kinds.a
+    aAfter := after.kinds.a
+    cBefore := c.kinds.c
+    cAfter := after.kinds.c }
+
+/-- The constructed stopped record satisfies the run clauses. -/
+theorem record_runValid (hout : h.Agrees out)
+    (hlive : OriginalRunLive c σ rate₀ F β hT obs h pol) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out).RunValid 0 := by
+  let x := c.trialζ (σ.priorPrecision rate₀) F β hT
+  let hn := numberedStopped c σ rate₀ F β hT tagged obs h
+  let hr := recordStopped c σ rate₀ F β hT whole tagged obs h
+  apply (x.reindexObs whole).stoppedRecord_runValid pol _ _ _ hr _ out
+  · intro τ hτ
+    constructor
+    · intro o
+      change 0 < ∏ m, c.kinds.preference m (whole o m)
+      exact Finset.prod_pos fun m _ => c.kinds.preference_pos m (whole o m)
+    · change ∑ o, prodMass c.kinds.preference (whole o) = 1
+      rw [Equiv.sum_comp whole]
+      exact c.kinds.preference_whole_sum
+  · exact (Trial.Stopped.reindexObs_agrees (e := whole) (x := x)
+      (K := numberedKernel c σ rate₀ tagged)
+      (hK := numberedKernel_nonneg c σ rate₀ tagged)
+      (ξ := numberedVector tagged obs) hn out).mpr
+      ((Trial.Stopped.reindexInput_agrees x _ _ _ _ _ _ _ h out).mpr hout)
+  · intro t ht
+    obtain ⟨p, hp, hb⟩ := hlive t ht
+    refine ⟨p, hp, ?_⟩
+    rw [Trial.reindexObs_softBeliefUnder]
+    rw [x.softBeliefUnder_input_eq _ _ _ _ _ _
+      (numbered_likelihood c σ rate₀ tagged obs)]
+    exact hb
+  · simp [baseRecord]
+
+end KindsRecordOfRun
+end DarkTower.AIF
