@@ -38,6 +38,12 @@ changes.
   does not constrain `ℓ`; a trial's learning does).
 * `Trial.softStepRecord_validAtStop`: the step at which a run stops, at its
   settled temperature.
+* `Trial.softTurnRecord_validNothing`, `softStepRecord_validAtStop_nothing`:
+  **a step that receives nothing** (`Received`: the zero vector). The soft
+  likelihood of the zero vector is 1 in every state, so the belief is the
+  prior and `F` is `F` before (`softStepRecord_beliefNothing`); the record is
+  the soft record with the logarithm of the evidence left absent
+  (`StepRecord.withoutLogEvidence`), as `BeliefValidNothing` asks.
 
 ## Declared
 
@@ -55,11 +61,11 @@ changes.
   vector.
 * This is one step. That a stopped soft run gives a valid `TrialRecord`, and
   the record of several levels, are not proved here.
-* A step that receives nothing (`Received`) is not covered.
 * `TurnRecord` and this module prove the same clauses twice, for hard and
   soft input. The hard step is the soft step read through `A` on a point
   vector (`softBeliefUnder_point`); deriving `TurnRecord` from this module is
-  not done.
+  not done. The route: with `K = A` and `ξ` the point vector at `o`,
+  `softLikelihood A ξ s = A s o` (`softLikelihood_point`).
 -/
 
 namespace DarkTower.AIF
@@ -1132,8 +1138,167 @@ theorem softStepRecord_validAtStop
   nothing_handed := rfl
   obs_said := fun o h => by cases h
 
+/-! ### A step that receives nothing -/
+
+/-- The record with the logarithm of the evidence left absent. -/
+def _root_.DarkTower.AIF.StepRecord.withoutLogEvidence (r : StepRecord nP nS nO nU H) :
+    StepRecord nP nS nO nU H :=
+  { r with logEvidence := fun _ => none }
+
+theorem _root_.DarkTower.AIF.StepRecord.withoutLogEvidence_predState
+    (r : StepRecord nP nS nO nU H) (p : Fin nP) (b : Fin nS → ℝ) : ∀ k s,
+      r.withoutLogEvidence.predState p b k s = r.predState p b k s := by
+  intro k
+  induction k with
+  | zero => intro s; rfl
+  | succ k ih =>
+    intro s
+    unfold StepRecord.predState
+    by_cases h : r.step.val + k < H
+    · rw [dif_pos (show r.withoutLogEvidence.step.val + k < H from h), dif_pos h]
+      exact Finset.sum_congr rfl fun s₀ _ => by rw [ih s₀]; rfl
+    · rw [dif_neg (show ¬ r.withoutLogEvidence.step.val + k < H from h), dif_neg h]
+      exact ih s
+
+theorem _root_.DarkTower.AIF.StepRecord.withoutLogEvidence_riskOf
+    (r : StepRecord nP nS nO nU H) (p : Fin nP) (b : Fin nS → ℝ) :
+    r.withoutLogEvidence.riskOf p b = r.riskOf p b := by
+  unfold StepRecord.riskOf StepRecord.predOutcome
+  simp only [StepRecord.withoutLogEvidence_predState]
+  rfl
+
+theorem _root_.DarkTower.AIF.StepRecord.withoutLogEvidence_ambiguityOf
+    (r : StepRecord nP nS nO nU H) (p : Fin nP) (b : Fin nS → ℝ) :
+    r.withoutLogEvidence.ambiguityOf p b = r.ambiguityOf p b := by
+  unfold StepRecord.ambiguityOf
+  simp only [StepRecord.withoutLogEvidence_predState]
+  rfl
+
+theorem _root_.DarkTower.AIF.StepRecord.withoutLogEvidence_noveltyOf
+    (r : StepRecord nP nS nO nU H) (p : Fin nP) (b : Fin nS → ℝ) :
+    r.withoutLogEvidence.noveltyOf p b = r.noveltyOf p b := by
+  unfold StepRecord.noveltyOf
+  simp only [StepRecord.withoutLogEvidence_predState]
+  rfl
+
+/-- The clauses that do not read the logarithm of the evidence hold of the
+record without it. -/
+theorem _root_.DarkTower.AIF.StepRecord.withoutLogEvidence_parts
+    {r : StepRecord nP nS nO nU H} {ε : ℝ} (hm : r.ModelValid ε) (hp : r.PreferenceValid ε)
+    (hg : r.GValid ε) (hpo : r.PosteriorValid ε) :
+    r.withoutLogEvidence.ModelValid ε ∧ r.withoutLogEvidence.PreferenceValid ε ∧
+      r.withoutLogEvidence.GValid ε ∧ r.withoutLogEvidence.PosteriorValid ε :=
+  ⟨hm, hp,
+    ⟨fun p b hb => by rw [StepRecord.withoutLogEvidence_riskOf]; exact hg.risk_eq p b hb,
+      fun p b hb => by rw [StepRecord.withoutLogEvidence_ambiguityOf]; exact hg.ambiguity_eq p b hb,
+      fun p b hb => by rw [StepRecord.withoutLogEvidence_noveltyOf]; exact hg.novelty_eq p b hb,
+      hg.sum_eq, hg.novelty_zero, hg.ambiguity_zero⟩,
+    ⟨hpo.beta0_pos, hpo.beta_pos, hpo.habit_nonneg, hpo.posterior_dist, hpo.prior_dist,
+      hpo.logPosterior_iff, hpo.logPrior_iff, hpo.posterior_none, hpo.prior_none,
+      hpo.posterior_exp, hpo.prior_exp, hpo.posterior_odds, hpo.prior_odds, hpo.precision⟩⟩
+
+/-- On the zero vector the soft likelihood is 1 in every state. -/
+theorem softLikelihood_zero_vec (hξ : ξ t.val = fun _ => 0) (s : Fin nS) :
+    softLikelihood K (ξ t.val) s = 1 := by
+  rw [hξ]
+  simp [softLikelihood]
+
+/-- So every recorded prior gives it evidence 1. -/
+theorem softRecEvidence_zero_vec (hξ : ξ t.val = fun _ => 0) (p : Fin nP) {pr : Fin nS → ℝ}
+    (hpr : x.softRecPrior pol K hK ξ t p = some pr) : softRecEvidence K ξ t pr = 1 := by
+  unfold softRecEvidence
+  simp only [softLikelihood_zero_vec K ξ t hξ, one_mul]
+  exact (x.softRecPrior_dist pol K hK ξ t p hpr).2
+
+/-- **Where nothing is received the belief is the prior and `F` is `F`
+before**: the belief clauses of a step that received nothing, for the soft
+record on the zero vector with the logarithm of the evidence left absent. -/
+theorem softStepRecord_beliefNothing (hξ : ξ t.val = fun _ => 0)
+    (handed : Option (Fin nO → ℝ)) :
+    (x.softStepRecord pol K hK ξ ob t β act handed).withoutLogEvidence.BeliefValidNothing 0 := by
+  have hbw := x.softStepRecord_belief pol K hK ξ ob t β act handed
+  have hbel : ∀ p, (x.softBeliefUnder K hK ξ (pol p) t.val).map (·.p) =
+      x.softRecPrior pol K hK ξ t p := by
+    intro p
+    rw [x.soft_belief_of_prior pol K hK ξ t p]
+    cases hpr : x.softRecPrior pol K hK ξ t p with
+    | none => rfl
+    | some pr =>
+      have hev := x.softRecEvidence_zero_vec pol K hK ξ t hξ p hpr
+      show (if softRecEvidence K ξ t pr = 0 then none
+        else some fun z => softLikelihood K (ξ t.val) z * pr z / softRecEvidence K ξ t pr) =
+          some pr
+      rw [if_neg (by rw [hev]; exact one_ne_zero), hev]
+      congr 1
+      funext z
+      rw [softLikelihood_zero_vec K ξ t hξ z, one_mul, div_one]
+  refine ⟨hbw.first, hbw.prior_iff, hbw.prior_dist, hbel, fun _ => rfl, fun p => ?_⟩
+  show (x.softBeliefUnder K hK ξ (pol p) t.val).map (fun _ =>
+      (x.softFreeEnergy K hK ξ (pol p) t.val).toReal) = x.softRecFBefore pol K hK ξ t p
+  cases hb : x.softBeliefUnder K hK ξ (pol p) t.val with
+  | none =>
+    have hpr : x.softRecPrior pol K hK ξ t p = none := by rw [← hbel p, hb]; rfl
+    have hiff := x.softRecPrior_isSome_iff pol K hK ξ t p
+    rw [hpr] at hiff
+    cases hfb : x.softRecFBefore pol K hK ξ t p with
+    | none => rfl
+    | some fb => rw [hfb] at hiff; simp at hiff
+  | some b =>
+    obtain ⟨pr, h1, -, -⟩ := x.soft_belief_spec pol K hK ξ t p hb
+    have hiff := x.softRecPrior_isSome_iff pol K hK ξ t p
+    rw [h1] at hiff
+    obtain ⟨fb, hfb⟩ := Option.isSome_iff_exists.mp (hiff.mp rfl)
+    rw [hfb]
+    show some (x.softFreeEnergy K hK ξ (pol p) t.val).toReal = some fb
+    rw [x.soft_freeEnergy_toReal_step pol K hK ξ t p hb h1 hfb,
+      x.softRecEvidence_zero_vec pol K hK ξ t hξ p h1, Real.log_one, sub_zero]
+
+/-- **A turn that receives nothing gives a valid step record for nothing
+received**: the soft turn on the zero vector, with the logarithm of the
+evidence left absent. -/
+theorem softTurnRecord_validNothing (hξ : ξ t.val = fun _ => 0) (ht : t.val < H)
+    (out : Fin H → TurnOutput (Fin nU))
+    (hy : x.SoftYields K hK ξ t.val ht (out ⟨t.val, ht⟩))
+    (hC : ∀ τ, τ ≤ H → (∀ o', 0 < x.gen.C.mass τ o') ∧ ∑ o', x.gen.C.mass τ o' = 1)
+    (hlive : ∃ p, 0 < x.gen.E.weight (pol p) ∧ (x.softBeliefUnder K hK ξ (pol p) t.val).isSome) :
+    (x.softTurnRecord pol K hK ξ ob t ht out).withoutLogEvidence.ValidRcv .nothing 0 := by
+  have h := x.softTurnRecord_validRcv pol K hK ξ ob t ht out hy hC hlive fun _ => 0
+  obtain ⟨hm, hp, hg, hpo⟩ :=
+    StepRecord.withoutLogEvidence_parts h.model h.preference h.g h.posterior
+  exact
+    { model := hm
+      preference := hp
+      belief := x.softStepRecord_beliefNothing pol K hK ξ ob t _ _ hξ _
+      g := hg
+      posterior := hpo
+      action := ⟨h.action.estimate, h.action.action_iff, h.action.most⟩
+      handedDown := ⟨h.handedDown.handed_iff, h.handedDown.handed_eq, h.handedDown.first_iff,
+        h.handedDown.first_eq⟩
+      obs_said := fun o ho => by cases ho }
+
+/-- **The step at which a run stops having received nothing.** -/
+theorem softStepRecord_validAtStop_nothing (hξ : ξ t.val = fun _ => 0)
+    (hsettled : x.SettledFrom (x.softBeliefUnder K hK ξ) (x.softFreeEnergy K hK ξ) β t.val)
+    (hC : ∀ τ, τ ≤ H → (∀ o', 0 < x.gen.C.mass τ o') ∧ ∑ o', x.gen.C.mass τ o' = 1)
+    (hlive : ∃ p, 0 < x.gen.E.weight (pol p) ∧ (x.softBeliefUnder K hK ξ (pol p) t.val).isSome) :
+    (x.softStepRecord pol K hK ξ ob t β none none).withoutLogEvidence.ValidAtStop .nothing 0 := by
+  have h := x.softStepRecord_validAtStop pol K hK ξ ob t β hsettled hC hlive fun _ => 0
+  obtain ⟨hm, hp, hg, hpo⟩ :=
+    StepRecord.withoutLogEvidence_parts h.model h.preference h.g h.posterior
+  exact
+    { model := hm
+      preference := hp
+      belief := x.softStepRecord_beliefNothing pol K hK ξ ob t _ _ hξ _
+      g := hg
+      posterior := hpo
+      estimate := h.estimate
+      no_action := rfl
+      nothing_handed := rfl
+      obs_said := fun o ho => by cases ho }
+
 end Trial
 
 end DarkTower.AIF
 
 #print axioms DarkTower.AIF.Trial.softTurnRecord_validRcv
+#print axioms DarkTower.AIF.Trial.softTurnRecord_validNothing
