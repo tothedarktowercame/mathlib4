@@ -12,6 +12,10 @@ is one.
 The data were computed by
 `holes/labs/wm-contract/lean-gen/kinds_run_records.py`.
 
+A third record uses uniform likelihood rows and passes at final tolerance
+`1/20`; changing its settled precision by ten percent is refused at that
+tolerance.
+
 Both records use `delta = 1/15`, logarithm tolerance `1/120`, 256 series
 terms, and final tolerance `1/2`.  Kernel checking took about 3.5 seconds
 for the point record and 4.3 seconds for the module after adding the spread
@@ -239,6 +243,145 @@ theorem spreadRecord_valid :
       (fun t => (spreadTables t).map QKindTables.toReal) spreadPrecision.toReal
       spreadCounts.toReal (ε : ℝ) :=
   checkKinds_sound check_spreadRecord
+
+/-! ## A record checked at tolerance one twentieth -/
+
+namespace Tight
+
+abbrev δ : ℚ := 1 / 200
+abbrev δl : ℚ := 1 / 2000
+abbrev terms : ℕ := 4096
+abbrev ε : ℚ := 1 / 20
+
+abbrev table : QKindTables 2 nOk 2 nO where
+  nΩ := ∑ _ : Fin 2, 2
+  tagged := finSigmaFinEquiv.symm
+  Ak := fun _ _ _ => 1 / 2
+  zeta := fun m => if m = 0 then 0 else 1
+  rate0 := fun _ => 1
+  muted := fun m => m = 0
+  rcvK := fun m => m ≠ 0
+  vecK := fun m => if m = 0 then v2 0 0 else v2 (1 / 2) (1 / 2)
+  Az := fun _ _ _ => 1 / 2
+  Ck := fun _ _ => 1 / 2
+  obsK := fun _ => 1
+  whole := finPiFinEquiv.symm
+
+abbrev flattenCert : QTemperCert 2 nOk 2 where
+  logA := fun _ _ _ => -6931 / 10000
+  w := fun m _ _ => if m = 0 then 1 else 1 / 2
+
+abbrev precisionCert : QPrecisionCert 2 nOk 2 where
+  temper := {
+    logA := flattenCert.logA
+    w := fun m _ _ => if m = 0 then 1 else 1 / 2 }
+  Tz := fun _ _ _ => 1 / 2
+
+abbrev kernel (_ : Fin 2) (_ : Fin 4) : ℚ := 1 / 2
+abbrev logKernel (_ : Fin 2) (_ : Fin 4) : ℚ := -6931 / 10000
+abbrev xi (i : Fin 4) : ℚ := table.vecK (table.tagged i).1 (table.tagged i).2
+
+abbrev logs : QRollout 1 2 nO 1 where
+  logA := fun _ _ => -13862 / 10000
+  logC := fun _ _ => -13862 / 10000
+  logPred := fun _ _ _ => -13862 / 10000
+
+abbrev receipt : QRcv 2 nO :=
+  .soft 4 kernel logKernel xi (fun _ => 1 / 2) (fun _ => 0)
+
+abbrev step (t : Fin 2) : QStepRecord 1 2 nO 1 1 where
+  step := t
+  A := fun _ _ => 1 / 4
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 2) (1 / 2)
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 4
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ _ => 0
+  obs := table.whole.symm (fun _ => 1)
+  priorUnder := fun _ => some (v2 (1 / 2) (1 / 2))
+  FBefore := fun _ => some (if t = 0 then 0 else 6931 / 10000)
+  logEvidence := fun _ => some (-6931 / 10000)
+  belief := fun _ => some (v2 (1 / 2) (1 / 2))
+  F := fun _ => ⟨some (if t = 0 then 6931 / 10000 else 6931 / 5000), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨if t = 0 then 6931 / 5000 else 0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => if t = 0 then 6931 / 5000 else 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (1 / 2) (1 / 2)
+  action := if t = 0 then some 0 else none
+  handedDown := if t = 0 then some (fun _ => 1 / 4) else none
+  handedFirst := if t = 0 then some (fun _ => 1 / 4) else none
+
+abbrev record : QTrialRecord 1 2 nO 1 1 where
+  stop := 1
+  step := fun t => some (step t)
+  rcv := fun _ => some receipt
+  logs := fun _ => logs
+  smoothed := fun _ => some (v2 (1 / 2) (1 / 2))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun t => some (if t = 0 then 1 else 0)
+  testBound := 0
+  wholeCounts := none
+  dBefore := fun _ => 1
+  dAfter := fun _ => 3 / 2
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := none
+
+abbrev tables : Fin 2 → Option (QKindTables 2 nOk 2 nO) := fun _ => some table
+
+abbrev counts : QKindCountTables 2 nOk 2 where
+  aBefore := fun _ _ _ => 1
+  aAfter := fun m _ _ => if m = 0 then 1 else 3 / 2
+  cBefore := fun _ _ => 1
+  cAfter := fun m _ => if m = 0 then 1 else 2
+
+abbrev precision : QTrialPrecision 2 where
+  zeta := fun m => if m = 0 then 0 else 1
+  rate := fun _ => 1
+  floor := 1 / 4
+  rate1 := table.rate0
+  omega := 1
+  next := fun _ => 1
+
+abbrev certs : QTrialKindsCert 2 nOk 2 1 where
+  flatten := fun _ => flattenCert
+  precision := precisionCert
+
+/-- The complete record passes with final tolerance one twentieth. -/
+theorem check_record :
+    checkKinds record table tables precision counts certs δ δl B terms ε = true := by
+  decide +kernel
+
+/-- The tight rational check certifies the bundled real relation. -/
+theorem record_valid :
+    record.toReal.KindsValid table.toReal
+      (fun t => (tables t).map QKindTables.toReal) precision.toReal counts.toReal (ε : ℝ) :=
+  checkKinds_sound check_record
+
+abbrev wrongSettled : QTrialPrecision 2 :=
+  { precision with zeta := fun m => if m = 0 then 0 else 11 / 10 }
+
+/-- A ten-percent error in settled precision is refused at the same tolerance. -/
+theorem check_wrongSettled :
+    checkKinds record table tables wrongSettled counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+end Tight
 
 /-! ## Whole-record refusals -/
 
