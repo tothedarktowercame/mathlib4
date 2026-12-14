@@ -462,5 +462,61 @@ theorem record_kinds_mask (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
   subst k'
   simp [record, Trial.stoppedRecordObs, recordStopped, numberedStopped, ht, kindTableAt]
 
+/-- A stored step is exactly the whole-observation form of its kind tables. -/
+theorem record_flattens (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (r : StepRecord nP nS nO nU H)
+    (hr : (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).step t = some r) :
+    (kindTableAt c σ rate₀ whole obs t.val).Flattens r 0 := by
+  have ht : t.val ≤ h.stop := by
+    simp only [record, Trial.stoppedRecordObs] at hr
+    split at hr
+    · assumption
+    · contradiction
+  simp only [record, Trial.stoppedRecordObs, recordStopped, Trial.Stopped.reindexObs,
+    numberedStopped, Trial.Stopped.reindexInput, if_pos ht] at hr
+  injection hr with hr
+  subst r
+  have hmodelA (s : Fin nS) (o : Fin nO) :
+      ((c.trialζ (σ.priorPrecision rate₀) F β hT).reindexObs whole).gen.model.A s o =
+        (c.trialζ (σ.priorPrecision rate₀) F β hT).gen.model.A s (whole o) := rfl
+  constructor
+  · intro m s
+    exact ⟨c.kinds.likelihood.A_nonneg m s, by
+      simp [kindTableAt, c.kinds.likelihood.A_sum]⟩
+  · intro m
+    exact ⟨⟨fun a => (c.kinds.preference_pos m a).le, by
+      simp [kindTableAt, c.kinds.preference_sum]⟩, c.kinds.preference_pos m⟩
+  · intro m
+    constructor
+    · intro hm
+      change σ.priorPrecision rate₀ m 0 = 0
+      exact σ.priorPrecision_muted rate₀ (by simpa [kindTableAt] using hm) 0
+    · intro hm
+      have hm' : σ.muted m = false := by simpa [kindTableAt] using hm
+      have hp := hRate₀ m hm'
+      refine ⟨hp, ?_⟩
+      simp [kindTableAt, PrecisionSettings.priorPrecision, hm', hp.ne']
+  · intro m s a
+    simp [kindTableAt, KindTables.tempered, KindTables.temperedAt, Modal.temper,
+      Modal.partition, PrecisionSettings.priorPrecision]
+  · intro s o
+    unfold Trial.stoppedStepObs
+    split <;> rw [abs_nonpos_iff] <;> apply sub_eq_zero.mpr
+    all_goals
+      change (c.kinds.likelihood.temper (σ.priorPrecision rate₀)).joint s (whole o) = _
+      simp [Modal.joint, prodMass, kindTableAt, KindTables.tempered,
+        KindTables.temperedAt, Modal.temper, Modal.partition,
+        PrecisionSettings.priorPrecision]
+  · intro τ o
+    unfold Trial.stoppedStepObs
+    split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
+      kindTableAt, KindConcentrations.trialζ, KindCounts.trialζ,
+      Trial.reindexObs, GenerativeModel.reindexObs, Preference.reindex,
+      Preference.constant, prodMass]
+  · unfold Trial.stoppedStepObs
+    split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
+      kindTableAt]
+
 end KindsRecordOfRun
 end DarkTower.AIF
