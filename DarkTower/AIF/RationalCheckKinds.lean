@@ -254,4 +254,127 @@ theorem QKindCounts.sound {kc : QKindCountTables nK nOk nS}
 
 end QTrialRecord
 
+/-! ## Two kinds, one of which received nothing -/
+
+namespace QKindsExample
+
+/-- Two outcome levels for each of two kinds. -/
+abbrev nOk : Fin 2 → ℕ := fun _ => 2
+
+abbrev nO : ℕ := ∏ _ : Fin 2, 2
+
+/-- A two-entry rational vector. -/
+def v2 (a b : ℚ) : Fin 2 → ℚ := fun i => if i = 0 then a else b
+
+/-- One state, four whole outcomes, one policy and no action.  Only the
+fields read by `QKindCounts` carry meaningful example values. -/
+abbrev step : QStepRecord 1 1 nO 1 0 where
+  step := 0
+  A := fun _ _ => 1 / 4
+  B := fun _ _ _ => 1
+  D := fun _ => 1
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 4
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ t => t.elim0
+  obs := ⟨0, by decide⟩
+  priorUnder := fun _ => some fun _ => 1
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some fun _ => 1
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := fun _ => 1
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- The trial-shaped data used by the count checker.  This example is not
+claimed to pass `checkRun`. -/
+abbrev record : QTrialRecord 1 1 nO 1 0 where
+  stop := 0
+  step := fun _ => some step
+  rcv := fun _ => some (.said ⟨0, by decide⟩)
+  logs := fun _ => {
+    logA := fun _ _ => 0
+    logC := fun _ _ => 0
+    logPred := fun _ _ _ => 0 }
+  smoothed := fun _ => some fun _ => 1
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  wholeCounts := none
+  dBefore := fun _ => 1
+  dAfter := fun _ => 2
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := none
+
+/-- Kind zero receives nothing.  Kind one receives a point at its first
+outcome. -/
+abbrev tables : QKindTables 2 nOk 1 nO where
+  nΩ := ∑ _ : Fin 2, 2
+  tagged := finSigmaFinEquiv.symm
+  Ak := fun _ _ _ => 1 / 2
+  zeta := fun _ => 1
+  rate0 := fun _ => 1
+  muted := fun _ => false
+  rcvK := fun m => m ≠ 0
+  vecK := fun m => if m = 0 then v2 0 0 else v2 1 0
+  Az := fun _ _ _ => 1 / 2
+  Ck := fun _ _ => 1 / 2
+  obsK := fun _ => (0 : Fin 2)
+  whole := finPiFinEquiv.symm
+
+abbrev tableSteps : Fin 1 → Option (QKindTables 2 nOk 1 nO) := fun _ => some tables
+
+/-- The correct learned counts: kind zero is only forgotten (at rate one),
+while kind one is incremented at its received point. -/
+abbrev counts : QKindCountTables 2 nOk 1 where
+  aBefore := fun _ _ _ => 1
+  aAfter := fun m _ o => if m = 0 then 1 else if o = (0 : Fin 2) then 2 else 1
+  cBefore := fun _ _ => 1
+  cAfter := fun m o => if m = 0 then 1 else if o = (0 : Fin 2) then 2 else 1
+
+/-- Wrongly increments kind zero's first likelihood count even though that
+kind received nothing. -/
+abbrev wrongCounts : QKindCountTables 2 nOk 1 :=
+  { counts with aAfter := fun m _ o =>
+      if m = 0 ∧ o = (0 : Fin 2) then 2 else counts.aAfter m 0 o }
+
+/-- **The correct masked per-kind count update passes.** -/
+theorem check_counts : record.QKindCounts counts tables tableSteps 0 := by
+  decide +kernel
+
+/-- **A kind that received nothing may not learn from the step.** -/
+theorem check_wrongCounts : ¬record.QKindCounts wrongCounts tables tableSteps 0 := by
+  decide +kernel
+
+/-- The passing example as the Boolean value evaluated by the kernel. -/
+theorem check_counts_value : decide (record.QKindCounts counts tables tableSteps 0) = true := by
+  decide +kernel
+
+/-- The refused example as the Boolean value evaluated by the kernel. -/
+theorem check_wrongCounts_value :
+    decide (record.QKindCounts wrongCounts tables tableSteps 0) = false := by
+  decide +kernel
+
+end QKindsExample
+
 end DarkTower.AIF
