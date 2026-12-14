@@ -38,10 +38,13 @@ product of normalized per-kind preferences.
   not apply forgetting and the recorded per-kind point-vector updates.
 * `KindCountsValid.learn_d` and `learn_e` refuse after counts that do not use
   the initial smoothed state and the stopped policy posterior.
-* This module proves Parts A and B.  `TrialKinds` and the combined theorem
-  belong to Part C.
+* The combined theorem assumes the original run is live and is supplied a
+  settled precision `z`.  Such a `z` exists by
+  `KindConcentrations.exists_isStoppedPrecisionKind`.
 * Part C assumes at least one kind (`NeZero nK`): with no kinds,
   `TrialKinds.mask` is false for a step that received.
+* The incoming rate of every unmuted kind is assumed positive; otherwise it
+  is not a gamma-prior rate and `Flattens.precision` is false.
 -/
 
 namespace DarkTower.AIF
@@ -605,6 +608,64 @@ theorem record_precision_valid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     have hm' : σ.muted m = false := by simpa [trialKindTable, kindTableAt] using hm
     simp [precisionRecord, KindConcentrations.nextRateStopped,
       PrecisionSettings.carriedRate, hm']
+
+/-- The record, its step tables, and its precision form a trial with kinds. -/
+theorem record_trialKinds (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
+      (fun _ _ => true) h z) :
+    TrialKinds (trialKindTable c σ rate₀ whole obs)
+      (kindTables c σ rate₀ F β hT whole obs h)
+      (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
+      (precisionRecord c σ rate₀ F β hT obs h z) 0 := by
+  constructor
+  · exact record_kinds_stored c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
+  · intro t k' r hk hr
+    have ht : t.val ≤ h.stop := by
+      simp only [kindTables] at hk
+      split at hk
+      · assumption
+      · contradiction
+    have hk' : k' = kindTableAt c σ rate₀ whole obs t.val := by
+      simp only [kindTables, if_pos ht] at hk
+      exact Option.some.inj hk.symm
+    subst k'
+    exact record_flattens c σ rate₀ F β hT whole tagged obs h pol out hRate₀ ρ η hη t r hr
+  · exact record_kinds_same c σ rate₀ F β hT whole obs h
+  · exact record_kinds_mask c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
+  · exact record_precision_valid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη z hz
+
+/-- The stopped kinds run satisfies its run, kinds, and count relations. -/
+theorem record_valid (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
+    (hout : h.Agrees out) (hlive : OriginalRunLive c σ rate₀ F β hT obs h pol)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
+      (fun _ _ => true) h z) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).RunValid 0 ∧
+      TrialKinds (trialKindTable c σ rate₀ whole obs)
+        (kindTables c σ rate₀ F β hT whole obs h)
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
+        (precisionRecord c σ rate₀ F β hT obs h z) 0 ∧
+      (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).KindCountsValid
+        (kindCountTables c σ rate₀ F β hT obs h ρ η hη)
+        (trialKindTable c σ rate₀ whole obs)
+        (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+  exact ⟨record_runValid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη hout hlive,
+    record_trialKinds c σ rate₀ F β hT whole tagged obs h pol out hRate₀ ρ η hη z hz,
+    record_kindCountsValid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη⟩
+
+/-- The recorded after tables and next rate are exactly the next trial's inputs. -/
+theorem record_next_trial (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (z : Fin nK → ℝ) :
+    let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs)
+      (fun _ _ => true) h (pointMasked obs) ρ η hη
+    let kc := kindCountTables c σ rate₀ F β hT obs h ρ η hη
+    let R := record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
+    (kc.aAfter = after.kinds.a) ∧ (kc.cAfter = after.kinds.c) ∧
+      (R.dAfter = after.d) ∧ (∀ p, R.eAfter p = after.e.weight (pol p)) ∧
+      ((precisionRecord c σ rate₀ F β hT obs h z).next =
+        c.nextRateStopped σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h z) := by
+  exact ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
 
 end KindsRecordOfRun
 end DarkTower.AIF
