@@ -18,7 +18,9 @@ product of normalized per-kind preferences.
 ## Declared
 
 * Every stored step contains point vectors and every kind is received.
-  General soft vectors and missing kinds belong to packet P5.
+  General soft vectors and missing kinds belong to packet P5b.
+* `TrialKinds.input` refuses a record whose soft receipt uses a kernel or
+  vector unrelated to the stored precise kind tables and per-kind vectors.
 * The ordinary whole-observation count fields copied by `stoppedRecord` are
   placeholders.  `CountsValid` is not claimed; `KindCountsValid` is the
   applicable count relation.
@@ -157,21 +159,24 @@ noncomputable def record (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     (wholeVector whole obs) out (fun t => whole.symm (obs t)) (baseRecord c pol after ρ η χ)
 
 noncomputable def kindTableAt (t : ℕ) : KindTables nK nOk nS nO where
+  nΩ := nΩ
+  tagged := tagged
   Ak := c.kinds.likelihood.A
   zeta := fun m => σ.priorPrecision rate₀ m (0 : Fin nS)
   rate0 := rate₀
   muted := σ.muted
   rcvK := fun _ => true
+  vecK := pointVectors obs t
   Az := (c.kinds.likelihood.temper (σ.priorPrecision rate₀)).A
   Ck := c.kinds.preference
   obsK := obs t
   whole := whole
 
 noncomputable def kindTables : Fin (H + 1) → Option (KindTables nK nOk nS nO) :=
-  fun t => if t.val ≤ h.stop then some (kindTableAt c σ rate₀ whole obs t.val) else none
+  fun t => if t.val ≤ h.stop then some (kindTableAt c σ rate₀ whole tagged obs t.val) else none
 
 noncomputable def trialKindTable : KindTables nK nOk nS nO :=
-  kindTableAt c σ rate₀ whole obs 0
+  kindTableAt c σ rate₀ whole tagged obs 0
 
 noncomputable def precisionRecord (z : Fin nK → ℝ) : TrialPrecision nK where
   zeta := z
@@ -279,22 +284,10 @@ the stored steps, and zero after the stop. -/
 theorem record_kindVecAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (t : Fin (H + 1)) (m : Fin nK) (a : Fin (nOk m)) :
     (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
-      (kindTables c σ rate₀ F β hT whole obs h) t m a =
+      (kindTables c σ rate₀ F β hT whole tagged obs h) t m a =
       if t.val ≤ h.stop then pointVectors obs t.val m a else 0 := by
-  by_cases ht : t.val ≤ h.stop
-  · rw [if_pos ht]
-    have ht' : t.val ≤ (recordStopped c σ rate₀ F β hT whole tagged obs h).stop := by
-      simpa [recordStopped, numberedStopped] using ht
-    simp only [TrialRecord.kindVecAt, kindTables, if_pos ht, kindTableAt,
-      record, Trial.stoppedRecordObs, TrialRecord.vecAt, if_pos ht', Rcv.vec]
-    unfold KindTables.kindVec wholeVector pointVectors
-    rw [Finset.sum_eq_single (whole.symm (obs t.val))]
-    · simp [ht', eq_comm]
-    · intro b hb hne
-      simp [hne]
-    · simp
-  · rw [if_neg ht]
-    simp [TrialRecord.kindVecAt, kindTables, ht]
+  by_cases ht : t.val ≤ h.stop <;>
+    simp [TrialRecord.kindVecAt, kindTables, kindTableAt, ht]
 
 /-- A sum over all planned record indices reduces to the indices through
 the stop when every later summand is zero. -/
@@ -323,8 +316,8 @@ theorem sum_fin_eq_range (g : Fin (H + 1) → ℝ) (q : ℕ → ℝ)
 theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).KindCountsValid
       (kindCountTables c σ rate₀ F β hT obs h ρ η hη)
-      (trialKindTable c σ rate₀ whole obs)
-      (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+      (trialKindTable c σ rate₀ whole tagged obs)
+      (kindTables c σ rate₀ F β hT whole tagged obs h) 0 := by
   classical
   let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
     (pointMasked obs) ρ η hη
@@ -360,7 +353,7 @@ theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
       (pointMasked obs) ρ η hη).kinds.a m s o -
       (ρ.a.val * c.kinds.a m s o + η * ∑ t,
         (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
-          (kindTables c σ rate₀ F β hT whole obs h) t m o *
+          (kindTables c σ rate₀ F β hT whole tagged obs h) t m o *
         (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt t s) = 0
     unfold KindConcentrations.learnStoppedMasked
     rw [KindConcentrations.learnStopped_a]
@@ -383,7 +376,7 @@ theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
       (pointMasked obs) ρ η hη).kinds.c m o -
       (ρ.c.val * c.kinds.c m o + η * ∑ t,
         (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
-          (kindTables c σ rate₀ F β hT whole obs h) t m o) = 0
+          (kindTables c σ rate₀ F β hT whole tagged obs h) t m o) = 0
     unfold KindConcentrations.learnStoppedMasked
     simp only [KindConcentrations.learnStopped, KindConcentrations.learnForgetting]
     apply sub_eq_zero.mpr
@@ -424,7 +417,7 @@ variable [NeZero nK]
 
 /-- Per-kind tables are present exactly at the stored steps. -/
 theorem record_kinds_stored (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
-    ∀ t, (kindTables c σ rate₀ F β hT whole obs h t).isSome ↔
+    ∀ t, (kindTables c σ rate₀ F β hT whole tagged obs h t).isSome ↔
       t ≤ (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).stop := by
   intro t
   simp only [kindTables, Option.isSome_ite, Option.isSome_some, decide_eq_true_eq,
@@ -434,13 +427,13 @@ theorem record_kinds_stored (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
 
 /-- Every stored per-kind table has the trial's tables and settings. -/
 theorem record_kinds_same (t : Fin (H + 1)) (k' : KindTables nK nOk nS nO)
-    (hk : kindTables c σ rate₀ F β hT whole obs h t = some k') :
-    k'.Ak = (trialKindTable c σ rate₀ whole obs).Ak ∧
-      k'.zeta = (trialKindTable c σ rate₀ whole obs).zeta ∧
-      k'.rate0 = (trialKindTable c σ rate₀ whole obs).rate0 ∧
-      k'.muted = (trialKindTable c σ rate₀ whole obs).muted ∧
-      k'.Ck = (trialKindTable c σ rate₀ whole obs).Ck ∧
-      k'.whole = (trialKindTable c σ rate₀ whole obs).whole := by
+    (hk : kindTables c σ rate₀ F β hT whole tagged obs h t = some k') :
+    k'.Ak = (trialKindTable c σ rate₀ whole tagged obs).Ak ∧
+      k'.zeta = (trialKindTable c σ rate₀ whole tagged obs).zeta ∧
+      k'.rate0 = (trialKindTable c σ rate₀ whole tagged obs).rate0 ∧
+      k'.muted = (trialKindTable c σ rate₀ whole tagged obs).muted ∧
+      k'.Ck = (trialKindTable c σ rate₀ whole tagged obs).Ck ∧
+      k'.whole = (trialKindTable c σ rate₀ whole tagged obs).whole := by
   simp only [kindTables] at hk
   split at hk
   · injection hk with hk
@@ -451,7 +444,7 @@ theorem record_kinds_same (t : Fin (H + 1)) (k' : KindTables nK nOk nS nO)
 /-- A stored soft step receives something, and every kind is marked received. -/
 theorem record_kinds_mask (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (t : Fin (H + 1)) (k' : KindTables nK nOk nS nO)
-    (hk : kindTables c σ rate₀ F β hT whole obs h t = some k') :
+    (hk : kindTables c σ rate₀ F β hT whole tagged obs h t = some k') :
     ((record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).rcv t =
         some .nothing ↔ ∀ m, k'.rcvK m = false) := by
   have ht : t.val ≤ h.stop := by
@@ -459,7 +452,7 @@ theorem record_kinds_mask (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     split at hk
     · assumption
     · contradiction
-  have hk' : k' = kindTableAt c σ rate₀ whole obs t.val := by
+  have hk' : k' = kindTableAt c σ rate₀ whole tagged obs t.val := by
     simp only [kindTables, if_pos ht] at hk
     exact Option.some.inj hk.symm
   subst k'
@@ -470,7 +463,7 @@ theorem record_flattens (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
     (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (t : Fin (H + 1)) (r : StepRecord nP nS nO nU H)
     (hr : (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).step t = some r) :
-    (kindTableAt c σ rate₀ whole obs t.val).Flattens r 0 := by
+    (kindTableAt c σ rate₀ whole tagged obs t.val).Flattens r 0 := by
   have ht : t.val ≤ h.stop := by
     simp only [record, Trial.stoppedRecordObs] at hr
     split at hr
@@ -517,16 +510,17 @@ theorem record_flattens (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
       kindTableAt, KindConcentrations.trialζ, KindCounts.trialζ,
       Trial.reindexObs, GenerativeModel.reindexObs, Preference.reindex,
       Preference.constant, prodMass]
-  · unfold Trial.stoppedStepObs
+  · intro hp
+    unfold Trial.stoppedStepObs
     split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
       kindTableAt]
 
 /-- The record-side rate is the stopped run's precision rate. -/
 theorem record_rateOf_eq (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (z : Fin nK → ℝ) (m : Fin nK) :
-    (trialKindTable c σ rate₀ whole obs).rateOf
+    (trialKindTable c σ rate₀ whole tagged obs).rateOf
         (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
-        (kindTables c σ rate₀ F β hT whole obs h) z m =
+        (kindTables c σ rate₀ F β hT whole tagged obs h) z m =
       c.kinds.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true)
         rate₀ h.stop (pointVectors obs)
         (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m := by
@@ -541,24 +535,8 @@ theorem record_rateOf_eq (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     rw [record_smoothedAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F) (β := β)
       (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
       (pol := pol) (out := out) ρ η hη t ht s]
-    simp only [kindTableAt, if_true]
-    congr 1
-    apply Finset.sum_congr rfl
-    intro a ha
-    have hv := record_kindVecAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F)
-      (β := β) (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
-      (pol := pol) (out := out) ρ η hη t m a
-    rw [if_pos ht] at hv
-    simp only [TrialRecord.kindVecAt, kindTables, if_pos ht] at hv
-    have hv' : (∑ o : Fin nO, if whole o m = a then
-        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).vecAt t o else (0 : ℝ)) =
-        pointVectors obs t.val m a := by
-      simp only [kindTableAt, if_true] at hv
-      unfold KindTables.kindVec at hv
-      exact hv
-    unfold KindTables.kindVec
-    rw [hv']
-    simp [KindTables.temperedAt, Modal.temper, Modal.partition]
+    simp [kindTableAt, pointVectors, KindTables.temperedAt, Modal.temper,
+      Modal.partition]
   · intro t ht
     simp [kindTables, if_neg (not_le_of_gt ht)]
 
@@ -568,9 +546,9 @@ theorem record_precision_valid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
       (fun _ _ => true) h z) :
     (precisionRecord c σ rate₀ F β hT obs h z).Valid
-      (trialKindTable c σ rate₀ whole obs)
+      (trialKindTable c σ rate₀ whole tagged obs)
       (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
-      (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+      (kindTables c σ rate₀ F β hT whole tagged obs h) 0 := by
   constructor
   · exact σ.floor_pos
   · exact ⟨σ.omega_pos, σ.omega_le⟩
@@ -614,8 +592,8 @@ theorem record_trialKinds (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ 
     (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
     (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
       (fun _ _ => true) h z) :
-    TrialKinds (trialKindTable c σ rate₀ whole obs)
-      (kindTables c σ rate₀ F β hT whole obs h)
+    TrialKinds (trialKindTable c σ rate₀ whole tagged obs)
+      (kindTables c σ rate₀ F β hT whole tagged obs h)
       (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
       (precisionRecord c σ rate₀ F β hT obs h z) 0 := by
   constructor
@@ -626,12 +604,44 @@ theorem record_trialKinds (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ 
       split at hk
       · assumption
       · contradiction
-    have hk' : k' = kindTableAt c σ rate₀ whole obs t.val := by
+    have hk' : k' = kindTableAt c σ rate₀ whole tagged obs t.val := by
       simp only [kindTables, if_pos ht] at hk
       exact Option.some.inj hk.symm
     subst k'
     exact record_flattens c σ rate₀ F β hT whole tagged obs h pol out hRate₀ ρ η hη t r hr
-  · exact record_kinds_same c σ rate₀ F β hT whole obs h
+  · intro t k' hk m
+    have ht : t.val ≤ h.stop := by
+      simp only [kindTables] at hk
+      split at hk
+      · assumption
+      · contradiction
+    simp only [kindTables, if_pos ht] at hk
+    injection hk with hk
+    subst k'
+    constructor
+    · simp [kindTableAt]
+    · intro htrue a
+      exact pointVectors_nonneg obs t.val m a
+  · intro t k' r hk hr
+    have ht : t.val ≤ h.stop := by
+      simp only [kindTables] at hk
+      split at hk
+      · assumption
+      · contradiction
+    simp only [kindTables, if_pos ht] at hk
+    injection hk with hk
+    subst k'
+    refine ⟨numberedKernel c σ rate₀ tagged, numberedVector tagged obs t.val,
+      wholeVector whole obs t.val, ?_, ?_, ?_, ?_⟩
+    · simp [record, Trial.stoppedRecordObs, recordStopped, numberedStopped, ht]
+      exact ⟨rfl, HEq.rfl, HEq.rfl⟩
+    · intro s i
+      simp [numberedKernel, rawKernel, KindConcentrations.unionKernel, kindTableAt]
+    · intro i
+      rfl
+    · intro hp
+      rfl
+  · exact record_kinds_same c σ rate₀ F β hT whole tagged obs h
   · exact record_kinds_mask c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
   · exact record_precision_valid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη z hz
 
@@ -642,14 +652,14 @@ theorem record_valid (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
     (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
       (fun _ _ => true) h z) :
     (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).RunValid 0 ∧
-      TrialKinds (trialKindTable c σ rate₀ whole obs)
-        (kindTables c σ rate₀ F β hT whole obs h)
+      TrialKinds (trialKindTable c σ rate₀ whole tagged obs)
+        (kindTables c σ rate₀ F β hT whole tagged obs h)
         (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
         (precisionRecord c σ rate₀ F β hT obs h z) 0 ∧
       (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).KindCountsValid
         (kindCountTables c σ rate₀ F β hT obs h ρ η hη)
-        (trialKindTable c σ rate₀ whole obs)
-        (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+        (trialKindTable c σ rate₀ whole tagged obs)
+        (kindTables c σ rate₀ F β hT whole tagged obs h) 0 := by
   exact ⟨record_runValid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη hout hlive,
     record_trialKinds c σ rate₀ F β hT whole tagged obs h pol out hRate₀ ρ η hη z hz,
     record_kindCountsValid c σ rate₀ F β hT whole tagged obs h pol out ρ η hη⟩
