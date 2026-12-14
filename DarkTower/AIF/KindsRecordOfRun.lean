@@ -17,14 +17,18 @@ product of normalized per-kind preferences.
 
 ## Declared
 
-* Every stored step contains point vectors and every kind is received.
-  General soft vectors and missing kinds belong to packet P5b.
+* A stored step may give a kind a point vector, a general nonnegative soft
+  vector, or nothing.  The mask and `MaskedVectors` govern these cases.
+* No constructed step has every kind unreceived.  Such a step would need a
+  `.nothing` receipt instead of the soft receipt built here.
+* The stored whole outcome and learning vector `ℓ` are meaningful only when
+  all per-kind vectors satisfy `KindTables.Points`.
 * `TrialKinds.input` refuses a record whose soft receipt uses a kernel or
   vector unrelated to the stored precise kind tables and per-kind vectors.
 * The ordinary whole-observation count fields copied by `stoppedRecord` are
   placeholders.  `CountsValid` is not claimed; `KindCountsValid` is the
   applicable count relation.
-* No worked instance is given.
+* No worked numeric instance is given.
 * The stopped precision relation here supersedes P1's full-`TrialRun`
   relation for stopped kinds runs; no equality between those relations is
   claimed.
@@ -37,10 +41,11 @@ product of normalized per-kind preferences.
 * `KindCountsValid.eta_nonneg` and `omega_rate` refuse negative learning
   rates or forgetting rates outside `(0, 1]`.
 * `KindCountsValid.learn_a` and `learn_c` refuse after-count tables that do
-  not apply forgetting and the recorded per-kind point-vector updates.
+  not apply forgetting and the recorded masked per-kind vector updates.
 * `KindCountsValid.learn_d` and `learn_e` refuse after counts that do not use
   the initial smoothed state and the stopped policy posterior.
-* The combined theorem assumes the original run is live and is supplied a
+* Liveness remains a hypothesis.  The combined theorem assumes the original
+  run is live and is supplied a
   settled precision `z`.  Such a `z` exists by
   `KindConcentrations.exists_isStoppedPrecisionKind`.
 * Part C assumes at least one kind (`NeZero nK`): with no kinds,
@@ -297,6 +302,40 @@ theorem record_kindVecAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
       simp [TrialRecord.kindVecAt, kindTables, kindTableAt, ht, hm']
   · rw [if_neg ht]
     simp [TrialRecord.kindVecAt, kindTables, ht]
+
+/-- An unreceived kind has zero recorded vector at that stored step. -/
+theorem record_kindVecAt_unreceived (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (ht : t.val ≤ h.stop) (m : Fin nK)
+    (hm : rcv t.val m = false) (a : Fin (nOk m)) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).kindVecAt
+      (kindTables c σ rate₀ F β hT whole tagged obs v rcv h) t m a = 0 := by
+  simp [TrialRecord.kindVecAt, kindTables, kindTableAt, ht, hm]
+
+/-- Consequently the unreceived kind contributes zero to `learn_a` at the
+step. -/
+theorem learn_a_step_unreceived (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (ht : t.val ≤ h.stop) (m : Fin nK)
+    (hm : rcv t.val m = false) (a : Fin (nOk m)) (s : Fin nS) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).kindVecAt
+        (kindTables c σ rate₀ F β hT whole tagged obs v rcv h) t m a *
+      (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).smoothedAt t s = 0 := by
+  rw [record_kindVecAt_unreceived c σ rate₀ F β hT whole tagged obs v rcv hv h pol out
+    ρ η hη t ht m hm a, zero_mul]
+
+/-- The same unreceived kind's summand is left out of the precision rate at
+the step. -/
+theorem precision_rate_step_unreceived (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (ht : t.val ≤ h.stop) (m : Fin nK)
+    (hm : rcv t.val m = false) (z : Fin nK → ℝ) (s : Fin nS) :
+    (match kindTables c σ rate₀ F β hT whole tagged obs v rcv h t with
+      | none => 0
+      | some k' =>
+        if k'.rcvK m = true then
+          (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).smoothedAt t s *
+            ∑ a, ((trialKindTable c σ rate₀ whole tagged obs v rcv).temperedAt z m s a -
+              k'.vecK m a) * Real.log ((trialKindTable c σ rate₀ whole tagged obs v rcv).Ak m s a)
+        else 0) = 0 := by
+  simp [kindTables, kindTableAt, ht, hm]
 
 /-- A sum over all planned record indices reduces to the indices through
 the stop when every later summand is zero. -/
