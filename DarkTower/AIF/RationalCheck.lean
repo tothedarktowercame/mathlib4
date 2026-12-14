@@ -33,8 +33,10 @@ computed by rational arithmetic alone, and a proof of what a `true` implies.
   clause holds at `δ`.
 * `StepRecord.ValidButRollout.valid`, `StepRecord.Valid.butRollout`: with the
   three rollout clauses it is `Valid`, and `Valid` implies it.
-* `QSmallest`: the check run on a smallest record, which it passes, and on
-  the same record with a wrong posterior, which it refuses (`#guard`).
+* `QSmallest`: the check run on a smallest record, which it passes
+  (`check_step`), and on the same record with a wrong posterior, which it
+  refuses (`check_wrong`). Both are theorems, proved by the kernel reducing
+  the check (`decide +kernel`); `native_decide` is not used.
 
 ## Declared
 
@@ -46,10 +48,9 @@ computed by rational arithmetic alone, and a proof of what a `true` implies.
   `δ` costs at most `2δ` in risk and `δ` in ambiguity; this second version is
   not written. Until it is, a record that passes the check can carry terms of
   `G` that sum to its `G` and are not the rollout.
-* **The runs on `QSmallest` are evaluations at build time, not theorems.**
-  The kernel does not reduce the check, and no compiler axiom is taken to
-  turn an evaluation into a theorem. What is a theorem is the implication
-  `check = true → …`.
+* For a record of real size the kernel may be too slow to reduce the check;
+  then the check is run by evaluation (`#eval`, `#guard`), which is not a
+  proof. What is always a theorem is the implication `check = true → …`.
 * The check is for a step that observed an outcome (`StepRecord.Valid`). The
   record of a trial, a stop, a step with nothing received, two levels and the
   per-kind tables (`RunRecord`) have no rational check yet.
@@ -748,19 +749,25 @@ def step : QStepRecord 1 1 1 1 0 where
 /-- The same with the posterior recorded as one half: a wrong record. -/
 def wrong : QStepRecord 1 1 1 1 0 := { step with posterior := fun _ => 1 / 2 }
 
--- The check passes the smallest record and refuses the wrong one. These are
--- evaluations at build time (`#guard`), not theorems: the kernel does not
--- reduce the check, and no compiler axiom is taken to make them theorems.
+-- The check runs: evaluated at build time.
 #guard step.check (1 / 100) 4
 #guard !wrong.check (1 / 100) 4
 
-/-- If the check returns `true` on the smallest record (as `#guard` shows it
-does when run), the record read over the reals is valid at 3/100 but for the
-rollout of the terms of `G`. -/
-theorem step_valid_of_check (h : step.check (1 / 100) 4 = true) :
-    step.toReal.ValidButRollout (3 * ((1 / 100 : ℚ) : ℝ)) :=
-  step.check_sound h
+/-- **The check passes the smallest record.** Proved by the kernel reducing
+the check; no compiler axiom is used. -/
+theorem check_step : step.check (1 / 100) 4 = true := by decide +kernel
+
+/-- **The check refuses the record with the wrong posterior.** -/
+theorem check_wrong : wrong.check (1 / 100) 4 = false := by decide +kernel
+
+/-- So the smallest record, read over the reals, is valid at 3/100 but for
+the rollout of the terms of `G`. -/
+theorem step_valid : step.toReal.ValidButRollout (3 * ((1 / 100 : ℚ) : ℝ)) :=
+  step.check_sound check_step
 
 end QSmallest
 
 end DarkTower.AIF
+
+#print axioms DarkTower.AIF.QSmallest.check_step
+#print axioms DarkTower.AIF.QStepRecord.check_sound
