@@ -26,8 +26,20 @@ product of normalized per-kind preferences.
 * The stopped precision relation here supersedes P1's full-`TrialRun`
   relation for stopped kinds runs; no equality between those relations is
   claimed.
-* This commit proves Part A only.  Per-kind count validity and `TrialKinds`
-  are proved in the following parts.
+* `KindCountsValid.counts_pos` refuses nonpositive before or after kind
+  counts, a nonpositive first-state count, or a negative habit count.
+* `KindCountsValid.model_Ak` and `model_Ck` refuse kind trial tables that are
+  not the normalized before-count tables.
+* `KindCountsValid.model_D` and `model_E` refuse stored steps whose initial
+  belief or habit is not read from the record's before counts.
+* `KindCountsValid.eta_nonneg` and `omega_rate` refuse negative learning
+  rates or forgetting rates outside `(0, 1]`.
+* `KindCountsValid.learn_a` and `learn_c` refuse after-count tables that do
+  not apply forgetting and the recorded per-kind point-vector updates.
+* `KindCountsValid.learn_d` and `learn_e` refuse after counts that do not use
+  the initial smoothed state and the stopped policy posterior.
+* This module proves Parts A and B.  `TrialKinds` and the combined theorem
+  belong to Part C.
 -/
 
 namespace DarkTower.AIF
@@ -289,6 +301,116 @@ theorem sum_fin_to_stop (g : Fin (H + 1) → ℝ)
   by_cases hle : t.val ≤ h.stop
   · simp [hle]
   · simp [hle, hzero t (by omega)]
+
+theorem sum_fin_eq_range (g : Fin (H + 1) → ℝ) (q : ℕ → ℝ)
+    (heq : ∀ t : Fin (H + 1), t.val ≤ h.stop → g t = q t.val)
+    (hzero : ∀ t : Fin (H + 1), h.stop < t.val → g t = 0) :
+    ∑ t, g t = ∑ t ∈ Finset.range (h.stop + 1), q t := by
+  rw [← sum_fin_upTo h.stop_le q]
+  apply Finset.sum_congr rfl
+  intro t ht
+  by_cases hle : t.val ≤ h.stop
+  · simp [hle, heq t hle]
+  · simp [hle, hzero t (by omega)]
+
+/-- The constructed per-kind count tables satisfy every count clause. -/
+theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).KindCountsValid
+      (kindCountTables c σ rate₀ F β hT obs h ρ η hη)
+      (trialKindTable c σ rate₀ whole obs)
+      (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+  classical
+  let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+    (pointMasked obs) ρ η hη
+  let R := record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
+  constructor
+  · simp only [record, Trial.stoppedRecord, baseRecord]
+    exact ⟨c.kinds.a_pos, after.kinds.a_pos, c.kinds.c_pos, after.kinds.c_pos,
+      c.d_pos, fun p => c.e.nonneg (pol p)⟩
+  · intro m s o
+    simp [trialKindTable, kindTableAt, kindCountTables, KindCounts.likelihood,
+      KindCounts.aTotal]
+  · intro m o
+    simp [trialKindTable, kindTableAt, kindCountTables, KindCounts.preference,
+      KindCounts.cTotal]
+  · intro hd t r hr s
+    simp [record, Trial.stoppedRecord, baseRecord] at hr ⊢
+    rcases hr with ⟨ht, rfl⟩
+    simp only [Trial.stoppedStep]
+    split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
+      Trial.reindexObs, GenerativeModel.reindexObs, KindConcentrations.trialζ,
+      KindCounts.trialζ, Modal.whole, KindConcentrations.forward, reindexForwardModel]
+  · intro t r hr p
+    simp [record, Trial.stoppedRecord, baseRecord] at hr ⊢
+    rcases hr with ⟨ht, rfl⟩
+    simp only [Trial.stoppedStep]
+    split <;> rfl
+  · exact ⟨hη, hη, hη⟩
+  · exact ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩,
+      ⟨ρ.d.pos, ρ.d.le_one⟩, ⟨ρ.e.pos, ρ.e.le_one⟩⟩
+  · intro m s o
+    rw [abs_nonpos_iff]
+    change (c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+      (pointMasked obs) ρ η hη).kinds.a m s o -
+      (ρ.a.val * c.kinds.a m s o + η * ∑ t,
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
+          (kindTables c σ rate₀ F β hT whole obs h) t m o *
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt t s) = 0
+    unfold KindConcentrations.learnStoppedMasked
+    rw [KindConcentrations.learnStopped_a]
+    apply sub_eq_zero.mpr
+    congr 2
+    symm
+    apply sum_fin_eq_range (h := h)
+    · intro t ht
+      rw [record_kindVecAt, if_pos ht]
+      rw [record_smoothedAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F) (β := β)
+        (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
+        (pol := pol) (out := out) ρ η hη t ht s]
+      rfl
+    · intro t ht
+      rw [record_kindVecAt, if_neg (by omega)]
+      simp
+  · intro m o
+    rw [abs_nonpos_iff]
+    change (c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+      (pointMasked obs) ρ η hη).kinds.c m o -
+      (ρ.c.val * c.kinds.c m o + η * ∑ t,
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
+          (kindTables c σ rate₀ F β hT whole obs h) t m o) = 0
+    unfold KindConcentrations.learnStoppedMasked
+    simp only [KindConcentrations.learnStopped, KindConcentrations.learnForgetting]
+    apply sub_eq_zero.mpr
+    congr 2
+    symm
+    apply sum_fin_eq_range (h := h)
+    · intro t ht
+      rw [record_kindVecAt, if_pos ht]
+    · intro t ht
+      rw [record_kindVecAt, if_neg (by omega)]
+  · intro s
+    rw [abs_nonpos_iff]
+    change (c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+      (pointMasked obs) ρ η hη).d s -
+      (ρ.d.val * c.d s +
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt 0 s) = 0
+    unfold KindConcentrations.learnStoppedMasked
+    simp only [KindConcentrations.learnStopped, KindConcentrations.learnForgetting]
+    apply sub_eq_zero.mpr
+    congr 1
+    exact (record_smoothedAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F) (β := β)
+      (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
+      (pol := pol) (out := out) ρ η hη 0 (by simp) s).symm
+  · intro r hr p
+    rw [abs_nonpos_iff]
+    change (c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
+      (pointMasked obs) ρ η hη).e.weight (pol p) -
+      (ρ.e.val * c.e.weight (pol p) + η * r.posterior p) = 0
+    unfold KindConcentrations.learnStoppedMasked
+    simp only [KindConcentrations.learnStopped, KindConcentrations.learnForgetting]
+    rw [record_stop_posterior _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr p]
+    unfold rawKernel rawVector
+    ring
 
 end KindsRecordOfRun
 end DarkTower.AIF
