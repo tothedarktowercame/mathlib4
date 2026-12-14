@@ -803,6 +803,75 @@ instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
   unfold QInputStored
   split <;> infer_instance
 
+/-! The option-valued clauses below have decision procedures defined by
+matching on their data.  In particular, they do not transport a decision
+procedure along a proposition equality produced by `simp`. -/
+
+def QFlattensOpt (ok : Option (QKindTables nK nOk nS nO))
+    (os : Option (QStepRecord nP nS nO nU H)) (cert : QTemperCert nK nOk nS)
+    (δ δl B : ℚ) (n : ℕ) : Prop :=
+  match ok, os with
+  | some k, some r => QFlattens k cert r δ δl B n
+  | _, _ => True
+
+instance : Decidable (QFlattensOpt ok os cert δ δl B n) :=
+  match ok, os with
+  | some k, some r => inferInstanceAs (Decidable (QFlattens k cert r δ δl B n))
+  | some _, none => isTrue trivial
+  | none, _ => isTrue trivial
+
+def QVectorsOpt (ok : Option (QKindTables nK nOk nS nO)) : Prop :=
+  match ok with | some k => QVectors k | none => True
+
+instance : Decidable (QVectorsOpt ok) :=
+  match ok with
+  | some k => inferInstanceAs (Decidable (QVectors k))
+  | none => isTrue trivial
+
+def QInputOpt (ok : Option (QKindTables nK nOk nS nO))
+    (os : Option (QStepRecord nP nS nO nU H)) (rc : Option (QRcv nS nO)) (δ : ℚ) : Prop :=
+  match ok, os with
+  | some k, some _ => (∃ m, k.rcvK m = true) → QInputStored k rc δ
+  | _, _ => True
+
+instance : Decidable (QInputOpt ok os rc δ) :=
+  match ok, os with
+  | some k, some _ => inferInstanceAs
+      (Decidable ((∃ m, k.rcvK m = true) → QInputStored k rc δ))
+  | some _, none => isTrue trivial
+  | none, _ => isTrue trivial
+
+def QSameOpt (ok : Option (QKindTables nK nOk nS nO))
+    (k : QKindTables nK nOk nS nO) : Prop :=
+  match ok with
+  | some k' =>
+    (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
+    (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
+    (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
+    (∀ o, k'.whole o = k.whole o)
+  | none => True
+
+instance : Decidable (QSameOpt ok k) :=
+  match ok with
+  | some k' => inferInstanceAs (Decidable
+      ((∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
+      (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
+      (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
+      (∀ o, k'.whole o = k.whole o)))
+  | none => isTrue trivial
+
+def QMaskOpt (ok : Option (QKindTables nK nOk nS nO))
+    (rc : Option (QRcv nS nO)) : Prop :=
+  match ok with
+  | some k => QRcv.isNothing rc ↔ ∀ m, k.rcvK m = false
+  | none => True
+
+instance : Decidable (QMaskOpt ok rc) :=
+  match ok with
+  | some k => inferInstanceAs
+      (Decidable (QRcv.isNothing rc ↔ ∀ m, k.rcvK m = false))
+  | none => isTrue trivial
+
 /-- **All rational clauses corresponding to `TrialKinds`.** -/
 def QTrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     (k : QKindTables nK nOk nS nO)
@@ -812,23 +881,11 @@ def QTrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     (δ δl B : ℚ) (n : ℕ) (ε : ℚ) : Prop :=
   (3 + 2 * nK) * δ ≤ ε ∧
   (∀ t, (kt t).isSome ↔ t ≤ R.stop) ∧
-  (∀ t, match kt t, R.step t with
-    | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
-    | _, _ => True) ∧
-  (∀ t, match kt t with | some k' => QVectors k' | none => True) ∧
-  (∀ t, match kt t, R.step t with
-    | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
-    | _, _ => True) ∧
-  (∀ t, match kt t with
-    | some k' =>
-      (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
-      (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
-      (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
-      (∀ o, k'.whole o = k.whole o)
-    | none => True) ∧
-  (∀ t, match kt t with
-    | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
-    | none => True) ∧
+  (∀ t, QFlattensOpt (kt t) (R.step t) (certs.flatten t) δ δl B n) ∧
+  (∀ t, QVectorsOpt (kt t)) ∧
+  (∀ t, QInputOpt (kt t) (R.step t) (R.rcv t) δ) ∧
+  (∀ t, QSameOpt (kt t) k) ∧
+  (∀ t, QMaskOpt (kt t) (R.rcv t)) ∧
   QPrecision P k R kt certs.precision δ δl B n ε
 
 instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
@@ -839,49 +896,6 @@ instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     (δ δl B : ℚ) (n : ℕ) (ε : ℚ) :
     Decidable (QTrialKinds k kt R P certs δ δl B n ε) := by
   unfold QTrialKinds
-  letI : DecidableEq (∀ m, Fin (nOk m)) := Fintype.decidablePiFintype
-  letI : Decidable (∀ t, (kt t).isSome ↔ t ≤ R.stop) := by infer_instance
-  letI : DecidablePred (fun t => match kt t, R.step t with
-      | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
-      | _, _ => True) := fun t => by
-        cases hkt : kt t <;> cases hr : R.step t <;> simp [hkt, hr] <;> infer_instance
-  letI : Decidable (∀ t, match kt t, R.step t with
-      | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
-      | _, _ => True) := Fintype.decidableForallFintype
-  letI : DecidablePred (fun t => match kt t with
-      | some k' => QVectors k' | none => True) := fun t => by
-        cases hkt : kt t <;> simp [hkt] <;> infer_instance
-  letI : Decidable (∀ t, match kt t with
-      | some k' => QVectors k' | none => True) := Fintype.decidableForallFintype
-  letI : DecidablePred (fun t => match kt t, R.step t with
-      | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
-      | _, _ => True) := fun t => by
-        cases hkt : kt t <;> cases hr : R.step t <;> simp [hkt, hr] <;> infer_instance
-  letI : Decidable (∀ t, match kt t, R.step t with
-      | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
-      | _, _ => True) := Fintype.decidableForallFintype
-  letI : DecidablePred (fun t => match kt t with
-      | some k' =>
-        (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
-        (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
-        (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
-        (∀ o, k'.whole o = k.whole o)
-      | none => True) := fun t => by
-        cases hkt : kt t <;> simp [hkt] <;> infer_instance
-  letI : Decidable (∀ t, match kt t with
-      | some k' =>
-        (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
-        (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
-        (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
-        (∀ o, k'.whole o = k.whole o)
-      | none => True) := Fintype.decidableForallFintype
-  letI : DecidablePred (fun t => match kt t with
-      | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
-      | none => True) := fun t => by
-        cases hkt : kt t <;> simp [hkt] <;> infer_instance
-  letI : Decidable (∀ t, match kt t with
-      | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
-      | none => True) := Fintype.decidableForallFintype
   infer_instance
 
 theorem QInputAt.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
