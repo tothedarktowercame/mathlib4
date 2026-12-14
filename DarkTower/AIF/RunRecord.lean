@@ -167,6 +167,9 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   first-state counts** from its estimate of its first state (`learn_d` is
   asked whatever `dHanded` is) and does not read them, as in `Levels`
   (`Link.carry_d`; the reference overwrites `D` for the linked factors only).
+* `RecLevel.TopValid`: **the topmost level's record** also says that what it
+  was handed is its own first-state counts normalised (claude-11, r50 Q6);
+  `RecLevel.dCounts` reads those counts.
 * The stacked record is for the one-kind link. **The record of a level is
   over one indexed state type** (`RecLevel nS`): several state factors
   (`FactorLink`), a state with an outside kind (`OutsideKind`) and the
@@ -544,8 +547,20 @@ structure RecLevel (nS : ℕ) where
   handed : Rec → Option (Fin nS → ℝ)
   /-- What the run passed up: its end-of-run estimate of its first state. -/
   passed : Rec → Option (Fin nS → ℝ)
+  /-- The first-state counts the level's own trial started from. -/
+  dCounts : Rec → Fin nS → ℝ
   /-- What the first run left is what the second started from. -/
   Carries : Rec → Rec → Prop
+
+/-- **A valid record of the topmost level** (claude-11, whistle r50 Q6): it
+is valid, and what it was handed is its own first-state counts normalised.
+`Valid` alone does not say so: a record with a handed belief is not asked the
+counts clause (`TrialRecord.Valid.model_D`), so it would pass for any
+distribution. Below the top what is handed is tied by the descent clause of
+the record above; at the top nothing is above, and the tie is this one. -/
+def RecLevel.TopValid {nS : ℕ} (rl : RecLevel nS) (R : rl.Rec) (ε : ℝ) : Prop :=
+  rl.Valid R ε ∧ ∃ d, rl.handed R = some d ∧
+    ∀ s, |d s - rl.dCounts R s / ∑ s', rl.dCounts R s'| ≤ ε
 
 /-- **A trial is a level**: its record is a `TrialRecord`. -/
 def RecLevel.ofTrial (nP nS nO nU H : ℕ) : RecLevel nS where
@@ -553,6 +568,7 @@ def RecLevel.ofTrial (nP nS nO nU H : ℕ) : RecLevel nS where
   Valid := fun R ε => R.Valid ε
   handed := fun R => R.dHanded
   passed := fun R => R.smoothed 0
+  dCounts := fun R => R.dBefore
   Carries := TrialRecord.Carries
 
 /-- **The record of a level stacked on the level `below`**, joined by the
@@ -629,6 +645,7 @@ def RecLevel.stack {nS₁ : ℕ} (below : RecLevel nS₁) (nP₂ nS₂ nO₂ nU�
   Valid := fun R ε => R.Valid ε
   handed := fun R => R.upper.dHanded
   passed := fun R => R.upper.smoothed 0
+  dCounts := fun R => R.upper.dBefore
   Carries := StackRecord.Carries
 
 /-- **The record of two levels**: an upper trial stacked on a trial. -/

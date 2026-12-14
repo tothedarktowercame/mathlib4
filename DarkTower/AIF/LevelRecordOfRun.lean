@@ -63,14 +63,31 @@ runs of a level have records, and the tie is kept by stacking.
   asked of it; where what is handed down is the counts' own prior, as at the
   topmost level, every step's `D` is the first-state counts normalised.
 
+## From the starting counts (r50)
+
+* `LevelRecorded.Kept`: a condition on the state a run starts from that
+  gives what is asked of every run from it and holds again of the state the
+  run leaves. Base (`ofForgettingTrial_kept`): some policy has positive habit
+  (`Concentrations.next_habit_pos`). Stack over a link with no zero column
+  (`Kept.stack`): that for the upper counts, and the lower condition.
+* `LevelRecorded.exists_topValid`, `RecLevel.TopValid`: a run of the topmost
+  level started from the level's own prior has a record that also says its
+  handed belief is its own first-state counts normalised. `Valid` alone does
+  not say so.
+* `Level.threeForgetting_exists_topValid`: **three levels from their starting
+  counts.** If neither link has a zero column and each of the three count
+  sets gives some policy positive habit, every run started from the top
+  level's own prior has a `ThreeLevelRecord` that is valid as the top of a
+  tower.
+
 ## Declared
 
-* What is asked is asked of each run. Over the base level it follows for
-  every lower run from the lower counts the stack started from
-  (`Concentrations.next_habit_pos`, `StoppedDeepRunOver.base_habit_pos`).
-  Over a stack it is not derived: there the lower runs' part of `Ok` is a
-  hypothesis about each lower run, and so in three levels it is one about
-  each run of the middle level.
+* For a link with a zero column what is asked is asked of each run, and of
+  each lower run inside it; it is not derived from the starting counts.
+* `Level.threeForgetting_exists_topValid` is for a run started from the top
+  level's own prior. The tower of any depth has no such corollary written.
+* The rational check has no level records, so it does not ask the top-level
+  clause (`RecLevel.TopValid`).
 * The stopping test of every level has the form `f estimate ≤ χ`; `Levels`
   allows any predicate.
 * The join is the one-kind link. The record of a level is over one indexed
@@ -184,6 +201,10 @@ structure LevelRecorded {nS : ℕ} (lv : Level (Fin nS)) (rl : RecLevel nS) wher
   handed : ∀ {c h} (r : lv.Run c h) (R : rl.Rec), Records r R → rl.handed R = some h.first.p
   passed : ∀ {c h} (r : lv.Run c h) (R : rl.Rec), Records r R →
     rl.passed R = some (lv.estimate r)
+  /-- The level's own first-state belief is the record's first-state counts
+  normalised. -/
+  prior_counts : ∀ {c h} (r : lv.Run c h) (R : rl.Rec), Records r R →
+    ∀ s, (lv.prior c).p s = rl.dCounts R s / ∑ s', rl.dCounts R s'
   carries : ∀ {c h c' h'} (r : lv.Run c h) (r' : lv.Run c' h') (R R' : rl.Rec),
     c' = lv.next r → Records r R → Records r' R' → rl.Carries R R'
 
@@ -193,6 +214,27 @@ theorem LevelRecorded.exists_valid {nS : ℕ} {lv : Level (Fin nS)} {rl : RecLev
     (hOk : W.Ok r) : ∃ R, W.Records r R ∧ rl.Valid R 0 := by
   obtain ⟨R, hR⟩ := W.exists_records r hOk
   exact ⟨R, hR, W.valid r R hR hOk⟩
+
+/-- **A run of the topmost level, started from the level's own prior, has a
+record that is valid as the top of a tower**: its handed belief is its own
+first-state counts normalised. -/
+theorem LevelRecorded.exists_topValid {nS : ℕ} {lv : Level (Fin nS)} {rl : RecLevel nS}
+    (W : LevelRecorded lv rl) {c : lv.State} (r : lv.Run c ⟨lv.prior c⟩) (hOk : W.Ok r) :
+    ∃ R, W.Records r R ∧ rl.TopValid R 0 := by
+  obtain ⟨R, hR⟩ := W.exists_records r hOk
+  refine ⟨R, hR, W.valid r R hR hOk, _, W.handed r R hR, fun s => ?_⟩
+  rw [W.prior_counts r R hR s]
+  simp
+
+/-- **What is asked of a level's runs follows from its carried state and is
+kept** (claude-11, whistle r50 Q7): a condition on the state a run starts
+from that gives what is asked of every run from it, and holds again of the
+state the run leaves. -/
+structure LevelRecorded.Kept {nS : ℕ} {lv : Level (Fin nS)} {rl : RecLevel nS}
+    (W : LevelRecorded lv rl) where
+  Good : lv.State → Prop
+  ok_of_good : ∀ {c h} (r : lv.Run c h), Good c → W.Ok r
+  good_next : ∀ {c h} (r : lv.Run c h), Good c → Good (lv.next r)
 
 /-! ## The base: a trial that stops and forgets -/
 
@@ -274,6 +316,9 @@ noncomputable def LevelRecorded.ofForgettingTrial :
   passed := fun {c} {h} r R hR => by
     obtain ⟨out, hout, rfl⟩ := hR
     exact Concentrations.runRecord_passed pol β hT η hη ρ f χ c h r out
+  prior_counts := fun {c} {h} r R hR s => by
+    obtain ⟨out, hout, rfl⟩ := hR
+    rfl
   carries := fun {c} {h} {c'} {h'} r r' R R' hc hR hR' => by
     obtain ⟨out, hout, rfl⟩ := hR
     obtain ⟨out', hout', rfl⟩ := hR'
@@ -616,6 +661,11 @@ noncomputable def LevelRecorded.stack :
   valid := fun R S hS hOk => Concentrations.StackRecords.valid hS hOk
   handed := fun R S hS => Concentrations.StackRecords.handed hS
   passed := fun R S hS => Concentrations.StackRecords.passed hS
+  prior_counts := fun R S hS s => by
+    obtain ⟨out, hout, hup, -⟩ := hS
+    show _ = S.upper.dBefore s / ∑ s', S.upper.dBefore s'
+    rw [hup]
+    rfl
   carries := fun R R' S S' hc hS hS' =>
     Concentrations.StackRecords.carries (congrArg Prod.fst hc) (congrArg Prod.snd hc) hS hS'
 
@@ -659,6 +709,65 @@ theorem StoppedDeepRunOver.base_habit_pos
       (StoppedDeepRunOver.base_habit_pos R π hπ t ht')
 
 end BaseKept
+
+/-! ## What is asked follows from the starting counts -/
+
+section KeptBase
+
+variable {nP nS nO nU H : ℕ} [NeZero nS] [NeZero nO]
+  (pol : Fin nP ≃ Policy (Fin nU) H) (β : PolicyTemperature) (hT : 0 < H) (η : ℝ)
+  (hη : 0 ≤ η) (ρ : ForgetRates) (f : (Fin nS → ℝ) → ℝ) (χ : ℝ)
+
+/-- **At the base, what is asked is that the counts give some policy positive
+habit, and it is kept.** -/
+noncomputable def LevelRecorded.ofForgettingTrial_kept :
+    (LevelRecorded.ofForgettingTrial (nO := nO) pol β hT η hη ρ f χ).Kept where
+  Good := fun c => ∃ π, 0 < (Concentrations.e c).weight π
+  ok_of_good := fun _ hG => hG
+  good_next := fun {c} {h} r hG => by
+    obtain ⟨π, hπ⟩ := hG
+    exact ⟨π, Concentrations.next_habit_pos β hT η hη ρ f χ c h r π hπ⟩
+
+end KeptBase
+
+section KeptStack
+
+variable {nS₁ : ℕ} {lower : Level (Fin nS₁)} {rl : RecLevel nS₁} {W : LevelRecorded lower rl}
+  {nP nS nO nU H : ℕ} [NeZero nS] [NeZero nO]
+  (pol : Fin nP ≃ Policy (Fin nU) H) (L : Link (Fin nO) (Fin nS₁))
+  (β : PolicyTemperature) (hT : 0 < H) (η : ℝ) (hη : 0 ≤ η) (ρ : ForgetRates)
+  (f : (Fin nS → ℝ) → ℝ) (χ : ℝ)
+
+/-- The lower level's condition holds of the state every lower run of a
+stack starts from, and of the state the last one leaves. -/
+theorem StoppedDeepRunOver.lowerState_good (G : W.Kept)
+    {x₂ : Trial (Fin nS) (Fin nO) (Fin nU) H} {c₁ : lower.State} {test : (Fin nS → ℝ) → Prop}
+    (R : StoppedDeepRunOver lower (L.join (S₂ := Fin nS)) x₂ c₁ test) (hG : G.Good c₁) :
+    ∀ t, t ≤ R.halt.stop + 1 → G.Good (R.lowerState t)
+  | 0, _ => by rw [R.lowerState_zero]; exact hG
+  | t + 1, ht => by
+    have ht' : t ≤ R.halt.stop := Nat.le_of_succ_le_succ ht
+    rw [R.carried t ht']
+    exact G.good_next _ (StoppedDeepRunOver.lowerState_good G R hG t (Nat.le_succ_of_le ht'))
+
+/-- **Over a link with no zero column, what is asked of a stack follows from
+its starting counts and is kept**: some policy has positive habit in the
+upper counts, and the lower level's condition holds of the lower state. -/
+noncomputable def LevelRecorded.Kept.stack (G : W.Kept) (hL : ∀ s₁, ∃ o, 0 < L.toState o s₁) :
+    (W.stack pol L β hT η hη ρ f χ).Kept where
+  Good := fun c => (∃ π, 0 < (Concentrations.e c.1).weight π) ∧ G.Good c.2
+  ok_of_good := fun {c} {h} R hG =>
+    Concentrations.stackOk_of_link hL hG.1 fun t ht =>
+      G.ok_of_good _ (StoppedDeepRunOver.lowerState_good L G R hG.2 t (Nat.le_succ_of_le ht))
+  good_next := fun {c} {h} R hG => by
+    refine ⟨?_, StoppedDeepRunOver.lowerState_good L G R hG.2 _ le_rfl⟩
+    obtain ⟨π, hπ⟩ := hG.1
+    refine ⟨π, ?_⟩
+    show 0 < ρ.e.val * (Concentrations.e c.1).weight π + η * _
+    exact add_pos_of_pos_of_nonneg (mul_pos ρ.e.pos hπ)
+      (mul_nonneg hη (Trial.softPosteriorAt_nonneg _ _ _ _ _ _ _))
+
+end KeptStack
 
 /-! ## Any depth, and three levels -/
 
@@ -744,9 +853,46 @@ theorem Level.threeForgetting_exists_valid
   (LevelRecorded.three pol₁ pol₂ pol₃ L₂ L₃ β₁ β₂ β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃
     ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).exists_valid r hOk
 
+/-- Over links with no zero column, what is asked of three levels follows
+from the three starting count sets. -/
+noncomputable def LevelRecorded.three_kept (hL₂ : ∀ s₁, ∃ o, 0 < L₂.toState o s₁)
+    (hL₃ : ∀ s₂, ∃ o, 0 < L₃.toState o s₂) :
+    (LevelRecorded.three (nO₁ := nO₁) pol₁ pol₂ pol₃ L₂ L₃ β₁ β₂ β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃
+      ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).Kept :=
+  (((LevelRecorded.ofForgettingTrial_kept pol₁ β₁ hT₁ η₁ hη₁ ρ₁ f₁ χ₁).stack pol₂ L₂ β₂ hT₂ η₂
+    hη₂ ρ₂ f₂ χ₂ hL₂).stack pol₃ L₃ β₃ hT₃ η₃ hη₃ ρ₃ f₃ χ₃ hL₃)
+
+/-- **Three levels, from their starting counts.** If neither link has a zero
+column and each level's counts give some policy positive habit, every run of
+the three levels started from the top level's own prior has a three-level
+record that is valid as the top of a tower: valid, exactly, with the top
+level's first-state belief its own counts'. -/
+theorem Level.threeForgetting_exists_topValid
+    (hL₂ : ∀ s₁, ∃ o, 0 < L₂.toState o s₁) (hL₃ : ∀ s₂, ∃ o, 0 < L₃.toState o s₂)
+    (c₃ : Concentrations (Fin nS₃) (Fin nO₃) (Fin nU₃) H₃)
+    (c₂ : Concentrations (Fin nS₂) (Fin nO₂) (Fin nU₂) H₂)
+    (c₁ : Concentrations (Fin nS₁) (Fin nO₁) (Fin nU₁) H₁)
+    (hE₃ : ∃ π, 0 < c₃.e.weight π) (hE₂ : ∃ π, 0 < c₂.e.weight π)
+    (hE₁ : ∃ π, 0 < c₁.e.weight π)
+    (r : (Level.threeForgetting (nO₁ := nO₁) (nU₁ := nU₁) (nU₂ := nU₂) (nU₃ := nU₃) L₂ L₃ β₁ β₂
+      β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃ ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).Run (c₃, (c₂, c₁))
+      ⟨(Level.threeForgetting (nO₁ := nO₁) (nU₁ := nU₁) (nU₂ := nU₂) (nU₃ := nU₃) L₂ L₃ β₁ β₂
+        β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃ ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).prior
+        (c₃, (c₂, c₁))⟩) :
+    ∃ R : ThreeLevelRecord nP₃ nS₃ nO₃ nU₃ H₃ nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁,
+      (LevelRecorded.three pol₁ pol₂ pol₃ L₂ L₃ β₁ β₂ β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃
+        ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).Records r R ∧
+      (((RecLevel.ofTrial nP₁ nS₁ nO₁ nU₁ H₁).stack nP₂ nS₂ nO₂ nU₂ H₂).stack
+        nP₃ nS₃ nO₃ nU₃ H₃).TopValid R 0 :=
+  (LevelRecorded.three pol₁ pol₂ pol₃ L₂ L₃ β₁ β₂ β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃
+    ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃).exists_topValid r
+    ((LevelRecorded.three_kept pol₁ pol₂ pol₃ L₂ L₃ β₁ β₂ β₃ hT₁ hT₂ hT₃ η₁ η₂ η₃ hη₁ hη₂ hη₃
+      ρ₁ ρ₂ ρ₃ f₁ f₂ f₃ χ₁ χ₂ χ₃ hL₂ hL₃).ok_of_good r ⟨hE₃, hE₂, hE₁⟩)
+
 end Three
 
 end DarkTower.AIF
 
 #print axioms DarkTower.AIF.Level.threeForgetting_exists_valid
+#print axioms DarkTower.AIF.Level.threeForgetting_exists_topValid
 #print axioms DarkTower.AIF.Level.towerForgetting_exists_valid
