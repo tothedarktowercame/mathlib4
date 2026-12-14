@@ -7,7 +7,68 @@ import DarkTower.AIF.DeepTrial
 /-!
 # The quantities `Turn` defines give a valid step record
 
-(Header written at the end; diagram queue DQ11.)
+Diagram queue DQ11 (`futon2 wm-defproject.clj`); plan read by claude-11
+(whistle r37, 2026-12-14). `StepRecord` says what a run must record of one
+step and `StepRecord.Valid` what the recorded values must satisfy. Nothing
+showed that a step of `Turn` satisfies it. This module builds the record of a
+step from `Turn`'s own quantities and proves it valid, exactly (tolerance 0).
+
+The trial is over `Fin nS` states, `Fin nO` outcomes and `Fin nU` actions,
+with `H` actions; `pol` numbers its policies.
+
+* `Trial.turnRecord`: the record of turn `t < H`, from the observations and
+  the run's results `out`. `Trial.turnRecord_valid`: **it is valid**, given
+  that the turn's result is a result of `Turn` (`Trial.Yields`), that the
+  preferences are positive distributions at the steps of the trial, and that
+  some policy with positive habit still has a belief.
+* `Trial.lastRecord`, `Trial.lastRecord_valid`: the last step, where no
+  action remains, at the starting temperature.
+
+## Which fields are `Turn`'s own
+
+* **`Turn`'s own definitions**: the model, preferences, habit, starting
+  temperature and policies; the belief under each policy
+  (`Trial.beliefUnder`) and `F` (`Trial.freeEnergy`); `G`
+  (`Trial.expectedFreeEnergy`); the posterior and the prior over policies
+  (`Trial.policyPosterior`, `Trial.policyPrior`); the temperature and the
+  action of the turn's result; what is handed down
+  (`Trial.predictedOutcomeAt` on the outcomes observed).
+* **The prior before the observation** is `Turn`'s belief at the step before
+  pushed through the policy's action (`recPrior`), and `F` before is `Turn`'s
+  `F` at the step before. That `Turn`'s belief at the step is the Bayes
+  update of that prior, and `Turn`'s `F` is `F` before less the logarithm of
+  the evidence, are proved (`belief_of_prior`, `belief_spec`,
+  `freeEnergy_toReal_step`), from `Trial.beliefUnder_succ` and
+  `Trial.stepFreeEnergy_succ`.
+* **The terms of `G`** (risk, ambiguity, novelty) are the record's own
+  rollout from the belief. What is proved is that their combination is
+  `Turn`'s `G` (`expectedFreeEnergy_eq_record`), through
+  `predState_eq_rollout`: the record's rollout is the planning model's.
+* **The logarithms** recorded are the logarithms of `Turn`'s evidence,
+  posterior and prior; `log_toReal_posterior` gives the posterior's logarithm
+  as `ln E − F − G/β` less the logarithm of the normaliser, which is why the
+  log-odds are the differences of the scores.
+* **The action clause** is proved from `Turn`'s own rule (`Trial.Selects`):
+  the record's action mass is `Turn`'s as a real number
+  (`actionMass_toStepRecord`).
+* **What is handed down** is tied to `Turn`: `predictedOutcomeAt_eq_record`.
+* **The state estimate** recorded at a step is the posterior-weighted belief.
+  `Turn` has no separate definition of the filtered estimate at a step, so
+  this field is that formula and its clause holds by definition. The
+  end-of-run estimates that learning uses are in `TrialRecord`, and nothing
+  here is about them.
+
+## Declared
+
+* Preferences must be positive at the steps of the trial, as
+  `StepRecord.PreferenceValid` asks; a trial read from counts has that
+  (`Concentrations.preference_pos`).
+* This is one step. That a run of a trial gives a valid `TrialRecord` (the
+  chain between steps, the stop, learning) is not proved here; the chain's
+  content is `recPrior` and `recFBefore`, which already read the step
+  before.
+* Observations are outcomes. A step that receives a soft vector or nothing
+  (`RunRecord.ValidRcv`) is not covered.
 -/
 
 namespace DarkTower.AIF
@@ -441,6 +502,580 @@ theorem toStepRecord_belief (handed : Option (Fin nO → ℝ)) :
     rw [x.freeEnergy_toReal_step pol o t p hb h1 hfb']
     show |fb - Real.log (x.recEvidence o t pr) - (fb - Real.log (x.recEvidence o t pr))| ≤ 0
     simp
+
+/-! ### Expected free energy -/
+
+/-- Filling in the terms of `G` does not change the rollout. -/
+theorem toStepRecord_predState (handed : Option (Fin nO → ℝ)) (p : Fin nP)
+    (b : Fin nS → ℝ) : ∀ k s,
+      (x.toStepRecord pol o t β act handed).predState p b k s =
+        (x.baseRecord pol o t β act).predState p b k s := by
+  intro k
+  induction k with
+  | zero => intro s; rfl
+  | succ k ih =>
+    intro s
+    unfold StepRecord.predState
+    by_cases h : t.val + k < H
+    · rw [dif_pos (show (x.toStepRecord pol o t β act handed).step.val + k < H from h),
+        dif_pos (show (x.baseRecord pol o t β act).step.val + k < H from h)]
+      exact Finset.sum_congr rfl fun s₀ _ => by rw [ih s₀]; rfl
+    · rw [dif_neg (show ¬ (x.toStepRecord pol o t β act handed).step.val + k < H from h),
+        dif_neg (show ¬ (x.baseRecord pol o t β act).step.val + k < H from h)]
+      exact ih s
+
+theorem toStepRecord_riskOf (handed : Option (Fin nO → ℝ)) (p : Fin nP) (b : Fin nS → ℝ) :
+    (x.toStepRecord pol o t β act handed).riskOf p b =
+      (x.baseRecord pol o t β act).riskOf p b := by
+  unfold StepRecord.riskOf StepRecord.predOutcome
+  simp only [toStepRecord_predState]
+  rfl
+
+theorem toStepRecord_ambiguityOf (handed : Option (Fin nO → ℝ)) (p : Fin nP)
+    (b : Fin nS → ℝ) :
+    (x.toStepRecord pol o t β act handed).ambiguityOf p b =
+      (x.baseRecord pol o t β act).ambiguityOf p b := by
+  unfold StepRecord.ambiguityOf
+  simp only [toStepRecord_predState]
+  rfl
+
+theorem toStepRecord_noveltyOf (handed : Option (Fin nO → ℝ)) (p : Fin nP)
+    (b : Fin nS → ℝ) :
+    (x.toStepRecord pol o t β act handed).noveltyOf p b =
+      (x.baseRecord pol o t β act).noveltyOf p b := by
+  unfold StepRecord.noveltyOf
+  simp only [toStepRecord_predState]
+  rfl
+
+theorem toStepRecord_g (handed : Option (Fin nO → ℝ))
+    (hC : ∀ τ, τ ≤ H → ∀ o', 0 < x.gen.C.mass τ o') :
+    (x.toStepRecord pol o t β act handed).GValid 0 where
+  risk_eq := fun p b hb => by
+    have hb' : (x.baseRecord pol o t β act).belief p = some b := hb
+    rw [x.toStepRecord_riskOf pol o t β act handed p b]
+    show |(match (x.baseRecord pol o t β act).belief p with
+      | some b => (x.baseRecord pol o t β act).riskOf p b
+      | none => 0) - (x.baseRecord pol o t β act).riskOf p b| ≤ 0 * β.beta
+    rw [hb']; simp
+  ambiguity_eq := fun p b hb => by
+    have hb' : (x.baseRecord pol o t β act).belief p = some b := hb
+    rw [x.toStepRecord_ambiguityOf pol o t β act handed p b]
+    show |(match (x.baseRecord pol o t β act).belief p with
+      | some b => (x.baseRecord pol o t β act).ambiguityOf p b
+      | none => 0) - (x.baseRecord pol o t β act).ambiguityOf p b| ≤ 0 * β.beta
+    rw [hb']; simp
+  novelty_eq := fun p b hb => by
+    have hb' : (x.baseRecord pol o t β act).belief p = some b := hb
+    rw [x.toStepRecord_noveltyOf pol o t β act handed p b]
+    show |(match (x.baseRecord pol o t β act).belief p with
+      | some b => (x.baseRecord pol o t β act).noveltyOf p b
+      | none => 0) - (x.baseRecord pol o t β act).noveltyOf p b| ≤ 0 * β.beta
+    rw [hb']; simp
+  sum_eq := fun p hb => by
+    have hb' : ((x.beliefUnder o (pol p) t.val).map (·.p)).isSome := hb
+    rw [Option.isSome_map] at hb'
+    obtain ⟨b, hb''⟩ := Option.isSome_iff_exists.mp hb'
+    have hbase : (x.baseRecord pol o t β act).belief p = some b.p := by
+      show (x.beliefUnder o (pol p) t.val).map (·.p) = some b.p
+      rw [hb'']; rfl
+    show |(x.expectedFreeEnergy o (pol p) t.val).toReal -
+      ((match (x.baseRecord pol o t β act).belief p with
+          | some b => (x.baseRecord pol o t β act).riskOf p b
+          | none => 0) +
+        (match (x.baseRecord pol o t β act).belief p with
+          | some b => (x.baseRecord pol o t β act).ambiguityOf p b
+          | none => 0) -
+        (match (x.baseRecord pol o t β act).belief p with
+          | some b => (x.baseRecord pol o t β act).noveltyOf p b
+          | none => 0))| ≤ 0 * β.beta
+    rw [hbase, x.expectedFreeEnergy_eq_record pol o t β act hC p b hb'', EReal.toReal_coe]
+    simp
+  novelty_zero := fun _ _ h => by cases h
+  ambiguity_zero := fun _ _ h => by cases h
+
+end Trial
+
+/-! ### The posterior as a real number, and its logarithm -/
+
+namespace PrecisionExists
+
+variable {P : Type*} [Fintype P] (t : PolicyTemperature) (E : Habit P) (F G : P → EReal)
+
+/-- A policy with nonzero weight has positive posterior. -/
+theorem toReal_posterior_pos (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥) (π : P)
+    (hw : weightOf (E.weight π) (F π) (G π) ≠ 0) :
+    0 < (extendedPolicyPosterior t E F G π).toReal := by
+  rw [toReal_posterior t E F G hF hG]
+  have hnn := fun j => weightOf_nonneg (E.weight j) (E.nonneg j) (F j) (G j)
+  exact div_pos (mul_pos (lt_of_le_of_ne (hnn π) (Ne.symm hw)) (Real.exp_pos _))
+    (Z_pos _ _ _ hnn ⟨π, hw⟩)
+
+/-- **The logarithm of the posterior**: `ln E − F − G/β`, less the logarithm
+of the normaliser. -/
+theorem log_toReal_posterior (hF : ∀ π, F π ≠ ⊥) (hG : ∀ π, G π ≠ ⊥) (π : P)
+    (hw : weightOf (E.weight π) (F π) (G π) ≠ 0) :
+    Real.log (extendedPolicyPosterior t E F G π).toReal =
+      Real.log (E.weight π) - (F π).toReal - (G π).toReal / t.beta -
+        Real.log (Z (fun j => weightOf (E.weight j) (F j) (G j)) (fun j => (G j).toReal)
+          (policyPrecision t)) := by
+  rw [toReal_posterior t E F G hF hG]
+  obtain ⟨he, hf, hg⟩ := (weightOf_ne_zero_iff _ _ _).mp hw
+  have hwv : weightOf (E.weight π) (F π) (G π) = E.weight π * Real.exp (-(F π).toReal) := by
+    unfold weightOf
+    rw [if_neg (by tauto)]
+  have hnn := fun j => weightOf_nonneg (E.weight j) (E.nonneg j) (F j) (G j)
+  have hZ := Z_pos (fun j => weightOf (E.weight j) (F j) (G j)) (fun j => (G j).toReal)
+    (policyPrecision t) hnn ⟨π, hw⟩
+  rw [hwv, Real.log_div (mul_ne_zero (mul_ne_zero he (Real.exp_pos _).ne')
+      (Real.exp_pos _).ne') hZ.ne',
+    Real.log_mul (mul_ne_zero he (Real.exp_pos _).ne') (Real.exp_pos _).ne',
+    Real.log_mul he (Real.exp_pos _).ne', Real.log_exp, Real.log_exp]
+  unfold policyPrecision
+  ring
+
+/-- A posterior mass is at most one. -/
+theorem extendedPolicyPosterior_le_one (π : P) : extendedPolicyPosterior t E F G π ≤ 1 := by
+  unfold extendedPolicyPosterior
+  apply ENNReal.div_le_of_le_mul
+  rw [one_mul]
+  exact Finset.single_le_sum (f := fun π' => extendedPolicyWeight t E F G π')
+    (fun _ _ => zero_le) (Finset.mem_univ π)
+
+theorem extendedPolicyPosterior_ne_top (π : P) : extendedPolicyPosterior t E F G π ≠ ⊤ :=
+  ne_top_of_le_ne_top ENNReal.one_ne_top (extendedPolicyPosterior_le_one t E F G π)
+
+end PrecisionExists
+
+namespace Trial
+
+variable {nP nS nO nU H : ℕ} (x : Trial (Fin nS) (Fin nO) (Fin nU) H)
+  (pol : Fin nP ≃ Policy (Fin nU) H) (o : ℕ → Fin nO) (t : Fin (H + 1))
+  (β : PolicyTemperature) (act : Option (Fin nU))
+
+/-! ### Posterior and temperature -/
+
+theorem expectedFreeEnergy_top_of_none (π : Policy (Fin nU) H)
+    (hb : x.beliefUnder o π t.val = none) : x.expectedFreeEnergy o π t.val = ⊤ := by
+  unfold Trial.expectedFreeEnergy
+  rw [hb]
+
+section Positive
+
+variable (hC : ∀ τ, τ ≤ H → ∀ o', 0 < x.gen.C.mass τ o')
+include hC pol
+
+theorem expectedFreeEnergy_coe_of_some (π : Policy (Fin nU) H) {b : Belief (Fin nS)}
+    (hb : x.beliefUnder o π t.val = some b) :
+    ∃ g : ℝ, x.expectedFreeEnergy o π t.val = (g : EReal) := by
+  have hb' : x.beliefUnder o (pol (pol.symm π)) t.val = some b := by
+    rw [Equiv.apply_symm_apply]; exact hb
+  have h := x.expectedFreeEnergy_eq_record pol o t ⟨1, one_pos⟩ none hC (pol.symm π) b hb'
+  rw [Equiv.apply_symm_apply] at h
+  exact ⟨_, h⟩
+
+theorem expectedFreeEnergy_ne_bot (π : Policy (Fin nU) H) :
+    x.expectedFreeEnergy o π t.val ≠ ⊥ := by
+  cases hb : x.beliefUnder o π t.val with
+  | none => rw [x.expectedFreeEnergy_top_of_none o t π hb]; simp
+  | some b =>
+    obtain ⟨g, hg⟩ := x.expectedFreeEnergy_coe_of_some pol o t hC π hb
+    rw [hg]; exact EReal.coe_ne_bot _
+
+theorem expectedFreeEnergy_ne_top_iff (π : Policy (Fin nU) H) :
+    x.expectedFreeEnergy o π t.val ≠ ⊤ ↔ (x.beliefUnder o π t.val).isSome := by
+  cases hb : x.beliefUnder o π t.val with
+  | none => simp [x.expectedFreeEnergy_top_of_none o t π hb]
+  | some b =>
+    obtain ⟨g, hg⟩ := x.expectedFreeEnergy_coe_of_some pol o t hC π hb
+    simp [hg]
+
+/-- A policy has nonzero weight in the posterior exactly when its habit is
+positive and it has a belief. -/
+theorem weight_ne_zero_iff (π : Policy (Fin nU) H) :
+    PrecisionExists.weightOf (x.gen.E.weight π) (x.freeEnergy o π t.val)
+        (x.expectedFreeEnergy o π t.val) ≠ 0 ↔
+      0 < x.gen.E.weight π ∧ (x.beliefUnder o π t.val).isSome := by
+  rw [PrecisionExists.weightOf_ne_zero_iff, x.expectedFreeEnergy_ne_top_iff pol o t hC π]
+  constructor
+  · rintro ⟨he, hf, hg⟩
+    exact ⟨lt_of_le_of_ne (x.gen.E.nonneg π) (Ne.symm he), hg⟩
+  · rintro ⟨he, hb⟩
+    refine ⟨he.ne', ?_, hb⟩
+    rw [Ne, x.freeEnergy_eq_top_iff]
+    exact Option.ne_none_iff_isSome.mpr hb
+
+/-- The same for the prior over policies. -/
+theorem priorWeight_ne_zero_iff (π : Policy (Fin nU) H) :
+    PrecisionExists.weightOf (x.gen.E.weight π) 0 (x.expectedFreeEnergy o π t.val) ≠ 0 ↔
+      0 < x.gen.E.weight π ∧ (x.beliefUnder o π t.val).isSome := by
+  rw [PrecisionExists.weightOf_ne_zero_iff, x.expectedFreeEnergy_ne_top_iff pol o t hC π]
+  constructor
+  · rintro ⟨he, -, hg⟩
+    exact ⟨lt_of_le_of_ne (x.gen.E.nonneg π) (Ne.symm he), hg⟩
+  · rintro ⟨he, hb⟩
+    exact ⟨he.ne', by simp, hb⟩
+
+end Positive
+
+theorem bind_ite_eq_some {α γ : Type*} (ob : Option α) (c : Prop) [Decidable c] (v l : γ)
+    (h : (ob.bind fun _ => if c then some v else none) = some l) :
+    ob.isSome ∧ c ∧ v = l := by
+  cases ob <;> by_cases hc : c <;> simp_all
+
+theorem bind_ite_eq_none {α γ : Type*} (ob : Option α) (c : Prop) [Decidable c] (v : γ)
+    (h : (ob.bind fun _ => if c then some v else none) = none) :
+    ob = none ∨ ¬ c := by
+  cases ob <;> by_cases hc : c <;> simp_all
+
+theorem toStepRecord_posterior (handed : Option (Fin nO → ℝ))
+    (hC : ∀ τ, τ ≤ H → ∀ o', 0 < x.gen.C.mass τ o')
+    (hlive : ∃ p, 0 < x.gen.E.weight (pol p) ∧ (x.beliefUnder o (pol p) t.val).isSome)
+    (hsettled : x.PrecisionSettled o β t.val) :
+    (x.toStepRecord pol o t β act handed).PosteriorValid 0 := by
+  have hFb : ∀ π, x.freeEnergy o π t.val ≠ ⊥ := fun π => x.freeEnergy_ne_bot o π t.val
+  have hGb := fun π => x.expectedFreeEnergy_ne_bot pol o t hC π
+  have h0b : ∀ π : Policy (Fin nU) H, (fun _ : Policy (Fin nU) H => (0 : EReal)) π ≠ ⊥ :=
+    fun _ => by simp
+  obtain ⟨p₀, he₀, hb₀⟩ := hlive
+  have hw := fun π => x.weight_ne_zero_iff pol o t hC π
+  have hv := fun π => x.priorWeight_ne_zero_iff pol o t hC π
+  have hpost_pos : ∀ p, 0 < x.gen.E.weight (pol p) → (x.beliefUnder o (pol p) t.val).isSome →
+      0 < (x.policyPosterior o β t.val (pol p)).toReal := fun p he hb =>
+    PrecisionExists.toReal_posterior_pos β x.gen.E _ _ hFb hGb (pol p) ((hw _).mpr ⟨he, hb⟩)
+  have hprior_pos : ∀ p, 0 < x.gen.E.weight (pol p) → (x.beliefUnder o (pol p) t.val).isSome →
+      0 < (x.policyPrior o β t.val (pol p)).toReal := fun p he hb =>
+    PrecisionExists.toReal_posterior_pos β x.gen.E _ _ h0b hGb (pol p) ((hv _).mpr ⟨he, hb⟩)
+  have hpost_log : ∀ p, 0 < x.gen.E.weight (pol p) → (x.beliefUnder o (pol p) t.val).isSome →
+      Real.log (x.policyPosterior o β t.val (pol p)).toReal = _ := fun p he hb =>
+    PrecisionExists.log_toReal_posterior β x.gen.E _ _ hFb hGb (pol p) ((hw _).mpr ⟨he, hb⟩)
+  have hprior_log : ∀ p, 0 < x.gen.E.weight (pol p) → (x.beliefUnder o (pol p) t.val).isSome →
+      Real.log (x.policyPrior o β t.val (pol p)).toReal = _ := fun p he hb =>
+    PrecisionExists.log_toReal_posterior β x.gen.E _ _ h0b hGb (pol p) ((hv _).mpr ⟨he, hb⟩)
+  have hsum : ∑ π, (x.policyPosterior o β t.val π).toReal = 1 :=
+    PrecisionExists.sum_toReal_posterior β x.gen.E _ _ hFb hGb ⟨pol p₀, (hw _).mpr ⟨he₀, hb₀⟩⟩
+  have hsum0 : ∑ π, (x.policyPrior o β t.val π).toReal = 1 :=
+    PrecisionExists.sum_toReal_posterior β x.gen.E _ _ h0b hGb ⟨pol p₀, (hv _).mpr ⟨he₀, hb₀⟩⟩
+  refine
+    { beta0_pos := x.betaPrior.beta_pos
+      beta_pos := β.beta_pos
+      habit_nonneg := fun p => x.gen.E.nonneg _
+      posterior_dist := ⟨fun p => ENNReal.toReal_nonneg, ?_⟩
+      prior_dist := ⟨fun p => ENNReal.toReal_nonneg, ?_⟩
+      logPosterior_iff := ?_
+      logPrior_iff := ?_
+      posterior_none := ?_
+      prior_none := ?_
+      posterior_exp := ?_
+      prior_exp := ?_
+      posterior_odds := ?_
+      prior_odds := ?_
+      precision := ?_ }
+  · show |∑ p, (x.policyPosterior o β t.val (pol p)).toReal - 1| ≤ 0
+    rw [Equiv.sum_comp pol fun π => (x.policyPosterior o β t.val π).toReal, hsum]; simp
+  · show |∑ p, (x.policyPrior o β t.val (pol p)).toReal - 1| ≤ 0
+    rw [Equiv.sum_comp pol fun π => (x.policyPrior o β t.val π).toReal, hsum0]; simp
+  · intro p
+    unfold StepRecord.Live
+    show ((x.beliefUnder o (pol p) t.val).bind fun _ =>
+        if 0 < x.gen.E.weight (pol p) then
+          some (Real.log (x.policyPosterior o β t.val (pol p)).toReal) else none).isSome ↔
+      ((x.beliefUnder o (pol p) t.val).map fun _ =>
+        (x.freeEnergy o (pol p) t.val).toReal).isSome ∧ 0 < x.gen.E.weight (pol p)
+    cases x.beliefUnder o (pol p) t.val <;>
+      by_cases he : 0 < x.gen.E.weight (pol p) <;> simp [he]
+  · intro p
+    unfold StepRecord.Live
+    show ((x.beliefUnder o (pol p) t.val).bind fun _ =>
+        if 0 < x.gen.E.weight (pol p) then
+          some (Real.log (x.policyPrior o β t.val (pol p)).toReal) else none).isSome ↔
+      ((x.beliefUnder o (pol p) t.val).map fun _ =>
+        (x.freeEnergy o (pol p) t.val).toReal).isSome ∧ 0 < x.gen.E.weight (pol p)
+    cases x.beliefUnder o (pol p) t.val <;>
+      by_cases he : 0 < x.gen.E.weight (pol p) <;> simp [he]
+  · intro p h
+    show (x.policyPosterior o β t.val (pol p)).toReal = 0
+    have hzero : PrecisionExists.weightOf (x.gen.E.weight (pol p))
+        (x.freeEnergy o (pol p) t.val) (x.expectedFreeEnergy o (pol p) t.val) = 0 := by
+      by_contra hne
+      obtain ⟨he, hb⟩ := (hw _).mp hne
+      rcases bind_ite_eq_none _ _ _ h with h1 | h1
+      · rw [h1] at hb; exact absurd hb (by simp)
+      · exact h1 he
+    exact PrecisionExists.toReal_posterior_of_weight_zero β x.gen.E _ _ hFb hGb (pol p) hzero
+  · intro p h
+    show (x.policyPrior o β t.val (pol p)).toReal = 0
+    have hzero : PrecisionExists.weightOf (x.gen.E.weight (pol p)) 0
+        (x.expectedFreeEnergy o (pol p) t.val) = 0 := by
+      by_contra hne
+      obtain ⟨he, hb⟩ := (hv _).mp hne
+      rcases bind_ite_eq_none _ _ _ h with h1 | h1
+      · rw [h1] at hb; exact absurd hb (by simp)
+      · exact h1 he
+    exact PrecisionExists.toReal_posterior_of_weight_zero β x.gen.E _ _ h0b hGb (pol p) hzero
+  · intro p l h
+    obtain ⟨hb, he, rfl⟩ := bind_ite_eq_some _ _ _ _ h
+    show Real.exp (Real.log (x.policyPosterior o β t.val (pol p)).toReal - 0) ≤
+        (x.policyPosterior o β t.val (pol p)).toReal ∧
+      (x.policyPosterior o β t.val (pol p)).toReal ≤
+        Real.exp (Real.log (x.policyPosterior o β t.val (pol p)).toReal + 0)
+    rw [sub_zero, add_zero, Real.exp_log (hpost_pos p he hb)]
+    exact ⟨le_rfl, le_rfl⟩
+  · intro p l h
+    obtain ⟨hb, he, rfl⟩ := bind_ite_eq_some _ _ _ _ h
+    show Real.exp (Real.log (x.policyPrior o β t.val (pol p)).toReal - 0) ≤
+        (x.policyPrior o β t.val (pol p)).toReal ∧
+      (x.policyPrior o β t.val (pol p)).toReal ≤
+        Real.exp (Real.log (x.policyPrior o β t.val (pol p)).toReal + 0)
+    rw [sub_zero, add_zero, Real.exp_log (hprior_pos p he hb)]
+    exact ⟨le_rfl, le_rfl⟩
+  · intro p q lp lq fp fq h1 h2 h3 h4
+    obtain ⟨hbp, hep, rfl⟩ := bind_ite_eq_some _ _ _ _ h1
+    obtain ⟨hbq, heq, rfl⟩ := bind_ite_eq_some _ _ _ _ h2
+    have h3' : (x.beliefUnder o (pol p) t.val).map (fun _ =>
+        (x.freeEnergy o (pol p) t.val).toReal) = some fp := h3
+    have h4' : (x.beliefUnder o (pol q) t.val).map (fun _ =>
+        (x.freeEnergy o (pol q) t.val).toReal) = some fq := h4
+    obtain ⟨-, -, rfl⟩ := Option.map_eq_some_iff.mp h3'
+    obtain ⟨-, -, rfl⟩ := Option.map_eq_some_iff.mp h4'
+    show |Real.log (x.policyPosterior o β t.val (pol p)).toReal -
+        Real.log (x.policyPosterior o β t.val (pol q)).toReal -
+        ((Real.log (x.gen.E.weight (pol p)) - (x.freeEnergy o (pol p) t.val).toReal -
+            (x.expectedFreeEnergy o (pol p) t.val).toReal / β.beta) -
+          (Real.log (x.gen.E.weight (pol q)) - (x.freeEnergy o (pol q) t.val).toReal -
+            (x.expectedFreeEnergy o (pol q) t.val).toReal / β.beta))| ≤ 0
+    rw [hpost_log p hep hbp, hpost_log q heq hbq]
+    simp
+  · intro p q lp lq h1 h2
+    obtain ⟨hbp, hep, rfl⟩ := bind_ite_eq_some _ _ _ _ h1
+    obtain ⟨hbq, heq, rfl⟩ := bind_ite_eq_some _ _ _ _ h2
+    show |Real.log (x.policyPrior o β t.val (pol p)).toReal -
+        Real.log (x.policyPrior o β t.val (pol q)).toReal -
+        ((Real.log (x.gen.E.weight (pol p)) - 0 -
+            (x.expectedFreeEnergy o (pol p) t.val).toReal / β.beta) -
+          (Real.log (x.gen.E.weight (pol q)) - 0 -
+            (x.expectedFreeEnergy o (pol q) t.val).toReal / β.beta))| ≤ 0
+    rw [hprior_log p hep hbp, hprior_log q heq hbq]
+    simp
+  · have h := hsettled
+    unfold Trial.PrecisionSettled Trial.precisionError at h
+    show |x.betaPrior.beta - β.beta + ∑ p, ((x.policyPosterior o β t.val (pol p)).toReal -
+        (x.policyPrior o β t.val (pol p)).toReal) *
+          (x.expectedFreeEnergy o (pol p) t.val).toReal| ≤ 0
+    rw [Equiv.sum_comp pol fun π => ((x.policyPosterior o β t.val π).toReal -
+        (x.policyPrior o β t.val π).toReal) * (x.expectedFreeEnergy o π t.val).toReal, h]
+    simp
+
+/-! ### Action -/
+
+theorem beliefMass_toStepRecord (handed : Option (Fin nO → ℝ)) (p : Fin nP) (s : Fin nS) :
+    (x.toStepRecord pol o t β act handed).beliefMass p s =
+      match x.beliefUnder o (pol p) t.val with
+      | some b => b.p s
+      | none => 0 := by
+  unfold StepRecord.beliefMass
+  show (match (x.beliefUnder o (pol p) t.val).map (·.p) with
+    | some b => b s
+    | none => 0) = _
+  cases x.beliefUnder o (pol p) t.val <;> rfl
+
+/-- The record's action mass is `Turn`'s, as a real number. -/
+theorem actionMass_toStepRecord (handed : Option (Fin nO → ℝ)) (ht : t.val < H)
+    (u : Fin nU) :
+    (x.toStepRecord pol o t β act handed).actionMass ht u =
+      (x.actionMass o β t.val ht u).toReal := by
+  unfold StepRecord.actionMass Trial.actionMass
+  rw [ENNReal.toReal_sum (fun π _ => by
+    split_ifs
+    · exact PrecisionExists.extendedPolicyPosterior_ne_top _ _ _ _ _
+    · exact ENNReal.zero_ne_top)]
+  rw [← Equiv.sum_comp pol]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  show (if pol p ⟨t.val, ht⟩ = u then (x.policyPosterior o β t.val (pol p)).toReal else 0) = _
+  split_ifs <;> simp
+
+theorem toStepRecord_action (handed : Option (Fin nO → ℝ)) (ht : t.val < H) (a : Fin nU)
+    (hsel : x.Selects o β t.val ht a) :
+    (x.toStepRecord pol o t β (some a) handed).ActionValid 0 where
+  estimate := fun s => by
+    simp only [beliefMass_toStepRecord]
+    show |(∑ p, (x.policyPosterior o β t.val (pol p)).toReal *
+        (match x.beliefUnder o (pol p) t.val with
+         | some b => b.p s
+         | none => 0)) -
+      ∑ p, (x.policyPosterior o β t.val (pol p)).toReal *
+        (match x.beliefUnder o (pol p) t.val with
+         | some b => b.p s
+         | none => 0)| ≤ 0
+    simp
+  action_iff := by
+    show (some a).isSome ↔ t.val < H
+    simp [ht]
+  most := fun h a' ha u => by
+    obtain rfl : a = a' := Option.some.inj ha
+    rw [x.actionMass_toStepRecord pol o t β (some a) handed h u,
+      x.actionMass_toStepRecord pol o t β (some a) handed h a, add_zero]
+    refine ENNReal.toReal_mono ?_ (hsel u)
+    unfold Trial.actionMass
+    refine ENNReal.sum_ne_top.mpr fun π _ => ?_
+    split_ifs
+    · exact PrecisionExists.extendedPolicyPosterior_ne_top _ _ _ _ _
+    · exact ENNReal.zero_ne_top
+
+/-! ### What is handed down -/
+
+/-- **What `Turn` predicts for the next step is what the record checks**:
+`Trial.predictedOutcomeAt` on the outcomes observed, at the turn's
+temperature, is the likelihood applied to the record's predicted next
+state. -/
+theorem predictedOutcomeAt_eq_record (handed : Option (Fin nO → ℝ)) (ht : t.val < H)
+    (out : Fin H → TurnOutput (Fin nU)) (hβ : (out ⟨t.val, ht⟩).temperature = β)
+    (o' : Fin nO) :
+    x.predictedOutcomeAt x.gen.model.A x.gen.model.A_nonneg (pointStream o) out (t.val + 1) o' =
+      ∑ s', (x.toStepRecord pol o t β act handed).A s' o' *
+        (x.toStepRecord pol o t β act handed).predictedNext ht s' := by
+  have hb : x.softBeliefUnder x.gen.model.A x.gen.model.A_nonneg (pointStream o) =
+      x.beliefUnder o := by
+    funext π τ; exact x.softBeliefUnder_point o π τ
+  have hF : x.softFreeEnergy x.gen.model.A x.gen.model.A_nonneg (pointStream o) =
+      x.freeEnergy o := by
+    funext π τ; exact x.softFreeEnergy_point o π τ
+  unfold Trial.predictedOutcomeAt
+  refine Finset.sum_congr rfl fun s' _ => ?_
+  congr 1
+  show (∑ π : Policy (Fin nU) H,
+      (if h : t.val < H then
+        (x.posteriorFrom (x.softBeliefUnder x.gen.model.A x.gen.model.A_nonneg (pointStream o))
+          (x.softFreeEnergy x.gen.model.A x.gen.model.A_nonneg (pointStream o))
+          (out ⟨t.val, h⟩).temperature t.val π).toReal
+       else 0) *
+      ∑ s'', x.gen.model.B (x.actionAt π t.val) s'' s' *
+        x.softMass x.gen.model.A x.gen.model.A_nonneg (pointStream o) π t.val s'') = _
+  simp only [dif_pos ht, hβ, Trial.softMass, hb, hF]
+  unfold StepRecord.predictedNext
+  rw [← Equiv.sum_comp pol]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  simp only [beliefMass_toStepRecord]
+  congr 1
+  refine Finset.sum_congr rfl fun s'' _ => ?_
+  have hact : x.actionAt (pol p) t.val = pol p ⟨t.val, ht⟩ := policySeq_lt _ _ _ ht
+  rw [hact]
+  cases x.beliefUnder o (pol p) t.val <;> rfl
+
+theorem toStepRecord_handedDown (ht : t.val < H) (out : Fin H → TurnOutput (Fin nU))
+    (hβ : (out ⟨t.val, ht⟩).temperature = β) :
+    (x.toStepRecord pol o t β act (some fun o' =>
+      x.predictedOutcomeAt x.gen.model.A x.gen.model.A_nonneg (pointStream o) out
+        (t.val + 1) o')).HandedDownValid 0 where
+  handed_iff := by
+    show (some _).isSome ↔ t.val < H
+    simp [ht]
+  handed_eq := fun h d hd o' => by
+    have hd' : (some fun o' =>
+      x.predictedOutcomeAt x.gen.model.A x.gen.model.A_nonneg (pointStream o) out
+        (t.val + 1) o') = some d := hd
+    obtain rfl := Option.some.inj hd'
+    beta_reduce
+    rw [x.predictedOutcomeAt_eq_record pol o t β act (some fun o' =>
+      x.predictedOutcomeAt x.gen.model.A x.gen.model.A_nonneg (pointStream o) out
+        (t.val + 1) o') ht out hβ o']
+    simp
+  first_iff := by
+    show (if t.val = 0 then some fun o' => ∑ s, x.gen.model.A s o' * x.gen.model.q₀ s
+      else none).isSome ↔ t.val = 0
+    by_cases h0 : t.val = 0 <;> simp [h0]
+  first_eq := fun d hd o' => by
+    have hd' : (if t.val = 0 then some fun o' => ∑ s, x.gen.model.A s o' * x.gen.model.q₀ s
+      else none) = some d := hd
+    by_cases h0 : t.val = 0
+    · simp only [h0, if_true, Option.some.injEq] at hd'
+      subst hd'
+      show |(∑ s, x.gen.model.A s o' * x.gen.model.q₀ s) -
+        ∑ s, x.gen.model.A s o' * x.gen.model.q₀ s| ≤ 0
+      simp
+    · simp [h0] at hd'
+
+/-! ### The record of a turn is valid -/
+
+/-- **The record of turn `t`**, from a run's results: the temperature and
+action of the turn, and what `Turn` predicts for the next step. -/
+noncomputable def turnRecord (ht : t.val < H) (out : Fin H → TurnOutput (Fin nU)) :
+    StepRecord nP nS nO nU H :=
+  x.toStepRecord pol o t (out ⟨t.val, ht⟩).temperature (some (out ⟨t.val, ht⟩).action)
+    (some fun o' =>
+      x.predictedOutcomeAt x.gen.model.A x.gen.model.A_nonneg (pointStream o) out
+        (t.val + 1) o')
+
+/-- **The quantities `Turn` defines give a valid step record**, exactly
+(tolerance 0), at any turn of a trial whose preferences are positive
+distributions at the steps of the trial and in which some policy with
+positive habit still has a belief. -/
+theorem turnRecord_valid (ht : t.val < H) (out : Fin H → TurnOutput (Fin nU))
+    (hy : x.Yields o t.val ht (out ⟨t.val, ht⟩))
+    (hC : ∀ τ, τ ≤ H → (∀ o', 0 < x.gen.C.mass τ o') ∧ ∑ o', x.gen.C.mass τ o' = 1)
+    (hlive : ∃ p, 0 < x.gen.E.weight (pol p) ∧ (x.beliefUnder o (pol p) t.val).isSome) :
+    (x.turnRecord pol o t ht out).Valid 0 where
+  model := x.toStepRecord_model pol o t _ _ _
+  preference := x.toStepRecord_preference pol o t _ _ _ hC
+  belief := x.toStepRecord_belief pol o t _ _ _
+  g := x.toStepRecord_g pol o t _ _ _ fun τ hτ => (hC τ hτ).1
+  posterior := x.toStepRecord_posterior pol o t _ _ _ (fun τ hτ => (hC τ hτ).1) hlive hy.1
+  action := x.toStepRecord_action pol o t _ _ ht _ hy.2
+  handedDown := x.toStepRecord_handedDown pol o t _ _ ht out rfl
+
+/-! ### The last step -/
+
+/-- **The record of the last step**, where no action remains: the temperature
+is the starting one, there is no action and nothing is handed down. -/
+noncomputable def lastRecord : StepRecord nP nS nO nU H :=
+  x.toStepRecord pol o (Fin.last H) x.betaPrior none none
+
+/-- **The last step of a trial has a valid record** at the starting
+temperature. -/
+theorem lastRecord_valid (hH : 0 < H)
+    (hC : ∀ τ, τ ≤ H → (∀ o', 0 < x.gen.C.mass τ o') ∧ ∑ o', x.gen.C.mass τ o' = 1)
+    (hlive : ∃ p, 0 < x.gen.E.weight (pol p) ∧ (x.beliefUnder o (pol p) H).isSome) :
+    (x.lastRecord pol o).Valid 0 where
+  model := x.toStepRecord_model pol o _ _ _ _
+  preference := x.toStepRecord_preference pol o _ _ _ _ hC
+  belief := x.toStepRecord_belief pol o _ _ _ _
+  g := x.toStepRecord_g pol o _ _ _ _ fun τ hτ => (hC τ hτ).1
+  posterior := x.toStepRecord_posterior pol o _ _ _ _ (fun τ hτ => (hC τ hτ).1) hlive
+    ((x.precisionSettled_final o x.betaPrior).mpr rfl)
+  action :=
+    { estimate := fun s => by
+        simp only [lastRecord, beliefMass_toStepRecord]
+        show |(∑ p, (x.policyPosterior o x.betaPrior (Fin.last H).val (pol p)).toReal *
+            (match x.beliefUnder o (pol p) (Fin.last H).val with
+             | some b => b.p s
+             | none => 0)) -
+          ∑ p, (x.policyPosterior o x.betaPrior (Fin.last H).val (pol p)).toReal *
+            (match x.beliefUnder o (pol p) (Fin.last H).val with
+             | some b => b.p s
+             | none => 0)| ≤ 0
+        simp
+      action_iff := by
+        show (none : Option (Fin nU)).isSome ↔ (Fin.last H).val < H
+        simp
+      most := fun h => absurd h (by show ¬ (Fin.last H).val < H; simp) }
+  handedDown :=
+    { handed_iff := by
+        show (none : Option (Fin nO → ℝ)).isSome ↔ (Fin.last H).val < H
+        simp
+      handed_eq := fun h => absurd h (by show ¬ (Fin.last H).val < H; simp)
+      first_iff := by
+        show (if (Fin.last H).val = 0 then
+          some fun o' => ∑ s, x.gen.model.A s o' * x.gen.model.q₀ s else none).isSome ↔
+            (Fin.last H).val = 0
+        simp only [Fin.val_last]
+        rw [if_neg (by omega)]
+        simp
+        omega
+      first_eq := fun d hd => by
+        have hd' : (if (Fin.last H).val = 0 then
+          some fun o' => ∑ s, x.gen.model.A s o' * x.gen.model.q₀ s else none) = some d := hd
+        simp only [Fin.val_last] at hd'
+        rw [if_neg (by omega)] at hd'
+        exact absurd hd' (by simp) }
 
 end Trial
 
