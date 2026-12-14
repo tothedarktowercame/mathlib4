@@ -59,6 +59,12 @@ beside the within-trial form, which is the case of no carrying.
   precision does change later trials: their likelihood is the one made
   precise at what the earlier trial inferred, and with it their beliefs, `F`
   and `G`.
+* `KindCounts.IsTrialPrecisionKind`, `exists_isTrialPrecisionKind`,
+  `nextRate`, `priorPrecision_nextRate`: **tied to a run.** On a run of the
+  trial at the carried prior precision, the trial's precision per kind is 0
+  on the muted kinds and settled with the floor on the others; it exists; the
+  next prior rate is the carried rate of the rate at that precision; and with
+  no forgetting the next trial's turns are computed at that precision.
 * No carrying is the case where the next trial's prior rate is taken to be
   the same `rate₀` again; then "What that implies" above holds.
 
@@ -576,6 +582,54 @@ noncomputable def learnTrialζ (η : ℝ) (hη : 0 ≤ η) (r : TrialRun (k.tria
   k.learn T η hη (fun τ m a => if r.obs τ m = a then 1 else 0)
     (fun τ m a => by split_ifs <;> norm_num)
     r.stateEstimate r.stateEstimate_nonneg
+
+/-! ### The carried precision, on a run -/
+
+/-- **`z` is the trial's precision per kind**: the trial was run at the
+carried prior precision; `z` is 0 on the muted kinds and, on the others,
+settled with the floor on that run's end-of-trial beliefs and observed
+outcomes, from the prior rate `rate₀` the trial started with. -/
+def IsTrialPrecisionKind (σ : PrecisionSettings M) (rate₀ : M → ℝ)
+    (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT)) (z : M → ℝ) : Prop :=
+  ∀ m, (σ.muted m = true → z m = 0) ∧
+    (σ.muted m = false → z m = 1 / max σ.floor
+      (k.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true) rate₀ T
+        (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate m))
+
+/-- **Every run has a precision per kind.** -/
+theorem exists_isTrialPrecisionKind (σ : PrecisionSettings M) (rate₀ : M → ℝ)
+    (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT)) :
+    ∃ z : M → ℝ, (∀ m, σ.muted m = false → 0 < z m ∧ z m ≤ 1 / σ.floor) ∧
+      k.IsTrialPrecisionKind F E β hT σ rate₀ r z := by
+  obtain ⟨z, hpos, hset⟩ := k.likelihood.exists_kindSettled σ.floor_pos (fun _ _ => true) rate₀ T
+    (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate
+  refine ⟨fun m => if σ.muted m = true then 0 else z m, ?_, ?_⟩
+  · intro m hm
+    simp only [hm, Bool.false_eq_true, if_false]
+    exact hpos m
+  · intro m
+    refine ⟨fun hm => by simp [hm], fun hm => ?_⟩
+    rw [k.likelihood.precisionRateKind_eq (fun m => if σ.muted m = true then 0 else z m)]
+    simp only [hm, Bool.false_eq_true, if_false]
+    rw [← k.likelihood.precisionRateKind_eq z]
+    exact hset m
+
+/-- **The prior rate of the next trial**: the carried rate of the rate this
+run settled at. -/
+noncomputable def nextRate (σ : PrecisionSettings M) (rate₀ : M → ℝ)
+    (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT)) (z : M → ℝ) : M → ℝ :=
+  σ.carriedRate rate₀ fun m =>
+    k.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true) rate₀ T
+      (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate m
+
+/-- **With no forgetting, the next trial's turns are computed at the
+precision this run inferred.** -/
+theorem priorPrecision_nextRate (σ : PrecisionSettings M) (h1 : σ.omega = 1) (rate₀ : M → ℝ)
+    (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT)) (z : M → ℝ)
+    (hz : k.IsTrialPrecisionKind F E β hT σ rate₀ r z) {m : M} (hm : σ.muted m = false)
+    (s : S) :
+    σ.priorPrecision (k.nextRate F E β hT σ rate₀ r z) m s = z m :=
+  σ.priorPrecision_carried h1 rate₀ _ z hm ((hz m).2 hm) s
 
 end Run
 
