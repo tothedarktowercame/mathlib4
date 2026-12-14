@@ -1020,6 +1020,22 @@ structure TrialPrecision.Follows {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
   floor : P'.floor = P.floor
   muted : k'.muted = k.muted
 
+/-- Per-kind count tables, the shared first-state and habit counts, record
+rates, and precision carried from one kinds trial to the next. -/
+structure TrialRecord.KindsCarries {nK : ℕ} {nOk : Fin nK → ℕ}
+    {nS nO nP nU H : ℕ} (R R' : TrialRecord nP nS nO nU H)
+    (kc kc' : KindCountTables nK nOk nS) (P P' : TrialPrecision nK)
+    (k k' : KindTables nK nOk nS nO) : Prop where
+  counts_a : kc'.aBefore = kc.aAfter
+  counts_c : kc'.cBefore = kc.cAfter
+  counts_de : R'.dBefore = R.dAfter ∧ R'.eBefore = R.eAfter
+  rates :
+    (R'.etaA = R.etaA ∧ R'.etaC = R.etaC ∧ R'.etaE = R.etaE) ∧
+    (R'.omegaA = R.omegaA ∧ R'.omegaC = R.omegaC ∧ R'.omegaD = R.omegaD ∧
+      R'.omegaE = R.omegaE) ∧
+    R'.testBound = R.testBound
+  follows : P.Follows P' k k'
+
 /-- **The first trial**: every kind's prior rate is its first prior rate. -/
 def TrialPrecision.First {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ} (P : TrialPrecision nK)
     (k : KindTables nK nOk nS nO) : Prop :=
