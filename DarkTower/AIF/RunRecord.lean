@@ -103,10 +103,13 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   distribution; the backward pass that produces it is not restated over
   records. The transition counts, which need pairwise smoothing, are not in
   the record.
-* **Not proved: that the quantities `Turn` and `TrialLearning` define give a
-  valid record**, and there is **no executable check** over rationals with a
-  soundness proof. Both are open criteria of DQ11. Until the first is
-  proved, `TrialRecord.Valid` is not shown to be satisfiable by a real run.
+* **One step is proved, the trial is not.** `TurnRecord` proves that the
+  quantities `Turn` defines give a valid `StepRecord` at a turn and at the
+  last step. That a run of a trial gives a valid `TrialRecord` (the chain
+  between steps as recorded here, the stop, learning from the end-of-run
+  estimates) is not proved. `RationalCheck` has an executable check for a
+  step, sound but for the rollout of the terms of `G`; there is no executable
+  check for the records of this module.
 * The two-level record is for the one-kind link and a lower trial. Several
   lower factors and upper kinds, and more than two levels, are recorded by
   the same relations per kind and per pair of levels; they are not written
