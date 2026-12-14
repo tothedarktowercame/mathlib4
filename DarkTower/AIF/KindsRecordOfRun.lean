@@ -23,7 +23,13 @@ product of normalized per-kind preferences.
 * No constructed step has every kind unreceived.  Such a step would need a
   `.nothing` receipt instead of the soft receipt built here.
 * The stored whole outcome and learning vector `ℓ` are meaningful only when
-  all per-kind vectors satisfy `KindTables.Points`.
+  all per-kind vectors satisfy `KindTables.Points`.  No kinds clause reads
+  `ℓ` otherwise, so a producer may store anything there.
+* A kinds step is stored as `.soft` whenever any kind received, including
+  when every kind received a point.  It is stored as `.nothing` when no kind
+  received, and is never stored as `.said`.
+* `TrialKinds.same` does not compare `nΩ` or `tagged` between steps.  Each
+  step's `TrialKinds.input` clause uses that step's own numbering.
 * `TrialKinds.input` refuses a record whose soft receipt uses a kernel or
   vector unrelated to the stored precise kind tables and per-kind vectors.
 * Whole-observation counts are absent.  `CountsValid` is not claimed;
@@ -919,7 +925,15 @@ theorem record_carries (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     counts_a := ha'.trans ha.symm
     counts_c := hc'.trans hc.symm
     counts_de := ⟨hd'.trans hd.symm, he'.trans (funext he).symm⟩
-    rates := ⟨heta'.trans heta.symm, homega'.trans homega.symm, hχ'.trans hχ.symm⟩
+    rates :=
+      ⟨⟨heta'.1.trans heta.1.symm,
+          heta'.2.1.trans heta.2.1.symm,
+          heta'.2.2.trans heta.2.2.symm⟩,
+        ⟨homega'.1.trans homega.1.symm,
+          homega'.2.1.trans homega.2.1.symm,
+          homega'.2.2.1.trans homega.2.2.1.symm,
+          homega'.2.2.2.trans homega.2.2.2.symm⟩,
+        hχ'.trans hχ.symm⟩
     follows := ?_ }
   refine ⟨fun m => ?_, hrate1'.trans hrate1.symm, homegaP'.trans homegaP.symm,
     hfloor'.trans hfloor.symm, hmuted'.trans hmuted.symm⟩

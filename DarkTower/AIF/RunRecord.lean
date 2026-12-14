@@ -1066,7 +1066,9 @@ structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
   numbered precise likelihood and the concatenation of its per-kind vectors.
   (When no kind received, `mask` makes the receipt `nothing`; asking for a
   soft receipt there would contradict it.)  For point vectors, its
-  whole vector is the corresponding one-hot whole observation. -/
+  whole vector is the corresponding one-hot whole observation.  Outside
+  that all-points case no kinds clause reads the receipt's whole-observation
+  vector, so a producer may store any such vector. -/
   input : ∀ t k' r, kt t = some k' → R.step t = some r → (∃ m, k'.rcvK m = true) →
     ∃ K : Fin nS → Fin k'.nΩ → ℝ, ∃ ξ : Fin k'.nΩ → ℝ, ∃ ℓ : Fin nO → ℝ,
       R.rcv t = some (.soft k'.nΩ K ξ ℓ) ∧
