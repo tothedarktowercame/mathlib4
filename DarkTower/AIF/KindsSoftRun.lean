@@ -16,6 +16,12 @@ per-kind vectors, and their received mask.  `MaskedVectors` states once that
 an unreceived kind has the zero vector; the same object is accepted by the
 precision relation and by `learnStoppedMasked`.
 
+A soft run to its planned length is represented by a `Trial.Stopped` whose
+stop is the planned length (with its turns, settling, and earlier failed tests;
+the final test obligation is then vacuous).  Thus `IsStoppedPrecisionKind`
+covers the planned-length soft case.  What remains unbridged is a stream of
+observed outcomes in a hard `TrialRun` against point vectors in a soft run.
+
 ## Declared
 
 * No equality with `KindCounts.IsTrialPrecisionKind` on a hard `TrialRun` is
