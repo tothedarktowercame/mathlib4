@@ -207,11 +207,7 @@ noncomputable def recordOfRun
   omegaE := 0
   testValue := fun _ => none
   testBound := 0
-  wholeCounts := some {
-    aBefore := fun _ _ => 0
-    aAfter := fun _ _ => 0
-    cBefore := fun _ => 0
-    cAfter := fun _ => 0 }
+  wholeCounts := none
   dBefore := fun _ => 0
   dAfter := fun _ => 0
   eBefore := fun _ => 0
