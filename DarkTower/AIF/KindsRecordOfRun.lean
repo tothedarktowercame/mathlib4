@@ -256,5 +256,27 @@ theorem record_stop_posterior (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (numbered_likelihood c σ rate₀ tagged obs)]
   rfl
 
+/-- The record's per-kind vector is the original point vector exactly on
+the stored steps, and zero after the stop. -/
+theorem record_kindVecAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (m : Fin nK) (a : Fin (nOk m)) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).kindVecAt
+      (kindTables c σ rate₀ F β hT whole obs h) t m a =
+      if t.val ≤ h.stop then pointVectors obs t.val m a else 0 := by
+  by_cases ht : t.val ≤ h.stop
+  · rw [if_pos ht]
+    have ht' : t.val ≤ (recordStopped c σ rate₀ F β hT whole tagged obs h).stop := by
+      simpa [recordStopped, numberedStopped] using ht
+    simp only [TrialRecord.kindVecAt, kindTables, if_pos ht, kindTableAt,
+      record, Trial.stoppedRecord, TrialRecord.vecAt, if_pos ht', Rcv.vec]
+    unfold KindTables.kindVec wholeVector pointVectors
+    rw [Finset.sum_eq_single (whole.symm (obs t.val))]
+    · simp [ht', eq_comm]
+    · intro b hb hne
+      simp [hne]
+    · simp
+  · rw [if_neg ht]
+    simp [TrialRecord.kindVecAt, kindTables, ht]
+
 end KindsRecordOfRun
 end DarkTower.AIF
