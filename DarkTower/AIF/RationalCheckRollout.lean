@@ -247,15 +247,22 @@ instance (δ δl : ℚ) (n : ℕ) : Decidable (r.QRolloutValid w δ δl n) := by
 /-- **The check, second version**: version 1 and the rollout clauses. -/
 def check2 (δ δl : ℚ) (n : ℕ) : Bool := decide (r.QValid δ n ∧ r.QRolloutValid w δ δl n)
 
-/-- **A record that passes the second version of the check is valid at three
-times the check's tolerance.** -/
-theorem check2_sound {δ δl : ℚ} {n : ℕ} (h : r.check2 w δ δl n = true) :
-    r.toReal.Valid (3 * (δ : ℝ)) := by
-  obtain ⟨hv, hδl, hA, hC, hP, hrisk, hamb, hnov⟩ := of_decide_eq_true h
-  have hδ : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hv.1
-  have hβ : (0 : ℝ) < (r.beta : ℝ) := by exact_mod_cast hv.2.2.2.2.2.1.2.1
+/-- **The rollout clauses give the three clauses of `GValid` they stand
+for**, at three times the tolerance. -/
+theorem rollout_sound {δ δl : ℚ} {n : ℕ} (hδ : 0 ≤ δ) (hβ : 0 < r.beta)
+    (h : r.QRolloutValid w δ δl n) :
+    (∀ p b, r.toReal.belief p = some b →
+      |(r.toReal.risk p).value - r.toReal.riskOf p b| ≤ 3 * (δ : ℝ) * r.toReal.beta) ∧
+    (∀ p b, r.toReal.belief p = some b →
+      |(r.toReal.ambiguity p).value - r.toReal.ambiguityOf p b| ≤
+        3 * (δ : ℝ) * r.toReal.beta) ∧
+    (∀ p b, r.toReal.belief p = some b →
+      |(r.toReal.novelty p).value - r.toReal.noveltyOf p b| ≤ 3 * (δ : ℝ) * r.toReal.beta) := by
+  obtain ⟨hδl, hA, hC, hP, hrisk, hamb, hnov⟩ := h
+  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hβ' : (0 : ℝ) < (r.beta : ℝ) := by exact_mod_cast hβ
   have hle : (δ : ℝ) * (r.beta : ℝ) ≤ 3 * (δ : ℝ) * (r.beta : ℝ) := by nlinarith
-  refine (r.check_sound (decide_eq_true hv)).valid ?_ ?_ ?_
+  refine ⟨?_, ?_, ?_⟩
   · intro p b hb
     obtain ⟨b', hb', rfl⟩ := map_castV_eq_some hb
     have c1 := r.riskOf_close w hC p b' (hP p b' hb')
@@ -287,6 +294,14 @@ theorem check2_sound {δ δl : ℚ} {n : ℕ} (h : r.check2 w δ δl n = true) :
       3 * (δ : ℝ) * (r.beta : ℝ)
     rw [noveltyOf_cast]
     exact c2.trans hle
+
+/-- **A record that passes the second version of the check is valid at three
+times the check's tolerance.** -/
+theorem check2_sound {δ δl : ℚ} {n : ℕ} (h : r.check2 w δ δl n = true) :
+    r.toReal.Valid (3 * (δ : ℝ)) := by
+  obtain ⟨hv, hroll⟩ := of_decide_eq_true h
+  obtain ⟨hrisk, hamb, hnov⟩ := r.rollout_sound w hv.1 hv.2.2.2.2.2.1.2.1 hroll
+  exact (r.check_sound (decide_eq_true hv)).valid hrisk hamb hnov
 
 end QStepRecord
 
