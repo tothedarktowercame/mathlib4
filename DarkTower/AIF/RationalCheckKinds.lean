@@ -1015,6 +1015,7 @@ theorem QTrialKinds.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ
         | soft n K logK ξ lik ℓ => simp [QRcv.isNothing, hrc] at hn
         | nothing => simp [QTrialRecord.toReal, hrc, QRcv.toReal]
 
+
 namespace QTrialRecord
 
 variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
@@ -1164,6 +1165,60 @@ theorem QKindCounts.sound {kc : QKindCountTables nK nOk nS}
     exact_mod_cast q
 
 end QTrialRecord
+
+/-! ## The combined kinds check -/
+
+/-- The complete rational validity predicate for a record with kinds.  The
+run checker is invoked at `ε / 3`, so its established factor of three lands
+exactly at the common tolerance without a separate monotonicity theorem. -/
+def QKindsValid {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (R : QTrialRecord nP nS nO nU H) (k : QKindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (P : QTrialPrecision nK) (kc : QKindCountTables nK nOk nS)
+    (certs : QTrialKindsCert nK nOk nS H)
+    (δ δl B : ℚ) (n : ℕ) (ε : ℚ) : Prop :=
+  R.QRunValid (ε / 3) δl n ∧
+  QTrialKinds k kt R P certs δ δl B n ε ∧
+  R.QKindCounts kc k kt ε
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (R : QTrialRecord nP nS nO nU H) (k : QKindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (P : QTrialPrecision nK) (kc : QKindCountTables nK nOk nS)
+    (certs : QTrialKindsCert nK nOk nS H)
+    (δ δl B : ℚ) (n : ℕ) (ε : ℚ) :
+    Decidable (QKindsValid R k kt P kc certs δ δl B n ε) := by
+  unfold QKindsValid
+  infer_instance
+
+/-- The Boolean combined kinds check. -/
+def checkKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (R : QTrialRecord nP nS nO nU H) (k : QKindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (P : QTrialPrecision nK) (kc : QKindCountTables nK nOk nS)
+    (certs : QTrialKindsCert nK nOk nS H)
+    (δ δl B : ℚ) (n : ℕ) (ε : ℚ) : Bool :=
+  decide (QKindsValid R k kt P kc certs δ δl B n ε)
+
+/-- **The combined Boolean check is sound for bundled `KindsValid`.** -/
+theorem checkKinds_sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {R : QTrialRecord nP nS nO nU H} {k : QKindTables nK nOk nS nO}
+    {kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO)}
+    {P : QTrialPrecision nK} {kc : QKindCountTables nK nOk nS}
+    {certs : QTrialKindsCert nK nOk nS H}
+    {δ δl B ε : ℚ} {n : ℕ}
+    (h : checkKinds R k kt P kc certs δ δl B n ε = true) :
+    R.toReal.KindsValid k.toReal (fun t => (kt t).map QKindTables.toReal)
+      P.toReal kc.toReal (ε : ℝ) := by
+  obtain ⟨hrun, hkinds, hcounts⟩ := of_decide_eq_true h
+  have hrunBool : R.checkRun (ε / 3) δl n = true := by
+    simp [QTrialRecord.checkRun, hrun]
+  have hrun' := R.checkRun_sound hrunBool
+  refine {
+    run := ?_
+    kinds := QTrialKinds.sound hkinds
+    counts := QTrialRecord.QKindCounts.sound R hcounts }
+  convert hrun' using 1 <;> push_cast <;> ring
 
 /-! ## Two kinds, one of which received nothing -/
 
