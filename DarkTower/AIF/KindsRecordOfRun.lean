@@ -40,6 +40,8 @@ product of normalized per-kind preferences.
   the initial smoothed state and the stopped policy posterior.
 * This module proves Parts A and B.  `TrialKinds` and the combined theorem
   belong to Part C.
+* Part C assumes at least one kind (`NeZero nK`): with no kinds,
+  `TrialKinds.mask` is false for a step that received.
 -/
 
 namespace DarkTower.AIF
@@ -411,6 +413,53 @@ theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     rw [record_stop_posterior _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr p]
     unfold rawKernel rawVector
     ring
+
+/-! ## The per-kind trial relation -/
+
+variable [NeZero nK]
+
+/-- Per-kind tables are present exactly at the stored steps. -/
+theorem record_kinds_stored (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    ∀ t, (kindTables c σ rate₀ F β hT whole obs h t).isSome ↔
+      t ≤ (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).stop := by
+  intro t
+  simp only [kindTables, Option.isSome_ite, Option.isSome_some, decide_eq_true_eq,
+    record, Trial.stoppedRecord, recordStopped, Trial.Stopped.reindexObs,
+    numberedStopped, Trial.Stopped.reindexInput]
+  rfl
+
+/-- Every stored per-kind table has the trial's tables and settings. -/
+theorem record_kinds_same (t : Fin (H + 1)) (k' : KindTables nK nOk nS nO)
+    (hk : kindTables c σ rate₀ F β hT whole obs h t = some k') :
+    k'.Ak = (trialKindTable c σ rate₀ whole obs).Ak ∧
+      k'.zeta = (trialKindTable c σ rate₀ whole obs).zeta ∧
+      k'.rate0 = (trialKindTable c σ rate₀ whole obs).rate0 ∧
+      k'.muted = (trialKindTable c σ rate₀ whole obs).muted ∧
+      k'.Ck = (trialKindTable c σ rate₀ whole obs).Ck ∧
+      k'.whole = (trialKindTable c σ rate₀ whole obs).whole := by
+  simp only [kindTables] at hk
+  split at hk
+  · injection hk with hk
+    subst k'
+    simp [kindTableAt, trialKindTable]
+  · contradiction
+
+/-- A stored soft step receives something, and every kind is marked received. -/
+theorem record_kinds_mask (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (k' : KindTables nK nOk nS nO)
+    (hk : kindTables c σ rate₀ F β hT whole obs h t = some k') :
+    ((record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).rcv t =
+        some .nothing ↔ ∀ m, k'.rcvK m = false) := by
+  have ht : t.val ≤ h.stop := by
+    simp only [kindTables] at hk
+    split at hk
+    · assumption
+    · contradiction
+  have hk' : k' = kindTableAt c σ rate₀ whole obs t.val := by
+    simp only [kindTables, if_pos ht] at hk
+    exact Option.some.inj hk.symm
+  subst k'
+  simp [record, Trial.stoppedRecord, recordStopped, numberedStopped, ht, kindTableAt]
 
 end KindsRecordOfRun
 end DarkTower.AIF
