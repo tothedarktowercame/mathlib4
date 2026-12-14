@@ -26,9 +26,10 @@ below.
 * `QRecLevel.stack`: **a stack of checked levels is a checked level.** So
   the check exists at any depth.
 * `QRecLevel.check`, `check_sound`; `QRecLevel.checkTop`, `checkTop_sound`:
-  the check of a level's record, and of the topmost level's, which also asks
-  that what it was handed is its own first-state counts normalised
-  (`RecLevel.TopValid`, claude-11 r50 Q6).
+  the check of a level's record, and of the outermost level's, which also
+  asks that it was handed nothing or its own first-state counts normalised
+  (`RecLevel.TopValid`, claude-11 r50 Q6, r52 Q5). It is the one check to
+  call on the outermost record, single-level (`check_oneTop`) or stacked.
 * `QLevelsExample`: a two-level and a three-level record that pass as the top
   of a tower (`check_two`, `check_three`); refused: a lower record that was
   handed nothing (`check_twoNotHanded`), a link that is not a distribution
@@ -323,10 +324,12 @@ theorem check_sound {R : q.QRec} {δ δl : ℚ} {n : ℕ} (h : q.check R δ δl 
     rl.Valid (q.toReal R) (3 * (δ : ℝ)) :=
   q.sound R δ δl n (of_decide_eq_true h)
 
-/-- The clauses of the topmost level's record: the level's, and what it was
-handed is its own first-state counts normalised. -/
+/-- The clauses of the outermost level's record: the level's, and either it
+was handed nothing or what it was handed is its own first-state counts
+normalised. -/
 def QTopValid (R : q.QRec) (δ δl : ℚ) (n : ℕ) : Prop :=
-  q.QValid R δ δl n ∧ ∃ d ∈ q.handed R, ∀ s, |d s - q.dCounts R s / ∑ s', q.dCounts R s'| ≤ δ
+  q.QValid R δ δl n ∧ (q.handed R = none ∨
+    ∃ d ∈ q.handed R, ∀ s, |d s - q.dCounts R s / ∑ s', q.dCounts R s'| ≤ δ)
 
 instance (R : q.QRec) (δ δl : ℚ) (n : ℕ) : Decidable (q.QTopValid R δ δl n) := by
   unfold QTopValid; infer_instance
@@ -338,10 +341,11 @@ def checkTop (R : q.QRec) (δ δl : ℚ) (n : ℕ) : Bool := decide (q.QTopValid
 times the tolerance.** -/
 theorem checkTop_sound {R : q.QRec} {δ δl : ℚ} {n : ℕ} (h : q.checkTop R δ δl n = true) :
     rl.TopValid (q.toReal R) (3 * (δ : ℝ)) := by
-  obtain ⟨hv, d, hd, hs⟩ := of_decide_eq_true h
+  obtain ⟨hv, hnone | ⟨d, hd, hs⟩⟩ := of_decide_eq_true h
+  · exact ⟨q.sound R δ δl n hv, Or.inl (by rw [q.handed_cast, hnone]; rfl)⟩
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast q.nonneg R δ δl n hv
-  refine ⟨q.sound R δ δl n hv, castV d, by rw [q.handed_cast, Option.mem_def.mp hd]; rfl,
-    fun s => ?_⟩
+  refine ⟨q.sound R δ δl n hv, Or.inr ⟨castV d,
+    by rw [q.handed_cast, Option.mem_def.mp hd]; rfl, fun s => ?_⟩⟩
   simp only [q.dCounts_cast]
   have := hs s
   have hc : |(d s : ℝ) - (q.dCounts R s : ℝ) / ∑ s', (q.dCounts R s' : ℝ)| ≤ (δ : ℝ) := by
@@ -390,6 +394,12 @@ def threeRecord : three.QRec where
 /-- Three levels whose middle level has the lower record that was not
 handed anything. -/
 def threeBadBelow : three.QRec := { threeRecord with lower := fun _ => some twoNotHanded }
+
+/-- **A single-level record handed nothing passes the top check**: one rule
+for the outermost record. -/
+theorem check_oneTop :
+    (QRecLevel.ofTrial 1 1 1 1 0).checkTop QOneStep.record (1 / 100) (1 / 100) 4 = true := by
+  decide +kernel
 
 /-- **A two-level record passes the check, as the top of a tower.** -/
 theorem check_two : two.checkTop twoRecord (1 / 100) (1 / 100) 4 = true := by decide +kernel

@@ -173,13 +173,13 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
 * `RecLevel.TopValid`: **the topmost level's record** also says that what it
   was handed is its own first-state counts normalised (claude-11, r50 Q6);
   `RecLevel.dCounts` reads those counts.
-* **For the producer** (claude-11, r51 Q4): a single-level record is written
-  with `dHanded = none`, so that the counts clause `model_D` is asked. The
-  rational check (`RationalCheckTrial`) does not ask `TopValid`, and a
-  single-level record with `dHanded = some d` passes it for any distribution
-  `d`. `Concentrations.runRecord` with `hd = none` is such a record. The top
-  of a stack is checked with `RationalCheckLevels.QRecLevel.checkTop`, which
-  asks the top-level clause.
+* **For the producer** (claude-11, r51 Q4, r52 Q5): the outermost record,
+  single-level or stacked, is checked with
+  `RationalCheckLevels.QRecLevel.checkTop`. It accepts a record handed
+  nothing (`dHanded = none`, where `model_D` is asked) and a record handed
+  its own first-state counts normalised. The trial check alone
+  (`RationalCheckTrial`) passes a record with `dHanded = some d` for any
+  distribution `d`.
 * The stacked record is for the one-kind link. **The record of a level is
   over one indexed state type** (`RecLevel nS`): several state factors
   (`FactorLink`), a state with an outside kind (`OutsideKind`) and the
@@ -562,15 +562,19 @@ structure RecLevel (nS : ℕ) where
   /-- What the first run left is what the second started from. -/
   Carries : Rec → Rec → Prop
 
-/-- **A valid record of the topmost level** (claude-11, whistle r50 Q6): it
-is valid, and what it was handed is its own first-state counts normalised.
-`Valid` alone does not say so: a record with a handed belief is not asked the
-counts clause (`TrialRecord.Valid.model_D`), so it would pass for any
-distribution. Below the top what is handed is tied by the descent clause of
-the record above; at the top nothing is above, and the tie is this one. -/
+/-- **A valid record of the outermost level** (claude-11, whistles r50 Q6,
+r52 Q5): it is valid, and either it was handed nothing, or what it was handed
+is its own first-state counts normalised. `Valid` alone does not say so: a
+record with a handed belief is not asked the counts clause
+(`TrialRecord.Valid.model_D`), so it would pass for any distribution. Below
+the top what is handed is tied by the descent clause of the record above; at
+the top nothing is above, and the tie is this one. A record handed nothing
+is asked the counts clause by `Valid` itself, for a trial and for the upper
+trial of a stack. So this is the one validity to ask of the outermost
+record, single-level or stacked. -/
 def RecLevel.TopValid {nS : ℕ} (rl : RecLevel nS) (R : rl.Rec) (ε : ℝ) : Prop :=
-  rl.Valid R ε ∧ ∃ d, rl.handed R = some d ∧
-    ∀ s, |d s - rl.dCounts R s / ∑ s', rl.dCounts R s'| ≤ ε
+  rl.Valid R ε ∧ (rl.handed R = none ∨ ∃ d, rl.handed R = some d ∧
+    ∀ s, |d s - rl.dCounts R s / ∑ s', rl.dCounts R s'| ≤ ε)
 
 /-- **A trial is a level**: its record is a `TrialRecord`. -/
 def RecLevel.ofTrial (nP nS nO nU H : ℕ) : RecLevel nS where

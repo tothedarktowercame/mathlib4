@@ -226,7 +226,7 @@ theorem LevelRecorded.exists_topValid {nS : ℕ} {lv : Level (Fin nS)} {rl : Rec
     (W : LevelRecorded lv rl) {c : lv.State} (r : lv.Run c ⟨lv.prior c⟩) (hOk : W.Ok r) :
     ∃ R, W.Records r R ∧ rl.TopValid R 0 := by
   obtain ⟨R, hR⟩ := W.exists_records r hOk
-  refine ⟨R, hR, W.valid r R hR hOk, _, W.handed r R hR, fun s => ?_⟩
+  refine ⟨R, hR, W.valid r R hR hOk, Or.inr ⟨_, W.handed r R hR, fun s => ?_⟩⟩
   rw [W.prior_counts r R hR s]
   simp
 

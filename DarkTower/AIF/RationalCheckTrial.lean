@@ -28,9 +28,12 @@ observed an outcome, and proves what passing it implies.
   soft vector it is `RationalCheckSoft.QBeliefSoft`: the belief clauses for
   the stored likelihood, and the stored likelihood certified against the
   kernel's stored logarithms at a twelfth of the tolerance.
-  `QOneStep.check_soft`, `check_softWrong`: a trial whose step read a soft
-  vector passes, and one whose stored likelihood is not the kernel's is
-  refused.
+  `QOneStep.check_soft`: a trial whose step read a soft vector passes.
+  `check_softWrong`: a kernel whose stored logarithm is not its logarithm is
+  refused. `check_softWrongLik`: a stored likelihood that is not the
+  kernel's is refused, the kernel's logarithm being certified
+  (`softWrongLik_kernel`). These have one state, where the belief does not
+  depend on the likelihood; no two-state soft step is worked.
 * `QStepRecord.QBefore`, `QAtStop`, with `.sound`: the clauses of a step
   before the stop and of the step at the stop (no action, nothing handed
   down), into `StepRecord.ValidRcv` and `ValidAtStop`.
@@ -730,10 +733,32 @@ def softWrong : QTrialRecord 1 1 1 1 0 :=
     rcv := fun _ => some (.soft 1 (fun _ _ => 1 / 2) (fun _ _ => 0) (fun _ => 1) (fun _ => 1)
       (fun _ => 1)) }
 
+/-- The same with a stored likelihood that is not the kernel's: the kernel
+entry is 1/2 and its stored logarithm is its logarithm to four places, while
+the stored likelihood is 1. The kernel's certificate is met
+(`softWrongLik_kernel`), so only the certificate of the stored likelihood can
+refuse it. -/
+def softWrongLik : QTrialRecord 1 1 1 1 0 :=
+  { record with
+    rcv := fun _ => some (.soft 1 (fun _ _ => 1 / 2) (fun _ _ => -6931 / 10000) (fun _ => 1)
+      (fun _ => 1) (fun _ => 1)) }
+
+/-- The kernel's stored logarithm in `softWrongLik` is certified. -/
+theorem softWrongLik_kernel : LogCert 256 ((1 / 10) / 12) (-6931 / 10000) (1 / 2) := by
+  decide +kernel
+
+/-- **A stored likelihood that is not the kernel's is refused**, at a
+tolerance and depth at which the kernel's logarithm is certified. -/
+theorem check_softWrongLik : softWrongLik.check (1 / 10) (1 / 100) 256 = false := by
+  decide +kernel
+
+/-- At that tolerance and depth the sound soft record still passes. -/
+theorem check_soft_coarse : soft.check (1 / 10) (1 / 100) 256 = true := by decide +kernel
+
 /-- **A trial whose step read a soft vector passes the check.** -/
 theorem check_soft : soft.check (1 / 100) (1 / 100) 4 = true := by decide +kernel
 
-/-- **A stored likelihood that is not the kernel's is refused.** -/
+/-- **A kernel whose stored logarithm is not its logarithm is refused.** -/
 theorem check_softWrong : softWrong.check (1 / 100) (1 / 100) 4 = false := by
   decide +kernel
 
