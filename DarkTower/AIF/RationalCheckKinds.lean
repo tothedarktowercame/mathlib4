@@ -562,6 +562,7 @@ theorem QPrecision.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     simp only [QTrialPrecision.toReal]
     exact_mod_cast hn
 
+
 private theorem abs_prod_sub_prod_le_card_mul {ι : Type*} [Fintype ι]
     (f g : ι → ℝ) {ε : ℝ} (hε : 0 ≤ ε)
     (hf0 : ∀ i, 0 ≤ f i) (hf1 : ∀ i, f i ≤ 1)
@@ -731,6 +732,288 @@ theorem QFlattens.sound {k : QKindTables nK nOk nS nO}
     exact hh.trans hbase
   · intro hp
     exact hout ((k.qPoints_iff_points).2 hp)
+
+/-! ## The trial's family of kind tables -/
+
+/-- Certificates used by `QTrialKinds`: a tempered-table certificate for
+each possible stored step, and the settled-precision certificate.  One
+certificate per step is necessary because `TrialKinds.same` does not compare
+`Az`, `nΩ`, or `tagged`. -/
+structure QTrialKindsCert (nK : ℕ) (nOk : Fin nK → ℕ) (nS H : ℕ) where
+  flatten : Fin (H + 1) → QTemperCert nK nOk nS
+  precision : QPrecisionCert nK nOk nS
+
+/-- The rational received-mask and vector clauses for one kinds table. -/
+def QVectors {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) : Prop :=
+  ∀ m, (k.rcvK m = false → ∀ a, k.vecK m a = 0) ∧
+    (k.rcvK m = true → ∀ a, 0 ≤ k.vecK m a)
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) : Decidable (QVectors k) := by
+  unfold QVectors
+  infer_instance
+
+/-- The rational soft-input clause for one table and one receipt.  The
+natural-number equality is decided before transporting the receipt's
+indices to the table's numbering. -/
+def QInputAt {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) (rc : QRcv nS nO) (δ : ℚ) : Prop :=
+  match rc with
+  | .soft n' K _ ξ _ ℓ =>
+    if h : n' = k.nΩ then
+      (∀ s i, |K s i - k.Az (k.tagged (Fin.cast h i)).1 s
+          (k.tagged (Fin.cast h i)).2| ≤ δ) ∧
+      (∀ i, ξ i = k.vecK (k.tagged (Fin.cast h i)).1
+          (k.tagged (Fin.cast h i)).2) ∧
+      (k.QPoints → ∀ o, ℓ o = if o = k.whole.symm k.obsK then 1 else 0)
+    else False
+  | _ => False
+
+/-- Read the input clause from an optional stored receipt. -/
+def QInputStored {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) (rc : Option (QRcv nS nO)) (δ : ℚ) : Prop :=
+  match rc with
+  | none => False
+  | some rc' => QInputAt k rc' δ
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) (rc : QRcv nS nO) (δ : ℚ) :
+    Decidable (QInputAt k rc δ) := by
+  unfold QInputAt
+  split <;> infer_instance
+
+/-- Whether an optional rational receipt is exactly `some nothing`, without
+requiring equality on receipts that contain functions. -/
+def QRcv.isNothing {nS nO : ℕ} : Option (QRcv nS nO) → Prop
+  | some .nothing => True
+  | _ => False
+
+instance {nS nO : ℕ} (rc : Option (QRcv nS nO)) : Decidable (QRcv.isNothing rc) := by
+  unfold QRcv.isNothing
+  split <;> infer_instance
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (k : QKindTables nK nOk nS nO) (rc : Option (QRcv nS nO)) (δ : ℚ) :
+    Decidable (QInputStored k rc δ) := by
+  unfold QInputStored
+  split <;> infer_instance
+
+/-- **All rational clauses corresponding to `TrialKinds`.** -/
+def QTrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (k : QKindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (R : QTrialRecord nP nS nO nU H) (P : QTrialPrecision nK)
+    (certs : QTrialKindsCert nK nOk nS H)
+    (δ δl B : ℚ) (n : ℕ) (ε : ℚ) : Prop :=
+  (3 + 2 * nK) * δ ≤ ε ∧
+  (∀ t, (kt t).isSome ↔ t ≤ R.stop) ∧
+  (∀ t, match kt t, R.step t with
+    | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
+    | _, _ => True) ∧
+  (∀ t, match kt t with | some k' => QVectors k' | none => True) ∧
+  (∀ t, match kt t, R.step t with
+    | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
+    | _, _ => True) ∧
+  (∀ t, match kt t with
+    | some k' =>
+      (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
+      (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
+      (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
+      (∀ o, k'.whole o = k.whole o)
+    | none => True) ∧
+  (∀ t, match kt t with
+    | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
+    | none => True) ∧
+  QPrecision P k R kt certs.precision δ δl B n ε
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (k : QKindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (R : QTrialRecord nP nS nO nU H) (P : QTrialPrecision nK)
+    (certs : QTrialKindsCert nK nOk nS H)
+    (δ δl B : ℚ) (n : ℕ) (ε : ℚ) :
+    Decidable (QTrialKinds k kt R P certs δ δl B n ε) := by
+  unfold QTrialKinds
+  letI : DecidableEq (∀ m, Fin (nOk m)) := Fintype.decidablePiFintype
+  letI : Decidable (∀ t, (kt t).isSome ↔ t ≤ R.stop) := by infer_instance
+  letI : DecidablePred (fun t => match kt t, R.step t with
+      | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
+      | _, _ => True) := fun t => by
+        cases hkt : kt t <;> cases hr : R.step t <;> simp [hkt, hr] <;> infer_instance
+  letI : Decidable (∀ t, match kt t, R.step t with
+      | some k', some r => QFlattens k' (certs.flatten t) r δ δl B n
+      | _, _ => True) := Fintype.decidableForallFintype
+  letI : DecidablePred (fun t => match kt t with
+      | some k' => QVectors k' | none => True) := fun t => by
+        cases hkt : kt t <;> simp [hkt] <;> infer_instance
+  letI : Decidable (∀ t, match kt t with
+      | some k' => QVectors k' | none => True) := Fintype.decidableForallFintype
+  letI : DecidablePred (fun t => match kt t, R.step t with
+      | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
+      | _, _ => True) := fun t => by
+        cases hkt : kt t <;> cases hr : R.step t <;> simp [hkt, hr] <;> infer_instance
+  letI : Decidable (∀ t, match kt t, R.step t with
+      | some k', some _ => (∃ m, k'.rcvK m = true) → QInputStored k' (R.rcv t) δ
+      | _, _ => True) := Fintype.decidableForallFintype
+  letI : DecidablePred (fun t => match kt t with
+      | some k' =>
+        (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
+        (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
+        (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
+        (∀ o, k'.whole o = k.whole o)
+      | none => True) := fun t => by
+        cases hkt : kt t <;> simp [hkt] <;> infer_instance
+  letI : Decidable (∀ t, match kt t with
+      | some k' =>
+        (∀ m s a, k'.Ak m s a = k.Ak m s a) ∧
+        (∀ m, k'.zeta m = k.zeta m) ∧ (∀ m, k'.rate0 m = k.rate0 m) ∧
+        (∀ m, k'.muted m = k.muted m) ∧ (∀ m a, k'.Ck m a = k.Ck m a) ∧
+        (∀ o, k'.whole o = k.whole o)
+      | none => True) := Fintype.decidableForallFintype
+  letI : DecidablePred (fun t => match kt t with
+      | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
+      | none => True) := fun t => by
+        cases hkt : kt t <;> simp [hkt] <;> infer_instance
+  letI : Decidable (∀ t, match kt t with
+      | some k' => QRcv.isNothing (R.rcv t) ↔ ∀ m, k'.rcvK m = false
+      | none => True) := Fintype.decidableForallFintype
+  infer_instance
+
+theorem QInputAt.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    {k : QKindTables nK nOk nS nO} {rc : QRcv nS nO} {δ : ℚ}
+    (h : QInputAt k rc δ) :
+    ∃ K : Fin nS → Fin k.nΩ → ℝ, ∃ ξ : Fin k.nΩ → ℝ, ∃ ℓ : Fin nO → ℝ,
+      rc.toReal = .soft k.nΩ K ξ ℓ ∧
+      (∀ s i, |K s i - k.toReal.Az (k.tagged i).1 s (k.tagged i).2| ≤ (δ : ℝ)) ∧
+      (∀ i, ξ i = k.toReal.vecK (k.tagged i).1 (k.tagged i).2) ∧
+      (k.toReal.Points → ℓ = fun o => if o = k.whole.symm k.obsK then 1 else 0) := by
+  cases rc with
+  | said o => simp [QInputAt] at h
+  | nothing => simp [QInputAt] at h
+  | soft n' K logK ξ lik ℓ =>
+    simp only [QInputAt] at h
+    split at h
+    next heq =>
+      subst n'
+      refine ⟨fun s i => (K s i : ℝ), fun i => (ξ i : ℝ),
+        fun o => (ℓ o : ℝ), rfl, ?_, ?_, ?_⟩
+      · intro s i
+        change |(K s i : ℝ) - (k.Az (k.tagged i).1 s (k.tagged i).2 : ℝ)| ≤ (δ : ℝ)
+        exact_mod_cast h.1 s i
+      · intro i
+        change (ξ i : ℝ) = (k.vecK (k.tagged i).1 (k.tagged i).2 : ℝ)
+        exact_mod_cast h.2.1 i
+      · intro hp
+        funext o
+        have hqp : k.QPoints := (k.qPoints_iff_points).2 hp
+        have ho := h.2.2 hqp o
+        by_cases heq : o = k.whole.symm k.obsK <;> simp [heq] at ho ⊢
+        · exact_mod_cast ho
+        · exact_mod_cast ho
+    next hne => exact False.elim h
+
+/-- **A passing rational trial-kinds check implies `TrialKinds` at the
+single supplied tolerance.** -/
+theorem QTrialKinds.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {k : QKindTables nK nOk nS nO}
+    {kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO)}
+    {R : QTrialRecord nP nS nO nU H} {P : QTrialPrecision nK}
+    {certs : QTrialKindsCert nK nOk nS H}
+    {δ δl B ε : ℚ} {n : ℕ} (h : QTrialKinds k kt R P certs δ δl B n ε) :
+    TrialKinds k.toReal (fun t => (kt t).map QKindTables.toReal)
+      R.toReal P.toReal (ε : ℝ) := by
+  classical
+  obtain ⟨hscale, hstored, hflat, hvectors, hinput, hsame, hmask, hprec⟩ := h
+  have hscale' : (3 + 2 * (nK : ℝ)) * (δ : ℝ) ≤ (ε : ℝ) := by
+    exact_mod_cast hscale
+  have hδε' : (δ : ℝ) ≤ (ε : ℝ) := by exact_mod_cast hprec.2.1
+  refine {
+    stored := ?_
+    flattens := ?_
+    vectors := ?_
+    input := ?_
+    same := ?_
+    mask := ?_
+    precision := QPrecision.sound hprec }
+  · intro t
+    change (Option.map QKindTables.toReal (kt t)).isSome ↔ t ≤ R.stop
+    simpa using hstored t
+  · intro t k' r hkt hr
+    obtain ⟨qk, hqk, rfl⟩ := Option.map_eq_some_iff.mp hkt
+    obtain ⟨qr, hqr, rfl⟩ := R.step_eq_some hr
+    have hf := hflat t
+    simp [hqk, hqr] at hf
+    have hf' := QFlattens.sound hf
+    exact {
+      kind_dist := fun m s => (hf'.kind_dist m s).mono hscale'
+      pref_dist := fun m => ⟨(hf'.pref_dist m).1.mono hscale', (hf'.pref_dist m).2⟩
+      precision := fun m => ⟨(hf'.precision m).1,
+        fun hm => ⟨((hf'.precision m).2 hm).1,
+          (((hf'.precision m).2 hm).2).trans hscale'⟩⟩
+      stored := fun m s a => (hf'.stored m s a).trans hscale'
+      likelihood := fun s o => (hf'.likelihood s o).trans hscale'
+      preference := fun τ o => (hf'.preference τ o).trans hscale'
+      outcome := hf'.outcome }
+  · intro t k' hkt m
+    obtain ⟨qk, hqk, rfl⟩ := Option.map_eq_some_iff.mp hkt
+    have hv := hvectors t
+    simp [hqk] at hv
+    refine ⟨?_, ?_⟩
+    · intro hm
+      funext a
+      change (qk.vecK m a : ℝ) = 0
+      exact_mod_cast hv m |>.1 hm a
+    · intro hm a
+      change (0 : ℝ) ≤ (qk.vecK m a : ℝ)
+      exact_mod_cast hv m |>.2 hm a
+  · intro t k' r hkt hr hsome
+    obtain ⟨qk, hqk, rfl⟩ := Option.map_eq_some_iff.mp hkt
+    obtain ⟨qr, hqr, rfl⟩ := R.step_eq_some hr
+    have hi := hinput t
+    rw [hqk, hqr] at hi
+    have hsome' : ∃ m, qk.rcvK m = true := hsome
+    have hi' := hi hsome'
+    cases hrc : R.rcv t with
+    | none => simp [QInputStored, hrc] at hi'
+    | some rc =>
+      simp [QInputStored, hrc] at hi'
+      obtain ⟨K, ξ, ℓ, hrc', hK, hξ, hℓ⟩ := QInputAt.sound hi'
+      refine ⟨K, ξ, ℓ, ?_, fun s i => (hK s i).trans hδε', hξ, hℓ⟩
+      · simp only [QTrialRecord.toReal, QKindTables.toReal, hrc, Option.map_some, hrc']
+  · intro t k' hkt
+    obtain ⟨qk, hqk, rfl⟩ := Option.map_eq_some_iff.mp hkt
+    have hs := hsame t
+    simp [hqk] at hs
+    obtain ⟨hA, hz, hr, hm, hC, hw⟩ := hs
+    exact ⟨by funext m s a; simp [QKindTables.toReal]; exact_mod_cast hA m s a,
+      by funext m; simp [QKindTables.toReal]; exact_mod_cast hz m,
+      by funext m; simp [QKindTables.toReal]; exact_mod_cast hr m,
+      by funext m; exact hm m,
+      by funext m a; simp [QKindTables.toReal]; exact_mod_cast hC m a,
+      by apply Equiv.ext; intro o; exact hw o⟩
+  · intro t k' hkt
+    obtain ⟨qk, hqk, rfl⟩ := Option.map_eq_some_iff.mp hkt
+    have hm := hmask t
+    simp [hqk] at hm
+    constructor
+    · intro hr
+      cases hrc : R.rcv t with
+      | none => simp [QTrialRecord.toReal, hrc] at hr
+      | some rc =>
+        cases rc with
+        | said o => simp [QTrialRecord.toReal, hrc, QRcv.toReal] at hr
+        | soft n K logK ξ lik ℓ => simp [QTrialRecord.toReal, hrc, QRcv.toReal] at hr
+        | nothing => exact hm.mp (by simp [QRcv.isNothing, hrc])
+    · intro hall
+      have hn := hm.mpr hall
+      cases hrc : R.rcv t with
+      | none => simp [QRcv.isNothing, hrc] at hn
+      | some rc =>
+        cases rc with
+        | said o => simp [QRcv.isNothing, hrc] at hn
+        | soft n K logK ξ lik ℓ => simp [QRcv.isNothing, hrc] at hn
+        | nothing => simp [QTrialRecord.toReal, hrc, QRcv.toReal]
 
 namespace QTrialRecord
 
