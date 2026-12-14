@@ -205,5 +205,56 @@ theorem record_runValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (hout : h
     exact hb
   · simp [baseRecord]
 
+/-- A stored smoothed estimate is the original stopped run's estimate. -/
+theorem record_smoothedAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (ht : t.val ≤ h.stop) (s : Fin nS) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt t s =
+      c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h t.val s := by
+  let x := c.trialζ (σ.priorPrecision rate₀) F β hT
+  let hn := numberedStopped c σ rate₀ F β hT tagged obs h
+  let hr := recordStopped c σ rate₀ F β hT whole tagged obs h
+  simp only [record, Trial.stoppedRecord, TrialRecord.smoothedAt]
+  rw [if_pos (by simpa [hr, recordStopped, hn, numberedStopped] using ht)]
+  change (x.reindexObs whole).softStateEstimateUpTo _ _ _
+      hr.stopTemperature hr.stop t.val s = _
+  rw [Trial.reindexObs_softStateEstimateUpTo]
+  rw [x.softStateEstimateUpTo_input_eq _ _ _ _ _ _
+    (numbered_likelihood c σ rate₀ tagged obs)]
+  rfl
+
+/-- A smoothed estimate after the stop is zero. -/
+theorem record_smoothedAt_after (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (t : Fin (H + 1)) (ht : h.stop < t.val) (s : Fin nS) :
+    (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt t s = 0 := by
+  simp [record, Trial.stoppedRecord, TrialRecord.smoothedAt,
+    recordStopped, numberedStopped, show ¬t.val ≤ h.stop by omega]
+
+/-- The posterior stored at the stop is the posterior of the original run. -/
+theorem record_stop_posterior (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (r : StepRecord nP nS nO nU H)
+    (hr : (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).step
+      (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).stop = some r)
+    (p : Fin nP) :
+    r.posterior p =
+      (c.trialζ (σ.priorPrecision rate₀) F β hT).softPosteriorAt
+        (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+        (rawVector obs) h.stopTemperature h.stop (pol p) := by
+  let x := c.trialζ (σ.priorPrecision rate₀) F β hT
+  let hn := numberedStopped c σ rate₀ F β hT tagged obs h
+  let hs := recordStopped c σ rate₀ F β hT whole tagged obs h
+  simp only [record, Trial.stoppedRecord] at hr
+  rw [if_pos (by simp [hs, recordStopped, hn, numberedStopped])] at hr
+  injection hr with hr
+  subst r
+  simp only [Trial.stoppedStep, dif_neg (lt_irrefl _), Trial.softStepRecord,
+    StepRecord.posterior]
+  change (x.reindexObs whole).softPosteriorAt
+    (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
+    (numberedVector tagged obs) hs.stopTemperature hs.stop (pol p) = _
+  rw [Trial.reindexObs_softPosteriorAt]
+  rw [x.softPosteriorAt_input_eq _ _ _ _ _ _
+    (numbered_likelihood c σ rate₀ tagged obs)]
+  rfl
+
 end KindsRecordOfRun
 end DarkTower.AIF
