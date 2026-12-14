@@ -13,6 +13,8 @@ the sufficient statistics of the stopped run.
 The learned tables are positive.  At rate one the per-kind likelihood and
 preference tables are `KindCounts.learn`; for one kind, every table has the
 same entrywise formula as `Concentrations.learnForgetting`.
+`learnStopped` supplies the state, transition and posterior statistics from
+an actual stopped run at its stopping temperature and stopping step.
 
 ## Declared
 
@@ -21,6 +23,10 @@ same entrywise formula as `Concentrations.learnForgetting`.
   extension.
 * Whether novelty and learning are made precise is the choice already made
   by `KindCounts.trialζ`; this module does not change it.
+* With one kind at precision one, `trialζ` and `oneKind.trialOf` have the
+  same tables but different observation types: `Unit → O` and `O`.  They
+  become the same only after transport through evaluation at `()`; literal
+  equality is not a well-typed statement and is not asserted here.
 -/
 
 namespace DarkTower.AIF
@@ -108,6 +114,44 @@ def learnForgetting [Fintype U] (ρ : ForgetRates) (n : ℕ) (η : ℝ) (hη : 0
   d_pos := fun s => add_pos_of_pos_of_nonneg (mul_pos ρ.d.pos (c.d_pos s)) (hX 0 s)
   e := ⟨fun π => ρ.e.val * c.e.weight π + η * q π,
     fun π => add_nonneg (mul_nonneg ρ.e.pos.le (c.e.nonneg π)) (mul_nonneg hη (hq π))⟩
+
+/-- **What a stopped kinds trial learns**: forgetting once, with state
+estimates, transition statistics and the policy posterior taken from the
+actual stopped run at its stop temperature and stop step.  The received
+vectors are parameters because the stopped run records whole observations;
+hard point vectors and partial per-kind vectors are different record-side
+readings of that observation stream. -/
+noncomputable def learnStopped [Fintype U] [DecidableEq U]
+    [∀ m, DecidableEq (O m)] [∀ m, Nonempty (O m)]
+    {O₀ : Type*} [Fintype O₀] [DecidableEq O₀] [Nonempty S]
+    (ζ : M → S → ℝ) (F : ForwardModel S O₀ U) (β : PolicyTemperature) (hT : 0 < T)
+    {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω)
+    (ξ : ℕ → Ω → ℝ) {test : (S → ℝ) → Prop}
+    (h : (c.trialζ ζ F β hT).Stopped K hK ξ test)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (ℓ : ℕ → ∀ m, O m → ℝ) (hℓ : ∀ τ m o, 0 ≤ ℓ τ m o) :
+    KindConcentrations S O U T :=
+  c.learnForgetting ρ h.stop η hη ℓ hℓ
+    ((c.trialζ ζ F β hT).softStateEstimateUpTo K hK ξ h.stopTemperature h.stop)
+    ((c.trialζ ζ F β hT).softStateEstimateUpTo_nonneg K hK ξ h.stopTemperature h.stop)
+    ((c.trialζ ζ F β hT).softTransitionCountUpTo K hK ξ h.stopTemperature h.stop)
+    ((c.trialζ ζ F β hT).softTransitionCountUpTo_nonneg K hK ξ h.stopTemperature h.stop)
+    ((c.trialζ ζ F β hT).softPosteriorAt K hK ξ h.stopTemperature h.stop)
+    ((c.trialζ ζ F β hT).softPosteriorAt_nonneg K hK ξ h.stopTemperature h.stop)
+
+@[simp] theorem learnStopped_a [Fintype U] [DecidableEq U]
+    [∀ m, DecidableEq (O m)] [∀ m, Nonempty (O m)]
+    {O₀ : Type*} [Fintype O₀] [DecidableEq O₀] [Nonempty S]
+    (ζ : M → S → ℝ) (F : ForwardModel S O₀ U) (β : PolicyTemperature) (hT : 0 < T)
+    {Ω : Type*} [Fintype Ω] (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω)
+    (ξ : ℕ → Ω → ℝ) {test : (S → ℝ) → Prop}
+    (h : (c.trialζ ζ F β hT).Stopped K hK ξ test)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (ℓ : ℕ → ∀ m, O m → ℝ) (hℓ : ∀ τ m o, 0 ≤ ℓ τ m o) (m s o) :
+    (c.learnStopped ζ F β hT K hK ξ h ρ η hη ℓ hℓ).kinds.a m s o =
+      ρ.a.val * c.kinds.a m s o + η * ∑ τ ∈ Finset.range (h.stop + 1),
+        ℓ τ m o * (c.trialζ ζ F β hT).softStateEstimateUpTo K hK ξ
+          h.stopTemperature h.stop τ s := rfl
 
 @[simp] theorem learnForgetting_a [Fintype U] (ρ : ForgetRates) (n : ℕ) (η : ℝ) (hη)
     (ℓ) (hℓ) (X) (hX) (N) (hN) (q) (hq) (m s o) :
