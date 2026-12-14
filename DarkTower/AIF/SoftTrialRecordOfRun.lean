@@ -258,8 +258,10 @@ noncomputable def stoppedStep (t : Fin (H + 1)) : StepRecord nP nS nO nU H :=
   if ht : t.val < h.stop then x.softTurnRecord pol K hK ξ 0 t (lt_of_lt_of_le ht h.stop_le) out
   else x.softStepRecord pol K hK ξ 0 t h.stopTemperature none none
 
-/-- The record fields which are independent of counts.  Count fields are
-zero because `RunValid` does not inspect them. -/
+/-- The record of a stopped run of any trial: the fields `RunValid` reads
+come from the run; the counts, the learning and forgetting rates and the
+handed belief are copied from `base`, since `RunValid` reads none of them
+but the handed belief. -/
 noncomputable def stoppedRecord (base : TrialRecord nP nS nO nU H) : TrialRecord nP nS nO nU H where
   stop := ⟨h.stop, Nat.lt_succ_of_le h.stop_le⟩
   step := fun t => if t.val ≤ h.stop then some (x.stoppedStep pol K hK ξ h out t) else none
