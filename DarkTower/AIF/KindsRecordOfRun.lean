@@ -149,9 +149,9 @@ noncomputable def record (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
   let x := (c.trialζ (σ.priorPrecision rate₀) F β hT).reindexObs whole
   let after := c.learnStoppedMasked σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) h
     (pointMasked obs) ρ η hη
-  x.stoppedRecord pol (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
+  x.stoppedRecordObs pol (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
     (numberedVector tagged obs) (recordStopped c σ rate₀ F β hT whole tagged obs h)
-    (wholeVector whole obs) out (baseRecord c pol after ρ η χ)
+    (wholeVector whole obs) out (fun t => whole.symm (obs t)) (baseRecord c pol after ρ η χ)
 
 noncomputable def kindTableAt (t : ℕ) : KindTables nK nOk nS nO where
   Ak := c.kinds.likelihood.A
@@ -196,7 +196,8 @@ theorem record_runValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (hout : h
   let x := c.trialζ (σ.priorPrecision rate₀) F β hT
   let hn := numberedStopped c σ rate₀ F β hT tagged obs h
   let hr := recordStopped c σ rate₀ F β hT whole tagged obs h
-  apply (x.reindexObs whole).stoppedRecord_runValid pol _ _ _ hr _ out
+  apply (x.reindexObs whole).stoppedRecordObs_runValid pol _ _ _ hr _ out
+    (fun t => whole.symm (obs t))
   · intro τ hτ
     constructor
     · intro o
@@ -227,7 +228,7 @@ theorem record_smoothedAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
   let x := c.trialζ (σ.priorPrecision rate₀) F β hT
   let hn := numberedStopped c σ rate₀ F β hT tagged obs h
   let hr := recordStopped c σ rate₀ F β hT whole tagged obs h
-  simp only [record, Trial.stoppedRecord, TrialRecord.smoothedAt]
+  simp only [record, Trial.stoppedRecordObs, TrialRecord.smoothedAt]
   rw [if_pos (by simpa [hr, recordStopped, hn, numberedStopped] using ht)]
   change (x.reindexObs whole).softStateEstimateUpTo _ _ _
       hr.stopTemperature hr.stop t.val s = _
@@ -240,7 +241,7 @@ theorem record_smoothedAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
 theorem record_smoothedAt_after (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (t : Fin (H + 1)) (ht : h.stop < t.val) (s : Fin nS) :
     (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).smoothedAt t s = 0 := by
-  simp [record, Trial.stoppedRecord, TrialRecord.smoothedAt,
+  simp [record, Trial.stoppedRecordObs, TrialRecord.smoothedAt,
     recordStopped, numberedStopped, show ¬t.val ≤ h.stop by omega]
 
 /-- The posterior stored at the stop is the posterior of the original run. -/
@@ -256,11 +257,11 @@ theorem record_stop_posterior (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
   let x := c.trialζ (σ.priorPrecision rate₀) F β hT
   let hn := numberedStopped c σ rate₀ F β hT tagged obs h
   let hs := recordStopped c σ rate₀ F β hT whole tagged obs h
-  simp only [record, Trial.stoppedRecord] at hr
+  simp only [record, Trial.stoppedRecordObs] at hr
   rw [if_pos (by simp [hs, recordStopped, hn, numberedStopped])] at hr
   injection hr with hr
   subst r
-  simp only [Trial.stoppedStep, dif_neg (lt_irrefl _), Trial.softStepRecord,
+  simp only [Trial.stoppedStepObs, dif_neg (lt_irrefl _), Trial.softStepRecord,
     StepRecord.posterior]
   change (x.reindexObs whole).softPosteriorAt
     (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
@@ -282,7 +283,7 @@ theorem record_kindVecAt (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     have ht' : t.val ≤ (recordStopped c σ rate₀ F β hT whole tagged obs h).stop := by
       simpa [recordStopped, numberedStopped] using ht
     simp only [TrialRecord.kindVecAt, kindTables, if_pos ht, kindTableAt,
-      record, Trial.stoppedRecord, TrialRecord.vecAt, if_pos ht', Rcv.vec]
+      record, Trial.stoppedRecordObs, TrialRecord.vecAt, if_pos ht', Rcv.vec]
     unfold KindTables.kindVec wholeVector pointVectors
     rw [Finset.sum_eq_single (whole.symm (obs t.val))]
     · simp [ht', eq_comm]
@@ -326,7 +327,7 @@ theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     (pointMasked obs) ρ η hη
   let R := record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη
   constructor
-  · simp only [record, Trial.stoppedRecord, baseRecord]
+  · simp only [record, Trial.stoppedRecordObs, baseRecord]
     exact ⟨c.kinds.a_pos, after.kinds.a_pos, c.kinds.c_pos, after.kinds.c_pos,
       c.d_pos, fun p => c.e.nonneg (pol p)⟩
   · intro m s o
@@ -336,16 +337,16 @@ theorem record_kindCountsValid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     simp [trialKindTable, kindTableAt, kindCountTables, KindCounts.preference,
       KindCounts.cTotal]
   · intro hd t r hr s
-    simp [record, Trial.stoppedRecord, baseRecord] at hr ⊢
+    simp [record, Trial.stoppedRecordObs, baseRecord] at hr ⊢
     rcases hr with ⟨ht, rfl⟩
-    simp only [Trial.stoppedStep]
+    simp only [Trial.stoppedStepObs]
     split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
       Trial.reindexObs, GenerativeModel.reindexObs, KindConcentrations.trialζ,
       KindCounts.trialζ, Modal.whole, KindConcentrations.forward, reindexForwardModel]
   · intro t r hr p
-    simp [record, Trial.stoppedRecord, baseRecord] at hr ⊢
+    simp [record, Trial.stoppedRecordObs, baseRecord] at hr ⊢
     rcases hr with ⟨ht, rfl⟩
-    simp only [Trial.stoppedStep]
+    simp only [Trial.stoppedStepObs]
     split <;> rfl
   · exact ⟨hη, hη, hη⟩
   · exact ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩,
@@ -424,7 +425,7 @@ theorem record_kinds_stored (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
       t ≤ (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).stop := by
   intro t
   simp only [kindTables, Option.isSome_ite, Option.isSome_some, decide_eq_true_eq,
-    record, Trial.stoppedRecord, recordStopped, Trial.Stopped.reindexObs,
+    record, Trial.stoppedRecordObs, recordStopped, Trial.Stopped.reindexObs,
     numberedStopped, Trial.Stopped.reindexInput]
   rfl
 
@@ -459,7 +460,7 @@ theorem record_kinds_mask (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     simp only [kindTables, if_pos ht] at hk
     exact Option.some.inj hk.symm
   subst k'
-  simp [record, Trial.stoppedRecord, recordStopped, numberedStopped, ht, kindTableAt]
+  simp [record, Trial.stoppedRecordObs, recordStopped, numberedStopped, ht, kindTableAt]
 
 end KindsRecordOfRun
 end DarkTower.AIF
