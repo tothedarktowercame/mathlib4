@@ -195,18 +195,13 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
 * That `testValue` is the entropy of the estimate the run would pass up at
   that step is not checked: the estimate about the first state as it stood
   at each step is not in the record.
-* `KindTables.rateOf` reads the per-kind outcome vectors as marginals of the
-  vector over whole observations. For a soft input that is the marginal of
-  the learning vector.
+* `KindTables.rateOf` and the learning clauses read each kind's stored
+  vector directly. `TrialKinds.input` ties those vectors and the precise
+  per-kind likelihoods to the kernel and vector of the soft receipt.
 * **The precision is one per kind.** A precision per kind and state
   (`Modal.precisionRateOn`, `KindCounts.IsTrialPrecision`) is the later
   extension Joe named; the record had that form until claude-11's r42, and a
   run of the carried specification could meet it only with one state.
-* **A step at which some kinds received and others did not has no belief
-  clause.** `Rcv` is over whole observations: an outcome, a soft vector or
-  nothing. The mask lets the precision rate leave a kind out; what the belief
-  and the learned counts must be at such a step is not stated
-  (`outcome-kinds-taken-up.md` has the case).
 * **Not proved: that a run of the carried specification
   (`KindCounts.IsTrialPrecisionKind`, `nextRate`) gives a valid
   `TrialPrecision`.** The clauses mirror those definitions; the tie is not a
@@ -757,6 +752,10 @@ abbrev ThreeLevelRecord (nP₃ nS₃ nO₃ nU₃ H₃ nP₂ nS₂ nO₂ nU₂ H�
 observation: `nK` kinds, kind `m` with `nOk m` outcome levels. The precision
 is one number per kind (DQ15, Joe 2026-12-14). -/
 structure KindTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS nO : ℕ) where
+  /-- The size of the disjoint union of the kinds' outcome levels. -/
+  nΩ : ℕ
+  /-- A numbering of the disjoint union used by a soft receipt. -/
+  tagged : Fin nΩ ≃ Σ m, Fin (nOk m)
   /-- Each kind's likelihood. -/
   Ak : ∀ m, Fin nS → Fin (nOk m) → ℝ
   /-- The precision the step's likelihood was computed at, one per kind: the
@@ -768,6 +767,8 @@ structure KindTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS nO : ℕ) where
   muted : Fin nK → Bool
   /-- The kinds that received something at this step. -/
   rcvK : Fin nK → Bool
+  /-- The vector received for each kind. -/
+  vecK : ∀ m, Fin (nOk m) → ℝ
   /-- Each kind's likelihood made precise, as the producer stored it. -/
   Az : ∀ m, Fin nS → Fin (nOk m) → ℝ
   /-- Each kind's preference. -/
@@ -820,8 +821,25 @@ noncomputable def rateOf {nP nU H : ℕ} (R : TrialRecord nP nS nO nU H)
     | some k' =>
       if k'.rcvK m = true then
         R.smoothedAt t s *
-          ∑ a, (k.temperedAt z m s a - k.kindVec (R.vecAt t) m a) * Real.log (k.Ak m s a)
+          ∑ a, (k.temperedAt z m s a - k'.vecK m a) * Real.log (k.Ak m s a)
       else 0
+
+/-- Every kind's vector is a point at its recorded outcome. -/
+def Points : Prop := ∀ m a, k.vecK m a = if a = k.obsK m then 1 else 0
+
+/-- Marginalising a one-hot whole-observation vector recovers the stored
+per-kind point vector. -/
+theorem kindVec_eq_vecK_of_points (hp : k.Points) (a : Fin nO → ℝ)
+    (ha : a = fun o => if o = k.whole.symm k.obsK then 1 else 0)
+    (m : Fin nK) (x : Fin (nOk m)) : k.kindVec a m x = k.vecK m x := by
+  subst a
+  unfold kindVec
+  rw [Finset.sum_eq_single (k.whole.symm k.obsK)]
+  · rw [hp]
+    simp [eq_comm]
+  · intro b hb hne
+    simp [hne]
+  · simp
 
 /-- **The step's fields are the whole-observation form of the per-kind
 tables.** -/
@@ -838,13 +856,13 @@ structure Flattens {nP nU H : ℕ} (r : StepRecord nP nS nO nU H) (ε : ℝ) : P
   likelihood : ∀ s o, |r.A s o - ∏ m, k.tempered m s (k.whole o m)| ≤ ε
   /-- The step's preference is the product over kinds, at every step. -/
   preference : ∀ τ o, |r.C τ o - ∏ m, k.Ck m (k.whole o m)| ≤ ε
-  /-- The step's outcome is the whole observation of the per-kind outcomes. -/
-  outcome : r.obs = k.whole.symm k.obsK
+  /-- Point vectors make the step's outcome the whole per-kind outcome. -/
+  outcome : k.Points → r.obs = k.whole.symm k.obsK
 
 /-- The per-kind outcomes are read back from the step's outcome. -/
 theorem Flattens.obsK_eq {nP nU H : ℕ} {r : StepRecord nP nS nO nU H} {ε : ℝ}
-    (h : k.Flattens r ε) (m : Fin nK) : k.whole r.obs m = k.obsK m := by
-  rw [h.outcome, Equiv.apply_symm_apply]
+    (h : k.Flattens r ε) (hp : k.Points) (m : Fin nK) : k.whole r.obs m = k.obsK m := by
+  rw [h.outcome hp, Equiv.apply_symm_apply]
 
 end KindTables
 
@@ -855,12 +873,12 @@ variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
 
 /-- The vector recorded for kind `m` at step `t`, and zero when its table is
 absent or its received mask is false. -/
-def kindVecAt
+def kindVecAt (R : TrialRecord nP nS nO nU H)
     (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
     (t : Fin (H + 1)) (m : Fin nK) (a : Fin (nOk m)) : ℝ :=
   match kt t with
   | none => 0
-  | some k => if k.rcvK m = true then k.kindVec (R.vecAt t) m a else 0
+  | some k => if k.rcvK m = true then k.vecK m a else 0
 
 /-- Valid per-kind count tables for a record with kinds.  The first-state
 and habit clauses are the corresponding clauses of `CountsValid`; the
@@ -1005,6 +1023,19 @@ structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
   stored : ∀ t, (kt t).isSome ↔ t ≤ R.stop
   /-- Each step's tables flatten to that step. -/
   flattens : ∀ t k' r, kt t = some k' → R.step t = some r → k'.Flattens r ε
+  /-- The received mask and per-kind vectors agree. -/
+  vectors : ∀ t k', kt t = some k' → ∀ m,
+    (k'.rcvK m = false → k'.vecK m = 0) ∧
+    (k'.rcvK m = true → ∀ a, 0 ≤ k'.vecK m a)
+  /-- A stored kinds step's soft input is the numbered precise likelihood
+  and the concatenation of its per-kind vectors.  For point vectors, its
+  whole vector is the corresponding one-hot whole observation. -/
+  input : ∀ t k' r, kt t = some k' → R.step t = some r →
+    ∃ K : Fin nS → Fin k'.nΩ → ℝ, ∃ ξ : Fin k'.nΩ → ℝ, ∃ ℓ : Fin nO → ℝ,
+      R.rcv t = some (.soft k'.nΩ K ξ ℓ) ∧
+      (∀ s i, |K s i - k'.Az (k'.tagged i).1 s (k'.tagged i).2| ≤ ε) ∧
+      (∀ i, ξ i = k'.vecK (k'.tagged i).1 (k'.tagged i).2) ∧
+      (k'.Points → ℓ = fun o => if o = k'.whole.symm k'.obsK then 1 else 0)
   /-- Every step's tables are the trial's, but for the outcome. -/
   same : ∀ t k', kt t = some k' →
     k'.Ak = k.Ak ∧ k'.zeta = k.zeta ∧ k'.rate0 = k.rate0 ∧ k'.muted = k.muted ∧
@@ -1024,9 +1055,9 @@ theorem TrialKinds.rateOf_eq {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : 
     (h : TrialKinds k kt R P ε) {t : Fin (H + 1)} {k' : KindTables nK nOk nS nO}
     (hk : kt t = some k') (z : Fin nK → ℝ) (m : Fin nK) :
     k'.rateOf R kt z m = k.rateOf R kt z m := by
-  obtain ⟨hA, -, hr, -, -, hw⟩ := h.same t k' hk
-  unfold KindTables.rateOf KindTables.temperedAt KindTables.kindVec
-  rw [hA, hr, hw]
+  obtain ⟨hA, -, hr, -, -, -⟩ := h.same t k' hk
+  unfold KindTables.rateOf KindTables.temperedAt
+  rw [hA, hr]
 
 /-! ## A preference read from counts is positive -/
 
