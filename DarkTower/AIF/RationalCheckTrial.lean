@@ -48,9 +48,12 @@ observed an outcome, and proves what passing it implies.
   steps (`QStepRecord`), what each received, the logarithms stored beside
   each (`QRollout`), the end-of-run estimates, the rates, the test values
   and the counts before and after. `toReal` reads it as a `TrialRecord`.
-* `QStored`, `QSame`, `QSteps`, `QChain`, `QCounts`, `QLearn`, `QTest`: the
-  clauses of `TrialRecord.Valid` over the rationals, each decidable.
-* `QValid δ δl n`, `check δ δl n := decide (QValid δ δl n)`: **the check.**
+* `QRunValid` checks exactly the clauses of `TrialRecord.RunValid`.
+  `checkRun` is therefore usable for a record with kinds and no
+  whole-observation counts.  `QCountsValid` checks the remaining count and
+  learning clauses of `TrialRecord.CountsValid`.
+* `QValid := QRunValid ∧ QCountsValid`, and
+  `check δ δl n := decide (QValid δ δl n)`: **the full check.**
 * `check_sound`: **a trial record that passes the check at tolerance `δ` is
   `TrialRecord.Valid` at `3δ`.** The steps are valid at `3δ`; every other
   clause holds at `δ`.
@@ -443,8 +446,7 @@ def QCounts (δ : ℚ) : Prop :=
   (∀ t, ∀ r ∈ R.step t, ∀ τ o, |r.C τ o - w.cBefore o / ∑ o', w.cBefore o'| ≤ δ) ∧
   (R.dHanded.isNone = true →
     ∀ t, ∀ r ∈ R.step t, ∀ s, |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ δ) ∧
-  (∀ t, ∀ r ∈ R.step t, ∀ p, (r.E p).value = R.eBefore p) ∧
-  (∀ d ∈ R.dHanded, QStepRecord.QDist δ d ∧ ∀ t, ∀ r ∈ R.step t, ∀ s, r.D s = d s)
+  (∀ t, ∀ r ∈ R.step t, ∀ p, (r.E p).value = R.eBefore p)
 
 instance (δ : ℚ) : Decidable (R.QCounts δ) := by unfold QCounts; infer_instance
 
@@ -454,8 +456,6 @@ def QLearn (δ : ℚ) : Prop :=
   (0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE) ∧
   ((0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
     (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)) ∧
-  (∀ t, ∀ x ∈ R.smoothed t, QStepRecord.QDist δ x) ∧
-  (∀ r ∈ R.step R.stop, ∀ x ∈ R.smoothed R.stop, ∀ s, |x s - r.stateEstimate s| ≤ δ) ∧
   (∀ s o, |w.aAfter s o -
     (R.omegaA * w.aBefore s o + R.etaA * ∑ t, R.qvecAt t o * R.qsmoothedAt t s)| ≤ δ) ∧
   (∀ o, |w.cAfter o - (R.omegaC * w.cBefore o + R.etaC * ∑ t, R.qvecAt t o)| ≤ δ) ∧
@@ -465,6 +465,17 @@ def QLearn (δ : ℚ) : Prop :=
 
 instance (δ : ℚ) : Decidable (R.QLearn δ) := by unfold QLearn; infer_instance
 
+/-- The handed first-state belief and the smoothed estimates, which belong
+to the run part rather than the count part. -/
+def QRunState (δ : ℚ) : Prop :=
+  (∀ d ∈ R.dHanded,
+    QStepRecord.QDist δ d ∧ ∀ t, ∀ r ∈ R.step t, ∀ s, r.D s = d s) ∧
+  (∀ t, ∀ x ∈ R.smoothed t, QStepRecord.QDist δ x) ∧
+  (∀ r ∈ R.step R.stop, ∀ x ∈ R.smoothed R.stop,
+    ∀ s, |x s - r.stateEstimate s| ≤ δ)
+
+instance (δ : ℚ) : Decidable (R.QRunState δ) := by unfold QRunState; infer_instance
+
 /-- The stopping test. -/
 def QTest : Prop :=
   (R.stop.val < H → ∀ v ∈ R.testValue R.stop, v ≤ R.testBound) ∧
@@ -472,16 +483,33 @@ def QTest : Prop :=
 
 instance : Decidable R.QTest := by unfold QTest; infer_instance
 
-/-- **The rational clauses of a trial record.** -/
+/-- The rational clauses corresponding exactly to `TrialRecord.RunValid`. -/
+def QRunValid (δ δl : ℚ) (n : ℕ) : Prop :=
+  0 ≤ δ ∧ R.QStored ∧ R.QSame ∧ R.QSteps δ δl n ∧ R.QChain δ ∧
+    R.QRunState δ ∧ R.QTest
+
+instance (δ δl : ℚ) (n : ℕ) : Decidable (R.QRunValid δ δl n) := by
+  unfold QRunValid; infer_instance
+
+/-- The rational clauses corresponding exactly to
+`TrialRecord.CountsValid`. -/
+def QCountsValid (δ : ℚ) : Prop := 0 ≤ δ ∧ R.QCounts δ ∧ R.QLearn δ
+
+instance (δ : ℚ) : Decidable (R.QCountsValid δ) := by
+  unfold QCountsValid; infer_instance
+
+/-- **All rational clauses of a trial record.** -/
 def QValid (δ δl : ℚ) (n : ℕ) : Prop :=
-  0 ≤ δ ∧ R.QStored ∧ R.QSame ∧ R.QSteps δ δl n ∧ R.QChain δ ∧ R.QCounts δ ∧ R.QLearn δ ∧
-    R.QTest
+  R.QRunValid δ δl n ∧ R.QCountsValid δ
 
 instance (δ δl : ℚ) (n : ℕ) : Decidable (R.QValid δ δl n) := by unfold QValid; infer_instance
 
 /-- **The check of a trial record**: a Boolean computed by rational
 arithmetic alone. -/
 def check (δ δl : ℚ) (n : ℕ) : Bool := decide (R.QValid δ δl n)
+
+/-- **The run-only check**, independent of whole-observation counts. -/
+def checkRun (δ δl : ℚ) (n : ℕ) : Bool := decide (R.QRunValid δ δl n)
 
 /-- A stored real step is the cast of a stored rational step. -/
 theorem rcv_eq_some {t : Fin (H + 1)} {rc : Rcv nS nO}
@@ -495,22 +523,19 @@ theorem step_eq_some {t : Fin (H + 1)} {r : StepRecord nP nS nO nU H}
   obtain ⟨r', h1, h2⟩ := Option.map_eq_some_iff.mp h
   exact ⟨r', h1, h2.symm⟩
 
-/-- **A trial record that passes the check is valid at three times the
-check's tolerance.** -/
-theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
-    R.toReal.Valid (3 * (δ : ℝ)) := by
-  obtain ⟨hδ, hst, hsame, hsteps, hchain, hcounts, hlearn, htest⟩ := of_decide_eq_true h
+/-- **A trial record that passes the run-only check satisfies `RunValid` at
+three times the check's tolerance.** -/
+theorem checkRun_sound {δ δl : ℚ} {n : ℕ} (h : R.checkRun δ δl n = true) :
+    R.toReal.RunValid (3 * (δ : ℝ)) := by
+  obtain ⟨hδ, hst, hsame, hsteps, hchain, hstate, htest⟩ := of_decide_eq_true h
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   obtain ⟨hs1, hs1', hs2, hs3, hs4⟩ := hst
-  obtain ⟨w, hw, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9⟩ := hcounts
-  obtain ⟨wl, hwl, hl1, hl2, hl3, hl3', hl4, hl5, hl6, hl7⟩ := hlearn
+  obtain ⟨hc9, hl3, hl3'⟩ := hstate
   refine
     { step_iff := fun t => ?_, rcv_iff := fun t => ?_, smoothed_iff := fun t => ?_,
       index := ?_, same := ?_, before := ?_, atStop := ?_, chain_none := ?_,
-      chain_some := ?_, chain_F := ?_, whole_present := ?_, counts_pos := ?_, model_A := ?_, model_C := ?_,
-      model_D := ?_, handed_D := ?_, model_E := ?_, eta_nonneg := ?_, omega_rate := ?_,
-      smoothed_dist := ?_, smoothed_stop := ?_, learn_a := ?_, learn_c := ?_, learn_d := ?_, learn_e := ?_,
+      chain_some := ?_, chain_F := ?_, handed_D := ?_, smoothed_dist := ?_, smoothed_stop := ?_,
       test_iff := fun t => ?_, test_met := ?_, test_not_before := ?_ }
   · show ((R.step t).map QStepRecord.toReal).isSome = true ↔ _
     rw [Option.isSome_map]; exact hs1 t
@@ -585,16 +610,54 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     obtain ⟨r₂', h₂', rfl⟩ := R.step_eq_some h₂
     show (r₂'.FBefore p).map castQ = ((r₁'.F p).value).map castQ
     rw [(hchain t ht r₁' h₁' r₂' h₂' p).2.2]
+  · intro d hd
+    obtain ⟨d', hd', rfl⟩ := Option.map_eq_some_iff.mp (show R.dHanded.map castV = some d from hd)
+    obtain ⟨h1, h2⟩ := hc9 d' hd'
+    refine ⟨h1.isDist.mono hle, fun t r hr => ?_⟩
+    obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
+    funext s
+    show ((r'.D s : ℚ) : ℝ) = ((d' s : ℚ) : ℝ)
+    rw [h2 t r' hr' s]
+  · intro t x hx
+    obtain ⟨x', hx', rfl⟩ := QStepRecord.map_castV_eq_some hx
+    exact (hl3 t x' hx').isDist.mono hle
+  · intro r x hr hx s
+    obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
+    obtain ⟨x', hx', rfl⟩ := QStepRecord.map_castV_eq_some hx
+    have c : |((x' s : ℚ) : ℝ) - ((r'.stateEstimate s : ℚ) : ℝ)| ≤ (δ : ℝ) := by
+      exact_mod_cast hl3' r' hr' x' hx' s
+    exact c.trans hle
+  · show ((R.testValue t).map castQ).isSome = true ↔ _
+    rw [Option.isSome_map]; exact hs3 t
+  · intro hlt v hv
+    obtain ⟨v', hv', rfl⟩ := QStepRecord.map_cast_eq_some hv
+    show ((v' : ℚ) : ℝ) ≤ (R.testBound : ℝ)
+    exact_mod_cast htest.1 hlt v' hv'
+  · intro t v ht hv
+    obtain ⟨v', hv', rfl⟩ := QStepRecord.map_cast_eq_some hv
+    show (R.testBound : ℝ) < ((v' : ℚ) : ℝ)
+    exact_mod_cast htest.2 t ht v' hv'
+
+/-- **The rational count clauses imply `CountsValid` at three times their
+tolerance.** -/
+theorem QCountsValid.sound {δ : ℚ} (h : R.QCountsValid δ) :
+    R.toReal.CountsValid (3 * (δ : ℝ)) := by
+  obtain ⟨hδ, hcounts, hlearn⟩ := h
+  obtain ⟨w, hw, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8⟩ := hcounts
+  obtain ⟨wl, hwl, hl1, hl2, hl4, hl5, hl6, hl7⟩ := hlearn
+  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine ⟨wholeToReal w, ?_⟩
     change R.wholeCounts.map wholeToReal = some (wholeToReal w)
-    rw [hw]
-    rfl
+    rw [hw]; rfl
   · intro whole hwhole
     change R.wholeCounts.map wholeToReal = some whole at hwhole
     rw [hw] at hwhole
     have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
     subst whole
-    exact ⟨fun s o => by show (0 : ℝ) < (w.aBefore s o : ℝ); exact_mod_cast hc1 s o,
+    exact ⟨fun s o => by
+        show (0 : ℝ) < (w.aBefore s o : ℝ); exact_mod_cast hc1 s o,
       fun o => by show (0 : ℝ) < (w.cBefore o : ℝ); exact_mod_cast hc2 o,
       fun s => by show (0 : ℝ) < (R.dBefore s : ℝ); exact_mod_cast hc3 s,
       fun p => by show (0 : ℝ) ≤ (R.eBefore p : ℝ); exact_mod_cast hc4 p⟩
@@ -604,8 +667,9 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
     subst whole
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    have c : |((r'.A s o : ℚ) : ℝ) - (w.aBefore s o : ℝ) / ∑ o', (w.aBefore s o' : ℝ)| ≤
-        (δ : ℝ) := by exact_mod_cast hc5 t r' hr' s o
+    have c : |((r'.A s o : ℚ) : ℝ) - (w.aBefore s o : ℝ) /
+        ∑ o', (w.aBefore s o' : ℝ)| ≤ (δ : ℝ) := by
+      exact_mod_cast hc5 t r' hr' s o
     exact c.trans hle
   · intro whole hwhole t r hr τ o
     change R.wholeCounts.map wholeToReal = some whole at hwhole
@@ -613,27 +677,21 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
     subst whole
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    have c : |((r'.C τ o : ℚ) : ℝ) - (w.cBefore o : ℝ) / ∑ o', (w.cBefore o' : ℝ)| ≤
-        (δ : ℝ) := by exact_mod_cast hc6 t r' hr' τ o
+    have c : |((r'.C τ o : ℚ) : ℝ) - (w.cBefore o : ℝ) /
+        ∑ o', (w.cBefore o' : ℝ)| ≤ (δ : ℝ) := by
+      exact_mod_cast hc6 t r' hr' τ o
     exact c.trans hle
   · intro hn t r hr s
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
     have hn' : R.dHanded.isNone = true := by
-      have : (R.dHanded.map castV) = none := hn
+      have hm : R.dHanded.map castV = none := hn
       cases hd : R.dHanded with
       | none => rfl
-      | some d => rw [hd] at this; exact absurd this (by simp)
-    have c : |((r'.D s : ℚ) : ℝ) - (R.dBefore s : ℝ) / ∑ s', (R.dBefore s' : ℝ)| ≤
-        (δ : ℝ) := by exact_mod_cast hc7 hn' t r' hr' s
+      | some d => rw [hd] at hm; simp at hm
+    have c : |((r'.D s : ℚ) : ℝ) - (R.dBefore s : ℝ) /
+        ∑ s', (R.dBefore s' : ℝ)| ≤ (δ : ℝ) := by
+      exact_mod_cast hc7 hn' t r' hr' s
     exact c.trans hle
-  · intro d hd
-    obtain ⟨d', hd', rfl⟩ := Option.map_eq_some_iff.mp (show R.dHanded.map castV = some d from hd)
-    obtain ⟨h1, h2⟩ := hc9 d' hd'
-    refine ⟨h1.isDist.mono hle, fun t r hr => ?_⟩
-    obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    funext s
-    show ((r'.D s : ℚ) : ℝ) = ((d' s : ℚ) : ℝ)
-    rw [h2 t r' hr' s]
   · intro t r hr p
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
     show (((r'.E p).value : ℚ) : ℝ) = ((R.eBefore p : ℚ) : ℝ)
@@ -650,15 +708,6 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
         by show (R.omegaD : ℝ) ≤ 1; exact_mod_cast d2⟩,
       ⟨by show (0 : ℝ) < (R.omegaE : ℝ); exact_mod_cast e1,
         by show (R.omegaE : ℝ) ≤ 1; exact_mod_cast e2⟩⟩
-  · intro t x hx
-    obtain ⟨x', hx', rfl⟩ := QStepRecord.map_castV_eq_some hx
-    exact (hl3 t x' hx').isDist.mono hle
-  · intro r x hr hx s
-    obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    obtain ⟨x', hx', rfl⟩ := QStepRecord.map_castV_eq_some hx
-    have c : |((x' s : ℚ) : ℝ) - ((r'.stateEstimate s : ℚ) : ℝ)| ≤ (δ : ℝ) := by
-      exact_mod_cast hl3' r' hr' x' hx' s
-    exact c.trans hle
   · intro whole hwhole s o
     change R.wholeCounts.map wholeToReal = some whole at hwhole
     rw [hwl] at hwhole
@@ -666,8 +715,8 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     subst whole
     simp only [vecAt_cast, smoothedAt_cast]
     have c : |(wl.aAfter s o : ℝ) - ((R.omegaA : ℝ) * (wl.aBefore s o : ℝ) +
-        (R.etaA : ℝ) * ∑ t, (R.qvecAt t o : ℝ) * (R.qsmoothedAt t s : ℝ))| ≤ (δ : ℝ) := by
-      exact_mod_cast hl4 s o
+        (R.etaA : ℝ) * ∑ t, (R.qvecAt t o : ℝ) * (R.qsmoothedAt t s : ℝ))| ≤
+        (δ : ℝ) := by exact_mod_cast hl4 s o
     exact c.trans hle
   · intro whole hwhole o
     change R.wholeCounts.map wholeToReal = some whole at hwhole
@@ -682,8 +731,7 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
   · intro s
     simp only [smoothedAt_cast]
     have c : |(R.dAfter s : ℝ) - ((R.omegaD : ℝ) * (R.dBefore s : ℝ) +
-        (R.qsmoothedAt 0 s : ℝ))| ≤ (δ : ℝ) := by
-      exact_mod_cast hl6 s
+        (R.qsmoothedAt 0 s : ℝ))| ≤ (δ : ℝ) := by exact_mod_cast hl6 s
     exact c.trans hle
   · intro r hr p
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
@@ -691,16 +739,14 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
         (R.etaE : ℝ) * (r'.posterior p : ℝ))| ≤ (δ : ℝ) := by
       exact_mod_cast hl7 r' hr' p
     exact c.trans hle
-  · show ((R.testValue t).map castQ).isSome = true ↔ _
-    rw [Option.isSome_map]; exact hs3 t
-  · intro hlt v hv
-    obtain ⟨v', hv', rfl⟩ := QStepRecord.map_cast_eq_some hv
-    show ((v' : ℚ) : ℝ) ≤ (R.testBound : ℝ)
-    exact_mod_cast htest.1 hlt v' hv'
-  · intro t v ht hv
-    obtain ⟨v', hv', rfl⟩ := QStepRecord.map_cast_eq_some hv
-    show (R.testBound : ℝ) < ((v' : ℚ) : ℝ)
-    exact_mod_cast htest.2 t ht v' hv'
+
+/-- **A trial record that passes the full check is valid at three times the
+check's tolerance.** -/
+theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
+    R.toReal.Valid (3 * (δ : ℝ)) := by
+  obtain ⟨hr, hc⟩ := of_decide_eq_true h
+  rw [TrialRecord.valid_iff_runValid_and_countsValid]
+  exact ⟨R.checkRun_sound (decide_eq_true hr), hc.sound⟩
 
 end QTrialRecord
 
@@ -752,6 +798,10 @@ theorem check_wrong : wrong.check (1 / 100) (1 / 100) 4 = false := by decide +ke
 /-- **The checker refuses absence where a single-kind record needs counts.** -/
 theorem check_absent : absent.check (1 / 100) (1 / 100) 4 = false := by decide +kernel
 
+/-- **The same absent counts do not affect the run-only check.** -/
+theorem checkRun_absent : absent.checkRun (1 / 100) (1 / 100) 4 = true := by
+  decide +kernel
+
 /-- The same run started from a first-state belief handed down from above:
 the belief the step records. -/
 def handed : QTrialRecord 1 1 1 1 0 := { record with dHanded := some fun _ => 1 }
@@ -765,6 +815,12 @@ theorem check_handed : handed.check (1 / 100) (1 / 100) 4 = true := by decide +k
 /-- **and refuses one whose step records another belief than the one handed
 down.** -/
 theorem check_handedWrong : handedWrong.check (1 / 100) (1 / 100) 4 = false := by
+  decide +kernel
+
+/-- **The run-only check also refuses the wrong handed belief**, the
+`RunValid.handed_D` clause. -/
+theorem checkRun_handedWrong :
+    handedWrong.checkRun (1 / 100) (1 / 100) 4 = false := by
   decide +kernel
 
 /-- The same step read as a soft vector: one value, kernel entry 1 with

@@ -174,7 +174,7 @@ def QRecLevel.ofTrial (nP nS nO nU H : ℕ) : QRecLevel (RecLevel.ofTrial nP nS 
   QValid := fun R δ δl n => R.QValid δ δl n
   dec := fun _ _ _ _ => inferInstance
   sound := fun R _ _ _ h => R.check_sound (decide_eq_true h)
-  nonneg := fun _ _ _ _ h => h.1
+  nonneg := fun _ _ _ _ h => h.1.1
   handed := fun R => R.dHanded
   handed_cast := fun _ => rfl
   passed := fun R => R.smoothed 0
@@ -248,7 +248,7 @@ times the tolerance.** -/
 theorem QValid.sound {δ δl : ℚ} {n : ℕ} (h : S.QValid δ δl n) :
     S.toReal.Valid (3 * (δ : ℝ)) := by
   obtain ⟨hup, hlink, hlow, hpass, hlv, hdesc, hhs, hasc, hrcv, hcar⟩ := h
-  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hup.1
+  have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hup.1.1
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   refine
     { upper := S.upper.check_sound (decide_eq_true hup)
@@ -332,7 +332,7 @@ def QRecLevel.stack {nS₁ : ℕ} {below : RecLevel nS₁} (q : QRecLevel below)
   QValid := fun S δ δl n => S.QValid δ δl n
   dec := fun _ _ _ _ => inferInstance
   sound := fun _ _ _ _ h => h.sound
-  nonneg := fun _ _ _ _ h => h.1.1
+  nonneg := fun _ _ _ _ h => h.1.1.1
   handed := fun S => S.upper.dHanded
   handed_cast := fun _ => rfl
   passed := fun S => S.upper.smoothed 0
