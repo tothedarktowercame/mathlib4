@@ -26,9 +26,8 @@ product of normalized per-kind preferences.
   all per-kind vectors satisfy `KindTables.Points`.
 * `TrialKinds.input` refuses a record whose soft receipt uses a kernel or
   vector unrelated to the stored precise kind tables and per-kind vectors.
-* The ordinary whole-observation count fields copied by `stoppedRecord` are
-  placeholders.  `CountsValid` is not claimed; `KindCountsValid` is the
-  applicable count relation.
+* Whole-observation counts are absent.  `CountsValid` is not claimed;
+  `KindCountsValid` is the applicable count relation.
 * No worked numeric instance is given.
 * The stopped precision relation here supersedes P1's full-`TrialRun`
   relation for stopped kinds runs; no equality between those relations is
@@ -177,8 +176,7 @@ noncomputable def baseRecord
   etaA := η; etaC := η; etaE := η
   omegaA := ρ.a.val; omegaC := ρ.c.val; omegaD := ρ.d.val; omegaE := ρ.e.val
   testValue := fun _ => none; testBound := χ0
-  aBefore := fun _ _ => 1; aAfter := fun _ _ => 1
-  cBefore := fun _ => 1; cAfter := fun _ => 1
+  wholeCounts := none
   dBefore := c.d; dAfter := after.d
   eBefore := fun p => c.e.weight (pol p); eAfter := fun p => after.e.weight (pol p)
   dHanded := none
@@ -191,6 +189,11 @@ noncomputable def record (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
   x.stoppedRecordObs pol (numberedKernel c σ rate₀ tagged) (numberedKernel_nonneg c σ rate₀ tagged)
     (numberedVector tagged v) (recordStopped c σ rate₀ F β hT whole tagged v h)
     (wholeVector whole obs) out (fun t => whole.symm (obs t)) (baseRecord c pol after ρ η χ)
+
+/-- A record with kinds has no count tables over whole observations. -/
+theorem record_wholeCounts_none (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).wholeCounts = none := by
+  rfl
 
 noncomputable def kindTableAt (t : ℕ) : KindTables nK nOk nS nO where
   nΩ := nΩ
