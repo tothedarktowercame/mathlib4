@@ -685,6 +685,39 @@ theorem record_valid (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
       hRate₀ ρ η hη z hz hsome,
     record_kindCountsValid c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη⟩
 
+/-- The former all-points theorem is the all-true-mask specialization of
+`record_valid`. -/
+theorem record_valid_points
+    (hp : (c.trialζ (σ.priorPrecision rate₀) F β hT).Stopped
+      (rawKernel c σ rate₀) (KindConcentrations.unionKernel_nonneg c _)
+      (rawVector (pointVectors obs)) (fun p => f p ≤ χ))
+    (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
+    (hout : hp.Agrees out)
+    (hlive : OriginalRunLive c σ rate₀ F β hT (pointVectors obs) hp pol)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
+      (fun _ _ => true) hp z) :
+    (record c σ rate₀ F β hT whole tagged obs (pointVectors obs) (fun _ _ => true)
+      (pointMasked obs) hp pol out ρ η hη).RunValid 0 ∧
+      TrialKinds
+        (trialKindTable c σ rate₀ whole tagged obs (pointVectors obs) (fun _ _ => true))
+        (kindTables c σ rate₀ F β hT whole tagged obs (pointVectors obs)
+          (fun _ _ => true) hp)
+        (record c σ rate₀ F β hT whole tagged obs (pointVectors obs) (fun _ _ => true)
+          (pointMasked obs) hp pol out ρ η hη)
+        (precisionRecord c σ rate₀ F β hT (pointVectors obs) (fun _ _ => true) hp z) 0 ∧
+      (record c σ rate₀ F β hT whole tagged obs (pointVectors obs) (fun _ _ => true)
+        (pointMasked obs) hp pol out ρ η hη).KindCountsValid
+        (kindCountTables c σ rate₀ F β hT (pointVectors obs) (fun _ _ => true)
+          (pointMasked obs) hp ρ η hη)
+        (trialKindTable c σ rate₀ whole tagged obs (pointVectors obs) (fun _ _ => true))
+        (kindTables c σ rate₀ F β hT whole tagged obs (pointVectors obs)
+          (fun _ _ => true) hp) 0 := by
+  apply record_valid c σ rate₀ F β hT whole tagged obs (pointVectors obs)
+    (fun _ _ => true) (pointMasked obs) hp pol out hRate₀ ρ η hη z hout hlive hz
+  intro t ht
+  exact ⟨0, rfl⟩
+
 /-- The recorded after tables and next rate are exactly the next trial's inputs. -/
 theorem record_next_trial (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
     (z : Fin nK → ℝ) :
