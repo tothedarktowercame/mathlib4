@@ -60,9 +60,10 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   one run are the counts before the next.
 * `KindTables`, `KindTables.Flattens`: **several kinds of outcome**. The
   step's outcome index is the whole observation, numbered by `whole`. Beside
-  the step are recorded each kind's likelihood, the precision the step used
-  (the prior precision: one over the prior rate, and exactly 0 for the muted
-  kinds, which are recorded), its preference and its outcome. The step's
+  the step are recorded each kind's likelihood, the precision the step used,
+  **one number per kind** (the prior precision: one over the kind's prior
+  rate, and exactly 0 for the muted kinds, which are recorded), the precise
+  likelihood as stored (`Az`), its preference and its outcome. The step's
   likelihood is the product over kinds of the per-kind likelihood made
   precise; its preference the product of the per-kind preferences; its
   outcome the whole observation of the per-kind outcomes. `G` is then for
@@ -73,12 +74,21 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   on everything but the outcome, and the trial's precision computed from
   those same tables. So the trial's precision cannot be computed from one
   set of tables and the steps recorded under another.
-* `TrialPrecision`, `TrialPrecision.Valid`: **the precision of the trial**
-  (DQ15), recorded once: 0 on the muted kinds; on the others its rate is
-  `KindTables.rateOf`, computed from the recorded end-of-run estimates and
-  what was received, leaving out steps with nothing received, and the
-  precision is one over the larger of the floor and the rate.
-  `Valid.zeta_pos`.
+* `TrialPrecision`, `TrialPrecision.Valid`: **the precision of the trial and
+  its carry** (DQ15; Joe 2026-12-14: carried, one per kind), recorded once:
+  0 on the muted kinds; on the others its rate is `KindTables.rateOf`, the
+  kind's prior rate plus the sum over states and steps of the per-state
+  terms, computed from the recorded end-of-run estimates and what was
+  received, leaving out steps with nothing received; the precision is one
+  over the larger of the floor and the rate; and the next trial's prior rate
+  is the carried rate: unchanged for a muted kind, otherwise the larger of
+  the floor and `ω·rate + (1 − ω)·rate₁`. `Valid.zeta_pos`,
+  `Valid.floor_le_next`; `Valid.zeta_mul_next`: with `ω = 1` the next trial's
+  prior precision is the precision this trial inferred.
+* `TrialPrecision.Follows`, `First`: **across trials**: the later trial's
+  prior rate is the earlier one's next rate, with the same carry settings
+  and muted kinds; at the first trial the prior rate is the first prior rate.
+  `Follows.rate0_muted`.
 * `Smallest`: **a smallest record proved valid** at tolerance 0 (one state,
   one outcome, one policy, no action; `Smallest.valid`), and the same record
   with one learned count off by one proved not valid
@@ -113,8 +123,10 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   **Not proved**: the same for a step that receives a soft vector or nothing,
   for two levels (whose upper level receives soft vectors) and for the
   per-kind tables. `RationalCheck` and `RationalCheckRollout` have an
-  executable check for a step, proved sound; there is no executable check
-  for the records of this module.
+  executable check for a step, and `RationalCheckTrial` one for a
+  `TrialRecord` whose steps received an outcome or nothing, each proved
+  sound. There is no executable check for a soft step, for two levels or for
+  the per-kind tables.
 * The two-level record is for the one-kind link and a lower trial. Several
   lower factors and upper kinds, and more than two levels, are recorded by
   the same relations per kind and per pair of levels; they are not written
@@ -128,6 +140,18 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
 * `KindTables.rateOf` reads the per-kind outcome vectors as marginals of the
   vector over whole observations. For a soft input that is the marginal of
   the learning vector.
+* **The precision is one per kind.** A precision per kind and state
+  (`Modal.precisionRateOn`, `KindCounts.IsTrialPrecision`) is the later
+  extension Joe named; the record had that form until claude-11's r42, and a
+  run of the carried specification could meet it only with one state.
+* **Not proved: that a run of the carried specification
+  (`KindCounts.IsTrialPrecisionKind`, `nextRate`) gives a valid
+  `TrialPrecision`.** The clauses mirror those definitions; the tie is not a
+  theorem.
+* `KindTables.Az` is where a producer puts the precise likelihood it used.
+  It is checked against `A^ζ` renormalised over the reals. A rational check
+  would certify it through `exp(ζ·ln A)` with stored logarithms; that check
+  is not written.
 * Tolerances are as in `StepRecord`. Copies of one number in two places
   (`F` before, carried counts) are asked to be equal, not close.
 -/
@@ -506,17 +530,20 @@ end TwoLevelRecord
 /-! ## Several kinds of outcome -/
 
 /-- What is recorded per kind beside a step whose outcome is the whole
-observation: `nK` kinds, kind `m` with `nOk m` outcome levels. -/
+observation: `nK` kinds, kind `m` with `nOk m` outcome levels. The precision
+is one number per kind (DQ15, Joe 2026-12-14). -/
 structure KindTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS nO : ℕ) where
   /-- Each kind's likelihood. -/
   Ak : ∀ m, Fin nS → Fin (nOk m) → ℝ
-  /-- The precision the step's likelihood was computed at, for each kind and
-  state: the prior precision. -/
-  zeta : Fin nK → Fin nS → ℝ
-  /-- The prior rate of each precision. -/
-  rate0 : Fin nK → Fin nS → ℝ
+  /-- The precision the step's likelihood was computed at, one per kind: the
+  prior precision. -/
+  zeta : Fin nK → ℝ
+  /-- The prior rate of each kind's precision. -/
+  rate0 : Fin nK → ℝ
   /-- The muted kinds. -/
   muted : Fin nK → Bool
+  /-- Each kind's likelihood made precise, as the producer stored it. -/
+  Az : ∀ m, Fin nS → Fin (nOk m) → ℝ
   /-- Each kind's preference. -/
   Ck : ∀ m, Fin (nOk m) → ℝ
   /-- Each kind's outcome at this step. -/
@@ -529,10 +556,10 @@ namespace KindTables
 variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ} (k : KindTables nK nOk nS nO)
 
 /-- Kind `m`'s likelihood made precise by `z`: each entry raised to the
-precision and renormalised (`Modal.temper`). -/
-noncomputable def temperedAt (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS)
+kind's precision and renormalised (`Modal.temper`). -/
+noncomputable def temperedAt (z : Fin nK → ℝ) (m : Fin nK) (s : Fin nS)
     (a : Fin (nOk m)) : ℝ :=
-  k.Ak m s a ^ z m s / ∑ b, k.Ak m s b ^ z m s
+  k.Ak m s a ^ z m / ∑ b, k.Ak m s b ^ z m
 
 /-- Kind `m`'s likelihood at the precision the step used. -/
 noncomputable def tempered (m : Fin nK) (s : Fin nS) (a : Fin (nOk m)) : ℝ :=
@@ -543,14 +570,15 @@ marginal in that kind. -/
 def kindVec (v : Fin nO → ℝ) (m : Fin nK) (a : Fin (nOk m)) : ℝ :=
   ∑ o, if k.whole o m = a then v o else 0
 
-/-- **The rate of the precision after the recorded trial**, at the precision
-`z` (`Modal.precisionRateOn`): the prior rate plus, over the steps at which
-something was received, the end-of-run estimate of the state times (the
-outcomes expected under the precise likelihood less those received), against
-`ln A`. A step with nothing received, or not stored, is left out. -/
+/-- **The rate of a kind's precision after the recorded trial**, at the
+precision `z` (`Modal.precisionRateKind`): the kind's prior rate plus, over
+the states and the steps at which something was received, the end-of-run
+estimate of the state times (the outcomes expected under the precise
+likelihood less those received), against `ln A`. A step with nothing
+received, or not stored, is left out. -/
 noncomputable def rateOf {nP nU H : ℕ} (R : TrialRecord nP nS nO nU H)
-    (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS) : ℝ :=
-  k.rate0 m s + ∑ t : Fin (H + 1),
+    (z : Fin nK → ℝ) (m : Fin nK) : ℝ :=
+  k.rate0 m + ∑ s, ∑ t : Fin (H + 1),
     match R.rcv t with
     | none => 0
     | some .nothing => 0
@@ -563,9 +591,11 @@ structure Flattens {nP nU H : ℕ} (r : StepRecord nP nS nO nU H) (ε : ℝ) : P
   kind_dist : ∀ m s, IsDist ε (k.Ak m s)
   pref_dist : ∀ m, IsDist ε (k.Ck m) ∧ ∀ a, 0 < k.Ck m a
   /-- The step's precision is the prior precision: 0 exactly for the muted
-  kinds, and one over the prior rate for the others. -/
-  precision : ∀ m s, (k.muted m = true → k.zeta m s = 0) ∧
-    (k.muted m = false → 0 < k.rate0 m s ∧ |k.zeta m s * k.rate0 m s - 1| ≤ ε)
+  kinds, and one over the kind's prior rate for the others. -/
+  precision : ∀ m, (k.muted m = true → k.zeta m = 0) ∧
+    (k.muted m = false → 0 < k.rate0 m ∧ |k.zeta m * k.rate0 m - 1| ≤ ε)
+  /-- The stored precise likelihood is the likelihood made precise. -/
+  stored : ∀ m s a, |k.Az m s a - k.tempered m s a| ≤ ε
   /-- The step's likelihood is the product over kinds. -/
   likelihood : ∀ s o, |r.A s o - ∏ m, k.tempered m s (k.whole o m)| ≤ ε
   /-- The step's preference is the product over kinds, at every step. -/
@@ -580,47 +610,104 @@ theorem Flattens.obsK_eq {nP nU H : ℕ} {r : StepRecord nP nS nO nU H} {ε : �
 
 end KindTables
 
-/-- **The precision of a trial**, recorded once for the trial: for each kind
-and state the precision inferred from the run, its rate, and the floor on
-the rate. -/
-structure TrialPrecision (nK nS : ℕ) where
-  zeta : Fin nK → Fin nS → ℝ
-  rate : Fin nK → Fin nS → ℝ
+/-- **The precision of a trial and its carry**, recorded once for the trial,
+one number per kind: the precision inferred from the run, its rate, the floor
+on the rate; the settings of the carry (the first prior rate and the
+forgetting rate of the precision); and the prior rate of the next trial. -/
+structure TrialPrecision (nK : ℕ) where
+  zeta : Fin nK → ℝ
+  rate : Fin nK → ℝ
   floor : ℝ
+  /-- The first prior rate of each kind: what forgetting pulls back towards. -/
+  rate1 : Fin nK → ℝ
+  /-- The forgetting rate of the precision: 1 carries the rate as it is. -/
+  omega : ℝ
+  /-- The prior rate of each kind at the next trial. -/
+  next : Fin nK → ℝ
 
 /-- The trial's precision is 0 on the muted kinds; on the others its rate is
 the one computed from the record at that precision, and the precision is one
-over the larger of the floor and the rate
-(`KindCounts.IsTrialPrecision`). -/
+over the larger of the floor and the rate (`KindCounts.IsTrialPrecisionKind`).
+The next trial's prior rate is the carried rate
+(`PrecisionSettings.carriedRate`): unchanged for a muted kind; otherwise the
+larger of the floor and the rate pulled back towards the first prior rate. -/
 structure TrialPrecision.Valid {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
-    (P : TrialPrecision nK nS) (k : KindTables nK nOk nS nO) (R : TrialRecord nP nS nO nU H)
+    (P : TrialPrecision nK) (k : KindTables nK nOk nS nO) (R : TrialRecord nP nS nO nU H)
     (ε : ℝ) : Prop where
   floor_pos : 0 < P.floor
-  muted : ∀ m s, k.muted m = true → P.zeta m s = 0
-  rate_eq : ∀ m s, k.muted m = false → |P.rate m s - k.rateOf R P.zeta m s| ≤ ε
-  settled : ∀ m s, k.muted m = false → |P.zeta m s * max P.floor (P.rate m s) - 1| ≤ ε
+  omega_rate : 0 < P.omega ∧ P.omega ≤ 1
+  rate1_pos : ∀ m, 0 < P.rate1 m
+  muted : ∀ m, k.muted m = true → P.zeta m = 0
+  rate_eq : ∀ m, k.muted m = false → |P.rate m - k.rateOf R P.zeta m| ≤ ε
+  settled : ∀ m, k.muted m = false → |P.zeta m * max P.floor (P.rate m) - 1| ≤ ε
+  next_muted : ∀ m, k.muted m = true → P.next m = k.rate0 m
+  next_eq : ∀ m, k.muted m = false →
+    |P.next m - max P.floor (P.omega * P.rate m + (1 - P.omega) * P.rate1 m)| ≤ ε
 
 /-- A trial's precision is positive on every kind that is not muted, in an
 exact record. -/
 theorem TrialPrecision.Valid.zeta_pos {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
-    {P : TrialPrecision nK nS} {k : KindTables nK nOk nS nO} {R : TrialRecord nP nS nO nU H}
-    (h : P.Valid k R 0) {m : Fin nK} (hm : k.muted m = false) (s : Fin nS) :
-    0 < P.zeta m s := by
-  have hs := h.settled m s hm
-  have hmax : 0 < max P.floor (P.rate m s) := lt_of_lt_of_le h.floor_pos (le_max_left _ _)
-  have heq : P.zeta m s * max P.floor (P.rate m s) = 1 :=
+    {P : TrialPrecision nK} {k : KindTables nK nOk nS nO} {R : TrialRecord nP nS nO nU H}
+    (h : P.Valid k R 0) {m : Fin nK} (hm : k.muted m = false) : 0 < P.zeta m := by
+  have hs := h.settled m hm
+  have hmax : 0 < max P.floor (P.rate m) := lt_of_lt_of_le h.floor_pos (le_max_left _ _)
+  have heq : P.zeta m * max P.floor (P.rate m) = 1 :=
     sub_eq_zero.mp (abs_nonpos_iff.mp hs)
   by_contra hneg
-  have hle : P.zeta m s ≤ 0 := not_lt.mp hneg
-  have : P.zeta m s * max P.floor (P.rate m s) ≤ 0 :=
+  have hle : P.zeta m ≤ 0 := not_lt.mp hneg
+  have : P.zeta m * max P.floor (P.rate m) ≤ 0 :=
     mul_nonpos_of_nonpos_of_nonneg hle hmax.le
   linarith
+
+/-- The next trial's prior rate is at least the floor, for a kind that is
+not muted, in an exact record. -/
+theorem TrialPrecision.Valid.floor_le_next {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {P : TrialPrecision nK} {k : KindTables nK nOk nS nO} {R : TrialRecord nP nS nO nU H}
+    (h : P.Valid k R 0) {m : Fin nK} (hm : k.muted m = false) : P.floor ≤ P.next m := by
+  have := sub_eq_zero.mp (abs_nonpos_iff.mp (h.next_eq m hm))
+  rw [this]
+  exact le_max_left _ _
+
+/-- **With no forgetting of the precision, the next trial's prior precision
+is the precision this trial inferred**: `ζ · next = 1`, in an exact record
+(`KindCounts.priorPrecision_nextRate`). -/
+theorem TrialPrecision.Valid.zeta_mul_next {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {P : TrialPrecision nK} {k : KindTables nK nOk nS nO} {R : TrialRecord nP nS nO nU H}
+    (h : P.Valid k R 0) (hω : P.omega = 1) {m : Fin nK} (hm : k.muted m = false) :
+    P.zeta m * P.next m = 1 := by
+  have hn := sub_eq_zero.mp (abs_nonpos_iff.mp (h.next_eq m hm))
+  have hs := sub_eq_zero.mp (abs_nonpos_iff.mp (h.settled m hm))
+  rw [hn, hω]
+  simpa using hs
+
+/-- **One trial's precision record follows another's**: the later trial's
+prior rate is the earlier one's next rate, and the settings of the carry and
+the muted kinds are the same. `k`, `k'` are the two trials' tables. -/
+structure TrialPrecision.Follows {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ}
+    (P P' : TrialPrecision nK) (k k' : KindTables nK nOk nS nO) : Prop where
+  rate0 : ∀ m, k'.rate0 m = P.next m
+  rate1 : P'.rate1 = P.rate1
+  omega : P'.omega = P.omega
+  floor : P'.floor = P.floor
+  muted : k'.muted = k.muted
+
+/-- **The first trial**: every kind's prior rate is its first prior rate. -/
+def TrialPrecision.First {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ} (P : TrialPrecision nK)
+    (k : KindTables nK nOk nS nO) : Prop :=
+  ∀ m, k.rate0 m = P.rate1 m
+
+/-- A muted kind's prior rate is the same at the next trial. -/
+theorem TrialPrecision.Follows.rate0_muted {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {P P' : TrialPrecision nK} {k k' : KindTables nK nOk nS nO}
+    {R : TrialRecord nP nS nO nU H} {ε : ℝ} (hf : P.Follows P' k k') (h : P.Valid k R ε)
+    {m : Fin nK} (hm : k.muted m = true) : k'.rate0 m = k.rate0 m := by
+  rw [hf.rate0 m, h.next_muted m hm]
 
 /-- **The per-kind tables of a trial.** `k` holds the trial's tables; `kt`
 the tables stored with each step; `P` the trial's precision. -/
 structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     (k : KindTables nK nOk nS nO) (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
-    (R : TrialRecord nP nS nO nU H) (P : TrialPrecision nK nS) (ε : ℝ) : Prop where
+    (R : TrialRecord nP nS nO nU H) (P : TrialPrecision nK) (ε : ℝ) : Prop where
   /-- Tables are stored exactly for the steps run. -/
   stored : ∀ t, (kt t).isSome ↔ t ≤ R.stop
   /-- Each step's tables flatten to that step. -/
@@ -636,10 +723,10 @@ structure TrialKinds {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
 and numbering as any stored step's tables. -/
 theorem TrialKinds.rateOf_eq {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
     {k : KindTables nK nOk nS nO} {kt : Fin (H + 1) → Option (KindTables nK nOk nS nO)}
-    {R : TrialRecord nP nS nO nU H} {P : TrialPrecision nK nS} {ε : ℝ}
+    {R : TrialRecord nP nS nO nU H} {P : TrialPrecision nK} {ε : ℝ}
     (h : TrialKinds k kt R P ε) {t : Fin (H + 1)} {k' : KindTables nK nOk nS nO}
-    (hk : kt t = some k') (z : Fin nK → Fin nS → ℝ) (m : Fin nK) (s : Fin nS) :
-    k'.rateOf R z m s = k.rateOf R z m s := by
+    (hk : kt t = some k') (z : Fin nK → ℝ) (m : Fin nK) :
+    k'.rateOf R z m = k.rateOf R z m := by
   obtain ⟨hA, -, hr, -, -, hw⟩ := h.same t k' hk
   unfold KindTables.rateOf KindTables.temperedAt KindTables.kindVec
   rw [hA, hr, hw]

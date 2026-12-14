@@ -44,9 +44,10 @@ are the ones rolled out from the recorded belief through the recorded model
 
 ## Declared
 
-* The check is for a step that observed an outcome. The records of a trial,
-  a stop, a step with nothing received, two levels and the per-kind tables
-  (`RunRecord`) have no rational check.
+* `check2` is for a step that observed an outcome. `RationalCheckTrial`
+  checks the record of a trial, with its stop and steps that received
+  nothing; a soft step, two levels and the per-kind tables (`RunRecord`) have
+  no rational check.
 * `logPred` is indexed by the step of the trial; only the entries for the
   steps after this one are read.
 * For a record of real size the kernel may be too slow to reduce the check;
