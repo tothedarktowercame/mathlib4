@@ -88,6 +88,10 @@ runs of a level have records, and the tie is kept by stacking.
   level's own prior. The tower of any depth has no such corollary written.
 * The rational check has no level records, so it does not ask the top-level
   clause (`RecLevel.TopValid`).
+* The theorems are about every run. They do not show that a run exists.
+* No worked record shows `TopValid` refusing a record that `Valid` accepts:
+  that needs two states (with one state every distribution is the counts'
+  prior), and the worked records have one.
 * The stopping test of every level has the form `f estimate ≤ χ`; `Levels`
   allows any predicate.
 * The join is the one-kind link. The record of a level is over one indexed

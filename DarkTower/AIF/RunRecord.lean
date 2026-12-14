@@ -170,6 +170,11 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
 * `RecLevel.TopValid`: **the topmost level's record** also says that what it
   was handed is its own first-state counts normalised (claude-11, r50 Q6);
   `RecLevel.dCounts` reads those counts.
+* **For the producer** (claude-11, r51 Q4): a single-level record is written
+  with `dHanded = none`, so that the counts clause `model_D` is asked. The
+  rational check (`RationalCheckTrial`) does not ask `TopValid`, and a
+  single-level record with `dHanded = some d` passes it for any distribution
+  `d`. `Concentrations.runRecord` with `hd = none` is such a record.
 * The stacked record is for the one-kind link. **The record of a level is
   over one indexed state type** (`RecLevel nS`): several state factors
   (`FactorLink`), a state with an outside kind (`OutsideKind`) and the
