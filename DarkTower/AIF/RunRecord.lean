@@ -156,13 +156,16 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   `TrialRecordOfRun` proves that a run of a trial read from counts, with
   hard observations, stopped on a test or run to its planned length, gives a
   valid `TrialRecord` at tolerance 0 (`Concentrations.runRecord_valid`).
-  **Not proved**: the same for a step that receives a soft vector or nothing,
-  for two levels (whose upper level receives soft vectors) and for the
-  per-kind tables. `RationalCheck` and `RationalCheckRollout` have an
+  `SoftTurnRecord` and `SoftTrialRecordOfRun` prove the same for a step and
+  a run that read soft vectors or received nothing, and `LevelRecordOfRun`
+  for a stack of levels of any depth (`StackRecord`), three levels with their
+  own sizes included. **Not proved**: the same for the per-kind tables, for
+  the carried precision, and for a step at which some kinds received and
+  others did not. `RationalCheck` and `RationalCheckRollout` have an
   executable check for a step, and `RationalCheckTrial` one for a
-  `TrialRecord` whose steps received an outcome or nothing, each proved
-  sound. There is no executable check for a soft step, for two levels or for
-  the per-kind tables.
+  `TrialRecord`, each proved sound, a soft step included (`RationalCheckSoft`). `RationalCheckLevels`
+  has one for a stack of levels of any depth. There is no executable check
+  for the per-kind tables.
 * **A level whose first-state belief is handed down still learns its
   first-state counts** from its estimate of its first state (`learn_d` is
   asked whatever `dHanded` is) and does not read them, as in `Levels`
@@ -174,7 +177,9 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   with `dHanded = none`, so that the counts clause `model_D` is asked. The
   rational check (`RationalCheckTrial`) does not ask `TopValid`, and a
   single-level record with `dHanded = some d` passes it for any distribution
-  `d`. `Concentrations.runRecord` with `hd = none` is such a record.
+  `d`. `Concentrations.runRecord` with `hd = none` is such a record. The top
+  of a stack is checked with `RationalCheckLevels.QRecLevel.checkTop`, which
+  asks the top-level clause.
 * The stacked record is for the one-kind link. **The record of a level is
   over one indexed state type** (`RecLevel nS`): several state factors
   (`FactorLink`), a state with an outside kind (`OutsideKind`) and the

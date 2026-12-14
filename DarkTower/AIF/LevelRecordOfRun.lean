@@ -86,8 +86,8 @@ runs of a level have records, and the tie is kept by stacking.
   each lower run inside it; it is not derived from the starting counts.
 * `Level.threeForgetting_exists_topValid` is for a run started from the top
   level's own prior. The tower of any depth has no such corollary written.
-* The rational check has no level records, so it does not ask the top-level
-  clause (`RecLevel.TopValid`).
+* The rational check of level records, with the top-level clause, is
+  `RationalCheckLevels` (`QRecLevel.checkTop`).
 * The theorems are about every run. They do not show that a run exists.
 * No worked record shows `TopValid` refusing a record that `Valid` accepts:
   that needs two states (with one state every distribution is the counts'
