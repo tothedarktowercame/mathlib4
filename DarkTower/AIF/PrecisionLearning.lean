@@ -28,15 +28,57 @@ r33). So:
 * the **trial's precision** is the settled one, computed from the prior rate
   and that trial's own end-of-trial beliefs and observed outcomes
   (`KindCounts.IsTrialPrecision`);
-* the next trial starts again from the prior rate. Nothing is carried.
+* in the literature's form the next trial starts again from the prior rate,
+  and nothing is carried. The War Machine carries it (next section).
 
 **What that implies.** With the turns at the prior precision and nothing
 carried, the trial's precision changes no belief, `F`, `G`, choice or count
 in any trial. It is a quantity the trial reports, and `RunRecord` records
 it. That is the price of not taking the joint fixed point of beliefs and
-precision. As specified, inferring the precision has no effect on what the
-machine does; whether it should have one is the question of carrying it,
-which is Joe's (see Declared).
+precision. Without carrying, inferring the precision has no effect on what
+the machine does; with carrying (next section) it does.
+
+## Carried between trials, one per kind (Joe, 2026-12-14)
+
+Joe chose to carry the precision between trials, one per kind for now. That
+has no source in the literature read (claude-11, r33, r37), and is stated
+beside the within-trial form, which is the case of no carrying.
+
+* `PrecisionSettings`: the first prior rate of each kind, the floor, the
+  forgetting rate of the precision and the muted kinds, as settings.
+* `PrecisionSettings.priorPrecision`: the precision a trial's turns are
+  computed at: one over that trial's prior rate, per kind; 0 if muted.
+* `PrecisionSettings.carriedRate`: **the next trial's prior rate** is the
+  floored mixture of the rate this trial settled at
+  (`Modal.precisionRateKind` at the settled precision, `exists_kindSettled`)
+  and the first prior rate, weighted by the forgetting rate. A muted kind's
+  rate is not carried (`carriedRate_muted`). It is at least the floor
+  (`floor_le_carriedRate`).
+* `priorPrecision_carried`: **with no forgetting, the next trial's prior
+  precision is this trial's settled precision.** So with carrying the
+  precision does change later trials: their likelihood is the one made
+  precise at what the earlier trial inferred, and with it their beliefs, `F`
+  and `G`.
+* No carrying is the case where the next trial's prior rate is taken to be
+  the same `rate₀` again; then "What that implies" above holds.
+
+Declared for the carried form:
+
+* **The shape stays at 1.** The book has `ζ = 1/β` only (B.15). A gamma
+  posterior over several trials would have a shape that grows; that is not
+  stated, and it has no source either. Carrying the rate alone makes all past
+  trials count as one long trial. There is no conjugacy here: the likelihood
+  is a tempered categorical.
+* **With no forgetting, old trials weigh as much as new ones**, so once many
+  trials have accumulated the precision responds less and less. The
+  forgetting rate of the precision is the setting for that; it does for the
+  rate what Smith et al. 2022, eq. 34, does for counts.
+* **The cap.** A run of well-predicted outcomes drives the rate to the
+  floor, and the precision to one over the floor.
+* **A low precision recovers.** Near precision 0 the precise likelihood is
+  flat; if the outcomes received are ones the likelihood itself gives more
+  than average probability, the data term of the rate is negative, the rate
+  falls and the precision rises. This is not proved here.
 
 ## What is stated
 
@@ -96,14 +138,13 @@ which is Joe's (see Declared).
 * **The beliefs that enter are from a run made at the prior precision.** A
   joint fixed point of beliefs and precision, which is what updating both
   during inference would reach, is not stated.
-* **Carrying the precision between trials has no source.** Two variants are
-  not the specification: using `flooredUpdate` of one trial as the next
-  trial's precision (one step of the iteration per trial), and accumulating
-  the rate from trial to trial like a count. Whether the War Machine wants
-  either is Joe's to say; the item's title says "learning", and the
-  literature infers.
-* **No forgetting on the rate.** The book's update (B.14 to B.19) has no
-  forgetting rate, and no source for one is known (claude-11, r28 Q5).
+* **Carrying the precision between trials has no source** in Parr 2022 or
+  Smith 2022. It is Joe's choice of 2026-12-14 and is stated in the section
+  on carrying above. A precision per kind and state, carried, is a possible
+  later extension and is not stated.
+* **No forgetting within a trial.** The book's update (B.14 to B.19) has no
+  forgetting rate, and no source for one is known (claude-11, r28 Q5). The
+  forgetting rate of the carried precision is ours.
 * The gradient form (B.20) is not stated. The floor is a positive number
   given as a parameter; nothing here says what it should be.
 * **A muted kind's precision is fixed at 0 and kept out of the update**
@@ -114,9 +155,7 @@ which is Joe's (see Declared).
   kind received an outcome. A run of `trialζ` observes every kind at every
   step, so that is every step up to `t`; with a step at which the kind
   receives nothing the factor there would be 1.
-* Whether the War Machine's precision is one per kind, one per state, or
-  both is not settled; "per kind" is proposed (few observations per cell)
-  and is Joe's to choose (DQ14).
+* The War Machine's precision is one per kind (Joe, 2026-12-14).
 -/
 
 namespace DarkTower.AIF
@@ -395,6 +434,88 @@ theorem exists_kindSettled {floor : ℝ} (hfloor : 0 < floor) (rcv : ℕ → M �
   exact ⟨z, fun m => ⟨h1 m, h2 m⟩, fun m => by rw [L.precisionRateKind_eq]; exact h3 m⟩
 
 end Modal
+
+/-! ## Carrying the precision between trials, one per kind
+
+Joe, 2026-12-14: "Let's go with carried 'one per kind' for now, we could
+extend to 'one per kind and state' later". -/
+
+/-- The settings for a carried precision per kind: the first prior rate of
+each kind, the floor on the rate, the forgetting rate of the precision, and
+the muted kinds. None is a constant of the specification. -/
+structure PrecisionSettings (M : Type*) where
+  rate₁ : M → ℝ
+  rate₁_pos : ∀ m, 0 < rate₁ m
+  floor : ℝ
+  floor_pos : 0 < floor
+  /-- The forgetting rate of the precision, in `(0, 1]`: 1 carries the rate
+  as it is; below 1 pulls it back towards the first prior rate. -/
+  omega : ℝ
+  omega_pos : 0 < omega
+  omega_le : omega ≤ 1
+  muted : M → Bool
+
+namespace PrecisionSettings
+
+variable {M : Type*} (σ : PrecisionSettings M)
+
+/-- **The prior rate of the next trial**, from the prior rate `rate₀` this
+trial started with and the rate `rate` it settled at: the floored mixture of
+the settled rate and the first prior rate. A muted kind's rate is not
+carried. -/
+noncomputable def carriedRate (rate₀ rate : M → ℝ) (m : M) : ℝ :=
+  if σ.muted m = true then rate₀ m
+  else max σ.floor (σ.omega * rate m + (1 - σ.omega) * σ.rate₁ m)
+
+/-- The prior precision a trial's turns are computed at, one per kind: one
+over the prior rate, and 0 for a muted kind. -/
+noncomputable def priorPrecision {S : Type*} (rate₀ : M → ℝ) : M → S → ℝ :=
+  fun m _ => if σ.muted m = true then 0 else 1 / rate₀ m
+
+theorem carriedRate_muted (rate₀ rate : M → ℝ) {m : M} (hm : σ.muted m = true) :
+    σ.carriedRate rate₀ rate m = rate₀ m := by
+  simp [carriedRate, hm]
+
+theorem floor_le_carriedRate (rate₀ rate : M → ℝ) {m : M} (hm : σ.muted m = false) :
+    σ.floor ≤ σ.carriedRate rate₀ rate m := by
+  simp only [carriedRate, hm, Bool.false_eq_true, if_false]
+  exact le_max_left _ _
+
+theorem carriedRate_pos (rate₀ rate : M → ℝ) {m : M} (hm : σ.muted m = false) :
+    0 < σ.carriedRate rate₀ rate m :=
+  lt_of_lt_of_le σ.floor_pos (σ.floor_le_carriedRate rate₀ rate hm)
+
+/-- With no forgetting the settled rate itself is carried, floored. -/
+theorem carriedRate_of_omega_one (h1 : σ.omega = 1) (rate₀ rate : M → ℝ) {m : M}
+    (hm : σ.muted m = false) : σ.carriedRate rate₀ rate m = max σ.floor (rate m) := by
+  simp [carriedRate, hm, h1]
+
+/-- **With no forgetting, the next trial's prior precision is this trial's
+settled precision**: what one trial infers is what the next starts from. -/
+theorem priorPrecision_carried {S : Type*} (h1 : σ.omega = 1) (rate₀ rate : M → ℝ)
+    (z : M → ℝ) {m : M} (hm : σ.muted m = false) (hz : z m = 1 / max σ.floor (rate m))
+    (s : S) : σ.priorPrecision (σ.carriedRate rate₀ rate) m s = z m := by
+  simp only [priorPrecision, hm, Bool.false_eq_true, if_false]
+  rw [σ.carriedRate_of_omega_one h1 rate₀ rate hm, hz]
+
+/-- A muted kind stays muted in the next trial's turns. -/
+theorem priorPrecision_muted {S : Type*} (rate₀ : M → ℝ) {m : M} (hm : σ.muted m = true)
+    (s : S) : σ.priorPrecision rate₀ m s = 0 := by
+  simp [priorPrecision, hm]
+
+/-- With forgetting, the carried rate lies between the floored settled rate
+and the first prior rate: it is their mixture, floored. -/
+theorem carriedRate_le (rate₀ rate : M → ℝ) {m : M} (hm : σ.muted m = false) :
+    σ.carriedRate rate₀ rate m ≤ max σ.floor (max (rate m) (σ.rate₁ m)) := by
+  simp only [carriedRate, hm, Bool.false_eq_true, if_false]
+  refine max_le_max le_rfl ?_
+  have h1 : rate m ≤ max (rate m) (σ.rate₁ m) := le_max_left _ _
+  have h2 : σ.rate₁ m ≤ max (rate m) (σ.rate₁ m) := le_max_right _ _
+  have hω := σ.omega_pos.le
+  have hω' : 0 ≤ 1 - σ.omega := by linarith [σ.omega_le]
+  nlinarith [mul_le_mul_of_nonneg_left h1 hω, mul_le_mul_of_nonneg_left h2 hω']
+
+end PrecisionSettings
 
 namespace KindCounts
 
