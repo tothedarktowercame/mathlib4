@@ -327,7 +327,8 @@ noncomputable def LevelRecorded.ofForgettingTrial :
     obtain ⟨out, hout, rfl⟩ := hR
     obtain ⟨out', hout', rfl⟩ := hR'
     subst hc
-    exact ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+    exact ⟨⟨_, _, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩,
+      ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
 
 end Base
 
@@ -616,7 +617,8 @@ theorem StackRecords.carries {c' : Concentrations (Fin nS) (Fin nO) (Fin nU) H}
   obtain ⟨out', hout', hup', hlink', -⟩ := hS₀'
   refine ⟨?_, by rw [hlink', hlink], fun Lr Lr' hl hl' => ?_⟩
   · rw [hup, hup']
-    exact ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+    exact ⟨⟨_, _, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩,
+      ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
   · have hstop : S.upper.stop = ⟨R.halt.stop, Nat.lt_succ_of_le R.halt.stop_le⟩ := by
       rw [hup]; rfl
     rw [hstop] at hl

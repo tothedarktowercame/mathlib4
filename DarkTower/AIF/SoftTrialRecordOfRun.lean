@@ -277,8 +277,7 @@ noncomputable def stoppedRecordObs (ob : ℕ → Fin nO)
   testValue := fun t => if t.val ≤ h.stop then
     some (f (x.softStateEstimateUpTo K hK ξ (h.temperatureAt t.val) t.val 0)) else none
   testBound := χ
-  aBefore := base.aBefore; aAfter := base.aAfter
-  cBefore := base.cBefore; cAfter := base.cAfter
+  wholeCounts := base.wholeCounts
   dBefore := base.dBefore; dAfter := base.dAfter
   eBefore := base.eBefore; eAfter := base.eAfter
   dHanded := base.dHanded
@@ -530,10 +529,11 @@ noncomputable def softRunRecord : TrialRecord nP nS nO nU H where
       some (f ((c.trialOf β hT hd).softStateEstimateUpTo K hK ξ (h.temperatureAt t.val) t.val 0))
     else none
   testBound := χ
-  aBefore := fun s o' => c.a.conc o' s
-  aAfter := fun s o' => (c.softRunAfter β hT h ℓ hℓ ρ η hη).a.conc o' s
-  cBefore := c.c
-  cAfter := (c.softRunAfter β hT h ℓ hℓ ρ η hη).c
+  wholeCounts := some {
+    aBefore := fun s o' => c.a.conc o' s
+    aAfter := fun s o' => (c.softRunAfter β hT h ℓ hℓ ρ η hη).a.conc o' s
+    cBefore := c.c
+    cAfter := (c.softRunAfter β hT h ℓ hℓ ρ η hη).c }
   dBefore := c.d
   dAfter := (c.softRunAfter β hT h ℓ hℓ ρ η hη).d
   eBefore := fun p => c.e.weight (pol p)
@@ -708,13 +708,21 @@ agrees with the run on the turns taken, and that at every step run some policy
 with positive habit still has a belief. -/
 theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β hT pol h) :
     (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).CountsValid 0 where
-  counts_pos := ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
-  model_A := fun t r' hr s o' => by
+  whole_present := ⟨_, rfl⟩
+  counts_pos := fun whole hw => by
+    simp only [softRunRecord, Option.some.injEq] at hw
+    subst whole
+    exact ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
+  model_A := fun whole hw t r' hr s o' => by
+    simp only [softRunRecord, Option.some.injEq] at hw
+    subst whole
     obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.softRunStep_eq β hT pol h out t
     rw [e]
     cases hd <;> exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  model_C := fun t r' hr τ o' => by
+  model_C := fun whole hw t r' hr τ o' => by
+    simp only [softRunRecord, Option.some.injEq] at hw
+    subst whole
     obtain ⟨-, rfl⟩ := c.eq_of_softRunRecord_step β hT pol h ℓ hℓ out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.softRunStep_eq β hT pol h out t
     rw [e]
@@ -734,7 +742,9 @@ theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β h
   eta_nonneg := ⟨hη, hη, hη⟩
   omega_rate := ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩, ⟨ρ.d.pos, ρ.d.le_one⟩,
     ⟨ρ.e.pos, ρ.e.le_one⟩⟩
-  learn_a := fun s o' => by
+  learn_a := fun whole hw s o' => by
+    simp only [softRunRecord, Option.some.injEq] at hw
+    subst whole
     have e : ∀ t : Fin (H + 1), (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).vecAt t o' *
         (c.softRunRecord β hT pol h ℓ hℓ out ρ η hη).smoothedAt t s =
         if t.val ≤ h.stop then ℓ t.val o' * c.softRunEstimate β hT h t.val s else 0 := fun t => by
@@ -745,7 +755,9 @@ theorem softRunRecord_countsValid (hout : h.Agrees out) (hlive : c.SoftLive β h
     show |(c.softRunAfter β hT h ℓ hℓ ρ η hη).a.conc o' s - _| ≤ 0
     rw [softRunAfter_a]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  learn_c := fun o' => by
+  learn_c := fun whole hw o' => by
+    simp only [softRunRecord, Option.some.injEq] at hw
+    subst whole
     simp only [softRunRecord_vecAt]
     rw [sum_fin_upTo h.stop_le (fun τ => ℓ τ o')]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))

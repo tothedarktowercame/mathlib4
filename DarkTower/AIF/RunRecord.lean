@@ -370,6 +370,14 @@ end StepRecord
 
 /-! ## The record of a trial -/
 
+/-- The four whole-observation count tables of a single-kind trial.  A
+record with kinds has no such tables and stores `none` instead. -/
+structure WholeCounts (nS nO : ℕ) where
+  aBefore : Fin nS → Fin nO → ℝ
+  aAfter : Fin nS → Fin nO → ℝ
+  cBefore : Fin nO → ℝ
+  cAfter : Fin nO → ℝ
+
 /-- The record of a trial with `H` planned actions, stopped at `stop`. -/
 structure TrialRecord (nP nS nO nU H : ℕ) where
   /-- The step at which the run stopped; `H` for a run to its planned length. -/
@@ -392,10 +400,9 @@ structure TrialRecord (nP nS nO nU H : ℕ) where
   would pass up, and `χ`). -/
   testValue : Fin (H + 1) → Option ℝ
   testBound : ℝ
-  aBefore : Fin nS → Fin nO → ℝ
-  aAfter : Fin nS → Fin nO → ℝ
-  cBefore : Fin nO → ℝ
-  cAfter : Fin nO → ℝ
+  /-- Whole-observation counts, present for a single-kind record and absent
+  for a record whose count tables are per kind. -/
+  wholeCounts : Option (WholeCounts nS nO)
   dBefore : Fin nS → ℝ
   dAfter : Fin nS → ℝ
   eBefore : Fin nP → ℝ
@@ -451,21 +458,24 @@ structure RunValid (ε : ℝ) : Prop where
 
 /-- The clauses of a trial record which read or update its count tables. -/
 structure CountsValid (ε : ℝ) : Prop where
-  counts_pos : (∀ s o, 0 < R.aBefore s o) ∧ (∀ o, 0 < R.cBefore o) ∧
-    (∀ s, 0 < R.dBefore s) ∧ (∀ p, 0 ≤ R.eBefore p)
-  model_A : ∀ t r, R.step t = some r → ∀ s o,
-    |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ ε
-  model_C : ∀ t r, R.step t = some r → ∀ τ o,
-    |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ ε
+  whole_present : ∃ whole, R.wholeCounts = some whole
+  counts_pos : ∀ whole, R.wholeCounts = some whole →
+    (∀ s o, 0 < whole.aBefore s o) ∧ (∀ o, 0 < whole.cBefore o) ∧
+      (∀ s, 0 < R.dBefore s) ∧ (∀ p, 0 ≤ R.eBefore p)
+  model_A : ∀ whole, R.wholeCounts = some whole → ∀ t r, R.step t = some r → ∀ s o,
+    |r.A s o - whole.aBefore s o / ∑ o', whole.aBefore s o'| ≤ ε
+  model_C : ∀ whole, R.wholeCounts = some whole → ∀ t r, R.step t = some r → ∀ τ o,
+    |r.C τ o - whole.cBefore o / ∑ o', whole.cBefore o'| ≤ ε
   model_D : R.dHanded = none → ∀ t r, R.step t = some r → ∀ s,
     |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
   model_E : ∀ t r, R.step t = some r → ∀ p, (r.E p).value = R.eBefore p
   eta_nonneg : 0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE
   omega_rate : (0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
     (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)
-  learn_a : ∀ s o, |R.aAfter s o -
-    (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
-  learn_c : ∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
+  learn_a : ∀ whole, R.wholeCounts = some whole → ∀ s o, |whole.aAfter s o -
+    (R.omegaA * whole.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
+  learn_c : ∀ whole, R.wholeCounts = some whole → ∀ o, |whole.cAfter o -
+    (R.omegaC * whole.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
   learn_d : ∀ s, |R.dAfter s - (R.omegaD * R.dBefore s + R.smoothedAt 0 s)| ≤ ε
   learn_e : ∀ r, R.step R.stop = some r →
     ∀ p, |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ ε
@@ -502,12 +512,14 @@ structure Valid (ε : ℝ) : Prop where
     R.step t = some r → R.step ⟨t.val + 1, by omega⟩ = some r' →
     ∀ p, r'.FBefore p = (r.F p).value
   /-- The model the steps record is the one read from the counts before. -/
-  counts_pos : (∀ s o, 0 < R.aBefore s o) ∧ (∀ o, 0 < R.cBefore o) ∧ (∀ s, 0 < R.dBefore s) ∧
-    (∀ p, 0 ≤ R.eBefore p)
-  model_A : ∀ t r, R.step t = some r → ∀ s o,
-    |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ ε
-  model_C : ∀ t r, R.step t = some r → ∀ τ o,
-    |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ ε
+  whole_present : ∃ whole, R.wholeCounts = some whole
+  counts_pos : ∀ whole, R.wholeCounts = some whole →
+    (∀ s o, 0 < whole.aBefore s o) ∧ (∀ o, 0 < whole.cBefore o) ∧
+      (∀ s, 0 < R.dBefore s) ∧ (∀ p, 0 ≤ R.eBefore p)
+  model_A : ∀ whole, R.wholeCounts = some whole → ∀ t r, R.step t = some r → ∀ s o,
+    |r.A s o - whole.aBefore s o / ∑ o', whole.aBefore s o'| ≤ ε
+  model_C : ∀ whole, R.wholeCounts = some whole → ∀ t r, R.step t = some r → ∀ τ o,
+    |r.C τ o - whole.cBefore o / ∑ o', whole.cBefore o'| ≤ ε
   /-- Asked only of a run that started from its own counts. -/
   model_D : R.dHanded = none → ∀ t r, R.step t = some r → ∀ s,
     |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
@@ -525,9 +537,10 @@ structure Valid (ε : ℝ) : Prop where
   state estimate: nothing was read after it. -/
   smoothed_stop : ∀ r x, R.step R.stop = some r → R.smoothed R.stop = some x →
     ∀ s, |x s - r.stateEstimate s| ≤ ε
-  learn_a : ∀ s o, |R.aAfter s o -
-    (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
-  learn_c : ∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
+  learn_a : ∀ whole, R.wholeCounts = some whole → ∀ s o, |whole.aAfter s o -
+    (R.omegaA * whole.aBefore s o + R.etaA * ∑ t, R.vecAt t o * R.smoothedAt t s)| ≤ ε
+  learn_c : ∀ whole, R.wholeCounts = some whole → ∀ o, |whole.cAfter o -
+    (R.omegaC * whole.cBefore o + R.etaC * ∑ t, R.vecAt t o)| ≤ ε
   learn_d : ∀ s, |R.dAfter s - (R.omegaD * R.dBefore s + R.smoothedAt 0 s)| ≤ ε
   learn_e : ∀ r, R.step R.stop = some r →
     ∀ p, |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ ε
@@ -546,6 +559,7 @@ def Valid.runValid {ε : ℝ} (h : R.Valid ε) : R.RunValid ε where
   test_iff := h.test_iff; test_met := h.test_met; test_not_before := h.test_not_before
 
 def Valid.countsValid {ε : ℝ} (h : R.Valid ε) : R.CountsValid ε where
+  whole_present := h.whole_present
   counts_pos := h.counts_pos; model_A := h.model_A; model_C := h.model_C; model_D := h.model_D
   model_E := h.model_E; eta_nonneg := h.eta_nonneg; omega_rate := h.omega_rate
   learn_a := h.learn_a; learn_c := h.learn_c; learn_d := h.learn_d; learn_e := h.learn_e
@@ -559,6 +573,7 @@ theorem valid_iff_runValid_and_countsValid {ε : ℝ} :
       step_iff := hr.step_iff, rcv_iff := hr.rcv_iff, smoothed_iff := hr.smoothed_iff,
       index := hr.index, same := hr.same, before := hr.before, atStop := hr.atStop,
       chain_none := hr.chain_none, chain_some := hr.chain_some, chain_F := hr.chain_F,
+      whole_present := hc.whole_present,
       counts_pos := hc.counts_pos, model_A := hc.model_A, model_C := hc.model_C,
       model_D := hc.model_D, handed_D := hr.handed_D, model_E := hc.model_E,
       eta_nonneg := hc.eta_nonneg, omega_rate := hc.omega_rate,
@@ -612,11 +627,15 @@ end TrialRecord
 
 /-! ## Levels -/
 
+/-- Whole-observation tables carried from one single-kind run to the next. -/
+def WholeCounts.Carries {nS nO : ℕ} (w w' : WholeCounts nS nO) : Prop :=
+  w'.aBefore = w.aAfter ∧ w'.cBefore = w.cAfter
+
 /-- The tables one run of a trial left are the tables the next started from,
 under the same rates and the same bound of the stopping test. -/
 def TrialRecord.Carries {nP nS nO nU H : ℕ} (L L' : TrialRecord nP nS nO nU H) : Prop :=
-  (L'.aBefore = L.aAfter ∧ L'.cBefore = L.cAfter ∧ L'.dBefore = L.dAfter ∧
-    L'.eBefore = L.eAfter) ∧
+  (∃ w w', L.wholeCounts = some w ∧ L'.wholeCounts = some w' ∧ w.Carries w') ∧
+  (L'.dBefore = L.dAfter ∧ L'.eBefore = L.eAfter) ∧
   (L'.etaA = L.etaA ∧ L'.etaC = L.etaC ∧ L'.etaE = L.etaE) ∧
   (L'.omegaA = L.omegaA ∧ L'.omegaC = L.omegaC ∧ L'.omegaD = L.omegaD ∧
     L'.omegaE = L.omegaE) ∧
@@ -1225,6 +1244,12 @@ theorem step_validAtStop : step.ValidAtStop (.said 0) 0 where
 
 /-- The trial with that one step, learning at rate 1 with no forgetting; the
 preference count after learning is a parameter. -/
+def wholeCounts (cAfter : ℝ) : WholeCounts 1 1 where
+  aBefore := fun _ _ => 1
+  aAfter := fun _ _ => 2
+  cBefore := fun _ => 1
+  cAfter := fun _ => cAfter
+
 def trial (cAfter : ℝ) : TrialRecord 1 1 1 1 0 where
   stop := 0
   step := fun _ => some step
@@ -1239,10 +1264,7 @@ def trial (cAfter : ℝ) : TrialRecord 1 1 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun _ _ => 2
-  cBefore := fun _ => 1
-  cAfter := fun _ => cAfter
+  wholeCounts := some (wholeCounts cAfter)
   dBefore := fun _ => 1
   dAfter := fun _ => 2
   eBefore := fun _ => 1
@@ -1279,15 +1301,23 @@ theorem valid : (trial 2).Valid 0 where
   chain_none := fun t ht => absurd ht (Nat.not_lt_zero _)
   chain_some := fun t ht => absurd ht (Nat.not_lt_zero _)
   chain_F := fun t ht => absurd ht (Nat.not_lt_zero _)
-  counts_pos := by simp [trial]
-  model_A := fun t r h s o => by
+  whole_present := ⟨wholeCounts 2, rfl⟩
+  counts_pos := fun whole hw => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
+    simp [wholeCounts, trial]
+  model_A := fun whole hw t r h s o => by
+    have hwhole : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [trial, Option.some.injEq] at h
     subst h
-    simp [trial, step]
-  model_C := fun t r h τ o => by
+    simp [trial, step, wholeCounts]
+  model_C := fun whole hw t r h τ o => by
+    have hwhole : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [trial, Option.some.injEq] at h
     subst h
-    simp [trial, step]
+    simp [trial, step, wholeCounts]
   handed_D := fun d h => by cases h
   model_D := fun _ t r h s => by
     simp only [trial, Option.some.injEq] at h
@@ -1308,13 +1338,17 @@ theorem valid : (trial 2).Valid 0 where
     subst h
     subst hx
     simp [step]
-  learn_a := fun s o => by
+  learn_a := fun whole hw s o => by
+    have hwhole : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [vecAt_trial, smoothedAt_trial]
-    simp [trial]
+    simp [trial, wholeCounts]
     norm_num
-  learn_c := fun o => by
+  learn_c := fun whole hw o => by
+    have hwhole : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [vecAt_trial]
-    simp [trial]
+    simp [trial, wholeCounts]
     norm_num
   learn_d := fun s => by
     simp only [smoothedAt_trial]
@@ -1333,9 +1367,9 @@ theorem valid : (trial 2).Valid 0 where
 valid.** -/
 theorem not_valid_of_wrong_count : ¬ (trial 3).Valid 0 := by
   intro h
-  have hc := h.learn_c 0
+  have hc := h.learn_c (wholeCounts 3) rfl 0
   simp only [vecAt_trial] at hc
-  simp [trial] at hc
+  simp [trial, wholeCounts] at hc
   norm_num at hc
 
 end Smallest

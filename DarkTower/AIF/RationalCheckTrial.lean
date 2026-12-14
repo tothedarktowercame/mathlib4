@@ -293,6 +293,14 @@ end QStepRecord
 
 /-! ## The record of a trial over the rationals -/
 
+/-- Rational whole-observation counts, absent from records with kinds. -/
+structure QWholeCounts (nS nO : ℕ) where
+  aBefore : Fin nS → Fin nO → ℚ
+  aAfter : Fin nS → Fin nO → ℚ
+  cBefore : Fin nO → ℚ
+  cAfter : Fin nO → ℚ
+deriving DecidableEq
+
 /-- **The record of a trial, over the rationals**:
 every number is a rational. As `TrialRecord`, with the logarithms stored
 beside each step. -/
@@ -312,10 +320,7 @@ structure QTrialRecord (nP nS nO nU H : ℕ) where
   omegaE : ℚ
   testValue : Fin (H + 1) → Option ℚ
   testBound : ℚ
-  aBefore : Fin nS → Fin nO → ℚ
-  aAfter : Fin nS → Fin nO → ℚ
-  cBefore : Fin nO → ℚ
-  cAfter : Fin nO → ℚ
+  wholeCounts : Option (QWholeCounts nS nO)
   dBefore : Fin nS → ℚ
   dAfter : Fin nS → ℚ
   eBefore : Fin nP → ℚ
@@ -326,6 +331,12 @@ structure QTrialRecord (nP nS nO nU H : ℕ) where
 namespace QTrialRecord
 
 variable {nP nS nO nU H : ℕ} (R : QTrialRecord nP nS nO nU H)
+
+def wholeToReal (w : QWholeCounts nS nO) : WholeCounts nS nO where
+  aBefore := fun s o => w.aBefore s o
+  aAfter := fun s o => w.aAfter s o
+  cBefore := fun o => w.cBefore o
+  cAfter := fun o => w.cAfter o
 
 /-- The record read over the reals. -/
 def toReal : TrialRecord nP nS nO nU H where
@@ -342,10 +353,7 @@ def toReal : TrialRecord nP nS nO nU H where
   omegaE := R.omegaE
   testValue := fun t => (R.testValue t).map castQ
   testBound := R.testBound
-  aBefore := fun s o => R.aBefore s o
-  aAfter := fun s o => R.aAfter s o
-  cBefore := fun o => R.cBefore o
-  cAfter := fun o => R.cAfter o
+  wholeCounts := R.wholeCounts.map wholeToReal
   dBefore := fun s => R.dBefore s
   dAfter := fun s => R.dAfter s
   eBefore := fun p => R.eBefore p
@@ -428,10 +436,11 @@ instance (δ : ℚ) : Decidable (R.QChain δ) := by unfold QChain; infer_instanc
 
 /-- The model the steps record is the one read from the counts before. -/
 def QCounts (δ : ℚ) : Prop :=
-  (∀ s o, 0 < R.aBefore s o) ∧ (∀ o, 0 < R.cBefore o) ∧ (∀ s, 0 < R.dBefore s) ∧
+  ∃ w ∈ R.wholeCounts,
+  (∀ s o, 0 < w.aBefore s o) ∧ (∀ o, 0 < w.cBefore o) ∧ (∀ s, 0 < R.dBefore s) ∧
   (∀ p, 0 ≤ R.eBefore p) ∧
-  (∀ t, ∀ r ∈ R.step t, ∀ s o, |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ δ) ∧
-  (∀ t, ∀ r ∈ R.step t, ∀ τ o, |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ δ) ∧
+  (∀ t, ∀ r ∈ R.step t, ∀ s o, |r.A s o - w.aBefore s o / ∑ o', w.aBefore s o'| ≤ δ) ∧
+  (∀ t, ∀ r ∈ R.step t, ∀ τ o, |r.C τ o - w.cBefore o / ∑ o', w.cBefore o'| ≤ δ) ∧
   (R.dHanded.isNone = true →
     ∀ t, ∀ r ∈ R.step t, ∀ s, |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ δ) ∧
   (∀ t, ∀ r ∈ R.step t, ∀ p, (r.E p).value = R.eBefore p) ∧
@@ -441,14 +450,15 @@ instance (δ : ℚ) : Decidable (R.QCounts δ) := by unfold QCounts; infer_insta
 
 /-- Learning over the steps run, after forgetting once. -/
 def QLearn (δ : ℚ) : Prop :=
+  ∃ w ∈ R.wholeCounts,
   (0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE) ∧
   ((0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
     (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)) ∧
   (∀ t, ∀ x ∈ R.smoothed t, QStepRecord.QDist δ x) ∧
   (∀ r ∈ R.step R.stop, ∀ x ∈ R.smoothed R.stop, ∀ s, |x s - r.stateEstimate s| ≤ δ) ∧
-  (∀ s o, |R.aAfter s o -
-    (R.omegaA * R.aBefore s o + R.etaA * ∑ t, R.qvecAt t o * R.qsmoothedAt t s)| ≤ δ) ∧
-  (∀ o, |R.cAfter o - (R.omegaC * R.cBefore o + R.etaC * ∑ t, R.qvecAt t o)| ≤ δ) ∧
+  (∀ s o, |w.aAfter s o -
+    (R.omegaA * w.aBefore s o + R.etaA * ∑ t, R.qvecAt t o * R.qsmoothedAt t s)| ≤ δ) ∧
+  (∀ o, |w.cAfter o - (R.omegaC * w.cBefore o + R.etaC * ∑ t, R.qvecAt t o)| ≤ δ) ∧
   (∀ s, |R.dAfter s - (R.omegaD * R.dBefore s + R.qsmoothedAt 0 s)| ≤ δ) ∧
   (∀ r ∈ R.step R.stop, ∀ p,
     |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ δ)
@@ -493,12 +503,12 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   obtain ⟨hs1, hs1', hs2, hs3, hs4⟩ := hst
-  obtain ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9⟩ := hcounts
-  obtain ⟨hl1, hl2, hl3, hl3', hl4, hl5, hl6, hl7⟩ := hlearn
+  obtain ⟨w, hw, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9⟩ := hcounts
+  obtain ⟨wl, hwl, hl1, hl2, hl3, hl3', hl4, hl5, hl6, hl7⟩ := hlearn
   refine
     { step_iff := fun t => ?_, rcv_iff := fun t => ?_, smoothed_iff := fun t => ?_,
       index := ?_, same := ?_, before := ?_, atStop := ?_, chain_none := ?_,
-      chain_some := ?_, chain_F := ?_, counts_pos := ?_, model_A := ?_, model_C := ?_,
+      chain_some := ?_, chain_F := ?_, whole_present := ?_, counts_pos := ?_, model_A := ?_, model_C := ?_,
       model_D := ?_, handed_D := ?_, model_E := ?_, eta_nonneg := ?_, omega_rate := ?_,
       smoothed_dist := ?_, smoothed_stop := ?_, learn_a := ?_, learn_c := ?_, learn_d := ?_, learn_e := ?_,
       test_iff := fun t => ?_, test_met := ?_, test_not_before := ?_ }
@@ -575,18 +585,35 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     obtain ⟨r₂', h₂', rfl⟩ := R.step_eq_some h₂
     show (r₂'.FBefore p).map castQ = ((r₁'.F p).value).map castQ
     rw [(hchain t ht r₁' h₁' r₂' h₂' p).2.2]
-  · exact ⟨fun s o => by show (0 : ℝ) < (R.aBefore s o : ℝ); exact_mod_cast hc1 s o,
-      fun o => by show (0 : ℝ) < (R.cBefore o : ℝ); exact_mod_cast hc2 o,
+  · refine ⟨wholeToReal w, ?_⟩
+    change R.wholeCounts.map wholeToReal = some (wholeToReal w)
+    rw [hw]
+    rfl
+  · intro whole hwhole
+    change R.wholeCounts.map wholeToReal = some whole at hwhole
+    rw [hw] at hwhole
+    have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
+    subst whole
+    exact ⟨fun s o => by show (0 : ℝ) < (w.aBefore s o : ℝ); exact_mod_cast hc1 s o,
+      fun o => by show (0 : ℝ) < (w.cBefore o : ℝ); exact_mod_cast hc2 o,
       fun s => by show (0 : ℝ) < (R.dBefore s : ℝ); exact_mod_cast hc3 s,
       fun p => by show (0 : ℝ) ≤ (R.eBefore p : ℝ); exact_mod_cast hc4 p⟩
-  · intro t r hr s o
+  · intro whole hwhole t r hr s o
+    change R.wholeCounts.map wholeToReal = some whole at hwhole
+    rw [hw] at hwhole
+    have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
+    subst whole
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    have c : |((r'.A s o : ℚ) : ℝ) - (R.aBefore s o : ℝ) / ∑ o', (R.aBefore s o' : ℝ)| ≤
+    have c : |((r'.A s o : ℚ) : ℝ) - (w.aBefore s o : ℝ) / ∑ o', (w.aBefore s o' : ℝ)| ≤
         (δ : ℝ) := by exact_mod_cast hc5 t r' hr' s o
     exact c.trans hle
-  · intro t r hr τ o
+  · intro whole hwhole t r hr τ o
+    change R.wholeCounts.map wholeToReal = some whole at hwhole
+    rw [hw] at hwhole
+    have heq : whole = wholeToReal w := (Option.some.inj hwhole).symm
+    subst whole
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
-    have c : |((r'.C τ o : ℚ) : ℝ) - (R.cBefore o : ℝ) / ∑ o', (R.cBefore o' : ℝ)| ≤
+    have c : |((r'.C τ o : ℚ) : ℝ) - (w.cBefore o : ℝ) / ∑ o', (w.cBefore o' : ℝ)| ≤
         (δ : ℝ) := by exact_mod_cast hc6 t r' hr' τ o
     exact c.trans hle
   · intro hn t r hr s
@@ -632,15 +659,23 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     have c : |((x' s : ℚ) : ℝ) - ((r'.stateEstimate s : ℚ) : ℝ)| ≤ (δ : ℝ) := by
       exact_mod_cast hl3' r' hr' x' hx' s
     exact c.trans hle
-  · intro s o
+  · intro whole hwhole s o
+    change R.wholeCounts.map wholeToReal = some whole at hwhole
+    rw [hwl] at hwhole
+    have heq : whole = wholeToReal wl := (Option.some.inj hwhole).symm
+    subst whole
     simp only [vecAt_cast, smoothedAt_cast]
-    have c : |(R.aAfter s o : ℝ) - ((R.omegaA : ℝ) * (R.aBefore s o : ℝ) +
+    have c : |(wl.aAfter s o : ℝ) - ((R.omegaA : ℝ) * (wl.aBefore s o : ℝ) +
         (R.etaA : ℝ) * ∑ t, (R.qvecAt t o : ℝ) * (R.qsmoothedAt t s : ℝ))| ≤ (δ : ℝ) := by
       exact_mod_cast hl4 s o
     exact c.trans hle
-  · intro o
+  · intro whole hwhole o
+    change R.wholeCounts.map wholeToReal = some whole at hwhole
+    rw [hwl] at hwhole
+    have heq : whole = wholeToReal wl := (Option.some.inj hwhole).symm
+    subst whole
     simp only [vecAt_cast]
-    have c : |(R.cAfter o : ℝ) - ((R.omegaC : ℝ) * (R.cBefore o : ℝ) +
+    have c : |(wl.cAfter o : ℝ) - ((R.omegaC : ℝ) * (wl.cBefore o : ℝ) +
         (R.etaC : ℝ) * ∑ t, (R.qvecAt t o : ℝ))| ≤ (δ : ℝ) := by
       exact_mod_cast hl5 o
     exact c.trans hle
@@ -690,10 +725,11 @@ def record : QTrialRecord 1 1 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun _ _ => 2
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun _ _ => 2
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := fun _ => 2
   eBefore := fun _ => 1
@@ -701,13 +737,20 @@ def record : QTrialRecord 1 1 1 1 0 where
   dHanded := none
 
 /-- The same with the learned likelihood count off by one. -/
-def wrong : QTrialRecord 1 1 1 1 0 := { record with aAfter := fun _ _ => 3 }
+def wrong : QTrialRecord 1 1 1 1 0 :=
+  { record with wholeCounts := record.wholeCounts.map fun w => { w with aAfter := fun _ _ => 3 } }
+
+/-- A record without whole-observation counts is refused. -/
+def absent : QTrialRecord 1 1 1 1 0 := { record with wholeCounts := none }
 
 /-- **The check passes the one-step trial.** -/
 theorem check_record : record.check (1 / 100) (1 / 100) 4 = true := by decide +kernel
 
 /-- **and refuses the wrong count.** -/
 theorem check_wrong : wrong.check (1 / 100) (1 / 100) 4 = false := by decide +kernel
+
+/-- **The checker refuses absence where a single-kind record needs counts.** -/
+theorem check_absent : absent.check (1 / 100) (1 / 100) 4 = false := by decide +kernel
 
 /-- The same run started from a first-state belief handed down from above:
 the belief the step records. -/
@@ -844,10 +887,11 @@ def record : QTrialRecord 1 2 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun s _ => v2 (7 / 5) (8 / 5) s
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun s _ => v2 (7 / 5) (8 / 5) s
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := v2 (7 / 5) (8 / 5)
   eBefore := fun _ => 1
@@ -878,7 +922,7 @@ def wrongColumn : QTrialRecord 1 2 1 1 0 :=
           else v2 (-13863 / 10000) (-2877 / 10000))
         (v2 0 1) (v2 (1 / 2) (1 / 2)) (fun _ => 1))
     smoothed := fun _ => some (v2 (1 / 2) (1 / 2))
-    aAfter := fun _ _ => 3 / 2
+    wholeCounts := record.wholeCounts.map fun w => { w with aAfter := fun _ _ => 3 / 2 }
     dAfter := fun _ => 3 / 2 }
 
 /-- **A two-state trial whose step read a soft vector passes the check.** -/
@@ -968,10 +1012,11 @@ def record : QTrialRecord 1 1 2 1 1 where
   omegaE := 1
   testValue := fun t => if t = 0 then some 1 else some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun _ o => if o = 0 then 3 else 1
-  cBefore := fun o => if o = 0 then 1 else 3
-  cAfter := fun _ => 3
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun _ o => if o = 0 then 3 else 1
+    cBefore := fun o => if o = 0 then 1 else 3
+    cAfter := fun _ => 3 }
   dBefore := fun _ => 1
   dAfter := fun _ => 2
   eBefore := fun _ => 1
@@ -1021,15 +1066,17 @@ def record : QTrialRecord 1 1 2 1 1 :=
   { QTwoSteps.record with
     step := fun t => if t = 0 then some QTwoOutcomes.step else some last
     rcv := fun t => if t = 0 then some (.said 0) else some .nothing
-    aAfter := fun _ o => if o = 0 then 2 else 1
-    cAfter := fun o => if o = 0 then 2 else 3 }
+    wholeCounts := QTwoSteps.record.wholeCounts.map fun w => { w with
+      aAfter := fun _ o => if o = 0 then 2 else 1
+      cAfter := fun o => if o = 0 then 2 else 3 } }
 
 /-- The same with the counts of `QTwoSteps.record`: an observation counted at
 the step that received nothing. -/
 def counted : QTrialRecord 1 1 2 1 1 :=
   { record with
-    aAfter := fun _ o => if o = 0 then 3 else 1
-    cAfter := fun _ => 3 }
+    wholeCounts := record.wholeCounts.map fun w => { w with
+      aAfter := fun _ o => if o = 0 then 3 else 1
+      cAfter := fun _ => 3 } }
 
 #guard record.check (1 / 20) (1 / 50) 64
 #guard !counted.check (1 / 20) (1 / 50) 64

@@ -237,6 +237,12 @@ theorem step1_valid : (base 1).ValidAtStop .nothing 0 where
   obs_said := fun o h => by cases h
 
 /-- The trial record; the preference count after learning is a parameter. -/
+noncomputable def wholeCounts (cAfter : ℝ) : WholeCounts 1 1 where
+  aBefore := fun _ _ => 1
+  aAfter := fun _ _ => 2
+  cBefore := fun _ => 1
+  cAfter := fun _ => cAfter
+
 noncomputable def trial (cAfter : ℝ) : TrialRecord 2 1 1 2 1 where
   stop := 1
   step := fun t => some (base t)
@@ -251,10 +257,7 @@ noncomputable def trial (cAfter : ℝ) : TrialRecord 2 1 1 2 1 where
   omegaE := 1
   testValue := fun _ => some 1
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun _ _ => 2
-  cBefore := fun _ => 1
-  cAfter := fun _ => cAfter
+  wholeCounts := some (wholeCounts cAfter)
   dBefore := fun _ => 1
   dAfter := fun _ => 2
   eBefore := fun _ => 1
@@ -322,15 +325,23 @@ theorem valid : (trial 2).Valid 0 where
     simp only [trial, Option.some.injEq] at hr hr'
     subst hr; subst hr'
     rfl
-  counts_pos := by simp [trial]
-  model_A := fun t r h s o => by
+  whole_present := ⟨wholeCounts 2, rfl⟩
+  counts_pos := fun whole hw => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
+    simp [trial, wholeCounts]
+  model_A := fun whole hw t r h s o => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [trial, Option.some.injEq] at h
     subst h
-    simp [trial, base]
-  model_C := fun t r h τ o => by
+    simp [trial, base, wholeCounts]
+  model_C := fun whole hw t r h τ o => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     simp only [trial, Option.some.injEq] at h
     subst h
-    simp [trial, base]
+    simp [trial, base, wholeCounts]
   handed_D := fun d h => by cases h
   model_D := fun _ t r h s => by
     simp only [trial, Option.some.injEq] at h
@@ -351,13 +362,17 @@ theorem valid : (trial 2).Valid 0 where
     subst h
     subst hx
     simp [base]
-  learn_a := fun s o => by
+  learn_a := fun whole hw s o => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     rw [Fin.sum_univ_two, vecAt_zero, vecAt_one, smoothedAt_trial, smoothedAt_trial]
-    simp [trial]
+    simp [trial, wholeCounts]
     norm_num
-  learn_c := fun o => by
+  learn_c := fun whole hw o => by
+    have : whole = wholeCounts 2 := Option.some.inj (by simpa [trial] using hw.symm)
+    subst whole
     rw [Fin.sum_univ_two, vecAt_zero, vecAt_one]
-    simp [trial]
+    simp [trial, wholeCounts]
     norm_num
   learn_d := fun s => by
     rw [smoothedAt_trial]
@@ -381,9 +396,9 @@ theorem valid : (trial 2).Valid 0 where
 preference count grown by 2 the record is not valid. -/
 theorem not_valid_of_counting_nothing : ¬ (trial 3).Valid 0 := by
   intro h
-  have hc := h.learn_c 0
+  have hc := h.learn_c (wholeCounts 3) rfl 0
   rw [Fin.sum_univ_two, vecAt_zero, vecAt_one] at hc
-  simp [trial] at hc
+  simp [trial, wholeCounts] at hc
   norm_num at hc
 
 end DarkTower.AIF.TwoPolicies

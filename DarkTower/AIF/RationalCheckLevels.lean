@@ -136,21 +136,33 @@ variable {nP nS nO nU H : ℕ}
 
 /-- The carry between two trial records, over the rationals. -/
 def QCarries (L L' : QTrialRecord nP nS nO nU H) : Prop :=
-  (L'.aBefore = L.aAfter ∧ L'.cBefore = L.cAfter ∧ L'.dBefore = L.dAfter ∧
-    L'.eBefore = L.eAfter) ∧
+  (match L.wholeCounts, L'.wholeCounts with
+    | some w, some w' => w'.aBefore = w.aAfter ∧ w'.cBefore = w.cAfter
+    | _, _ => False) ∧
+  (L'.dBefore = L.dAfter ∧ L'.eBefore = L.eAfter) ∧
   (L'.etaA = L.etaA ∧ L'.etaC = L.etaC ∧ L'.etaE = L.etaE) ∧
   (L'.omegaA = L.omegaA ∧ L'.omegaC = L.omegaC ∧ L'.omegaD = L.omegaD ∧
     L'.omegaE = L.omegaE) ∧
   L'.testBound = L.testBound
 
 instance (L L' : QTrialRecord nP nS nO nU H) : Decidable (L.QCarries L') := by
-  unfold QCarries; infer_instance
+  unfold QCarries
+  cases L.wholeCounts <;> cases L'.wholeCounts <;> simp <;> infer_instance
 
 theorem QCarries.sound {L L' : QTrialRecord nP nS nO nU H} (h : L.QCarries L') :
     L.toReal.Carries L'.toReal := by
-  obtain ⟨⟨a1, a2, a3, a4⟩, ⟨b1, b2, b3⟩, ⟨c1, c2, c3, c4⟩, d⟩ := h
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_⟩ <;>
-    simp only [QTrialRecord.toReal, a1, a2, a3, a4, b1, b2, b3, c1, c2, c3, c4, d]
+  rcases hw : L.wholeCounts with _ | w
+  · simp [QCarries, hw] at h
+  rcases hw' : L'.wholeCounts with _ | w'
+  · simp [QCarries, hw, hw'] at h
+  simp only [QCarries, hw, hw', Option.some.injEq, true_and] at h
+  obtain ⟨⟨a1, a2⟩, ⟨a3, a4⟩,
+    ⟨b1, b2, b3⟩, ⟨c1, c2, c3, c4⟩, d⟩ := h
+  refine ⟨⟨QTrialRecord.wholeToReal w, QTrialRecord.wholeToReal w', ?_, ?_, ?_, ?_⟩,
+    ⟨?_, ?_⟩, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  all_goals simp only [QTrialRecord.toReal, hw, hw', Option.map_some,
+    QTrialRecord.wholeToReal, a1, a2, a3, a4,
+    b1, b2, b3, c1, c2, c3, c4, d]
 
 end QTrialRecord
 
@@ -505,10 +517,11 @@ def recLower : QTrialRecord 1 2 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := v2 (31 / 20) (29 / 20)
   eBefore := fun _ => 1
@@ -566,10 +579,11 @@ def recUpper : QTrialRecord 1 2 2 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
-  aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
-  cBefore := fun _ => 1
-  cAfter := v2 (77 / 50) (147 / 100)
+  wholeCounts := some {
+    aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+    aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
+    cBefore := fun _ => 1
+    cAfter := v2 (77 / 50) (147 / 100) }
   dBefore := v2 1 1
   dAfter := v2 (749143 / 500000) (750857 / 500000)
   eBefore := fun _ => 1
@@ -632,10 +646,11 @@ def recOtherLower : QTrialRecord 1 2 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun s _ => v2 (117 / 80) (123 / 80) s
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun s _ => v2 (117 / 80) (123 / 80) s
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := v2 (117 / 80) (123 / 80)
   eBefore := fun _ => 1
@@ -693,10 +708,11 @@ def recOtherUpper : QTrialRecord 1 2 2 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
-  aAfter := fun s => if s = 0 then v2 (31058957 / 10000000) (44708979 / 40000000) else v2 (13641043 / 10000000) (136191021 / 40000000)
-  cBefore := fun _ => 1
-  cAfter := v2 (147 / 100) (609 / 400)
+  wholeCounts := some {
+    aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+    aAfter := fun s => if s = 0 then v2 (31058957 / 10000000) (44708979 / 40000000) else v2 (13641043 / 10000000) (136191021 / 40000000)
+    cBefore := fun _ => 1
+    cAfter := v2 (147 / 100) (609 / 400) }
   dBefore := v2 1 1
   dAfter := v2 (122531 / 100000) (177469 / 100000)
   eBefore := fun _ => 1
@@ -759,10 +775,11 @@ def recLinkLower : QTrialRecord 1 2 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := v2 (31 / 20) (29 / 20)
   eBefore := fun _ => 1
@@ -820,10 +837,11 @@ def recLinkUpper : QTrialRecord 1 2 2 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
-  aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
-  cBefore := fun _ => 1
-  cAfter := v2 (77 / 50) (147 / 100)
+  wholeCounts := some {
+    aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+    aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
+    cBefore := fun _ => 1
+    cAfter := v2 (77 / 50) (147 / 100) }
   dBefore := v2 1 1
   dAfter := v2 (749143 / 500000) (750857 / 500000)
   eBefore := fun _ => 1
@@ -886,10 +904,11 @@ def recKernelLower : QTrialRecord 1 2 1 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun _ _ => 1
-  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
-  cBefore := fun _ => 1
-  cAfter := fun _ => 2
+  wholeCounts := some {
+    aBefore := fun _ _ => 1
+    aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+    cBefore := fun _ => 1
+    cAfter := fun _ => 2 }
   dBefore := fun _ => 1
   dAfter := v2 (31 / 20) (29 / 20)
   eBefore := fun _ => 1
@@ -947,10 +966,11 @@ def recKernelUpper : QTrialRecord 1 2 2 1 0 where
   omegaE := 1
   testValue := fun _ => some 0
   testBound := 0
-  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
-  aAfter := fun s => if s = 0 then v2 (163933269 / 50000000) (124254209 / 100000000) else v2 (63066731 / 50000000) (322745791 / 100000000)
-  cBefore := fun _ => 1
-  cAfter := v2 (77 / 50) (147 / 100)
+  wholeCounts := some {
+    aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+    aAfter := fun s => if s = 0 then v2 (163933269 / 50000000) (124254209 / 100000000) else v2 (63066731 / 50000000) (322745791 / 100000000)
+    cBefore := fun _ => 1
+    cAfter := v2 (77 / 50) (147 / 100) }
   dBefore := v2 1 1
   dAfter := v2 (1516047 / 1000000) (1483953 / 1000000)
   eBefore := fun _ => 1
@@ -972,11 +992,15 @@ def recNext : two2.QRec :=
   { rec with
     upper :=
       { recUpper with
-        aBefore := recUpper.aAfter, cBefore := recUpper.cAfter, dBefore := recUpper.dAfter,
+        wholeCounts := recUpper.wholeCounts.map fun w =>
+          { w with aBefore := w.aAfter, cBefore := w.cAfter }
+        dBefore := recUpper.dAfter,
         eBefore := recUpper.eAfter }
     lower := fun _ => some
       { recLower with
-        aBefore := recLower.aAfter, cBefore := recLower.cAfter, dBefore := recLower.dAfter,
+        wholeCounts := recLower.wholeCounts.map fun w =>
+          { w with aBefore := w.aAfter, cBefore := w.cAfter }
+        dBefore := recLower.dAfter,
         eBefore := recLower.eAfter } }
 
 /-- **The two-state two-level record passes the check, as the outermost

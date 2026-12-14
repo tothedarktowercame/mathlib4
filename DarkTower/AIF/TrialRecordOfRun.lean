@@ -349,10 +349,11 @@ noncomputable def runRecord : TrialRecord nP nS nO nU H where
         t.val 0))
     else none
   testBound := χ
-  aBefore := fun s o' => c.a.conc o' s
-  aAfter := fun s o' => (c.runAfter β hT r ρ η hη).a.conc o' s
-  cBefore := c.c
-  cAfter := (c.runAfter β hT r ρ η hη).c
+  wholeCounts := some {
+    aBefore := fun s o' => c.a.conc o' s
+    aAfter := fun s o' => (c.runAfter β hT r ρ η hη).a.conc o' s
+    cBefore := c.c
+    cAfter := (c.runAfter β hT r ρ η hη).c }
   dBefore := c.d
   dAfter := (c.runAfter β hT r ρ η hη).d
   eBefore := fun p => c.e.weight (pol p)
@@ -644,13 +645,21 @@ theorem runRecord_runValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weig
 /-- The count-table clauses for the single-kind hard record. -/
 theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight π) :
     (c.runRecord β hT pol r out ρ η hη).CountsValid 0 where
-  counts_pos := ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
-  model_A := fun t r' hr s o' => by
+  whole_present := ⟨_, rfl⟩
+  counts_pos := fun whole hw => by
+    simp only [runRecord, Option.some.injEq] at hw
+    subst whole
+    exact ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
+  model_A := fun whole hw t r' hr s o' => by
+    simp only [runRecord, Option.some.injEq] at hw
+    subst whole
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
     rw [e]
     cases hd <;> exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  model_C := fun t r' hr τ o' => by
+  model_C := fun whole hw t r' hr τ o' => by
+    simp only [runRecord, Option.some.injEq] at hw
+    subst whole
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
     rw [e]
@@ -670,7 +679,9 @@ theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.w
   eta_nonneg := ⟨hη, hη, hη⟩
   omega_rate := ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩, ⟨ρ.d.pos, ρ.d.le_one⟩,
     ⟨ρ.e.pos, ρ.e.le_one⟩⟩
-  learn_a := fun s o' => by
+  learn_a := fun whole hw s o' => by
+    simp only [runRecord, Option.some.injEq] at hw
+    subst whole
     have e : ∀ t : Fin (H + 1), (c.runRecord β hT pol r out ρ η hη).vecAt t o' *
         (c.runRecord β hT pol r out ρ η hη).smoothedAt t s =
         if t.val ≤ r.halt.stop then
@@ -683,7 +694,9 @@ theorem runRecord_countsValid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.w
     show |(c.runAfter β hT r ρ η hη).a.conc o' s - _| ≤ 0
     rw [runAfter_a]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  learn_c := fun o' => by
+  learn_c := fun whole hw o' => by
+    simp only [runRecord, Option.some.injEq] at hw
+    subst whole
     simp only [runRecord_vecAt]
     rw [sum_fin_upTo r.halt.stop_le (fun τ => pointStream r.obs τ o')]
     exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
