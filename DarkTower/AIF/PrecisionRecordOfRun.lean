@@ -13,7 +13,8 @@ specification's rate and that a settled carried precision gives a
 `recordOfRun`, `tablesOfRun`, and `precisionOfRun` construct the fields read
 by the relation, so the relation is inhabited for every such run.  Fields of
 the trial record which the relation does not read are filled with zero or
-`none`.
+`none`; that record has no policies and is not a valid trial record.  The
+relation and the theorems hold for a record with any number of policies.
 
 ## Declared
 
@@ -35,7 +36,7 @@ open DarkTower.WarMachine.ExactBeliefTrajectory
 
 namespace TrialKinds
 
-variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nU T : ℕ}
+variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU T : ℕ}
   [NeZero nS] [∀ m, NeZero (nOk m)]
 
 /-- A trial record reads the parts of a full run used by the carried
@@ -46,7 +47,7 @@ structure Reads (k : KindCounts (Fin nS) (fun m => Fin (nOk m)))
     (σ : PrecisionSettings (Fin nK)) (rate₀ z : Fin nK → ℝ)
     (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT))
     (whole : Fin nO ≃ (∀ m, Fin (nOk m)))
-    (R : TrialRecord 0 nS nO nU T)
+    (R : TrialRecord nP nS nO nU T)
     (kt : Fin (T + 1) → Option (KindTables nK nOk nS nO))
     (P : TrialPrecision nK) : Prop where
   stop : R.stop = ⟨T, Nat.lt_succ_self T⟩
@@ -74,7 +75,7 @@ theorem Reads.rateOf_eq
     (σ : PrecisionSettings (Fin nK)) (rate₀ z : Fin nK → ℝ)
     (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT))
     (whole : Fin nO ≃ (∀ m, Fin (nOk m)))
-    (R : TrialRecord 0 nS nO nU T)
+    (R : TrialRecord nP nS nO nU T)
     (kt : Fin (T + 1) → Option (KindTables nK nOk nS nO))
     (P : TrialPrecision nK) (h : Reads k F E β hT σ rate₀ z r whole R kt P)
     (k0 : KindTables nK nOk nS nO) (hk0 : kt 0 = some k0)
@@ -125,7 +126,7 @@ theorem Reads.precision_valid
     (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT))
     (hz : k.IsTrialPrecisionKind F E β hT σ rate₀ r z)
     (whole : Fin nO ≃ (∀ m, Fin (nOk m)))
-    (R : TrialRecord 0 nS nO nU T)
+    (R : TrialRecord nP nS nO nU T)
     (kt : Fin (T + 1) → Option (KindTables nK nOk nS nO))
     (P : TrialPrecision nK) (h : Reads k F E β hT σ rate₀ z r whole R kt P) :
     ∃ k0, kt 0 = some k0 ∧ P.Valid k0 R kt 0 := by
@@ -176,7 +177,7 @@ theorem precision_valid_of_reads
     (r : TrialRun (k.trialζ (σ.priorPrecision rate₀) F E β hT))
     (hz : k.IsTrialPrecisionKind F E β hT σ rate₀ r z)
     (whole : Fin nO ≃ (∀ m, Fin (nOk m)))
-    (R : TrialRecord 0 nS nO nU T)
+    (R : TrialRecord nP nS nO nU T)
     (kt : Fin (T + 1) → Option (KindTables nK nOk nS nO))
     (P : TrialPrecision nK) (h : Reads k F E β hT σ rate₀ z r whole R kt P)
     (k0 : KindTables nK nOk nS nO) (hk0 : kt 0 = some k0) :
