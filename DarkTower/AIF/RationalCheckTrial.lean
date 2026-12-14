@@ -14,8 +14,11 @@ observed an outcome, and proves what passing it implies.
 
 * `QRcv`: **what a step received, over the rationals**: an outcome, a soft
   vector read through a kernel, or nothing. The format has all three. A soft
-  step carries the stored logarithms of its kernel (`logK`), which a check of
-  it will need: its likelihood is `exp Σ_ω ξ_ω ln K(s, ω)`.
+  step carries the stored logarithms of its kernel (`logK`) and its stored
+  likelihood per state (`lik`), which a check of it will need: its likelihood
+  is `exp Σ_ω ξ_ω ln K(s, ω)`, so `lik s` is to be certified against
+  `Σ_ω ξ_ω · logK s ω` (`LogCert`), and the belief is then rational
+  arithmetic on `lik`.
 * `QStepRecord.QBeliefNothing`: the belief clauses of a step that received
   nothing (the belief is the prior, `F` is `F` before, no logarithm of
   evidence), into `StepRecord.BeliefValidNothing`.
@@ -73,10 +76,11 @@ inductive QRcv (nS nO : ℕ)
   /-- An outcome. -/
   | said (o : Fin nO)
   /-- A vector `ξ` over `n` values read through the kernel `K`, the stored
-  logarithms `logK` of the kernel's entries, and the outcome vector `ℓ` that
-  learning uses. -/
+  logarithms `logK` of the kernel's entries, the stored likelihood `lik` of
+  what was received in each state, and the outcome vector `ℓ` that learning
+  uses. -/
   | soft (n : ℕ) (K : Fin nS → Fin n → ℚ) (logK : Fin nS → Fin n → ℚ) (ξ : Fin n → ℚ)
-      (ℓ : Fin nO → ℚ)
+      (lik : Fin nS → ℚ) (ℓ : Fin nO → ℚ)
   /-- Nothing. -/
   | nothing
 
@@ -87,13 +91,13 @@ variable {nS nO : ℕ}
 /-- Read over the reals. -/
 def toReal : QRcv nS nO → Rcv nS nO
   | said o => .said o
-  | soft n K _ ξ ℓ => .soft n (fun s ω => (K s ω : ℝ)) (castV ξ) (castV ℓ)
+  | soft n K _ ξ _ ℓ => .soft n (fun s ω => (K s ω : ℝ)) (castV ξ) (castV ℓ)
   | nothing => .nothing
 
 /-- The outcome vector learning uses. -/
 def vec : QRcv nS nO → Fin nO → ℚ
   | said o => fun o' => if o' = o then 1 else 0
-  | soft _ _ _ _ ℓ => ℓ
+  | soft _ _ _ _ _ ℓ => ℓ
   | nothing => fun _ => 0
 
 theorem vec_cast (rc : QRcv nS nO) (o : Fin nO) : rc.toReal.vec o = (rc.vec o : ℝ) := by
@@ -101,7 +105,7 @@ theorem vec_cast (rc : QRcv nS nO) (o : Fin nO) : rc.toReal.vec o = (rc.vec o : 
   | said o' =>
     show (if o = o' then (1 : ℝ) else 0) = ((if o = o' then (1 : ℚ) else 0 : ℚ) : ℝ)
     split_ifs <;> simp
-  | soft n K lk ξ ℓ => rfl
+  | soft n K lk ξ lik ℓ => rfl
   | nothing =>
     show (0 : ℝ) = ((0 : ℚ) : ℝ)
     simp
@@ -157,12 +161,12 @@ proved. -/
 def QBeliefRcv (rc : QRcv nS nO) (δ : ℚ) (n : ℕ) : Prop :=
   match rc with
   | .said o => r.obs = o ∧ r.QBelief δ n
-  | .soft _ _ _ _ _ => False
+  | .soft _ _ _ _ _ _ => False
   | .nothing => r.QBeliefNothing δ
 
 instance (δ : ℚ) (n : ℕ) : (rc : QRcv nS nO) → Decidable (r.QBeliefRcv rc δ n)
   | .said o => inferInstanceAs (Decidable (r.obs = o ∧ r.QBelief δ n))
-  | .soft _ _ _ _ _ => inferInstanceAs (Decidable False)
+  | .soft _ _ _ _ _ _ => inferInstanceAs (Decidable False)
   | .nothing => inferInstanceAs (Decidable (r.QBeliefNothing δ))
 
 theorem QBeliefRcv.sound {rc : QRcv nS nO} {δ : ℚ} {n : ℕ} (h : r.QBeliefRcv rc δ n) {ε : ℝ}
@@ -174,7 +178,7 @@ theorem QBeliefRcv.sound {rc : QRcv nS nO} {δ : ℚ} {n : ℕ} (h : r.QBeliefRc
     subst ho
     exact ⟨(r.toReal.beliefValidWith_said_iff ε).mpr (QBelief.sound r hb hε),
       fun o ho => Rcv.said.inj ho⟩
-  | soft m K lk ξ ℓ => exact absurd h id
+  | soft m K lk ξ lik ℓ => exact absurd h id
   | nothing =>
     have hb : r.QBeliefNothing δ := h
     exact ⟨(r.toReal.beliefValidRcv_nothing ε).mpr (QBeliefNothing.sound r hb hε),
