@@ -321,6 +321,160 @@ theorem QTempered.sound_two_mul {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
   intro m s a
   exact (hs m s a).trans (by linarith)
 
+/-! ## The precision rate at the settled precision -/
+
+/-- The logarithms and weights certifying tempering at the settled
+precision, together with the stored normalized table at that precision. -/
+structure QPrecisionCert (nK : ℕ) (nOk : Fin nK → ℕ) (nS : ℕ) where
+  temper : QTemperCert nK nOk nS
+  Tz : ∀ m, Fin nS → Fin (nOk m) → ℚ
+
+/-- The rational counterpart of `KindTables.rateOf`, using the certified
+settled table and its stored logarithms. -/
+def qrateOf {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (k : QKindTables nK nOk nS nO) (R : QTrialRecord nP nS nO nU H)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (cert : QPrecisionCert nK nOk nS) (m : Fin nK) : ℚ :=
+  k.rate0 m + ∑ s, ∑ t : Fin (H + 1),
+    match kt t with
+    | none => 0
+    | some k' =>
+      if k'.rcvK m = true then
+        R.qsmoothedAt t s *
+          ∑ a, (cert.Tz m s a - k'.vecK m a) * cert.temper.logA m s a
+      else 0
+
+/-- A record-computed bound for replacing the real settled tempered table
+and real logarithms in `rateOf` by their certified rational values.
+Smoothed masses are bounded with absolute values, so no extra distribution
+or nonnegativity premise is needed. -/
+def rateSlack {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (R : QTrialRecord nP nS nO nU H)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (cert : QPrecisionCert nK nOk nS) (δ δl : ℚ) (m : Fin nK) : ℚ :=
+  ∑ s, ∑ t : Fin (H + 1),
+    match kt t with
+    | none => 0
+    | some k' =>
+      if k'.rcvK m = true then
+        |R.qsmoothedAt t s| * ∑ a,
+          (|cert.Tz m s a - k'.vecK m a| * δl +
+            2 * δ * (|cert.temper.logA m s a| + δl))
+      else 0
+
+/-- **The computed rational slack bounds the precision-rate cast.**  This
+holds for every kind, not only unmuted kinds. -/
+theorem qrateOf_slack {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {k : QKindTables nK nOk nS nO} {R : QTrialRecord nP nS nO nU H}
+    {kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO)}
+    {P : QTrialPrecision nK} {cert : QPrecisionCert nK nOk nS}
+    {δ δl B : ℚ} {n : ℕ}
+    (ht : QTempered k.Ak P.zeta cert.temper cert.Tz δ δl B n)
+    (hδ1 : δ ≤ 1) (hside : 4 * (B + 1) * δl ≤ δ) (m : Fin nK) :
+    |k.toReal.rateOf R.toReal (fun t => (kt t).map QKindTables.toReal)
+        P.toReal.zeta m - (qrateOf k R kt cert m : ℝ)| ≤
+      (rateSlack R kt cert δ δl m : ℝ) := by
+  classical
+  have htempBound := QTempered.sound_two_mul ht hδ1 hside
+  obtain ⟨hδ, hδl, -, -, hall⟩ := ht
+  have hδr : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hδlr : (0 : ℝ) ≤ (δl : ℝ) := by exact_mod_cast hδl
+  have hentry : ∀ s a (k' : QKindTables nK nOk nS nO),
+      |(k.toReal.temperedAt P.toReal.zeta m s a - k'.toReal.vecK m a) *
+          Real.log (k.toReal.Ak m s a) -
+        (((cert.Tz m s a - k'.vecK m a) * cert.temper.logA m s a : ℚ) : ℝ)| ≤
+      ((|cert.Tz m s a - k'.vecK m a| * δl +
+        2 * δ * (|cert.temper.logA m s a| + δl) : ℚ) : ℝ) := by
+    intro s a k'
+    have hT := htempBound m s a
+    have hlog := (hall m s a).2.1.abs_log_sub_le
+    have hlog' : |Real.log (k.toReal.Ak m s a) -
+        (cert.temper.logA m s a : ℝ)| ≤ (δl : ℝ) := by
+      simpa [QKindTables.toReal] using hlog
+    have hlogabs : |Real.log (k.toReal.Ak m s a)| ≤
+        |(cert.temper.logA m s a : ℝ)| + (δl : ℝ) := by
+      have := abs_sub_abs_le_abs_sub (Real.log (k.toReal.Ak m s a))
+        (cert.temper.logA m s a : ℝ)
+      linarith
+    have htri := abs_add_le
+      ((k.toReal.temperedAt P.toReal.zeta m s a - (cert.Tz m s a : ℝ)) *
+        Real.log (k.toReal.Ak m s a))
+      (((cert.Tz m s a : ℝ) - (k'.vecK m a : ℝ)) *
+        (Real.log (k.toReal.Ak m s a) - (cert.temper.logA m s a : ℝ)))
+    have heq :
+        (k.toReal.temperedAt P.toReal.zeta m s a - k'.toReal.vecK m a) *
+            Real.log (k.toReal.Ak m s a) -
+          (((cert.Tz m s a - k'.vecK m a) * cert.temper.logA m s a : ℚ) : ℝ) =
+        (k.toReal.temperedAt P.toReal.zeta m s a - (cert.Tz m s a : ℝ)) *
+            Real.log (k.toReal.Ak m s a) +
+          (((cert.Tz m s a : ℝ) - (k'.vecK m a : ℝ)) *
+            (Real.log (k.toReal.Ak m s a) - (cert.temper.logA m s a : ℝ))) := by
+      simp only [QKindTables.toReal, QTrialPrecision.toReal]
+      push_cast
+      ring
+    rw [heq]
+    refine htri.trans ?_
+    rw [abs_mul, abs_mul]
+    have hv : |(cert.Tz m s a : ℝ) - (k'.vecK m a : ℝ)| =
+        (|(cert.Tz m s a - k'.vecK m a)| : ℚ) := by norm_num
+    rw [hv]
+    push_cast
+    have hT' : |k.toReal.temperedAt P.toReal.zeta m s a -
+        (cert.Tz m s a : ℝ)| ≤ 2 * (δ : ℝ) := by
+      simpa [KindTables.temperedAt, QKindTables.toReal, QTrialPrecision.toReal,
+        abs_sub_comm] using hT
+    nlinarith [mul_le_mul hT' hlogabs (abs_nonneg _)
+        (mul_nonneg (by norm_num) hδr),
+      mul_le_mul
+        (le_refl |(cert.Tz m s a : ℝ) - (k'.vecK m a : ℝ)|) hlog'
+        (abs_nonneg _) (abs_nonneg _)]
+  unfold KindTables.rateOf qrateOf rateSlack
+  simp only [QKindTables.toReal, QTrialPrecision.toReal,
+    QTrialRecord.smoothedAt_cast]
+  push_cast
+  rw [add_sub_add_left_eq_sub]
+  have hs : ∀ s,
+      |(∑ t : Fin (H + 1),
+          match (kt t).map QKindTables.toReal with
+          | none => 0
+          | some k' => if k'.rcvK m = true then
+              (R.qsmoothedAt t s : ℝ) * ∑ a,
+                (k.toReal.temperedAt P.toReal.zeta m s a - k'.vecK m a) *
+                  Real.log (k.Ak m s a)
+            else 0) -
+        (∑ t : Fin (H + 1), ((match kt t with
+          | none => 0
+          | some k' => if k'.rcvK m = true then R.qsmoothedAt t s *
+              ∑ a, (cert.Tz m s a - k'.vecK m a) * cert.temper.logA m s a
+            else 0 : ℚ) : ℝ))| ≤
+        (∑ t : Fin (H + 1), ((match kt t with
+          | none => 0
+          | some k' => if k'.rcvK m = true then |R.qsmoothedAt t s| *
+              ∑ a, (|cert.Tz m s a - k'.vecK m a| * δl +
+                2 * δ * (|cert.temper.logA m s a| + δl))
+            else 0 : ℚ) : ℝ)) := by
+    intro s
+    rw [← Finset.sum_sub_distrib]
+    push_cast
+    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun t _ => ?_)
+    cases hkt : kt t with
+    | none => simp [hkt, QKindTables.toReal]
+    | some k' =>
+      by_cases hr : k'.rcvK m = true
+      · simp only [hkt, Option.map_some, QKindTables.toReal, hr, if_true,
+          Rat.cast_mul, Rat.cast_sum, Rat.cast_abs, Rat.cast_add]
+        rw [← mul_sub, abs_mul]
+        refine mul_le_mul_of_nonneg_left ?_ (abs_nonneg _)
+        rw [← Finset.sum_sub_distrib]
+        exact (Finset.abs_sum_le_sum_abs _ _).trans
+          (Finset.sum_le_sum fun a _ => by
+            simpa [QKindTables.toReal, QTrialPrecision.toReal, Rat.cast_mul,
+              Rat.cast_add, Rat.cast_sub, Rat.cast_abs] using hentry s a k')
+      · simp [hkt, QKindTables.toReal, hr]
+  rw [← Finset.sum_sub_distrib]
+  push_cast
+  exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun s _ => hs s)
+
 private theorem abs_prod_sub_prod_le_card_mul {ι : Type*} [Fintype ι]
     (f g : ι → ℝ) {ε : ℝ} (hε : 0 ≤ ε)
     (hf0 : ∀ i, 0 ≤ f i) (hf1 : ∀ i, f i ≤ 1)
