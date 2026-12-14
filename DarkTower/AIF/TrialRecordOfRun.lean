@@ -12,7 +12,10 @@ whole trial: the chain between steps, the step at the stop, the stopping
 test, and learning. This module builds the record of a run and proves it
 valid, exactly (tolerance 0).
 
-The setting is a trial read from counts (`Concentrations.trial`), with hard
+The setting is a trial read from counts (`Concentrations.trial`), started
+from its own first-state counts or from a first-state belief handed down
+from a level above (`Concentrations.trialOf`; the record's `dHanded` says
+which), with hard
 observations, that ends on a test `f estimate ≤ χ` or at its planned length
 (`StoppedRun`, DQ4), and whose counts are then forgotten once and learned
 (`Concentrations.learnForgetting`, DQ6).
@@ -288,28 +291,39 @@ namespace Concentrations
 
 variable {nP nS nO nU H : ℕ} [NeZero nS] [NeZero nO]
   (c : Concentrations (Fin nS) (Fin nO) (Fin nU) H) (β : PolicyTemperature) (hT : 0 < H)
+
+/-- The trial the counts give, started from the first-state belief handed
+down where there is one (`Level.ofStoppingTrial`, `ofForgettingTrial`), and
+from the counts' own otherwise. -/
+noncomputable def trialOf (hd : Option (HandedDown (Fin nS))) :
+    Trial (Fin nS) (Fin nO) (Fin nU) H :=
+  match hd with
+  | none => c.trial β hT
+  | some h => (c.trial β hT).withInitial h.first.p h.first.nonneg h.first.sum_one
+
+variable {hd : Option (HandedDown (Fin nS))}
   (pol : Fin nP ≃ Policy (Fin nU) H) {f : (Fin nS → ℝ) → ℝ} {χ : ℝ}
-  (r : StoppedRun (c.trial β hT) fun p => f p ≤ χ) (out : Fin H → TurnOutput (Fin nU))
+  (r : StoppedRun (c.trialOf β hT hd) fun p => f p ≤ χ) (out : Fin H → TurnOutput (Fin nU))
   (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
 
 /-- The estimate of the state at step `τ` once the run has stopped. -/
 noncomputable def runEstimate (τ : ℕ) : Fin nS → ℝ :=
-  (c.trial β hT).softStateEstimateUpTo (c.trial β hT).gen.model.A
-    (c.trial β hT).gen.model.A_nonneg (pointStream r.obs) r.halt.stopTemperature r.halt.stop τ
+  (c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+    (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs) r.halt.stopTemperature r.halt.stop τ
 
 /-- The record of step `t` of the run: `Trial.turnRecord` before the stop;
 at the stop, the step at the stop's temperature with no action and nothing
 handed down. -/
 noncomputable def runStep (t : Fin (H + 1)) : StepRecord nP nS nO nU H :=
   if ht : t.val < r.halt.stop then
-    (c.trial β hT).turnRecord pol r.obs t (lt_of_lt_of_le ht r.halt.stop_le) out
-  else (c.trial β hT).toStepRecord pol r.obs t r.halt.stopTemperature none none
+    (c.trialOf β hT hd).turnRecord pol r.obs t (lt_of_lt_of_le ht r.halt.stop_le) out
+  else (c.trialOf β hT hd).toStepRecord pol r.obs t r.halt.stopTemperature none none
 
 /-- The counts after the run: forgotten once, then learned from the steps
 run. -/
 noncomputable def runAfter : Concentrations (Fin nS) (Fin nO) (Fin nU) H :=
-  c.learnForgetting ρ (c.trial β hT) η hη (c.trial β hT).gen.model.A
-    (c.trial β hT).gen.model.A_nonneg (pointStream r.obs) (pointStream r.obs)
+  c.learnForgetting ρ (c.trialOf β hT hd) η hη (c.trialOf β hT hd).gen.model.A
+    (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs) (pointStream r.obs)
     (pointStream_nonneg r.obs) r.halt.stopTemperature r.halt.stop
 
 /-- **The record of a run of a trial read from counts.** -/
@@ -327,8 +341,8 @@ noncomputable def runRecord : TrialRecord nP nS nO nU H where
   omegaE := ρ.e.val
   testValue := fun t =>
     if t.val ≤ r.halt.stop then
-      some (f ((c.trial β hT).softStateEstimateUpTo (c.trial β hT).gen.model.A
-        (c.trial β hT).gen.model.A_nonneg (pointStream r.obs) (r.halt.temperatureAt t.val)
+      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs) (r.halt.temperatureAt t.val)
         t.val 0))
     else none
   testBound := χ
@@ -340,32 +354,35 @@ noncomputable def runRecord : TrialRecord nP nS nO nU H where
   dAfter := (c.runAfter β hT r ρ η hη).d
   eBefore := fun p => c.e.weight (pol p)
   eAfter := fun p => (c.runAfter β hT r ρ η hη).e.weight (pol p)
+  dHanded := hd.map fun h => h.first.p
 
 /-! ### What the trial has from its counts -/
 
 /-- The likelihood read from counts is positive. -/
-theorem trial_A_pos (s : Fin nS) (o' : Fin nO) : 0 < (c.trial β hT).gen.model.A s o' :=
-  div_pos (c.a.pos o' s) (Finset.sum_pos (fun o'' _ => c.a.pos o'' s) Finset.univ_nonempty)
+theorem trial_A_pos (s : Fin nS) (o' : Fin nO) : 0 < (c.trialOf β hT hd).gen.model.A s o' := by
+  cases hd <;> exact
+    div_pos (c.a.pos o' s) (Finset.sum_pos (fun o'' _ => c.a.pos o'' s) Finset.univ_nonempty)
 
 /-- The preference read from counts is a positive distribution at each step. -/
 theorem trial_C (τ : ℕ) (_ : τ ≤ H) :
-    (∀ o', 0 < (c.trial β hT).gen.C.mass τ o') ∧ ∑ o', (c.trial β hT).gen.C.mass τ o' = 1 :=
-  ⟨c.preference_pos τ, c.preference_isCanonical τ⟩
+    (∀ o', 0 < (c.trialOf β hT hd).gen.C.mass τ o') ∧
+      ∑ o', (c.trialOf β hT hd).gen.C.mass τ o' = 1 := by
+  cases hd <;> exact ⟨c.preference_pos τ, c.preference_isCanonical τ⟩
 
 /-- Where some policy has positive habit, some policy is live at every step. -/
 theorem trial_live (hE : ∃ π, 0 < c.e.weight π) (o : ℕ → Fin nO) (t : ℕ) :
-    ∃ p, 0 < (c.trial β hT).gen.E.weight (pol p) ∧
-      ((c.trial β hT).beliefUnder o (pol p) t).isSome := by
+    ∃ p, 0 < (c.trialOf β hT hd).gen.E.weight (pol p) ∧
+      ((c.trialOf β hT hd).beliefUnder o (pol p) t).isSome := by
   obtain ⟨π, hπ⟩ := hE
-  refine ⟨pol.symm π, ?_, (c.trial β hT).beliefUnder_isSome_of_pos o (c.trial_A_pos β hT) _ t⟩
+  refine ⟨pol.symm π, ?_, (c.trialOf β hT hd).beliefUnder_isSome_of_pos o (c.trial_A_pos β hT) _ t⟩
   rw [Equiv.apply_symm_apply]
-  exact hπ
+  cases hd <;> exact hπ
 
 /-! ### The steps -/
 
 theorem runStep_eq (t : Fin (H + 1)) :
     ∃ β' act handed, c.runStep β hT pol r out t =
-      (c.trial β hT).toStepRecord pol r.obs t β' act handed := by
+      (c.trialOf β hT hd).toStepRecord pol r.obs t β' act handed := by
   unfold runStep
   split_ifs with ht
   · exact ⟨_, _, _, rfl⟩
@@ -392,12 +409,12 @@ theorem runStep_validRcv (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight
     (c.runStep β hT pol r out t).ValidRcv (.said (r.obs t.val)) 0 := by
   unfold runStep
   rw [dif_pos ht]
-  have hy : (c.trial β hT).Yields r.obs t.val (lt_of_lt_of_le ht r.halt.stop_le)
+  have hy : (c.trialOf β hT hd).Yields r.obs t.val (lt_of_lt_of_le ht r.halt.stop_le)
       (out ⟨t.val, lt_of_lt_of_le ht r.halt.stop_le⟩) := by
     rw [hout t.val ht]
-    exact ((c.trial β hT).softYields_point r.obs t.val _ _).mp (r.halt.yields t.val ht)
+    exact ((c.trialOf β hT hd).softYields_point r.obs t.val _ _).mp (r.halt.yields t.val ht)
   exact (StepRecord.validRcv_said_iff _ 0).mpr
-    ((c.trial β hT).turnRecord_valid pol r.obs t _ out hy (c.trial_C β hT)
+    ((c.trialOf β hT hd).turnRecord_valid pol r.obs t _ out hy (c.trial_C β hT)
       (c.trial_live β hT pol hE r.obs t.val))
 
 /-- **The step at the stop is a valid stopping step.** -/
@@ -407,14 +424,14 @@ theorem runStep_validAtStop (hE : ∃ π, 0 < c.e.weight π) :
   unfold runStep
   rw [dif_neg (lt_irrefl _)]
   exact
-    { model := (c.trial β hT).toStepRecord_model pol r.obs _ _ _ _
-      preference := (c.trial β hT).toStepRecord_preference pol r.obs _ _ _ _ (c.trial_C β hT)
+    { model := (c.trialOf β hT hd).toStepRecord_model pol r.obs _ _ _ _
+      preference := (c.trialOf β hT hd).toStepRecord_preference pol r.obs _ _ _ _ (c.trial_C β hT)
       belief := (StepRecord.beliefValidWith_said_iff _ 0).mpr
-        ((c.trial β hT).toStepRecord_belief pol r.obs _ _ _ _)
-      g := (c.trial β hT).toStepRecord_g pol r.obs _ _ _ _ fun τ hτ => (c.trial_C β hT τ hτ).1
-      posterior := (c.trial β hT).toStepRecord_posterior pol r.obs _ _ _ _
+        ((c.trialOf β hT hd).toStepRecord_belief pol r.obs _ _ _ _)
+      g := (c.trialOf β hT hd).toStepRecord_g pol r.obs _ _ _ _ fun τ hτ => (c.trial_C β hT τ hτ).1
+      posterior := (c.trialOf β hT hd).toStepRecord_posterior pol r.obs _ _ _ _
         (fun τ hτ => (c.trial_C β hT τ hτ).1) (c.trial_live β hT pol hE r.obs _)
-        ((c.trial β hT).settledFrom_point r.obs _ _ r.halt.settled)
+        ((c.trialOf β hT hd).settledFrom_point r.obs _ _ r.halt.settled)
       estimate := fun s => by
         simp only [Trial.beliefMass_toStepRecord]
         exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
@@ -425,12 +442,12 @@ theorem runStep_validAtStop (hE : ∃ π, 0 < c.e.weight π) :
 include pol out in
 /-- The posterior over policies at the stop sums to 1. -/
 theorem sum_policyPosterior_stop (hE : ∃ π, 0 < c.e.weight π) :
-    ∑ π, ((c.trial β hT).policyPosterior r.obs r.halt.stopTemperature r.halt.stop π).toReal =
+    ∑ π, ((c.trialOf β hT hd).policyPosterior r.obs r.halt.stopTemperature r.halt.stop π).toReal =
       1 := by
   have h := ((c.runStep_validAtStop β hT pol r out hE).posterior.posterior_dist).2
   unfold runStep at h
   rw [dif_neg (lt_irrefl _)] at h
-  have h' : |∑ p, ((c.trial β hT).policyPosterior r.obs r.halt.stopTemperature r.halt.stop
+  have h' : |∑ p, ((c.trialOf β hT hd).policyPosterior r.obs r.halt.stopTemperature r.halt.stop
       (pol p)).toReal - 1| ≤ 0 := h
   rw [← Equiv.sum_comp pol]
   exact sub_eq_zero.mp (abs_eq_zero.mp (le_antisymm h' (abs_nonneg _)))
@@ -442,7 +459,7 @@ theorem runEstimate_sum (hE : ∃ π, 0 < c.e.weight π) (τ : ℕ) :
   unfold runEstimate Trial.softStateEstimateUpTo
   rw [Finset.sum_comm]
   simp only [← Finset.mul_sum,
-    (c.trial β hT).sum_softSmoothedMassUpTo_of_pos r.obs (c.trial_A_pos β hT), mul_one,
+    (c.trialOf β hT hd).sum_softSmoothedMassUpTo_of_pos r.obs (c.trial_A_pos β hT), mul_one,
     Trial.softPosteriorAt_point]
   exact c.sum_policyPosterior_stop β hT pol r out hE
 
@@ -454,17 +471,17 @@ theorem runEstimate_stop (s : Fin nS) :
         s := by
   unfold runStep
   rw [dif_neg (lt_irrefl _)]
-  show _ = ∑ p, ((c.trial β hT).policyPosterior r.obs r.halt.stopTemperature r.halt.stop
+  show _ = ∑ p, ((c.trialOf β hT hd).policyPosterior r.obs r.halt.stopTemperature r.halt.stop
       (pol p)).toReal *
-    (match (c.trial β hT).beliefUnder r.obs (pol p) r.halt.stop with
+    (match (c.trialOf β hT hd).beliefUnder r.obs (pol p) r.halt.stop with
      | some b => b.p s
      | none => 0)
   unfold runEstimate Trial.softStateEstimateUpTo
   rw [← Equiv.sum_comp pol]
   refine Finset.sum_congr rfl fun p _ => ?_
   obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp
-    ((c.trial β hT).beliefUnder_isSome_of_pos r.obs (c.trial_A_pos β hT) (pol p) r.halt.stop)
-  rw [Trial.softPosteriorAt_point, (c.trial β hT).softSmoothedMassUpTo_self r.obs (pol p) _ s hb,
+    ((c.trialOf β hT hd).beliefUnder_isSome_of_pos r.obs (c.trial_A_pos β hT) (pol p) r.halt.stop)
+  rw [Trial.softPosteriorAt_point, (c.trialOf β hT hd).softSmoothedMassUpTo_self r.obs (pol p) _ s hb,
     hb]
 
 /-! ### Learning -/
@@ -549,7 +566,7 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.runStep_eq β hT pol r out ⟨t.val + 1, by omega⟩
     rw [e₁] at hb
     rw [e₂]
-    exact (c.trial β hT).toStepRecord_chain_none pol r.obs t ht _ _ _ _ _ _ p hb
+    exact (c.trialOf β hT hd).toStepRecord_chain_none pol r.obs t ht _ _ _ _ _ _ p hb
   chain_some := fun t ht r₁ r₂ h₁ h₂ p b hb => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη h₁
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη h₂
@@ -557,7 +574,7 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.runStep_eq β hT pol r out ⟨t.val + 1, by omega⟩
     rw [e₁] at hb
     obtain ⟨pr, hpr, hval⟩ :=
-      (c.trial β hT).toStepRecord_chain_some pol r.obs t ht β₁ β₂ act₁ act₂ handed₁ handed₂ p b hb
+      (c.trialOf β hT hd).toStepRecord_chain_some pol r.obs t ht β₁ β₂ act₁ act₂ handed₁ handed₂ p b hb
     refine ⟨pr, by rw [e₂]; exact hpr, fun s' => ?_⟩
     have e : pr s' = ∑ s, b s * (c.runStep β hT pol r out t).B
         ((c.runStep β hT pol r out t).policy p ⟨t.val, ht⟩) s s' := by
@@ -570,27 +587,39 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     obtain ⟨β₁, act₁, handed₁, e₁⟩ := c.runStep_eq β hT pol r out t
     obtain ⟨β₂, act₂, handed₂, e₂⟩ := c.runStep_eq β hT pol r out ⟨t.val + 1, by omega⟩
     rw [e₁, e₂]
-    exact (c.trial β hT).toStepRecord_chain_F pol r.obs t ht _ _ _ _ _ _ p
+    exact (c.trialOf β hT hd).toStepRecord_chain_F pol r.obs t ht _ _ _ _ _ _ p
   counts_pos := ⟨fun s o' => c.a.pos o' s, c.c_pos, c.d_pos, fun p => c.e.nonneg (pol p)⟩
   model_A := fun t r' hr s o' => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
     rw [e]
-    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
+    cases hd <;> exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
   model_C := fun t r' hr τ o' => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
     rw [e]
-    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
-  model_D := fun t r' hr s => by
+    cases hd <;> exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
+  model_D := fun hnone t r' hr s => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
     rw [e]
-    exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
+    cases hd with
+    | none => exact le_of_eq (abs_eq_zero.mpr (sub_eq_zero.mpr rfl))
+    | some h => exact absurd hnone (by simp [runRecord])
+  handed_D := fun d hd' => by
+    cases hd with
+    | none => exact absurd hd' (by simp [runRecord])
+    | some h =>
+      obtain rfl : h.first.p = d := Option.some.inj hd'
+      refine ⟨⟨h.first.nonneg, by simp [h.first.sum_one]⟩, fun t r' hr => ?_⟩
+      obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
+      obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
+      rw [e]; rfl
   model_E := fun t r' hr p => by
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     obtain ⟨β', act, handed, e⟩ := c.runStep_eq β hT pol r out t
-    rw [e]; rfl
+    rw [e]
+    cases hd <;> rfl
   eta_nonneg := ⟨hη, hη, hη⟩
   omega_rate := ⟨⟨ρ.a.pos, ρ.a.le_one⟩, ⟨ρ.c.pos, ρ.c.le_one⟩, ⟨ρ.d.pos, ρ.d.le_one⟩,
     ⟨ρ.e.pos, ρ.e.le_one⟩⟩
@@ -599,7 +628,7 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
       some x' := hx
     split_ifs at h' with hle
     obtain rfl := Option.some.inj h'
-    refine ⟨fun s => (c.trial β hT).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
+    refine ⟨fun s => (c.trialOf β hT hd).softStateEstimateUpTo_nonneg _ _ _ _ _ _ s, ?_⟩
     rw [c.runEstimate_sum β hT pol r out hE]
     simp
   smoothed_stop := fun r' x' hr hx s => by
@@ -635,8 +664,8 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     obtain ⟨-, rfl⟩ := c.eq_of_runRecord_step β hT pol r out ρ η hη hr
     have e : (c.runStep β hT pol r out
         (c.runRecord β hT pol r out ρ η hη).stop).posterior p =
-        (c.trial β hT).softPosteriorAt (c.trial β hT).gen.model.A
-          (c.trial β hT).gen.model.A_nonneg (pointStream r.obs) r.halt.stopTemperature
+        (c.trialOf β hT hd).softPosteriorAt (c.trialOf β hT hd).gen.model.A
+          (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs) r.halt.stopTemperature
           r.halt.stop (pol p) := by
       rw [Trial.softPosteriorAt_point]
       unfold runStep
@@ -649,8 +678,8 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
     split_ifs with h <;> simp [h]
   test_met := fun hlt v hv => by
     have h' : (if r.halt.stop ≤ r.halt.stop then
-      some (f ((c.trial β hT).softStateEstimateUpTo (c.trial β hT).gen.model.A
-        (c.trial β hT).gen.model.A_nonneg (pointStream r.obs)
+      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
         (r.halt.temperatureAt r.halt.stop) r.halt.stop 0)) else none) = some v := hv
     rw [if_pos le_rfl] at h'
     obtain rfl := Option.some.inj h'
@@ -660,8 +689,8 @@ theorem runRecord_valid (hout : r.halt.Agrees out) (hE : ∃ π, 0 < c.e.weight 
   test_not_before := fun t v ht hv => by
     have ht' : t.val < r.halt.stop := Fin.lt_def.mp ht
     have h' : (if t.val ≤ r.halt.stop then
-      some (f ((c.trial β hT).softStateEstimateUpTo (c.trial β hT).gen.model.A
-        (c.trial β hT).gen.model.A_nonneg (pointStream r.obs)
+      some (f ((c.trialOf β hT hd).softStateEstimateUpTo (c.trialOf β hT hd).gen.model.A
+        (c.trialOf β hT hd).gen.model.A_nonneg (pointStream r.obs)
         (r.halt.temperatureAt t.val) t.val 0)) else none) = some v := hv
     rw [if_pos ht'.le] at h'
     obtain rfl := Option.some.inj h'

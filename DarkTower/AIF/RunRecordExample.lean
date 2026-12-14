@@ -259,6 +259,7 @@ noncomputable def trial (cAfter : ℝ) : TrialRecord 2 1 1 2 1 where
   dAfter := fun _ => 2
   eBefore := fun _ => 1
   eAfter := fun _ => 3 / 2
+  dHanded := none
 
 theorem vecAt_zero (c : ℝ) (o : Fin 1) : (trial c).vecAt 0 o = 1 := by
   have : o = 0 := Subsingleton.elim _ _
@@ -330,7 +331,8 @@ theorem valid : (trial 2).Valid 0 where
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [trial, base]
-  model_D := fun t r h s => by
+  handed_D := fun d h => by cases h
+  model_D := fun _ t r h s => by
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [trial, base]

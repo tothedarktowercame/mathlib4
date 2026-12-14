@@ -2,7 +2,7 @@ import DarkTower.AIF.StepRecord
 import DarkTower.AIF.TrialLearning
 
 /-!
-# The record of a run: a whole trial, a stopped run, two levels, several kinds
+# The record of a run: a whole trial, a stopped run, levels, several kinds
 
 Diagram queue DQ11 (`futon2 wm-defproject.clj`). `StepRecord` says what a run
 must record of one step with one outcome observed. This module says what
@@ -34,6 +34,15 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
     belief at the step before pushed through its last action, with exactly
     the same support; a policy with no belief has no prior; `F` before is
     the `F` of the step before, as the same number.
+  - **A first-state belief handed down** (`dHanded`; claude-11, r45 Q2 and
+    r48): a level under another starts each run from a belief handed down
+    to it, not from its own first-state counts. The record says which:
+    where `dHanded` is a belief, every step records that belief as its `D`
+    (`Valid.handed_D`), and the clause that ties `D` to the first-state
+    counts (`Valid.model_D`) is asked only where `dHanded` is `none`. Before
+    this field the trial record tied `D` to the counts and the two-level
+    record tied it to what was handed down, so a valid two-level record
+    forced the two to agree.
   - **Learning**: the model, preference, first-state belief and habit the
     steps record are the ones read from the counts before the run. Each table
     has a forgetting rate and (but for the first-state counts) a learning
@@ -51,13 +60,31 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
     temperature, which is DQ4's result.
   - `Valid.ruledOut_stays`: a policy with no belief at a step has none at the
     next.
-* `TwoLevelRecord`, `TwoLevelRecord.Valid`: **two levels**, with the one-kind
-  link. One lower trial record for each upper step run. The lower run at an
-  upper step starts from the link applied to what the upper level handed
-  down for that step; what it passes up is its end-of-run estimate of its
-  first state; the upper level receives that as a soft vector read through
-  the link, and learns from the link applied to it; the lower counts after
-  one run are the counts before the next.
+* `RecLevel`: **the record of a level, seen from the level above**, as
+  `Levels.Level` is a level seen from above: the type of the records of its
+  runs, which are valid, the first-state belief a run was handed, what it
+  passed up, and when one run's record carries to the next (`Carries`).
+  `RecLevel.ofTrial`: a trial is a level; it was handed `dHanded`, passes up
+  its end-of-run estimate of its first state, and carries its four tables
+  with the same rates and the same bound of the stopping test
+  (`TrialRecord.Carries`).
+* `StackRecord below`, `StackRecord.Valid`: **a level stacked on the level
+  `below`**, with the one-kind link. The upper trial's record, and one
+  record of the level below for each upper step run. The lower run at an
+  upper step was handed the link applied to what the upper level handed
+  down for that step (`descend`, read through `below.handed`); what it
+  passes up is what `below.passed` says; the upper level receives that as a
+  soft vector read through the link, and learns from the link applied to
+  it; each lower run's record carries to the next (`below.Carries`). The
+  clauses do not mention what the level below is.
+* `RecLevel.stack`: **two levels stacked are a level**, so records stack to
+  any depth, as `Level.stack` does for runs. It carries (`StackRecord.Carries`)
+  when the upper tables and settings carry, the link is the same, and the
+  lower record at the upper stop carries to the next run's first lower
+  record (claude-11, r48 Q3).
+* `TwoLevelRecord` is a trial stacked on a trial; `ThreeLevelRecord` a trial
+  stacked on that. `LevelRecordOfRun` proves that runs of stacked levels have
+  valid records.
 * `KindTables`, `KindTables.Flattens`: **several kinds of outcome**. The
   step's outcome index is the whole observation, numbered by `whole`. Beside
   the step are recorded each kind's likelihood, the precision the step used,
@@ -89,9 +116,11 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   prior rate is the earlier one's next rate, with the same carry settings
   and muted kinds; at the first trial the prior rate is the first prior rate.
   `Follows.rate0_muted`. `Follows` is about the precision only. The counts
-  are chained between the lower runs of two levels by
-  `TwoLevelRecord.Valid.carried`; **no relation here says that one
-  single-level trial's counts after are the next trial's counts before.**
+  are chained between the lower runs of a stack by
+  `StackRecord.Valid.carried`, through `TrialRecord.Carries`; a single-level
+  machine's consecutive trials are not related by any clause of
+  `TrialRecord.Valid`, and `TrialRecord.Carries` is the relation to ask of
+  them.
 * **Which kinds received something** at a step is in its tables
   (`KindTables.rcvK`). The rate of a kind's precision leaves out the steps at
   which that kind received nothing, and the mask is false for every kind
@@ -134,10 +163,15 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   `TrialRecord` whose steps received an outcome or nothing, each proved
   sound. There is no executable check for a soft step, for two levels or for
   the per-kind tables.
-* The two-level record is for the one-kind link and a lower trial. Several
-  lower factors and upper kinds, and more than two levels, are recorded by
-  the same relations per kind and per pair of levels; they are not written
-  out.
+* **A level whose first-state belief is handed down still learns its
+  first-state counts** from its estimate of its first state (`learn_d` is
+  asked whatever `dHanded` is) and does not read them, as in `Levels`
+  (`Link.carry_d`; the reference overwrites `D` for the linked factors only).
+* The stacked record is for the one-kind link. **The record of a level is
+  over one indexed state type** (`RecLevel nS`): several state factors
+  (`FactorLink`), a state with an outside kind (`OutsideKind`) and the
+  per-kind tables of an upper level enter by numbering the whole state, and
+  are not written out (claude-11, r48 Q4).
 * **The tie to the settings a run was made under** (the file that holds the
   starting counts and the rates) is outside the Lean: the record holds the
   counts and rates it used, and nothing here says where they came from.
@@ -354,6 +388,9 @@ structure TrialRecord (nP nS nO nU H : ℕ) where
   dAfter : Fin nS → ℝ
   eBefore : Fin nP → ℝ
   eAfter : Fin nP → ℝ
+  /-- The first-state belief handed down from the level above, where the run
+  started from one; `none` where it started from its own counts. -/
+  dHanded : Option (Fin nS → ℝ)
 
 namespace TrialRecord
 
@@ -410,8 +447,12 @@ structure Valid (ε : ℝ) : Prop where
     |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ ε
   model_C : ∀ t r, R.step t = some r → ∀ τ o,
     |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ ε
-  model_D : ∀ t r, R.step t = some r → ∀ s,
+  /-- Asked only of a run that started from its own counts. -/
+  model_D : R.dHanded = none → ∀ t r, R.step t = some r → ∀ s,
     |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
+  /-- Where the first-state belief was handed down, it is a distribution and
+  every step records it, as the same numbers. -/
+  handed_D : ∀ d, R.dHanded = some d → IsDist ε d ∧ ∀ t r, R.step t = some r → r.D = d
   model_E : ∀ t r, R.step t = some r → ∀ p, (r.E p).value = R.eBefore p
   /-- Learning over the steps run, after forgetting once
   (`Concentrations.learnForgetting`). -/
@@ -480,22 +521,55 @@ theorem Valid.ruledOut_stays (h : R.Valid ε) (t : Fin (H + 1)) (ht : t.val < H)
 
 end TrialRecord
 
-/-! ## Two levels -/
+/-! ## Levels -/
 
-/-- The record of two levels joined by the one-kind link: an upper trial,
-and one lower trial for each upper step run. -/
-structure TwoLevelRecord (nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁ : ℕ) where
+/-- The tables one run of a trial left are the tables the next started from,
+under the same rates and the same bound of the stopping test. -/
+def TrialRecord.Carries {nP nS nO nU H : ℕ} (L L' : TrialRecord nP nS nO nU H) : Prop :=
+  (L'.aBefore = L.aAfter ∧ L'.cBefore = L.cAfter ∧ L'.dBefore = L.dAfter ∧
+    L'.eBefore = L.eAfter) ∧
+  (L'.etaA = L.etaA ∧ L'.etaC = L.etaC ∧ L'.etaE = L.etaE) ∧
+  (L'.omegaA = L.omegaA ∧ L'.omegaC = L.omegaC ∧ L'.omegaD = L.omegaD ∧
+    L'.omegaE = L.omegaE) ∧
+  L'.testBound = L.testBound
+
+/-- **The record of a level, seen from the level above** (as `Level` is a
+level seen from above): the records of its runs, which of them are valid,
+the first-state belief a run was handed, what it passed up, and when one
+run's record carries to the next. -/
+structure RecLevel (nS : ℕ) where
+  Rec : Type
+  Valid : Rec → ℝ → Prop
+  /-- The first-state belief the run was handed. -/
+  handed : Rec → Option (Fin nS → ℝ)
+  /-- What the run passed up: its end-of-run estimate of its first state. -/
+  passed : Rec → Option (Fin nS → ℝ)
+  /-- What the first run left is what the second started from. -/
+  Carries : Rec → Rec → Prop
+
+/-- **A trial is a level**: its record is a `TrialRecord`. -/
+def RecLevel.ofTrial (nP nS nO nU H : ℕ) : RecLevel nS where
+  Rec := TrialRecord nP nS nO nU H
+  Valid := fun R ε => R.Valid ε
+  handed := fun R => R.dHanded
+  passed := fun R => R.smoothed 0
+  Carries := TrialRecord.Carries
+
+/-- **The record of a level stacked on the level `below`**, joined by the
+one-kind link: the upper trial's record, and the record of one run of the
+level below for each upper step run. -/
+structure StackRecord {nS₁ : ℕ} (below : RecLevel nS₁) (nP₂ nS₂ nO₂ nU₂ H₂ : ℕ) where
   upper : TrialRecord nP₂ nS₂ nO₂ nU₂ H₂
-  lower : Fin (H₂ + 1) → Option (TrialRecord nP₁ nS₁ nO₁ nU₁ H₁)
+  lower : Fin (H₂ + 1) → Option below.Rec
   /-- The link: for each upper outcome, a belief about the lower first state. -/
   link : Fin nO₂ → Fin nS₁ → ℝ
   /-- What the lower run passed up at each upper step. -/
   passed : Fin (H₂ + 1) → Option (Fin nS₁ → ℝ)
 
-namespace TwoLevelRecord
+namespace StackRecord
 
-variable {nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁ : ℕ}
-  (R : TwoLevelRecord nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁)
+variable {nS₁ : ℕ} {below : RecLevel nS₁} {nP₂ nS₂ nO₂ nU₂ H₂ : ℕ}
+  (R : StackRecord below nP₂ nS₂ nO₂ nU₂ H₂)
 
 /-- What the upper level handed down for upper step `t`: before the first
 step, the prediction recorded at step 0; otherwise the prediction recorded at
@@ -504,34 +578,38 @@ def handedFor (t : Fin (H₂ + 1)) : Option (Fin nO₂ → ℝ) :=
   if h : t.val = 0 then (R.upper.step t).bind fun r => r.handedFirst
   else (R.upper.step ⟨t.val - 1, by omega⟩).bind fun r => r.handedDown
 
-/-- **A valid record of two levels.** -/
+/-- **A valid record of a stacked level.** -/
 structure Valid (ε : ℝ) : Prop where
   upper : R.upper.Valid ε
   link_dist : ∀ o, IsDist ε (R.link o)
   /-- A lower run and what it passed up, exactly for the upper steps run. -/
   lower_iff : ∀ t, (R.lower t).isSome ↔ t ≤ R.upper.stop
   passed_iff : ∀ t, (R.passed t).isSome ↔ t ≤ R.upper.stop
-  lower_valid : ∀ t L, R.lower t = some L → L.Valid ε
-  /-- Descent: the lower run starts from the link applied to what was handed
-  down for this upper step. -/
-  descend : ∀ t L r₁ d, R.lower t = some L → L.step 0 = some r₁ → R.handedFor t = some d →
-    ∀ s, |r₁.D s - ∑ o, R.link o s * d o| ≤ ε
+  lower_valid : ∀ t L, R.lower t = some L → below.Valid L ε
+  /-- Descent: the lower run was handed the link applied to what the upper
+  level handed down for this upper step. -/
+  descend : ∀ t L d, R.lower t = some L → R.handedFor t = some d →
+    ∃ d₁, below.handed L = some d₁ ∧ ∀ s, |d₁ s - ∑ o, R.link o s * d o| ≤ ε
   /-- Something was handed down for every upper step run. -/
   handed_some : ∀ t, t ≤ R.upper.stop → (R.handedFor t).isSome
-  /-- Ascent: what is passed up is the lower run's end-of-run estimate of its
-  first state. -/
-  ascend : ∀ t L, R.lower t = some L → R.passed t = L.smoothed 0
+  /-- Ascent: what is passed up is what the lower run passed up. -/
+  ascend : ∀ t L, R.lower t = some L → R.passed t = below.passed L
   /-- The upper level receives it as a soft vector read through the link,
   and learns from the link applied to it. -/
   received : ∀ t x r₂, R.passed t = some x → R.upper.step t = some r₂ →
     ∃ K ℓ, R.upper.rcv t = some (.soft nS₁ K x ℓ) ∧
       (∀ s₂ s₁, |K s₂ s₁ - ∑ o, r₂.A s₂ o * R.link o s₁| ≤ ε) ∧
       (∀ o, |ℓ o - ∑ s₁, R.link o s₁ * x s₁| ≤ ε)
-  /-- The lower counts after one run are the counts before the next. -/
+  /-- One lower run's record carries to the next. -/
   carried : ∀ (t : Fin (H₂ + 1)) (ht : t.val < H₂) L L',
-    R.lower t = some L → R.lower ⟨t.val + 1, by omega⟩ = some L' →
-    L'.aBefore = L.aAfter ∧ L'.cBefore = L.cAfter ∧ L'.dBefore = L.dAfter ∧
-      L'.eBefore = L.eAfter
+    R.lower t = some L → R.lower ⟨t.val + 1, by omega⟩ = some L' → below.Carries L L'
+
+/-- What one run of a stacked level left is what the next started from: the
+upper tables and settings, the same link, and the lower record at the upper
+stop carries to the next run's first lower record. -/
+def Carries (R R' : StackRecord below nP₂ nS₂ nO₂ nU₂ H₂) : Prop :=
+  R.upper.Carries R'.upper ∧ R'.link = R.link ∧
+    ∀ L L', R.lower R.upper.stop = some L → R'.lower 0 = some L' → below.Carries L L'
 
 variable {R} {ε : ℝ}
 
@@ -541,7 +619,25 @@ theorem Valid.lower_none_after (h : R.Valid ε) {t : Fin (H₂ + 1)} (ht : R.upp
   by_contra hne
   exact absurd ((h.lower_iff t).mp (Option.ne_none_iff_isSome.mp hne)) (not_le.mpr ht)
 
-end TwoLevelRecord
+end StackRecord
+
+/-- **Two levels stacked are a level**: its record is a `StackRecord`; it
+was handed what its upper trial was handed, and passes up its upper trial's
+end-of-run estimate of its first state. -/
+def RecLevel.stack {nS₁ : ℕ} (below : RecLevel nS₁) (nP₂ nS₂ nO₂ nU₂ H₂ : ℕ) : RecLevel nS₂ where
+  Rec := StackRecord below nP₂ nS₂ nO₂ nU₂ H₂
+  Valid := fun R ε => R.Valid ε
+  handed := fun R => R.upper.dHanded
+  passed := fun R => R.upper.smoothed 0
+  Carries := StackRecord.Carries
+
+/-- **The record of two levels**: an upper trial stacked on a trial. -/
+abbrev TwoLevelRecord (nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁ : ℕ) : Type :=
+  StackRecord (RecLevel.ofTrial nP₁ nS₁ nO₁ nU₁ H₁) nP₂ nS₂ nO₂ nU₂ H₂
+
+/-- **The record of three levels**: a trial stacked on two levels. -/
+abbrev ThreeLevelRecord (nP₃ nS₃ nO₃ nU₃ H₃ nP₂ nS₂ nO₂ nU₂ H₂ nP₁ nS₁ nO₁ nU₁ H₁ : ℕ) : Type :=
+  StackRecord ((RecLevel.ofTrial nP₁ nS₁ nO₁ nU₁ H₁).stack nP₂ nS₂ nO₂ nU₂ H₂) nP₃ nS₃ nO₃ nU₃ H₃
 
 /-! ## Several kinds of outcome -/
 
@@ -935,6 +1031,7 @@ def trial (cAfter : ℝ) : TrialRecord 1 1 1 1 0 where
   dAfter := fun _ => 2
   eBefore := fun _ => 1
   eAfter := fun _ => 2
+  dHanded := none
 
 theorem vecAt_trial (c : ℝ) (t : Fin 1) (o : Fin 1) : (trial c).vecAt t o = 1 := by
   have : o = 0 := Subsingleton.elim _ _
@@ -975,7 +1072,8 @@ theorem valid : (trial 2).Valid 0 where
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [trial, step]
-  model_D := fun t r h s => by
+  handed_D := fun d h => by cases h
+  model_D := fun _ t r h s => by
     simp only [trial, Option.some.injEq] at h
     subst h
     simp [trial, step]

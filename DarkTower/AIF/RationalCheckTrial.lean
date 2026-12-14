@@ -40,6 +40,11 @@ observed an outcome, and proves what passing it implies.
 * `check_sound`: **a trial record that passes the check at tolerance `δ` is
   `TrialRecord.Valid` at `3δ`.** The steps are valid at `3δ`; every other
   clause holds at `δ`.
+* `dHanded`: the first-state belief handed down, where there was one; the
+  check asks that it is a distribution and that every step's `D` is it, and
+  asks the counts clause for `D` only where there was none.
+  `QOneStep.check_handed`, `check_handedWrong`: passes, and refuses a record
+  whose step has another `D` than the belief handed down.
 * `QOneStep`: a trial of no actions, one step: passes (`check_record`); with
   a learned count off by one it is refused (`check_wrong`).
 * `QTwoSteps`: **a trial of one action, two steps**, the first the
@@ -297,6 +302,8 @@ structure QTrialRecord (nP nS nO nU H : ℕ) where
   dAfter : Fin nS → ℚ
   eBefore : Fin nP → ℚ
   eAfter : Fin nP → ℚ
+  /-- The first-state belief handed down, where there was one. -/
+  dHanded : Option (Fin nS → ℚ)
 
 namespace QTrialRecord
 
@@ -325,6 +332,7 @@ def toReal : TrialRecord nP nS nO nU H where
   dAfter := fun s => R.dAfter s
   eBefore := fun p => R.eBefore p
   eAfter := fun p => R.eAfter p
+  dHanded := R.dHanded.map castV
 
 /-- The outcome vector learning uses at a step; zero where nothing is
 stored. -/
@@ -406,8 +414,10 @@ def QCounts (δ : ℚ) : Prop :=
   (∀ p, 0 ≤ R.eBefore p) ∧
   (∀ t, ∀ r ∈ R.step t, ∀ s o, |r.A s o - R.aBefore s o / ∑ o', R.aBefore s o'| ≤ δ) ∧
   (∀ t, ∀ r ∈ R.step t, ∀ τ o, |r.C τ o - R.cBefore o / ∑ o', R.cBefore o'| ≤ δ) ∧
-  (∀ t, ∀ r ∈ R.step t, ∀ s, |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ δ) ∧
-  (∀ t, ∀ r ∈ R.step t, ∀ p, (r.E p).value = R.eBefore p)
+  (R.dHanded.isNone = true →
+    ∀ t, ∀ r ∈ R.step t, ∀ s, |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ δ) ∧
+  (∀ t, ∀ r ∈ R.step t, ∀ p, (r.E p).value = R.eBefore p) ∧
+  (∀ d ∈ R.dHanded, QStepRecord.QDist δ d ∧ ∀ t, ∀ r ∈ R.step t, ∀ s, r.D s = d s)
 
 instance (δ : ℚ) : Decidable (R.QCounts δ) := by unfold QCounts; infer_instance
 
@@ -465,13 +475,13 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   obtain ⟨hs1, hs1', hs2, hs3, hs4⟩ := hst
-  obtain ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8⟩ := hcounts
+  obtain ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9⟩ := hcounts
   obtain ⟨hl1, hl2, hl3, hl3', hl4, hl5, hl6, hl7⟩ := hlearn
   refine
     { step_iff := fun t => ?_, rcv_iff := fun t => ?_, smoothed_iff := fun t => ?_,
       index := ?_, same := ?_, before := ?_, atStop := ?_, chain_none := ?_,
       chain_some := ?_, chain_F := ?_, counts_pos := ?_, model_A := ?_, model_C := ?_,
-      model_D := ?_, model_E := ?_, eta_nonneg := ?_, omega_rate := ?_,
+      model_D := ?_, handed_D := ?_, model_E := ?_, eta_nonneg := ?_, omega_rate := ?_,
       smoothed_dist := ?_, smoothed_stop := ?_, learn_a := ?_, learn_c := ?_, learn_d := ?_, learn_e := ?_,
       test_iff := fun t => ?_, test_met := ?_, test_not_before := ?_ }
   · show ((R.step t).map QStepRecord.toReal).isSome = true ↔ _
@@ -561,11 +571,24 @@ theorem check_sound {δ δl : ℚ} {n : ℕ} (h : R.check δ δl n = true) :
     have c : |((r'.C τ o : ℚ) : ℝ) - (R.cBefore o : ℝ) / ∑ o', (R.cBefore o' : ℝ)| ≤
         (δ : ℝ) := by exact_mod_cast hc6 t r' hr' τ o
     exact c.trans hle
-  · intro t r hr s
+  · intro hn t r hr s
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
+    have hn' : R.dHanded.isNone = true := by
+      have : (R.dHanded.map castV) = none := hn
+      cases hd : R.dHanded with
+      | none => rfl
+      | some d => rw [hd] at this; exact absurd this (by simp)
     have c : |((r'.D s : ℚ) : ℝ) - (R.dBefore s : ℝ) / ∑ s', (R.dBefore s' : ℝ)| ≤
-        (δ : ℝ) := by exact_mod_cast hc7 t r' hr' s
+        (δ : ℝ) := by exact_mod_cast hc7 hn' t r' hr' s
     exact c.trans hle
+  · intro d hd
+    obtain ⟨d', hd', rfl⟩ := Option.map_eq_some_iff.mp (show R.dHanded.map castV = some d from hd)
+    obtain ⟨h1, h2⟩ := hc9 d' hd'
+    refine ⟨h1.isDist.mono hle, fun t r hr => ?_⟩
+    obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
+    funext s
+    show ((r'.D s : ℚ) : ℝ) = ((d' s : ℚ) : ℝ)
+    rw [h2 t r' hr' s]
   · intro t r hr p
     obtain ⟨r', hr', rfl⟩ := R.step_eq_some hr
     show (((r'.E p).value : ℚ) : ℝ) = ((R.eBefore p : ℚ) : ℝ)
@@ -657,6 +680,7 @@ def record : QTrialRecord 1 1 1 1 0 where
   dAfter := fun _ => 2
   eBefore := fun _ => 1
   eAfter := fun _ => 2
+  dHanded := none
 
 /-- The same with the learned likelihood count off by one. -/
 def wrong : QTrialRecord 1 1 1 1 0 := { record with aAfter := fun _ _ => 3 }
@@ -666,6 +690,21 @@ theorem check_record : record.check (1 / 100) (1 / 100) 4 = true := by decide +k
 
 /-- **and refuses the wrong count.** -/
 theorem check_wrong : wrong.check (1 / 100) (1 / 100) 4 = false := by decide +kernel
+
+/-- The same run started from a first-state belief handed down from above:
+the belief the step records. -/
+def handed : QTrialRecord 1 1 1 1 0 := { record with dHanded := some fun _ => 1 }
+
+/-- Handed a belief that is not the one the step records. -/
+def handedWrong : QTrialRecord 1 1 1 1 0 := { record with dHanded := some fun _ => 1 / 2 }
+
+/-- **The check passes a run whose first-state belief was handed down** -/
+theorem check_handed : handed.check (1 / 100) (1 / 100) 4 = true := by decide +kernel
+
+/-- **and refuses one whose step records another belief than the one handed
+down.** -/
+theorem check_handedWrong : handedWrong.check (1 / 100) (1 / 100) 4 = false := by
+  decide +kernel
 
 end QOneStep
 
@@ -735,6 +774,7 @@ def record : QTrialRecord 1 1 2 1 1 where
   dAfter := fun _ => 2
   eBefore := fun _ => 1
   eAfter := fun _ => 2
+  dHanded := none
 
 /-- The same with `F` before the second step not the `F` of the first. -/
 def brokenChain : QTrialRecord 1 1 2 1 1 :=
