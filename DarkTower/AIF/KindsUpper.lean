@@ -42,9 +42,10 @@ with several kinds and factors are a level.
   observed directly (`spm_MDP_VB_X.m:550`, read by claude-11, before the
   `link` branch at `:558`), and it learns from that. A run here
   (`DeepRunOver`, `StoppedDeepRunOver`) carries only what is passed up from
-  below, so an outcome from outside the pair has no place in it. Stating it
-  needs a run that carries an outside stream beside what is passed up; that
-  is not done (DQ14, the criterion from r33 K3 stays open).
+  below, so an outcome from outside the pair has no place in it. It is
+  stated in `OutsideKind`, as a wrapper on the lower level whose runs carry
+  the vector the outside supplied, with its own join and upper level; the
+  construction in this module remains the one for kinds that are linked.
 * **Such a kind is forgotten and never added to.** By
   `ofKindCounts_learn_unlinked_a` its counts after each run are its counts
   times its rate. At a rate below one they shrink run after run, and its
