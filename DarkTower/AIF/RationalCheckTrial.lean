@@ -33,7 +33,14 @@ observed an outcome, and proves what passing it implies.
   refused. `check_softWrongLik`: a stored likelihood that is not the
   kernel's is refused, the kernel's logarithm being certified
   (`softWrongLik_kernel`). These have one state, where the belief does not
-  depend on the likelihood; no two-state soft step is worked.
+  depend on the likelihood.
+* `QSoftTwoStates`: **a two-state step that read a soft vector**, whose
+  belief (2/5, 3/5) depends on the likelihood (1/2, 3/4): it passes
+  (`check_record`, `record_valid`). Refused: a belief that is not the update
+  on what was read (`check_wrongBelief`), and a record consistent in itself but built on
+  the wrong column of the kernel (`check_wrongColumn`). At tolerance 1/100
+  it still passes, and the belief that ignores what was read is refused
+  (`check_record_fine`, `check_priorBelief`).
 * `QStepRecord.QBefore`, `QAtStop`, with `.sound`: the clauses of a step
   before the stop and of the step at the stop (no action, nothing handed
   down), into `StepRecord.ValidRcv` and `ValidAtStop`.
@@ -763,6 +770,145 @@ theorem check_softWrong : softWrong.check (1 / 100) (1 / 100) 4 = false := by
   decide +kernel
 
 end QOneStep
+
+/-! ## A two-state step that read a soft vector -/
+
+namespace QSoftTwoStates
+
+/-- A vector over two values. -/
+def v2 (a b : ℚ) : Fin 2 → ℚ := fun i => if i = 0 then a else b
+
+/-- Two states, one outcome, one policy, no action. The prior is (1/2, 1/2);
+the vector read puts all its weight on the second value, where the kernel is
+1/2 in the first state and 3/4 in the second. So the likelihood is
+(1/2, 3/4), the evidence 5/8, and the belief (2/5, 3/5): the belief depends
+on the likelihood. -/
+def step : QStepRecord 1 2 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 2) (1 / 2)
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (1 / 2) (1 / 2))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some (-47 / 100)
+  belief := fun _ => some (v2 (2 / 5) (3 / 5))
+  F := fun _ => ⟨some (47 / 100), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (2 / 5) (3 / 5)
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- No step is left, so no logarithm of the rollout is read. -/
+def logs : QRollout 1 2 1 0 where
+  logA := fun _ _ => 0
+  logC := fun _ _ => 0
+  logPred := fun _ _ _ => 0
+
+/-- What was read: the kernel, its logarithms to four places, the vector,
+the stored likelihood, and the outcome vector learning uses. -/
+def rcv : QRcv 2 1 :=
+  .soft 2 (fun s => if s = 0 then v2 (1 / 2) (1 / 2) else v2 (1 / 4) (3 / 4))
+    (fun s => if s = 0 then v2 (-6931 / 10000) (-6931 / 10000)
+      else v2 (-13863 / 10000) (-2877 / 10000))
+    (v2 0 1) (v2 (1 / 2) (3 / 4)) (fun _ => 1)
+
+/-- The step as a whole trial, learned at rate 1 with no forgetting. -/
+def record : QTrialRecord 1 2 1 1 0 where
+  stop := 0
+  step := fun _ => some step
+  rcv := fun _ => some rcv
+  logs := fun _ => logs
+  smoothed := fun _ => some (v2 (2 / 5) (3 / 5))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun s _ => v2 (7 / 5) (8 / 5) s
+  cBefore := fun _ => 1
+  cAfter := fun _ => 2
+  dBefore := fun _ => 1
+  dAfter := v2 (7 / 5) (8 / 5)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := none
+
+/-- The same with the belief recorded as (4/5, 1/5), which is not the update
+of the prior on what was read. (The prior itself, (1/2, 1/2), is within the
+tolerance 1/10 of the belief (2/5, 3/5) and would pass at this tolerance.) -/
+def wrongBelief : QTrialRecord 1 2 1 1 0 :=
+  { record with step := fun _ => some { step with belief := fun _ => some (v2 (4 / 5) (1 / 5)) } }
+
+/-- A record that is consistent with a stored likelihood (1/2, 1/2), the
+kernel's first column, where the vector weights the second: its belief,
+evidence, `F`, estimate and learned counts all follow from that likelihood.
+Only the certificate of the stored likelihood can refuse it. -/
+def wrongColumn : QTrialRecord 1 2 1 1 0 :=
+  { record with
+    step := fun _ => some
+      { step with
+        logEvidence := fun _ => some (-6931 / 10000)
+        belief := fun _ => some (v2 (1 / 2) (1 / 2))
+        F := fun _ => ⟨some (6931 / 10000), .computed⟩
+        stateEstimate := v2 (1 / 2) (1 / 2) }
+    rcv := fun _ => some
+      (.soft 2 (fun s => if s = 0 then v2 (1 / 2) (1 / 2) else v2 (1 / 4) (3 / 4))
+        (fun s => if s = 0 then v2 (-6931 / 10000) (-6931 / 10000)
+          else v2 (-13863 / 10000) (-2877 / 10000))
+        (v2 0 1) (v2 (1 / 2) (1 / 2)) (fun _ => 1))
+    smoothed := fun _ => some (v2 (1 / 2) (1 / 2))
+    aAfter := fun _ _ => 3 / 2
+    dAfter := fun _ => 3 / 2 }
+
+/-- **A two-state trial whose step read a soft vector passes the check.** -/
+theorem check_record : record.check (1 / 10) (1 / 100) 256 = true := by decide +kernel
+
+/-- **A belief that is not the update on what was read is refused.** -/
+theorem check_wrongBelief : wrongBelief.check (1 / 10) (1 / 100) 256 = false := by
+  decide +kernel
+
+/-- **A record built on the wrong column of the kernel is refused.** -/
+theorem check_wrongColumn : wrongColumn.check (1 / 10) (1 / 100) 256 = false := by
+  decide +kernel
+
+/-- The belief recorded as the prior, as if nothing had been read. -/
+def priorBelief : QTrialRecord 1 2 1 1 0 :=
+  { record with step := fun _ => some { step with belief := fun _ => some (v2 (1 / 2) (1 / 2)) } }
+
+/-- **At tolerance 1/100 the record still passes** -/
+theorem check_record_fine : record.check (1 / 100) (1 / 100) 2048 = true := by decide +kernel
+
+/-- **and the belief that ignores what was read is refused.** -/
+theorem check_priorBelief : priorBelief.check (1 / 100) (1 / 100) 2048 = false := by
+  decide +kernel
+
+/-- So the two-state record, read over the reals, is a valid trial record:
+its belief is the specification's soft update to within 3/10. -/
+theorem record_valid : record.toReal.Valid (3 * ((1 / 10 : ℚ) : ℝ)) :=
+  record.check_sound check_record
+
+end QSoftTwoStates
 
 /-! ## A trial of two steps -/
 

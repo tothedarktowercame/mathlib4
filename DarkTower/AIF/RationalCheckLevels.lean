@@ -36,15 +36,31 @@ below.
   (`check_twoBadLink`), and a three-level record with that fault two levels
   down (`check_threeBadBelow`).
 
+## Two states
+
+* `QTwoStateLevels`: **a two-level record with two states at each level, two
+  upper outcomes and a link that is not the identity** (claude-11, r52 Q6),
+  at tolerance 1/100. It passes as the outermost record (`check_rec`,
+  `rec_topValid`). Refused: as the outermost record, one that started from a
+  belief that is a distribution but not its counts' (`checkTop_recOther`; it
+  passes the check of a level, `check_recOther`); a link that is not the one
+  the numbers come from (`check_recLink`); a kernel that is not the link on
+  the upper likelihood, the upper trial being consistent in itself
+  (`check_recKernelUpper`, `check_recKernel`). The carry holds to the tables
+  a record left and not to itself (`carries_recNext`, `not_carries_rec`).
+
 ## Declared
 
-* The worked records have one state, one outcome, one policy and one step at
-  every level. They exercise the stacking, not the arithmetic: with one
-  state every distribution is the same. No worked record shows `checkTop`
-  refusing a record that `check` accepts; that needs two states.
-* The carry between two runs of a stack (`QCarries`) is given with its
-  soundness; no worked pair of runs exercises it, and with one upper step the
-  carry between lower records inside a run is not exercised either.
+* The `QLevelsExample` records have one state, one outcome, one policy and
+  one step at every level; they exercise the stacking at depth three. The
+  `QTwoStateLevels` records exercise the arithmetic at depth two. No worked
+  record has three levels with two states.
+* Every worked record has one step and no action at each level. So the
+  carry between lower records inside one run, descent at a step after the
+  first (through the prediction handed down at a turn), and the rollout of
+  `G` at an upper level are not exercised by a worked stack.
+* `recNext` is not the record of a run: it exercises the carry relation
+  only.
 * As `StackRecord`: the join is the one-kind link, over one indexed state
   type. The per-kind tables have no rational check.
 * For a record of real size the kernel may be too slow to reduce the check;
@@ -428,6 +444,583 @@ theorem threeRecord_topValid :
 
 end QLevelsExample
 
+/-! ## Two levels with two states -/
+
+namespace QTwoStateLevels
+
+open QSoftTwoStates (v2)
+
+/-- Two levels: a lower trial with two states and one outcome under an upper
+trial with two states and two outcomes. -/
+abbrev two2 : QRecLevel ((RecLevel.ofTrial 1 2 1 1 0).stack 1 2 2 1 0) :=
+  (QRecLevel.ofTrial 1 2 1 1 0).stack 1 2 2 1 0
+
+/-- The lower step of `rec`: two states, one outcome, handed its first-state belief. -/
+def recLowerStep : QStepRecord 1 2 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (11 / 20) (9 / 20)
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (11 / 20) (9 / 20))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some (v2 (11 / 20) (9 / 20))
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (11 / 20) (9 / 20)
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- The lower trial of `rec`. -/
+def recLower : QTrialRecord 1 2 1 1 0 where
+  stop := 0
+  step := fun _ => some recLowerStep
+  rcv := fun _ => some (.said 0)
+  logs := fun _ => ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (11 / 20) (9 / 20))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+  cBefore := fun _ => 1
+  cAfter := fun _ => 2
+  dBefore := fun _ => 1
+  dAfter := v2 (31 / 20) (29 / 20)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (11 / 20) (9 / 20))
+
+/-- The upper step of `rec`: two states, two outcomes. -/
+def recUpperStep : QStepRecord 1 2 2 1 0 where
+  step := 0
+  A := fun s => if s = 0 then v2 (3 / 4) (1 / 4) else v2 (1 / 4) (3 / 4)
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 2) (1 / 2)
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 2
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (1 / 2) (1 / 2))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some (-37719 / 50000)
+  belief := fun _ => some (v2 (249143 / 500000) (250857 / 500000))
+  F := fun _ => ⟨some (37719 / 50000), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (249143 / 500000) (250857 / 500000)
+  action := none
+  handedDown := none
+  handedFirst := some (v2 (1 / 2) (1 / 2))
+
+/-- The upper trial of `rec`: it read what the lower trial passed up. -/
+def recUpper : QTrialRecord 1 2 2 1 0 where
+  stop := 0
+  step := fun _ => some recUpperStep
+  rcv := fun _ => some (.soft 2
+    (fun s => if s = 0 then v2 (29 / 40) (11 / 40) else v2 (3 / 8) (5 / 8))
+    (fun s => if s = 0 then v2 (-20099 / 62500) (-161373 / 125000) else v2 (-980829 / 1000000) (-117501 / 250000))
+    (v2 (11 / 20) (9 / 20)) (v2 (46869 / 100000) (235957 / 500000)) (v2 (27 / 50) (47 / 100)))
+  logs := fun _ => ⟨fun s o => if s = o then (-143841 / 500000) else (-693147 / 500000), fun _ _ => (-693147 / 1000000), fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (249143 / 500000) (250857 / 500000))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+  aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
+  cBefore := fun _ => 1
+  cAfter := v2 (77 / 50) (147 / 100)
+  dBefore := v2 1 1
+  dAfter := v2 (749143 / 500000) (750857 / 500000)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (1 / 2) (1 / 2))
+
+/-- The two-level record `rec`: the upper level starts from its own counts' prior (1/2, 1/2). -/
+def rec : two2.QRec where
+  upper := recUpper
+  lower := fun _ => some recLower
+  link := fun o => if o = 0 then v2 (9 / 10) (1 / 10) else v2 (1 / 5) (4 / 5)
+  passed := fun _ => some (v2 (11 / 20) (9 / 20))
+
+
+/-- The lower step of `recOther`: two states, one outcome, handed its first-state belief. -/
+def recOtherLowerStep : QStepRecord 1 2 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (37 / 80) (43 / 80)
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (37 / 80) (43 / 80))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some (v2 (37 / 80) (43 / 80))
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (37 / 80) (43 / 80)
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- The lower trial of `recOther`. -/
+def recOtherLower : QTrialRecord 1 2 1 1 0 where
+  stop := 0
+  step := fun _ => some recOtherLowerStep
+  rcv := fun _ => some (.said 0)
+  logs := fun _ => ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (37 / 80) (43 / 80))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun s _ => v2 (117 / 80) (123 / 80) s
+  cBefore := fun _ => 1
+  cAfter := fun _ => 2
+  dBefore := fun _ => 1
+  dAfter := v2 (117 / 80) (123 / 80)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (37 / 80) (43 / 80))
+
+/-- The upper step of `recOther`: two states, two outcomes. -/
+def recOtherUpperStep : QStepRecord 1 2 2 1 0 where
+  step := 0
+  A := fun s => if s = 0 then v2 (3 / 4) (1 / 4) else v2 (1 / 4) (3 / 4)
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 4) (3 / 4)
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 2
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (1 / 4) (3 / 4))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some (-738651 / 1000000)
+  belief := fun _ => some (v2 (22531 / 100000) (77469 / 100000))
+  F := fun _ => ⟨some (738651 / 1000000), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (22531 / 100000) (77469 / 100000)
+  action := none
+  handedDown := none
+  handedFirst := some (v2 (3 / 8) (5 / 8))
+
+/-- The upper trial of `recOther`: it read what the lower trial passed up. -/
+def recOtherUpper : QTrialRecord 1 2 2 1 0 where
+  stop := 0
+  step := fun _ => some recOtherUpperStep
+  rcv := fun _ => some (.soft 2
+    (fun s => if s = 0 then v2 (29 / 40) (11 / 40) else v2 (3 / 8) (5 / 8))
+    (fun s => if s = 0 then v2 (-20099 / 62500) (-161373 / 125000) else v2 (-980829 / 1000000) (-117501 / 250000))
+    (v2 (37 / 80) (43 / 80)) (v2 (215287 / 500000) (246743 / 500000)) (v2 (47 / 100) (209 / 400)))
+  logs := fun _ => ⟨fun s o => if s = o then (-143841 / 500000) else (-693147 / 500000), fun _ _ => (-693147 / 1000000), fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (22531 / 100000) (77469 / 100000))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+  aAfter := fun s => if s = 0 then v2 (31058957 / 10000000) (44708979 / 40000000) else v2 (13641043 / 10000000) (136191021 / 40000000)
+  cBefore := fun _ => 1
+  cAfter := v2 (147 / 100) (609 / 400)
+  dBefore := v2 1 1
+  dAfter := v2 (122531 / 100000) (177469 / 100000)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (1 / 4) (3 / 4))
+
+/-- The two-level record `recOther`: every number follows from the upper level starting at (1/4, 3/4), while its first-state counts are (1, 1). -/
+def recOther : two2.QRec where
+  upper := recOtherUpper
+  lower := fun _ => some recOtherLower
+  link := fun o => if o = 0 then v2 (9 / 10) (1 / 10) else v2 (1 / 5) (4 / 5)
+  passed := fun _ => some (v2 (37 / 80) (43 / 80))
+
+
+/-- The lower step of `recLink`: two states, one outcome, handed its first-state belief. -/
+def recLinkLowerStep : QStepRecord 1 2 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (11 / 20) (9 / 20)
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (11 / 20) (9 / 20))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some (v2 (11 / 20) (9 / 20))
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (11 / 20) (9 / 20)
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- The lower trial of `recLink`. -/
+def recLinkLower : QTrialRecord 1 2 1 1 0 where
+  stop := 0
+  step := fun _ => some recLinkLowerStep
+  rcv := fun _ => some (.said 0)
+  logs := fun _ => ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (11 / 20) (9 / 20))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+  cBefore := fun _ => 1
+  cAfter := fun _ => 2
+  dBefore := fun _ => 1
+  dAfter := v2 (31 / 20) (29 / 20)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (11 / 20) (9 / 20))
+
+/-- The upper step of `recLink`: two states, two outcomes. -/
+def recLinkUpperStep : QStepRecord 1 2 2 1 0 where
+  step := 0
+  A := fun s => if s = 0 then v2 (3 / 4) (1 / 4) else v2 (1 / 4) (3 / 4)
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 2) (1 / 2)
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 2
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (1 / 2) (1 / 2))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some (-37719 / 50000)
+  belief := fun _ => some (v2 (249143 / 500000) (250857 / 500000))
+  F := fun _ => ⟨some (37719 / 50000), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (249143 / 500000) (250857 / 500000)
+  action := none
+  handedDown := none
+  handedFirst := some (v2 (1 / 2) (1 / 2))
+
+/-- The upper trial of `recLink`: it read what the lower trial passed up. -/
+def recLinkUpper : QTrialRecord 1 2 2 1 0 where
+  stop := 0
+  step := fun _ => some recLinkUpperStep
+  rcv := fun _ => some (.soft 2
+    (fun s => if s = 0 then v2 (29 / 40) (11 / 40) else v2 (3 / 8) (5 / 8))
+    (fun s => if s = 0 then v2 (-20099 / 62500) (-161373 / 125000) else v2 (-980829 / 1000000) (-117501 / 250000))
+    (v2 (11 / 20) (9 / 20)) (v2 (46869 / 100000) (235957 / 500000)) (v2 (27 / 50) (47 / 100)))
+  logs := fun _ => ⟨fun s o => if s = o then (-143841 / 500000) else (-693147 / 500000), fun _ _ => (-693147 / 1000000), fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (249143 / 500000) (250857 / 500000))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+  aAfter := fun s => if s = 0 then v2 (81726861 / 25000000) (61709721 / 50000000) else v2 (31773139 / 25000000) (161790279 / 50000000)
+  cBefore := fun _ => 1
+  cAfter := v2 (77 / 50) (147 / 100)
+  dBefore := v2 1 1
+  dAfter := v2 (749143 / 500000) (750857 / 500000)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (1 / 2) (1 / 2))
+
+/-- The two-level record `recLink`: as `rec`, with the link's first row recorded as (4/5, 1/5) where the numbers come from (9/10, 1/10). -/
+def recLink : two2.QRec where
+  upper := recLinkUpper
+  lower := fun _ => some recLinkLower
+  link := fun o => if o = 0 then v2 (4 / 5) (1 / 5) else v2 (1 / 5) (4 / 5)
+  passed := fun _ => some (v2 (11 / 20) (9 / 20))
+
+
+/-- The lower step of `recKernel`: two states, one outcome, handed its first-state belief. -/
+def recKernelLowerStep : QStepRecord 1 2 1 1 0 where
+  step := 0
+  A := fun _ _ => 1
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (11 / 20) (9 / 20)
+  W := fun _ _ => 0
+  C := fun _ _ => 1
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (11 / 20) (9 / 20))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some (v2 (11 / 20) (9 / 20))
+  F := fun _ => ⟨some 0, .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (11 / 20) (9 / 20)
+  action := none
+  handedDown := none
+  handedFirst := some fun _ => 1
+
+/-- The lower trial of `recKernel`. -/
+def recKernelLower : QTrialRecord 1 2 1 1 0 where
+  stop := 0
+  step := fun _ => some recKernelLowerStep
+  rcv := fun _ => some (.said 0)
+  logs := fun _ => ⟨fun _ _ => 0, fun _ _ => 0, fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (11 / 20) (9 / 20))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun _ _ => 1
+  aAfter := fun s _ => v2 (31 / 20) (29 / 20) s
+  cBefore := fun _ => 1
+  cAfter := fun _ => 2
+  dBefore := fun _ => 1
+  dAfter := v2 (31 / 20) (29 / 20)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (11 / 20) (9 / 20))
+
+/-- The upper step of `recKernel`: two states, two outcomes. -/
+def recKernelUpperStep : QStepRecord 1 2 2 1 0 where
+  step := 0
+  A := fun s => if s = 0 then v2 (3 / 4) (1 / 4) else v2 (1 / 4) (3 / 4)
+  B := fun _ s s' => if s = s' then 1 else 0
+  D := v2 (1 / 2) (1 / 2)
+  W := fun _ _ => 0
+  C := fun _ _ => 1 / 2
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1
+  policy := fun _ k => k.elim0
+  obs := 0
+  priorUnder := fun _ => some (v2 (1 / 2) (1 / 2))
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some (-359169 / 500000)
+  belief := fun _ => some (v2 (516047 / 1000000) (483953 / 1000000))
+  F := fun _ => ⟨some (359169 / 500000), .computed⟩
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := fun _ => 0
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1
+  beta := 1
+  stateEstimate := v2 (516047 / 1000000) (483953 / 1000000)
+  action := none
+  handedDown := none
+  handedFirst := some (v2 (1 / 2) (1 / 2))
+
+/-- The upper trial of `recKernel`: it read what the lower trial passed up. -/
+def recKernelUpper : QTrialRecord 1 2 2 1 0 where
+  stop := 0
+  step := fun _ => some recKernelUpperStep
+  rcv := fun _ => some (.soft 2
+    (fun s => if s = 0 then v2 (33 / 40) (11 / 40) else v2 (3 / 8) (5 / 8))
+    (fun s => if s = 0 then v2 (-48093 / 250000) (-161373 / 125000) else v2 (-980829 / 1000000) (-117501 / 250000))
+    (v2 (11 / 20) (9 / 20)) (v2 (50321 / 100000) (235957 / 500000)) (v2 (27 / 50) (47 / 100)))
+  logs := fun _ => ⟨fun s o => if s = o then (-143841 / 500000) else (-693147 / 500000), fun _ _ => (-693147 / 1000000), fun _ _ _ => 0⟩
+  smoothed := fun _ => some (v2 (516047 / 1000000) (483953 / 1000000))
+  etaA := 1
+  etaC := 1
+  etaE := 1
+  omegaA := 1
+  omegaC := 1
+  omegaD := 1
+  omegaE := 1
+  testValue := fun _ => some 0
+  testBound := 0
+  aBefore := fun s => if s = 0 then v2 3 1 else v2 1 3
+  aAfter := fun s => if s = 0 then v2 (163933269 / 50000000) (124254209 / 100000000) else v2 (63066731 / 50000000) (322745791 / 100000000)
+  cBefore := fun _ => 1
+  cAfter := v2 (77 / 50) (147 / 100)
+  dBefore := v2 1 1
+  dAfter := v2 (1516047 / 1000000) (1483953 / 1000000)
+  eBefore := fun _ => 1
+  eAfter := fun _ => 2
+  dHanded := some (v2 (1 / 2) (1 / 2))
+
+/-- The two-level record `recKernel`: the upper trial is consistent in itself with a kernel whose first entry is 1/10 more than the link gives; its logarithms, stored likelihood, belief and counts follow from that kernel. -/
+def recKernel : two2.QRec where
+  upper := recKernelUpper
+  lower := fun _ => some recKernelLower
+  link := fun o => if o = 0 then v2 (9 / 10) (1 / 10) else v2 (1 / 5) (4 / 5)
+  passed := fun _ => some (v2 (11 / 20) (9 / 20))
+
+
+/-- `rec` with the tables each level started from replaced by the tables it
+left: the starting tables of a next run. It is not itself the record of a
+run; it is here to exercise the carry. -/
+def recNext : two2.QRec :=
+  { rec with
+    upper :=
+      { recUpper with
+        aBefore := recUpper.aAfter, cBefore := recUpper.cAfter, dBefore := recUpper.dAfter,
+        eBefore := recUpper.eAfter }
+    lower := fun _ => some
+      { recLower with
+        aBefore := recLower.aAfter, cBefore := recLower.cAfter, dBefore := recLower.dAfter,
+        eBefore := recLower.eAfter } }
+
+/-- **The two-state two-level record passes the check, as the outermost
+record**, at tolerance 1/100. The link is not the identity: the lower level
+is handed (11/20, 9/20), the upper kernel is the link on the upper
+likelihood, and the upper belief depends on what was passed up. -/
+theorem check_rec : two2.checkTop rec (1 / 100) (1 / 100) 2048 = true := by decide +kernel
+
+/-- **A record that started from a belief that is not its counts' passes the
+check of a level** -/
+theorem check_recOther : two2.check recOther (1 / 100) (1 / 100) 2048 = true := by
+  decide +kernel
+
+/-- **and is refused as the outermost record.** -/
+theorem checkTop_recOther : two2.checkTop recOther (1 / 100) (1 / 100) 2048 = false := by
+  decide +kernel
+
+/-- **A link that is not the one the numbers come from is refused.** -/
+theorem check_recLink : two2.check recLink (1 / 100) (1 / 100) 2048 = false := by
+  decide +kernel
+
+/-- The upper trial built on the wrong kernel passes the trial check: it is
+consistent in itself. -/
+theorem check_recKernelUpper : recKernelUpper.check (1 / 100) (1 / 100) 2048 = true := by
+  decide +kernel
+
+/-- **A kernel that is not the link on the upper likelihood is refused**, by
+the clause on what the upper level received. -/
+theorem check_recKernel : two2.check recKernel (1 / 100) (1 / 100) 2048 = false := by
+  decide +kernel
+
+/-- **The carry holds from a record to the tables it left, and not from a
+record to itself.** -/
+theorem carries_recNext : two2.QCarries rec recNext := by decide +kernel
+
+theorem not_carries_rec : ¬ two2.QCarries rec rec := by decide +kernel
+
+/-- The two-state two-level record is valid as the outermost record. -/
+theorem rec_topValid :
+    ((RecLevel.ofTrial 1 2 1 1 0).stack 1 2 2 1 0).TopValid (two2.toReal rec)
+      (3 * ((1 / 100 : ℚ) : ℝ)) :=
+  two2.checkTop_sound check_rec
+
+end QTwoStateLevels
+
 end DarkTower.AIF
 
 #print axioms DarkTower.AIF.QLevelsExample.threeRecord_topValid
+#print axioms DarkTower.AIF.QTwoStateLevels.rec_topValid
