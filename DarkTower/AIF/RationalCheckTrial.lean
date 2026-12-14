@@ -1,4 +1,4 @@
-import DarkTower.AIF.RationalCheckRollout
+import DarkTower.AIF.RationalCheckSoft
 import DarkTower.AIF.RunRecord
 
 /-!
@@ -24,9 +24,13 @@ observed an outcome, and proves what passing it implies.
 * `QStepRecord.QBeliefNothing`: the belief clauses of a step that received
   nothing (the belief is the prior, `F` is `F` before, no logarithm of
   evidence), into `StepRecord.BeliefValidNothing`.
-* `QStepRecord.QBeliefRcv`: the belief clauses for what was received. **For
-  a soft vector it is `False`**: a record with a soft step does not pass,
-  because the soft step is not proved yet.
+* `QStepRecord.QBeliefRcv`: the belief clauses for what was received. For a
+  soft vector it is `RationalCheckSoft.QBeliefSoft`: the belief clauses for
+  the stored likelihood, and the stored likelihood certified against the
+  kernel's stored logarithms at a twelfth of the tolerance.
+  `QOneStep.check_soft`, `check_softWrong`: a trial whose step read a soft
+  vector passes, and one whose stored likelihood is not the kernel's is
+  refused.
 * `QStepRecord.QBefore`, `QAtStop`, with `.sound`: the clauses of a step
   before the stop and of the step at the stop (no action, nothing handed
   down), into `StepRecord.ValidRcv` and `ValidAtStop`.
@@ -58,9 +62,10 @@ observed an outcome, and proves what passing it implies.
 
 ## Declared
 
-* **A soft step is in the format and is refused by the check.** Soundness
-  is proved for steps that received an outcome or nothing. Two levels and
-  the per-kind tables have no rational check. The format mirrors `Rcv`, so
+* Soundness is proved for steps that received an outcome, a soft vector or
+  nothing. A soft step needs the tolerance to be at most 1 and the vector
+  nonnegative with total at most 2. The per-kind tables have no rational
+  check. The format mirrors `Rcv`, so
   the kernel is written at each soft step; it is the link, the same at every
   step, and a producer may write it once per trial and copy it.
 * As `TrialRecord.Valid`: the end-of-run estimate about the stop step is
@@ -168,24 +173,27 @@ proved. -/
 def QBeliefRcv (rc : QRcv nS nO) (δ : ℚ) (n : ℕ) : Prop :=
   match rc with
   | .said o => r.obs = o ∧ r.QBelief δ n
-  | .soft _ _ _ _ _ _ => False
+  | .soft _ K logK ξ lik _ => r.QBeliefSoft K logK ξ lik δ n
   | .nothing => r.QBeliefNothing δ
 
 instance (δ : ℚ) (n : ℕ) : (rc : QRcv nS nO) → Decidable (r.QBeliefRcv rc δ n)
   | .said o => inferInstanceAs (Decidable (r.obs = o ∧ r.QBelief δ n))
-  | .soft _ _ _ _ _ _ => inferInstanceAs (Decidable False)
+  | .soft _ K logK ξ lik _ => inferInstanceAs (Decidable (r.QBeliefSoft K logK ξ lik δ n))
   | .nothing => inferInstanceAs (Decidable (r.QBeliefNothing δ))
 
 theorem QBeliefRcv.sound {rc : QRcv nS nO} {δ : ℚ} {n : ℕ} (h : r.QBeliefRcv rc δ n) {ε : ℝ}
-    (hε : (δ : ℝ) ≤ ε) :
+    (hδ : (0 : ℝ) ≤ (δ : ℝ)) (h2ε : 2 * (δ : ℝ) ≤ ε) :
     r.toReal.BeliefValidRcv rc.toReal ε ∧ ∀ o, rc.toReal = .said o → r.toReal.obs = o := by
+  have hε : (δ : ℝ) ≤ ε := by linarith
   cases rc with
   | said o =>
     obtain ⟨ho, hb⟩ : r.obs = o ∧ r.QBelief δ n := h
     subst ho
     exact ⟨(r.toReal.beliefValidWith_said_iff ε).mpr (QBelief.sound r hb hε),
       fun o ho => Rcv.said.inj ho⟩
-  | soft m K lk ξ lik ℓ => exact absurd h id
+  | soft m K lk ξ lik ℓ =>
+    have hb : r.QBeliefSoft K lk ξ lik δ n := h
+    exact ⟨hb.sound r h2ε, fun o ho => by cases ho⟩
   | nothing =>
     have hb : r.QBeliefNothing δ := h
     exact ⟨(r.toReal.beliefValidRcv_nothing ε).mpr (QBeliefNothing.sound r hb hε),
@@ -242,7 +250,7 @@ theorem QBefore.sound {rc : QRcv nS nO} {δ δl : ℚ} {n : ℕ} (h : r.QBefore 
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hc.1
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   obtain ⟨hm, hp, hg, hpo⟩ := hc.sound r w
-  obtain ⟨hbel, hobs⟩ := hb.sound r hle
+  obtain ⟨hbel, hobs⟩ := hb.sound r (ε := 3 * (δ : ℝ)) hδ' (by linarith)
   exact ⟨hm, hp, hbel, hg, hpo, QAction.sound r ha hle, QHanded.sound r hh hle, hobs⟩
 
 /-- **A step that passes the clauses for the stop is a valid stopping
@@ -253,7 +261,7 @@ theorem QAtStop.sound {rc : QRcv nS nO} {δ δl : ℚ} {n : ℕ} (h : r.QAtStop 
   have hδ' : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hc.1
   have hle : (δ : ℝ) ≤ 3 * (δ : ℝ) := by linarith
   obtain ⟨hm, hp, hg, hpo⟩ := hc.sound r w
-  obtain ⟨hbel, hobs⟩ := hb.sound r hle
+  obtain ⟨hbel, hobs⟩ := hb.sound r (ε := 3 * (δ : ℝ)) hδ' (by linarith)
   exact
     { model := hm
       preference := hp
@@ -704,6 +712,29 @@ theorem check_handed : handed.check (1 / 100) (1 / 100) 4 = true := by decide +k
 /-- **and refuses one whose step records another belief than the one handed
 down.** -/
 theorem check_handedWrong : handedWrong.check (1 / 100) (1 / 100) 4 = false := by
+  decide +kernel
+
+/-- The same step read as a soft vector: one value, kernel entry 1 with
+stored logarithm 0, the whole weight on it, stored likelihood 1. -/
+def soft : QTrialRecord 1 1 1 1 0 :=
+  { record with
+    rcv := fun _ => some (.soft 1 (fun _ _ => 1) (fun _ _ => 0) (fun _ => 1) (fun _ => 1)
+      (fun _ => 1)) }
+
+/-- The same with a kernel the stored numbers do not come from: the kernel
+entry is 1/2, while its stored logarithm is 0 and the stored likelihood 1.
+Only the certificate of the stored likelihood sees it; the belief clauses
+read the stored likelihood and are met. -/
+def softWrong : QTrialRecord 1 1 1 1 0 :=
+  { record with
+    rcv := fun _ => some (.soft 1 (fun _ _ => 1 / 2) (fun _ _ => 0) (fun _ => 1) (fun _ => 1)
+      (fun _ => 1)) }
+
+/-- **A trial whose step read a soft vector passes the check.** -/
+theorem check_soft : soft.check (1 / 100) (1 / 100) 4 = true := by decide +kernel
+
+/-- **A stored likelihood that is not the kernel's is refused.** -/
+theorem check_softWrong : softWrong.check (1 / 100) (1 / 100) 4 = false := by
   decide +kernel
 
 end QOneStep
