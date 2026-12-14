@@ -146,4 +146,15 @@ abbrev certs : QTrialKindsCert 2 nOk 2 1 where
   flatten := fun _ => flattenCert
   precision := precisionCert
 
+/-- The complete two-step record passes the combined checker. -/
+theorem check_record :
+    checkKinds record table tables precision counts certs δ δl B terms ε = true := by
+  decide +kernel
+
+/-- Therefore its real reading has the bundled kinds validity relation. -/
+theorem record_valid :
+    record.toReal.KindsValid table.toReal
+      (fun t => (tables t).map QKindTables.toReal) precision.toReal counts.toReal (ε : ℝ) :=
+  checkKinds_sound check_record
+
 end DarkTower.AIF.QKindsRunExample
