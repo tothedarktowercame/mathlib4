@@ -12,9 +12,32 @@ is one.
 The data were computed by
 `holes/labs/wm-contract/lean-gen/kinds_run_records.py`.
 
+Both records use `delta = 1/15`, logarithm tolerance `1/120`, 256 series
+terms, and final tolerance `1/2`.  Kernel checking took about 3.5 seconds
+for the point record and 4.3 seconds for the module after adding the spread
+record.  The nine refusals brought a complete module check to 9.3 seconds.
+
+The refusals change one item each.  An unrelated input kernel is refused by
+the run belief clause and by `input`; a wrong `Az` is refused by `Flattens`
+and `input`; the prior-tempered rate, omitted rate term, and wrong next rate
+are refused by `precision`; learning for the absent kind is refused by
+`learn_a`; its nonzero vector is refused by `vectors` and `input`; nonzero
+precision on the muted kind is refused by `Flattens.precision`; and the
+all-points record with the wrong whole vector is refused by the run belief,
+`input`, and counts clauses.
+
+This example also exposed a checker implementation issue: a `Decidable`
+instance assembled with `simp` on a goal can evaluate when compiled while
+remaining stuck in kernel reduction, because the resulting decision value
+is transported along a proposition equality.  The option clauses in
+`RationalCheckKinds` now decide by matching directly on their data.  Thus a
+producer must not treat agreement with `#eval` alone as kernel agreement.
+
 Declared:
-* this commit contains the first record's data; the evaluated statements and
-  variants follow after the kernel-reduction audit;
+* the examples have two kinds, two outcomes per kind, two states, one policy,
+  and two stored steps;
+* ordinary floating-point run output is not expected to be directly
+  kernel-checkable: `LogCert` becomes costly for larger denominators;
 * no three-level or stacked kinds record is constructed here.
 -/
 
@@ -170,9 +193,9 @@ abbrev spreadReceipt : QRcv 2 nO :=
 
 abbrev spreadStep (t : Fin 2) : QStepRecord 1 2 nO 1 1 :=
   { step t with
-    FBefore := fun _ => some (if t = 0 then 0 else 7315 / 10000)
-    logEvidence := fun _ => some (if t = 0 then -7315 / 10000 else -4541 / 10000)
-    F := fun _ => ⟨some (if t = 0 then 7315 / 10000 else 11856 / 10000), .computed⟩ }
+    FBefore := fun _ => some (if t = 0 then 0 else 731 / 1000)
+    logEvidence := fun _ => some (if t = 0 then -731 / 1000 else -4541 / 10000)
+    F := fun _ => ⟨some (if t = 0 then 731 / 1000 else 11851 / 10000), .computed⟩ }
 
 abbrev spreadRecord : QTrialRecord 1 2 nO 1 1 :=
   { record with
@@ -216,5 +239,85 @@ theorem spreadRecord_valid :
       (fun t => (spreadTables t).map QKindTables.toReal) spreadPrecision.toReal
       spreadCounts.toReal (ε : ℝ) :=
   checkKinds_sound check_spreadRecord
+
+/-! ## Whole-record refusals -/
+
+abbrev wrongKernelReceipt : QRcv 2 nO :=
+  .soft 4 (fun _ _ => 1 / 2) (fun _ _ => -6931 / 10000) xi
+    (fun _ => 635 / 1000) (fun _ => 0)
+abbrev wrongKernelRecord : QTrialRecord 1 2 nO 1 1 :=
+  { record with rcv := fun _ => some wrongKernelReceipt }
+
+abbrev wrongAzTable : QKindTables 2 nOk 2 nO :=
+  { table with Az := fun m _ a => if m = 0 then 1 / 2 else if a = 0 then 1 / 4 else 3 / 4 }
+abbrev wrongAzTables : Fin 2 → Option (QKindTables 2 nOk 2 nO) := fun _ => some wrongAzTable
+
+abbrev wrongPriorPrecision : QTrialPrecision 2 :=
+  { precision with rate := fun m => if m = 0 then 1 else 239619 / 200000 }
+abbrev wrongOmittedPrecision : QTrialPrecision 2 :=
+  { precision with rate := table.rate0 }
+abbrev wrongNextPrecision : QTrialPrecision 2 :=
+  { precision with next := fun _ => 0 }
+
+abbrev wrongNothingCounts : QKindCountTables 2 nOk 2 :=
+  { counts with aAfter := fun m s a =>
+      if m = 0 ∧ a = 0 then 2 else counts.aAfter m s a }
+
+abbrev wrongVecTable : QKindTables 2 nOk 2 nO :=
+  { table with vecK := fun m => if m = 0 then v2 1 0 else v2 0 1 }
+abbrev wrongVecTables : Fin 2 → Option (QKindTables 2 nOk 2 nO) := fun _ => some wrongVecTable
+
+abbrev wrongMutedTable : QKindTables 2 nOk 2 nO :=
+  { table with zeta := fun m => if m = 0 then 1 else 1 / 2 }
+abbrev wrongMutedTables : Fin 2 → Option (QKindTables 2 nOk 2 nO) := fun _ => some wrongMutedTable
+
+abbrev allPointsTable : QKindTables 2 nOk 2 nO :=
+  { table with
+    rcvK := fun _ => true
+    vecK := fun _ => v2 0 1 }
+abbrev allPointsTables : Fin 2 → Option (QKindTables 2 nOk 2 nO) := fun _ => some allPointsTable
+abbrev allPointsXi (i : Fin 4) : ℚ :=
+  allPointsTable.vecK (allPointsTable.tagged i).1 (allPointsTable.tagged i).2
+abbrev wrongOutcomeReceipt : QRcv 2 nO :=
+  .soft 4 kernel logKernel allPointsXi (fun _ => 635 / 1000) (fun _ => 0)
+abbrev wrongOutcomeRecord : QTrialRecord 1 2 nO 1 1 :=
+  { record with rcv := fun _ => some wrongOutcomeReceipt }
+
+theorem refuse_wrongKernel :
+    checkKinds wrongKernelRecord table tables precision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_wrongAz :
+    checkKinds record wrongAzTable wrongAzTables precision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_wrongPriorRate :
+    checkKinds record table tables wrongPriorPrecision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_omittedRate :
+    checkKinds record table tables wrongOmittedPrecision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_wrongNext :
+    checkKinds record table tables wrongNextPrecision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_learningNothing :
+    checkKinds record table tables precision wrongNothingCounts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_nonzeroUnreceived :
+    checkKinds record wrongVecTable wrongVecTables precision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_mutedPrecision :
+    checkKinds record wrongMutedTable wrongMutedTables precision counts certs δ δl B terms ε = false := by
+  decide +kernel
+
+theorem refuse_wrongWholeOutcome :
+    checkKinds wrongOutcomeRecord allPointsTable allPointsTables precision counts certs
+      δ δl B terms ε = false := by
+  decide +kernel
 
 end DarkTower.AIF.QKindsRunExample
