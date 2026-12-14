@@ -48,6 +48,8 @@ below.
   the upper likelihood, the upper trial being consistent in itself
   (`check_recKernelUpper`, `check_recKernel`). The carry holds to the tables
   a record left and not to itself (`carries_recNext`, `not_carries_rec`).
+  The numbers were generated, not typed: futon2
+  `holes/labs/wm-contract/lean-gen/two_state_levels_gen.py`.
 
 ## Declared
 
