@@ -15,10 +15,12 @@ observed an outcome, and proves what passing it implies.
 * `QRcv`: **what a step received, over the rationals**: an outcome, a soft
   vector read through a kernel, or nothing. The format has all three. A soft
   step carries the stored logarithms of its kernel (`logK`) and its stored
-  likelihood per state (`lik`), which a check of it will need: its likelihood
-  is `exp Σ_ω ξ_ω ln K(s, ω)`, so `lik s` is to be certified against
-  `Σ_ω ξ_ω · logK s ω` (`LogCert`), and the belief is then rational
-  arithmetic on `lik`.
+  likelihood per state (`lik`), which a check of it will need. Its
+  likelihood is the specification's `Π_ω K(s, ω)^ξ(ω)` (`softLikelihood`). So
+  for each state, either some `ω` has `K s ω = 0` with `ξ ω ≠ 0`, and then
+  `lik s` must be 0; or `lik s` is to be certified (`LogCert`) against
+  `Σ ξ ω · logK s ω` over the `ω` with `K s ω ≠ 0`. The belief is then
+  rational arithmetic on `lik`.
 * `QStepRecord.QBeliefNothing`: the belief clauses of a step that received
   nothing (the belief is the prior, `F` is `F` before, no logarithm of
   evidence), into `StepRecord.BeliefValidNothing`.

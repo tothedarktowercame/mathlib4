@@ -200,10 +200,14 @@ namespace StepRecord
 variable {nP nS nO nU H : ℕ} (r : StepRecord nP nS nO nU H)
 
 /-- The likelihood of what was received, in each state. None for nothing
-received. -/
+received. For a soft vector it is the specification's `softLikelihood`, the
+product of the kernel's entries raised to the vector's weights: a state whose
+kernel entry is 0 where the vector has positive weight has likelihood 0. (The
+exponential of the weighted logarithms is not that: the logarithm of 0 is 0
+here, so it would give such a state the factor 1.) -/
 noncomputable def likOf : Rcv nS nO → Option (Fin nS → ℝ)
   | .said o => some fun s => r.A s o
-  | .soft _ K ξ _ => some fun s => Real.exp (∑ ω, ξ ω * Real.log (K s ω))
+  | .soft _ K ξ _ => some fun s => softLikelihood K ξ s
   | .nothing => none
 
 /-- The probability a prior gives what was received. -/
