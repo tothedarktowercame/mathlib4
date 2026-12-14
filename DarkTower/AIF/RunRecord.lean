@@ -103,13 +103,16 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   distribution; the backward pass that produces it is not restated over
   records. The transition counts, which need pairwise smoothing, are not in
   the record.
-* **One step is proved, the trial is not.** `TurnRecord` proves that the
-  quantities `Turn` defines give a valid `StepRecord` at a turn and at the
-  last step. That a run of a trial gives a valid `TrialRecord` (the chain
-  between steps as recorded here, the stop, learning from the end-of-run
-  estimates) is not proved. `RationalCheck` has an executable check for a
-  step, sound but for the rollout of the terms of `G`; there is no executable
-  check for the records of this module.
+* **What is proved of a run.** `TurnRecord` proves that the quantities `Turn`
+  defines give a valid `StepRecord` at a turn and at the last step.
+  `TrialRecordOfRun` proves that a run of a trial read from counts, with
+  hard observations, stopped on a test or run to its planned length, gives a
+  valid `TrialRecord` at tolerance 0 (`Concentrations.runRecord_valid`).
+  **Not proved**: the same for a step that receives a soft vector or nothing,
+  for two levels (whose upper level receives soft vectors) and for the
+  per-kind tables. `RationalCheck` and `RationalCheckRollout` have an
+  executable check for a step, proved sound; there is no executable check
+  for the records of this module.
 * The two-level record is for the one-kind link and a lower trial. Several
   lower factors and upper kinds, and more than two levels, are recorded by
   the same relations per kind and per pair of levels; they are not written

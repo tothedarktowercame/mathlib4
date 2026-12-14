@@ -64,9 +64,8 @@ with `H` actions; `pol` numbers its policies.
   `StepRecord.PreferenceValid` asks; a trial read from counts has that
   (`Concentrations.preference_pos`).
 * This is one step. That a run of a trial gives a valid `TrialRecord` (the
-  chain between steps, the stop, learning) is not proved here; the chain's
-  content is `recPrior` and `recFBefore`, which already read the step
-  before.
+  chain between steps, the stop, learning) is proved in `TrialRecordOfRun`,
+  from `recPrior` and `recFBefore`, which already read the step before.
 * Observations are outcomes. A step that receives a soft vector or nothing
   (`RunRecord.ValidRcv`) is not covered.
 -/

@@ -40,14 +40,15 @@ computed by rational arithmetic alone, and a proof of what a `true` implies.
 
 ## Declared
 
-* **The three rollout clauses are not checked.** That the recorded risk,
-  ambiguity and novelty are the ones rolled out from the recorded belief
-  through the model (`GValid.risk_eq`, `ambiguity_eq`, `novelty_eq`) needs the
-  logarithms of the predicted outcomes and of the likelihood to be stored and
-  certified as well. claude-11's estimate (r37) is that a logarithm known to
-  `δ` costs at most `2δ` in risk and `δ` in ambiguity; this second version is
-  not written. Until it is, a record that passes the check can carry terms of
-  `G` that sum to its `G` and are not the rollout.
+* **The three rollout clauses are not checked in this module.** That the
+  recorded risk, ambiguity and novelty are the ones rolled out from the
+  recorded belief through the model (`GValid.risk_eq`, `ambiguity_eq`,
+  `novelty_eq`) needs the logarithms of the predicted outcomes and of the
+  likelihood to be stored and certified as well. `RationalCheckRollout` does
+  that (`check2`, `check2_sound`: passing gives `StepRecord.Valid`). A record
+  that passes only this module's `check` can carry terms of `G` that sum to
+  its `G` and are not the rollout (`RationalCheckRollout.QSmallest`
+  has one).
 * For a record of real size the kernel may be too slow to reduce the check;
   then the check is run by evaluation (`#eval`, `#guard`), which is not a
   proof. What is always a theorem is the implication `check = true → …`.
