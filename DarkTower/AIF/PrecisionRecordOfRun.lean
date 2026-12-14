@@ -54,7 +54,7 @@ structure Reads (k : KindCounts (Fin nS) (fun m => Fin (nOk m)))
   smoothed : ∀ t s, R.smoothedAt t s = r.stateEstimate t.val s
   received : ∀ t m a,
     (match kt t with | none => false | some k' => k'.rcvK m) = true ∧
-    (match kt t with | none => 0 | some k' => k'.kindVec (R.vecAt t) m a) =
+    (match kt t with | none => 0 | some k' => k'.vecK m a) =
       (if r.obs t.val m = a then 1 else 0)
   tables : ∀ t, ∃ k', kt t = some k' ∧
     k'.Ak = k.likelihood.A ∧ k'.rate0 = rate₀ ∧ k'.muted = σ.muted ∧
@@ -84,7 +84,7 @@ theorem Reads.rateOf_eq
       k.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true) rate₀ T
         (fun τ m a => if r.obs τ m = a then 1 else 0) r.stateEstimate m := by
   classical
-  obtain ⟨q, hq, hA, hr, -, -, hw0⟩ := h.tables 0
+  obtain ⟨q, hq, hA, hr, -, -, -⟩ := h.tables 0
   rw [hk0] at hq
   injection hq with hq
   subst q
@@ -99,7 +99,7 @@ theorem Reads.rateOf_eq
   apply Finset.sum_congr rfl
   intro t ht
   simp only [show t.val ≤ T from Nat.le_of_lt_succ t.isLt, if_true]
-  obtain ⟨q, hqt, -, -, -, -, hwq⟩ := h.tables t
+  obtain ⟨q, hqt, -, -, -, -, -⟩ := h.tables t
   have hrcv := (h.received t m 0).1
   rw [hqt] at hrcv
   simp only at hrcv
@@ -111,9 +111,7 @@ theorem Reads.rateOf_eq
   have hv := (h.received t m a).2
   rw [hqt] at hv
   simp only at hv
-  unfold KindTables.kindVec at hv ⊢
-  rw [hwq] at hv
-  rw [hw0, hv]
+  rw [hv]
   simp only [KindTables.temperedAt, Modal.temper, Modal.partition, hA]
 
 /-- **A record which reads a full run at its carried prior precision has a
@@ -226,11 +224,14 @@ noncomputable def tablesOfRun
     (obs : ℕ → ∀ m, Fin (nOk m))
     (whole : Fin nO ≃ (∀ m, Fin (nOk m)))
     (t : Fin (T + 1)) : KindTables nK nOk nS nO where
+  nΩ := Fintype.card (Σ m, Fin (nOk m))
+  tagged := (Fintype.equivFin (Σ m, Fin (nOk m))).symm
   Ak := k.likelihood.A
   zeta := fun m => σ.priorPrecision rate₀ m (0 : Fin nS)
   rate0 := rate₀
   muted := σ.muted
   rcvK := fun _ => true
+  vecK := fun m a => if obs t.val m = a then 1 else 0
   Az := fun m s a => (k.likelihood.temper (fun m _ =>
     σ.priorPrecision rate₀ m (0 : Fin nS))).A m s a
   Ck := k.preference
@@ -274,14 +275,8 @@ theorem reads_recordOfRun
     rfl
   · intro t m a
     constructor
+    · simp [tablesOfRun]
     · rfl
-    · simp only [tablesOfRun, recordOfRun, TrialRecord.vecAt, Rcv.vec,
-        KindTables.kindVec, Equiv.apply_symm_apply]
-      rw [Finset.sum_eq_single (whole.symm (r.obs t.val))]
-      · simp
-      · intro b hb hne
-        simp [hne]
-      · simp
   · intro t
     refine ⟨tablesOfRun k σ rate₀ r.obs whole t, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
