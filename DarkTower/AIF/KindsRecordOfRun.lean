@@ -773,6 +773,23 @@ theorem record_valid_of_habit (hRate₀ : ∀ m, σ.muted m = false → 0 < rate
   · exact hz
   · exact hsome
 
+/-- The record's three validity relations bundled over the same trial and
+stored kind tables. -/
+theorem record_kindsValid (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (z : Fin nK → ℝ)
+    (hout : h.Agrees out) (hE : ∃ π, 0 < c.e.weight π)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT v rcv h z)
+    (hsome : ∀ t ≤ h.stop, ∃ m, rcv t m = true) :
+    (record c σ rate₀ F β hT whole tagged obs v rcv hv h pol out ρ η hη).KindsValid
+      (trialKindTable c σ rate₀ whole tagged obs v rcv)
+      (kindTables c σ rate₀ F β hT whole tagged obs v rcv h)
+      (precisionRecord c σ rate₀ F β hT v rcv h z)
+      (kindCountTables c σ rate₀ F β hT v rcv hv h ρ η hη) 0 := by
+  obtain ⟨hrun, hkinds, hcounts⟩ :=
+    record_valid_of_habit c σ rate₀ F β hT whole tagged obs v rcv hv h pol out
+      hRate₀ ρ η hη z hout hE hz hsome
+  exact ⟨hrun, hkinds, hcounts⟩
+
 /-- The former all-points theorem is the all-true-mask specialization of
 `record_valid`. -/
 theorem record_valid_points

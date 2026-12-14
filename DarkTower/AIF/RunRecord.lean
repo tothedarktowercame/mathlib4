@@ -1061,6 +1061,17 @@ theorem TrialKinds.rateOf_eq {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : 
   unfold KindTables.rateOf KindTables.temperedAt
   rw [hA, hr]
 
+/-- Run, per-kind table, precision, and per-kind count validity bundled over
+one shared trial table and one shared family of stored tables. -/
+structure TrialRecord.KindsValid {nK : ℕ} {nOk : Fin nK → ℕ}
+    {nS nO nP nU H : ℕ} (R : TrialRecord nP nS nO nU H)
+    (k : KindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
+    (P : TrialPrecision nK) (kc : KindCountTables nK nOk nS) (ε : ℝ) : Prop where
+  run : R.RunValid ε
+  kinds : TrialKinds k kt R P ε
+  counts : R.KindCountsValid kc k kt ε
+
 /-! ## A preference read from counts is positive -/
 
 namespace Concentrations
