@@ -157,4 +157,64 @@ theorem record_valid :
       (fun t => (tables t).map QKindTables.toReal) precision.toReal counts.toReal (ε : ℝ) :=
   checkKinds_sound check_record
 
+/-! ## A spread-out received vector -/
+
+abbrev spreadTable : QKindTables 2 nOk 2 nO :=
+  { table with vecK := fun m => if m = 0 then v2 0 0 else v2 (1 / 2) (1 / 2) }
+
+abbrev spreadXi (i : Fin 4) : ℚ :=
+  spreadTable.vecK (spreadTable.tagged i).1 (spreadTable.tagged i).2
+
+abbrev spreadReceipt : QRcv 2 nO :=
+  .soft 4 kernel logKernel spreadXi (fun _ => 481 / 1000) (fun _ => 0)
+
+abbrev spreadStep (t : Fin 2) : QStepRecord 1 2 nO 1 1 :=
+  { step t with
+    FBefore := fun _ => some (if t = 0 then 0 else 7315 / 10000)
+    logEvidence := fun _ => some (if t = 0 then -7315 / 10000 else -4541 / 10000)
+    F := fun _ => ⟨some (if t = 0 then 7315 / 10000 else 11856 / 10000), .computed⟩ }
+
+abbrev spreadRecord : QTrialRecord 1 2 nO 1 1 :=
+  { record with
+    step := fun t => some (spreadStep t)
+    rcv := fun t => some (if t = 0 then spreadReceipt else receipt) }
+
+abbrev spreadTables : Fin 2 → Option (QKindTables 2 nOk 2 nO) :=
+  fun t => some (if t = 0 then spreadTable else table)
+
+abbrev spreadCounts : QKindCountTables 2 nOk 2 where
+  aBefore := counts.aBefore
+  aAfter := fun m _ a => if m = 0 then (if a = 0 then 1 else 3)
+    else if a = 0 then 5 / 4 else 15 / 4
+  cBefore := counts.cBefore
+  cAfter := fun m a => if m = 0 then 1 else if a = 0 then 3 / 2 else 5 / 2
+
+abbrev spreadPrecisionCert : QPrecisionCert 2 nOk 2 where
+  temper := flattenCert
+  Tz := table.Az
+
+abbrev spreadPrecision : QTrialPrecision 2 where
+  zeta := fun m => if m = 0 then 0 else 1 / 2
+  rate := fun m => if m = 0 then 1 else 349469 / 200000
+  floor := 1 / 4
+  rate1 := table.rate0
+  omega := 1
+  next := fun m => if m = 0 then 1 else 349469 / 200000
+
+abbrev spreadCerts : QTrialKindsCert 2 nOk 2 1 where
+  flatten := fun _ => flattenCert
+  precision := spreadPrecisionCert
+
+/-- A non-point received vector also passes the whole checker. -/
+theorem check_spreadRecord :
+    checkKinds spreadRecord table spreadTables spreadPrecision spreadCounts
+      spreadCerts δ δl B terms ε = true := by
+  decide +kernel
+
+theorem spreadRecord_valid :
+    spreadRecord.toReal.KindsValid table.toReal
+      (fun t => (spreadTables t).map QKindTables.toReal) spreadPrecision.toReal
+      spreadCounts.toReal (ε : ℝ) :=
+  checkKinds_sound check_spreadRecord
+
 end DarkTower.AIF.QKindsRunExample
