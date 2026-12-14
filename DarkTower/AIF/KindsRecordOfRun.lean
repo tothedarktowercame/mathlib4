@@ -518,5 +518,93 @@ theorem record_flattens (hRate₀ : ∀ m, σ.muted m = false → 0 < rate₀ m)
     split <;> simp [Trial.softTurnRecord, Trial.softStepRecord, Trial.softBaseRecord,
       kindTableAt]
 
+/-- The record-side rate is the stopped run's precision rate. -/
+theorem record_rateOf_eq (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (z : Fin nK → ℝ) (m : Fin nK) :
+    (trialKindTable c σ rate₀ whole obs).rateOf
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
+        (kindTables c σ rate₀ F β hT whole obs h) z m =
+      c.kinds.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true)
+        rate₀ h.stop (pointVectors obs)
+        (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m := by
+  classical
+  unfold KindTables.rateOf Modal.precisionRateKind Modal.precisionRateOn
+  simp only [trialKindTable, kindTableAt, if_true, zero_add]
+  congr 2 with s
+  apply sum_fin_eq_range (c := c) (σ := σ) (rate₀ := rate₀) (F := F) (β := β)
+    (hT := hT) (obs := obs) (h := h)
+  · intro t ht
+    simp only [kindTables, if_pos ht]
+    rw [record_smoothedAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F) (β := β)
+      (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
+      (pol := pol) (out := out) ρ η hη t ht s]
+    simp only [kindTableAt, if_true]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro a ha
+    have hv := record_kindVecAt (c := c) (σ := σ) (rate₀ := rate₀) (F := F)
+      (β := β) (hT := hT) (whole := whole) (tagged := tagged) (obs := obs) (h := h)
+      (pol := pol) (out := out) ρ η hη t m a
+    rw [if_pos ht] at hv
+    simp only [TrialRecord.kindVecAt, kindTables, if_pos ht] at hv
+    have hv' : (∑ o : Fin nO, if whole o m = a then
+        (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη).vecAt t o else (0 : ℝ)) =
+        pointVectors obs t.val m a := by
+      simp only [kindTableAt, if_true] at hv
+      unfold KindTables.kindVec at hv
+      exact hv
+    unfold KindTables.kindVec
+    rw [hv']
+    simp [KindTables.temperedAt, Modal.temper, Modal.partition]
+  · intro t ht
+    simp [kindTables, if_neg (not_le_of_gt ht)]
+
+/-- The carried precision record is valid for the stopped kinds run. -/
+theorem record_precision_valid (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
+    (z : Fin nK → ℝ)
+    (hz : c.IsStoppedPrecisionKind σ rate₀ F β hT (pointVectors obs)
+      (fun _ _ => true) h z) :
+    (precisionRecord c σ rate₀ F β hT obs h z).Valid
+      (trialKindTable c σ rate₀ whole obs)
+      (record c σ rate₀ F β hT whole tagged obs h pol out ρ η hη)
+      (kindTables c σ rate₀ F β hT whole obs h) 0 := by
+  constructor
+  · exact σ.floor_pos
+  · exact ⟨σ.omega_pos, σ.omega_le⟩
+  · exact σ.rate₁_pos
+  · intro m hm
+    exact hz.muted m (by simpa [trialKindTable, kindTableAt] using hm)
+  · intro m hm
+    rw [abs_nonpos_iff]
+    apply sub_eq_zero.mpr
+    change c.kinds.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true)
+      rate₀ h.stop (pointVectors obs)
+      (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m = _
+    exact (record_rateOf_eq c σ rate₀ F β hT whole tagged obs h pol out ρ η hη z m).symm
+  · intro m hm
+    rw [abs_nonpos_iff]
+    have hm' : σ.muted m = false := by simpa [trialKindTable, kindTableAt] using hm
+    change z m * max σ.floor
+      (c.kinds.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true)
+        rate₀ h.stop (pointVectors obs)
+        (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m) - 1 = 0
+    rw [hz.settled m hm']
+    have hp : 0 < max σ.floor
+        (c.kinds.likelihood.precisionRateKind (fun m _ => z m) (fun _ _ => true)
+          rate₀ h.stop (pointVectors obs)
+          (c.stoppedStateEstimate σ rate₀ F β hT (pointVectors obs) h) m) :=
+      lt_of_lt_of_le σ.floor_pos (le_max_left _ _)
+    field_simp
+    norm_num
+  · intro m hm
+    have hm' : σ.muted m = true := by simpa [trialKindTable, kindTableAt] using hm
+    exact σ.carriedRate_muted rate₀ _ hm'
+  · intro m hm
+    rw [abs_nonpos_iff]
+    apply sub_eq_zero.mpr
+    have hm' : σ.muted m = false := by simpa [trialKindTable, kindTableAt] using hm
+    simp [precisionRecord, KindConcentrations.nextRateStopped,
+      PrecisionSettings.carriedRate, hm']
+
 end KindsRecordOfRun
 end DarkTower.AIF
