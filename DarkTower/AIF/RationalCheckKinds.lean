@@ -475,6 +475,90 @@ theorem qrateOf_slack {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
   push_cast
   exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun s _ => hs s)
 
+/-- **The decidable rational clauses for a trial precision record.**  The
+rate clause includes the record-computed approximation slack, so the real
+conclusion uses exactly the supplied tolerance `ε`. -/
+def QPrecision {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (P : QTrialPrecision nK) (k : QKindTables nK nOk nS nO)
+    (R : QTrialRecord nP nS nO nU H)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (cert : QPrecisionCert nK nOk nS) (δ δl B : ℚ) (n : ℕ) (ε : ℚ) : Prop :=
+  0 ≤ ε ∧ δ ≤ ε ∧ δ ≤ 1 ∧ 4 * (B + 1) * δl ≤ δ ∧
+  QTempered k.Ak P.zeta cert.temper cert.Tz δ δl B n ∧
+  0 < P.floor ∧
+  (0 < P.omega ∧ P.omega ≤ 1) ∧
+  (∀ m, 0 < P.rate1 m) ∧
+  (∀ m, k.muted m = true → P.zeta m = 0) ∧
+  (∀ m, k.muted m = false →
+    |P.rate m - qrateOf k R kt cert m| + rateSlack R kt cert δ δl m ≤ ε) ∧
+  (∀ m, k.muted m = false →
+    |P.zeta m * max P.floor (P.rate m) - 1| ≤ ε) ∧
+  (∀ m, k.muted m = true → P.next m = k.rate0 m) ∧
+  (∀ m, k.muted m = false →
+    |P.next m - max P.floor
+      (P.omega * P.rate m + (1 - P.omega) * P.rate1 m)| ≤ ε)
+
+instance {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    (P : QTrialPrecision nK) (k : QKindTables nK nOk nS nO)
+    (R : QTrialRecord nP nS nO nU H)
+    (kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO))
+    (cert : QPrecisionCert nK nOk nS) (δ δl B : ℚ) (n : ℕ) (ε : ℚ) :
+    Decidable (QPrecision P k R kt cert δ δl B n ε) := by
+  unfold QPrecision
+  infer_instance
+
+/-- **A passing rational precision check implies `TrialPrecision.Valid` at
+exactly the supplied tolerance.** -/
+theorem QPrecision.sound {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+    {P : QTrialPrecision nK} {k : QKindTables nK nOk nS nO}
+    {R : QTrialRecord nP nS nO nU H}
+    {kt : Fin (H + 1) → Option (QKindTables nK nOk nS nO)}
+    {cert : QPrecisionCert nK nOk nS} {δ δl B ε : ℚ} {n : ℕ}
+    (h : QPrecision P k R kt cert δ δl B n ε) :
+    P.toReal.Valid k.toReal R.toReal
+      (fun t => (kt t).map QKindTables.toReal) (ε : ℝ) := by
+  obtain ⟨hε, hδε, hδ1, hside, ht, hfloor, homega, hrate1, hmuted,
+    hrate, hsettled, hnextMuted, hnext⟩ := h
+  have hslack := qrateOf_slack (R := R) (kt := kt) ht hδ1 hside
+  refine {
+    floor_pos := by change (0 : ℝ) < (P.floor : ℝ); exact_mod_cast hfloor
+    omega_rate := ⟨by change (0 : ℝ) < (P.omega : ℝ); exact_mod_cast homega.1,
+      by change (P.omega : ℝ) ≤ 1; exact_mod_cast homega.2⟩
+    rate1_pos := fun m => by change (0 : ℝ) < (P.rate1 m : ℝ); exact_mod_cast hrate1 m
+    muted := fun m hm => by
+      simp only [QTrialPrecision.toReal]
+      exact_mod_cast hmuted m hm
+    rate_eq := ?_
+    settled := ?_
+    next_muted := ?_
+    next_eq := ?_ }
+  · intro m hm
+    have hr := hrate m hm
+    have hr' : |(P.rate m : ℝ) - (qrateOf k R kt cert m : ℝ)| +
+        (rateSlack R kt cert δ δl m : ℝ) ≤ (ε : ℝ) := by exact_mod_cast hr
+    have htri := abs_sub_le (P.rate m : ℝ) (qrateOf k R kt cert m : ℝ)
+      (k.toReal.rateOf R.toReal (fun t => (kt t).map QKindTables.toReal)
+        P.toReal.zeta m)
+    have hslack' : |(qrateOf k R kt cert m : ℝ) -
+        k.toReal.rateOf R.toReal (fun t => (kt t).map QKindTables.toReal)
+          P.toReal.zeta m| ≤ (rateSlack R kt cert δ δl m : ℝ) := by
+      simpa [abs_sub_comm] using hslack m
+    change |(P.rate m : ℝ) -
+      k.toReal.rateOf R.toReal (fun t => (kt t).map QKindTables.toReal)
+        P.toReal.zeta m| ≤ (ε : ℝ)
+    linarith
+  · intro m hm
+    have hs := hsettled m hm
+    simp only [QTrialPrecision.toReal]
+    exact_mod_cast hs
+  · intro m hm
+    simp only [QTrialPrecision.toReal, QKindTables.toReal]
+    exact_mod_cast hnextMuted m hm
+  · intro m hm
+    have hn := hnext m hm
+    simp only [QTrialPrecision.toReal]
+    exact_mod_cast hn
+
 private theorem abs_prod_sub_prod_le_card_mul {ι : Type*} [Fintype ι]
     (f g : ι → ℝ) {ε : ℝ} (hε : 0 ≤ ε)
     (hf0 : ∀ i, 0 ≤ f i) (hf1 : ∀ i, f i ≤ 1)
