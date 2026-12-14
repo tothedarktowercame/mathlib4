@@ -5,8 +5,9 @@ import DarkTower.AIF.RationalCheckTrial
 
 Diagram queue DQ11 (`futon2 wm-defproject.clj`), criterion from claude-11's
 r56 Q3.  This module mirrors the tables of a record with kinds over the
-rationals and checks the per-kind count clauses.  The cast to the real
-record satisfies `TrialRecord.KindCountsValid` at the same tolerance.
+rationals, checks the per-kind count clauses, certifies tempered likelihood
+tables from stored logarithms, and checks `KindTables.Flattens`.  The cast to
+the real record satisfies the corresponding real clauses at stated bounds.
 
 The evaluated example has two kinds and one state.  One kind receives a
 point and the other receives nothing.  The latter kind's likelihood counts
@@ -15,7 +16,6 @@ run check; only its per-kind count clauses are exercised here.
 
 ## Declared
 
-* `KindTables.Flattens` is not checked here.
 * The precision record is not checked here.
 * `TrialKinds` and the combined kinds check are not checked here.  They are
   supplied by the following rational-check modules.
@@ -315,6 +315,176 @@ theorem QTempered.sound_two_mul {nK : ℕ} {nOk : Fin nK → ℕ} {nS : ℕ}
     linarith
   intro m s a
   exact (hs m s a).trans (by linarith)
+
+private theorem abs_prod_sub_prod_le_card_mul {ι : Type*} [Fintype ι]
+    (f g : ι → ℝ) {ε : ℝ} (hε : 0 ≤ ε)
+    (hf0 : ∀ i, 0 ≤ f i) (hf1 : ∀ i, f i ≤ 1)
+    (hg0 : ∀ i, 0 ≤ g i) (hg1 : ∀ i, g i ≤ 1)
+    (hfg : ∀ i, |f i - g i| ≤ ε) :
+    |∏ i, f i - ∏ i, g i| ≤ Fintype.card ι * ε := by
+  classical
+  let u : Finset ι := Finset.univ
+  have aux : ∀ s : Finset ι, |∏ i ∈ s, f i - ∏ i ∈ s, g i| ≤ s.card * ε := by
+    intro s
+    induction s using Finset.induction_on with
+    | empty => simp
+    | @insert a s ha ih =>
+      rw [Finset.prod_insert ha, Finset.prod_insert ha]
+      have hgf0 : 0 ≤ ∏ i ∈ s, g i := Finset.prod_nonneg fun i _ => hg0 i
+      have hgf1 : ∏ i ∈ s, g i ≤ 1 :=
+        Finset.prod_le_one (fun i _ => hg0 i) (fun i _ => hg1 i)
+      have hfa : |f a| ≤ 1 := by rw [abs_of_nonneg (hf0 a)]; exact hf1 a
+      have hpg : |∏ i ∈ s, g i| ≤ 1 := by rw [abs_of_nonneg hgf0]; exact hgf1
+      calc
+        |f a * ∏ i ∈ s, f i - g a * ∏ i ∈ s, g i| =
+            |f a * (∏ i ∈ s, f i - ∏ i ∈ s, g i) +
+              (f a - g a) * ∏ i ∈ s, g i| := by congr 1 <;> ring
+        _ ≤ |f a| * |∏ i ∈ s, f i - ∏ i ∈ s, g i| +
+              |f a - g a| * |∏ i ∈ s, g i| := by
+                simpa [abs_mul] using abs_add_le
+                  (f a * (∏ i ∈ s, f i - ∏ i ∈ s, g i))
+                  ((f a - g a) * ∏ i ∈ s, g i)
+        _ ≤ 1 * (s.card * ε) + ε * 1 :=
+          add_le_add
+            (mul_le_mul hfa ih (abs_nonneg _) (by norm_num))
+            (mul_le_mul (hfg a) hpg (abs_nonneg _) hε)
+        _ = (insert a s).card * ε := by simp [ha, Nat.cast_add, Nat.cast_one]; ring
+  simpa [u] using aux u
+
+/-- Rational point vectors, used by the decidable outcome clause. -/
+def QKindTables.QPoints (k : QKindTables nK nOk nS nO) : Prop :=
+  ∀ m a, k.vecK m a = if a = k.obsK m then 1 else 0
+
+instance (k : QKindTables nK nOk nS nO) : Decidable k.QPoints := by
+  unfold QKindTables.QPoints
+  infer_instance
+
+theorem QKindTables.qPoints_iff_points (k : QKindTables nK nOk nS nO) :
+    k.QPoints ↔ k.toReal.Points := by
+  constructor
+  · intro h m a
+    simp only [QKindTables.toReal]
+    rw [h m a]
+    split <;> simp_all
+  · intro h m a
+    simp only [QKindTables.toReal] at h
+    have ha := h m a
+    by_cases heq : a = k.obsK m
+    · simp [heq] at ha ⊢
+      exact_mod_cast ha
+    · simp [heq] at ha ⊢
+      exact_mod_cast ha
+
+/-- **The rational clauses mirroring `KindTables.Flattens`.**  The stored
+precise table is certified separately from the table mirror. -/
+def QFlattens (k : QKindTables nK nOk nS nO) (cert : QTemperCert nK nOk nS)
+    (r : QStepRecord nP nS nO nU H) (δ δl B : ℚ) (n : ℕ) : Prop :=
+  0 ≤ δ ∧ δ ≤ 1 ∧ 4 * (B + 1) * δl ≤ δ ∧
+  (∀ m s, QStepRecord.QDist δ (k.Ak m s)) ∧
+  (∀ m, QStepRecord.QDist δ (k.Ck m) ∧ ∀ a, 0 < k.Ck m a) ∧
+  (∀ m, (k.muted m = true → k.zeta m = 0) ∧
+    (k.muted m = false → 0 < k.rate0 m ∧ |k.zeta m * k.rate0 m - 1| ≤ δ)) ∧
+  QTempered k.Ak k.zeta cert k.Az δ δl B n ∧
+  (∀ s o, |r.A s o - ∏ m, k.Az m s (k.whole o m)| ≤ δ) ∧
+  (∀ τ o, |r.C τ o - ∏ m, k.Ck m (k.whole o m)| ≤ δ) ∧
+  (k.QPoints → r.obs = k.whole.symm k.obsK)
+
+instance (k : QKindTables nK nOk nS nO) (cert : QTemperCert nK nOk nS)
+    (r : QStepRecord nP nS nO nU H) (δ δl B : ℚ) (n : ℕ) :
+    Decidable (QFlattens k cert r δ δl B n) := by
+  unfold QFlattens
+  infer_instance
+
+/-- **A passing rational flattening check implies real flattening.**  The
+likelihood pays `δ` for its rational residual and `2δ` for each kind's
+certified tempered entry.  The common bound `((3 + 2 nK) * δ)` also covers
+the stored-table clause when there are no kinds. -/
+theorem QFlattens.sound {k : QKindTables nK nOk nS nO}
+    {cert : QTemperCert nK nOk nS} {r : QStepRecord nP nS nO nU H}
+    {δ δl B : ℚ} {n : ℕ} (h : QFlattens k cert r δ δl B n) :
+    k.toReal.Flattens r.toReal
+      ((3 + 2 * (nK : ℝ)) * (δ : ℝ)) := by
+  classical
+  obtain ⟨hδ, hδ1, hside, hAk, hCk, hprec, htemp, hA, hC, hout⟩ := h
+  have hδr : (0 : ℝ) ≤ (δ : ℝ) := by exact_mod_cast hδ
+  have hbase : (δ : ℝ) ≤ (3 + 2 * (nK : ℝ)) * (δ : ℝ) := by
+    have : (0 : ℝ) ≤ nK := Nat.cast_nonneg _
+    nlinarith
+  refine {
+    kind_dist := fun m s => (hAk m s).isDist.mono hbase
+    pref_dist := fun m => ⟨(hCk m).1.isDist.mono hbase,
+      fun a => by simp only [QKindTables.toReal]; exact_mod_cast (hCk m).2 a⟩
+    precision := fun m => ⟨?_, ?_⟩
+    stored := ?_
+    likelihood := ?_
+    preference := ?_
+    outcome := ?_ }
+  · intro hm
+    simp only [QKindTables.toReal]
+    exact_mod_cast (hprec m).1 hm
+  · intro hm
+    simp only [QKindTables.toReal]
+    refine ⟨by exact_mod_cast (hprec m).2 hm |>.1, ?_⟩
+    have hh := ((hprec m).2 hm).2
+    have hh' : |(k.zeta m : ℝ) * (k.rate0 m : ℝ) - 1| ≤ (δ : ℝ) := by
+      exact_mod_cast hh
+    exact hh'.trans hbase
+  · intro m s a
+    exact (QTempered.sound_two_mul htemp hδ1 hside m s a).trans (by
+      have : (0 : ℝ) ≤ nK := Nat.cast_nonneg _
+      nlinarith)
+  · intro s o
+    let f : Fin nK → ℝ := fun m => (k.Az m s (k.whole o m) : ℝ)
+    let g : Fin nK → ℝ := fun m =>
+      (k.Ak m s (k.whole o m) : ℝ) ^ (k.zeta m : ℝ) /
+        ∑ b, (k.Ak m s b : ℝ) ^ (k.zeta m : ℝ)
+    have hf0 : ∀ m, 0 ≤ f m := fun m => by
+      dsimp [f]
+      exact_mod_cast (htemp.2.2.2.2 m s (k.whole o m)).2.2.2.1
+    have hf1 : ∀ m, f m ≤ 1 := fun m => by
+      dsimp [f]
+      exact_mod_cast (htemp.2.2.2.2 m s (k.whole o m)).2.2.2.2.1
+    have hg0 : ∀ m, 0 ≤ g m := fun m => by
+      dsimp [g]
+      exact div_nonneg (Real.rpow_nonneg (by
+        have := (htemp.2.2.2.2 m s (k.whole o m)).1.le
+        exact_mod_cast this) _) (Finset.sum_nonneg fun b _ =>
+          Real.rpow_nonneg (by
+            have := (htemp.2.2.2.2 m s b).1.le
+            exact_mod_cast this) _)
+    have hg1 : ∀ m, g m ≤ 1 := fun m => by
+      dsimp [g]
+      have hden : 0 < ∑ b, (k.Ak m s b : ℝ) ^ (k.zeta m : ℝ) :=
+        lt_of_lt_of_le (Real.rpow_pos_of_pos (by exact_mod_cast
+          (htemp.2.2.2.2 m s (k.whole o m)).1) _)
+          (Finset.single_le_sum (fun b _ => show
+              0 ≤ (k.Ak m s b : ℝ) ^ (k.zeta m : ℝ) from
+            Real.rpow_nonneg (by exact_mod_cast
+              (htemp.2.2.2.2 m s b).1.le) (k.zeta m : ℝ))
+            (Finset.mem_univ (k.whole o m)))
+      apply (div_le_one hden).2
+      exact Finset.single_le_sum (fun b _ => show
+          0 ≤ (k.Ak m s b : ℝ) ^ (k.zeta m : ℝ) from
+        Real.rpow_nonneg (by exact_mod_cast
+          (htemp.2.2.2.2 m s b).1.le) (k.zeta m : ℝ))
+        (Finset.mem_univ (k.whole o m))
+    have hfg : ∀ m, |f m - g m| ≤ 2 * (δ : ℝ) := fun m =>
+      QTempered.sound_two_mul htemp hδ1 hside m s (k.whole o m)
+    have hp := abs_prod_sub_prod_le_card_mul f g (mul_nonneg (by norm_num) hδr)
+      hf0 hf1 hg0 hg1 hfg
+    have hAr : |(r.A s o : ℝ) - ∏ m, f m| ≤ (δ : ℝ) := by
+      dsimp [f]
+      exact_mod_cast hA s o
+    have htri := abs_sub_le (r.A s o : ℝ) (∏ m, f m) (∏ m, g m)
+    change |(r.A s o : ℝ) - ∏ m, g m| ≤ _
+    rw [Fintype.card_fin] at hp
+    linarith
+  · intro τ o
+    have hh : |(r.C τ o : ℝ) - ∏ m, (k.Ck m (k.whole o m) : ℝ)| ≤
+        (δ : ℝ) := by exact_mod_cast hC τ o
+    exact hh.trans hbase
+  · intro hp
+    exact hout ((k.qPoints_iff_points).2 hp)
 
 namespace QTrialRecord
 
