@@ -777,6 +777,15 @@ structure KindTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS nO : ℕ) where
   /-- How the whole observation is numbered. -/
   whole : Fin nO ≃ (∀ m, Fin (nOk m))
 
+/-- Per-kind count tables stored beside a trial record.  The ordinary
+`TrialRecord` retains its whole-observation tables; these are the tables the
+kinds specification actually carries between trials. -/
+structure KindCountTables (nK : ℕ) (nOk : Fin nK → ℕ) (nS : ℕ) where
+  aBefore : ∀ m, Fin nS → Fin (nOk m) → ℝ
+  aAfter : ∀ m, Fin nS → Fin (nOk m) → ℝ
+  cBefore : ∀ m, Fin (nOk m) → ℝ
+  cAfter : ∀ m, Fin (nOk m) → ℝ
+
 namespace KindTables
 
 variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO : ℕ} (k : KindTables nK nOk nS nO)
@@ -838,6 +847,57 @@ theorem Flattens.obsK_eq {nP nU H : ℕ} {r : StepRecord nP nS nO nU H} {ε : �
   rw [h.outcome, Equiv.apply_symm_apply]
 
 end KindTables
+
+namespace TrialRecord
+
+variable {nK : ℕ} {nOk : Fin nK → ℕ} {nS nO nP nU H : ℕ}
+  (R : TrialRecord nP nS nO nU H)
+
+/-- The vector recorded for kind `m` at step `t`, and zero when its table is
+absent or its received mask is false. -/
+def kindVecAt
+    (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
+    (t : Fin (H + 1)) (m : Fin nK) (a : Fin (nOk m)) : ℝ :=
+  match kt t with
+  | none => 0
+  | some k => if k.rcvK m = true then k.kindVec (R.vecAt t) m a else 0
+
+/-- Valid per-kind count tables for a record with kinds.  The first-state
+and habit clauses are the corresponding clauses of `CountsValid`; the
+likelihood and preference clauses instead read one table per kind. -/
+structure KindCountsValid
+    (kc : KindCountTables nK nOk nS)
+    (k : KindTables nK nOk nS nO)
+    (kt : Fin (H + 1) → Option (KindTables nK nOk nS nO))
+    (ε : ℝ) : Prop where
+  counts_pos :
+    (∀ m s o, 0 < kc.aBefore m s o) ∧
+    (∀ m s o, 0 < kc.aAfter m s o) ∧
+    (∀ m o, 0 < kc.cBefore m o) ∧
+    (∀ m o, 0 < kc.cAfter m o) ∧
+    (∀ s, 0 < R.dBefore s) ∧ (∀ p, 0 ≤ R.eBefore p)
+  model_Ak : ∀ m s o,
+    |k.Ak m s o - kc.aBefore m s o / ∑ a, kc.aBefore m s a| ≤ ε
+  model_Ck : ∀ m o,
+    |k.Ck m o - kc.cBefore m o / ∑ a, kc.cBefore m a| ≤ ε
+  model_D : R.dHanded = none → ∀ t r, R.step t = some r → ∀ s,
+    |r.D s - R.dBefore s / ∑ s', R.dBefore s'| ≤ ε
+  model_E : ∀ t r, R.step t = some r → ∀ p, (r.E p).value = R.eBefore p
+  eta_nonneg : 0 ≤ R.etaA ∧ 0 ≤ R.etaC ∧ 0 ≤ R.etaE
+  omega_rate :
+    (0 < R.omegaA ∧ R.omegaA ≤ 1) ∧ (0 < R.omegaC ∧ R.omegaC ≤ 1) ∧
+    (0 < R.omegaD ∧ R.omegaD ≤ 1) ∧ (0 < R.omegaE ∧ R.omegaE ≤ 1)
+  learn_a : ∀ m s o, |kc.aAfter m s o -
+    (R.omegaA * kc.aBefore m s o +
+      R.etaA * ∑ t, R.kindVecAt kt t m o * R.smoothedAt t s)| ≤ ε
+  learn_c : ∀ m o, |kc.cAfter m o -
+    (R.omegaC * kc.cBefore m o + R.etaC * ∑ t, R.kindVecAt kt t m o)| ≤ ε
+  learn_d : ∀ s,
+    |R.dAfter s - (R.omegaD * R.dBefore s + R.smoothedAt 0 s)| ≤ ε
+  learn_e : ∀ r, R.step R.stop = some r → ∀ p,
+    |R.eAfter p - (R.omegaE * R.eBefore p + R.etaE * r.posterior p)| ≤ ε
+
+end TrialRecord
 
 /-- **The precision of a trial and its carry**, recorded once for the trial,
 one number per kind: the precision inferred from the run, its rate, the floor
