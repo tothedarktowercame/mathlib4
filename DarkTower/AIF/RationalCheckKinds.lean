@@ -26,11 +26,9 @@ Kernel evaluation of `LogCert` for the attempted `(1/3, 2/3)` likelihood
 did not reduce to a Boolean; the example therefore uses `(1/4, 3/4)`, whose
 four combined precision checks take 3.61 seconds in a scratch run.
 
-## Declared
-
-* `TrialKinds` and the combined kinds check are checked here, but no full
-  worked record has yet passed `checkKinds`; that record is supplied by the
-  following packet.
+Whole passing records and clause-level falsifiers are in
+`RationalCheckKindsExample`; the informative record passes at tolerance
+`1/20`.
 -/
 
 namespace DarkTower.AIF

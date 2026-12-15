@@ -94,9 +94,9 @@ runs of a level have records, and the tie is kept by stacking.
   prior), and the worked records have one.
 * The stopping test of every level has the form `f estimate ≤ χ`; `Levels`
   allows any predicate.
-* The join is the one-kind link. The record of a level is over one indexed
-  state type; several state factors (`FactorLink`), an outside kind and the
-  per-kind tables are not written out.
+* The join in this module is the one-kind link. `KindsLevelRecordOfRun`
+  supplies the per-kind upper record, its linked kind and outside kinds;
+  `RationalCheckKindsStack` checks that coupling over rational records.
 * A run's record is not unique: results for the turns not taken are chosen
   (`Trial.Stopped.exists_agrees`), and a stack's record holds one record per
   lower run, chosen among that run's records.

@@ -148,13 +148,16 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   not optional. In a step whose `Rcv` is `soft` or `nothing` it is not read
   by `ValidRcv`; a producer must not take it as what was observed. Making it
   optional changes `StepRecord` and is not done here.
-* **Not checked: that the end-of-run estimates about the steps before the
+* **Runtime trust boundary: the end-of-run estimates about the steps before the
   stop are the smoothing of the recorded beliefs.** `smoothed` is recorded
   and checked to be a distribution, and at the stop step it is checked to be
   that step's state estimate (`Valid.smoothed_stop`; claude-11, r41). The
   backward pass that produces the earlier ones is not restated over records,
-  so a producer could record other estimates there and learn from them. The transition counts, which need pairwise smoothing, are not in
-  the record.
+  so this generic record alone could accept other estimates there.
+  `TaskModelContract.TrialRecord.RecomputedSmoothing` makes the first build's
+  boundary explicit: an independently recomputed runtime vector must equal
+  the stored vector. Transition learning and its pairwise mass certificate
+  are in `TaskModelContract.LearnedTransitions`.
 * **What is proved of a run.** `TurnRecord` proves that the quantities `Turn`
   defines give a valid `StepRecord` at a turn and at the last step.
   `TrialRecordOfRun` proves that a run of a trial read from counts, with
@@ -163,13 +166,13 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   `SoftTurnRecord` and `SoftTrialRecordOfRun` prove the same for a step and
   a run that read soft vectors or received nothing, and `LevelRecordOfRun`
   for a stack of levels of any depth (`StackRecord`), three levels with their
-  own sizes included. **Not proved**: the same for the per-kind tables, for
-  the carried precision, and for a step at which some kinds received and
-  others did not. `RationalCheck` and `RationalCheckRollout` have an
+  own sizes included. `KindsRecordOfRun` proves the per-kind tables, carried
+  precision, and masked vectors, and `KindsLevelRecordOfRun` proves the
+  stacked kinds record. `RationalCheck` and `RationalCheckRollout` have an
   executable check for a step, and `RationalCheckTrial` one for a
   `TrialRecord`, each proved sound, a soft step included (`RationalCheckSoft`). `RationalCheckLevels`
-  has one for a stack of levels of any depth. There is no executable check
-  for the per-kind tables.
+  has one for a stack of levels of any depth. `RationalCheckKinds` checks the
+  per-kind record; `RationalCheckKindsStack` checks its stack coupling.
 * **A level whose first-state belief is handed down still learns its
   first-state counts** from its estimate of its first state (`learn_d` is
   asked whatever `dHanded` is) and does not read them, as in `Levels`
@@ -195,9 +198,9 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
 * **The tie to the settings a run was made under** (the file that holds the
   starting counts and the rates) is outside the Lean: the record holds the
   counts and rates it used, and nothing here says where they came from.
-* That `testValue` is the entropy of the estimate the run would pass up at
-  that step is not checked: the estimate about the first state as it stood
-  at each step is not in the record.
+* The generic record does not choose a stopping statistic.  The first task
+  build chooses `1 - P(completed)` and `RationalCheckTaskContract` checks
+  every stored value against its recorded estimate.
 * `KindTables.rateOf` and the learning clauses read each kind's stored
   vector directly. `TrialKinds.input` ties those vectors and the precise
   per-kind likelihoods to the kernel and vector of the soft receipt.
@@ -205,14 +208,12 @@ must be recorded of a run, on top of it, and does not change `StepRecord`.
   (`Modal.precisionRateOn`, `KindCounts.IsTrialPrecision`) is the later
   extension Joe named; the record had that form until claude-11's r42, and a
   run of the carried specification could meet it only with one state.
-* **Not proved: that a run of the carried specification
-  (`KindCounts.IsTrialPrecisionKind`, `nextRate`) gives a valid
-  `TrialPrecision`.** The clauses mirror those definitions; the tie is not a
-  theorem.
+* `KindsRecordOfRun.record_precision_valid` proves that a stopped run of the
+  carried specification gives a valid `TrialPrecision`.
 * `KindTables.Az` is where a producer puts the precise likelihood it used.
-  It is checked against `A^ζ` renormalised over the reals. A rational check
-  would certify it through `exp(ζ·ln A)` with stored logarithms; that check
-  is not written.
+  It is checked against `A^ζ` renormalised over the reals.
+  `RationalCheckKinds.QTempered` certifies it through `exp(ζ·ln A)` with
+  stored logarithms.
 * Tolerances are as in `StepRecord`. Copies of one number in two places
   (`F` before, carried counts) are asked to be equal, not close.
 -/
