@@ -8,8 +8,8 @@ visual-capture accounting, and typed operator-event order are complete.
 Declared:
 * this does not prove `KindsValid`, retrieval quality, or task success;
 * a generated certificate must separately pin the Clojure record and checker;
-* at least one visual capture is required; a capture failure is retained but
-  does not satisfy that requirement.
+* visual captures are optional inspection aids; when present, each capture or
+  capture failure is accounted for, but neither gates a machine run.
 -/
 
 namespace DarkTower.AIF.OperationalEvidence
@@ -93,8 +93,8 @@ structure Click where
   modelPin : String
   rosterPin : String
   record : Ref
-  campaignEvent : Ref
-  inspectionSummary : Ref
+  verdict : Ref
+  transcript : Ref
   compilation : Compilation
   captures : List Capture
   operatorEvents : List OperatorEvent
@@ -103,10 +103,9 @@ deriving Repr
 def Click.Valid (c : Click) : Prop :=
   c.schemaVersion = 1 ∧ c.runId ≠ "" ∧ c.clickId ≠ "" ∧
   c.modelPin ≠ "" ∧ c.rosterPin ≠ "" ∧
-  c.record.Valid ∧ c.campaignEvent.Valid ∧ c.inspectionSummary.Valid ∧
+  c.record.Valid ∧ c.verdict.Valid ∧ c.transcript.Valid ∧
   c.compilation.Valid ∧
   (∀ capture ∈ c.captures, capture.Accounted) ∧
-  (∃ capture ∈ c.captures, capture.isCaptured = true) ∧
   (∀ event ∈ c.operatorEvents, event.Valid) ∧
   c.operatorEvents.map (·.seq) = List.range c.operatorEvents.length
 
