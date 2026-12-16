@@ -32,6 +32,9 @@ kernel evaluation.
 * The constructed process is the generic `threeLayers` join used twice.
 * Every action-selection trial in the profile enacts the cascade selected by
   its planning layer.
+* `PreservesAIFWiring` states the commuting projection laws: the adapter
+  preserves every generic AIF input at both joins and preserves the selected
+  cascade at the enactment boundary.
 * The positive trace is conforming and the four structural falsifiers are not.
 
 ## Declared
@@ -39,6 +42,9 @@ kernel evaluation.
 * This does not claim that every active-inference system has three layers.
 * Retrieval, fitting, stopping the cascade search, Agency dispatch and runtime
   record schemas are separate War Machine contracts.
+* The projection laws show that `model` introduces no additional input.  They
+  do not prove where a supplied function obtained its values; excluding a
+  hidden oracle is a provenance and runtime-certificate obligation.
 * This does not yet give a record or rational checker for a whole three-layer
   run.  That is the remaining runtime-certificate boundary.
 -/
@@ -178,6 +184,43 @@ theorem action_enacts_selected
     IsEnactmentOf p.squares (p.actionTrial task cascade)
       (p.situation task) cascade :=
   p.actionEnacts task cascade
+
+/-- The War Machine interpretation commutes with the projections of the
+generic AIF joins.
+
+This is the precise, deliberately modest sense in which the domain adapter is
+a wiring morphism: it neither substitutes another set of counts, temperature
+or witness at either join, nor substitutes an unrelated lower process for the
+selected cascade.  It is not a provenance theorem about how the supplied
+functions were computed. -/
+structure PreservesAIFWiring
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁) : Prop where
+  taskCounts : p.model.outer = p.taskCounts
+  taskTemperature : p.model.outerBeta = p.taskBeta
+  taskWitness : p.model.witness = p.taskWitness
+  planningCounts : ∀ task, (p.middle task).outer = p.planningCounts task
+  planningTemperature : ∀ task, (p.middle task).outerBeta = p.planningBeta task
+  planningWitness : ∀ task, (p.middle task).witness = p.planningWitness task
+  actionProcess : ∀ task cascade,
+    (p.middle task).inner cascade = (p.actionTrial task cascade).toProcess
+  actionCoupling : ∀ task cascade,
+    IsEnactmentOf p.squares (p.actionTrial task cascade)
+      (p.situation task) cascade
+
+/-- The concrete interpretation preserves the generic AIF wiring by
+construction.  Every field is a projection equality or the coupling proof
+required when the profile is constructed. -/
+theorem preserves_aif_wiring
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁) :
+    PreservesAIFWiring p where
+  taskCounts := rfl
+  taskTemperature := rfl
+  taskWitness := rfl
+  planningCounts := fun _ => rfl
+  planningTemperature := fun _ => rfl
+  planningWitness := fun _ => rfl
+  actionProcess := fun _ _ => rfl
+  actionCoupling := p.actionEnacts
 
 end ActiveInferenceProfile
 
