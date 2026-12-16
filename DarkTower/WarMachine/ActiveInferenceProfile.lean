@@ -45,6 +45,12 @@ kernel evaluation.
 * The projection laws show that `model` introduces no additional input.  They
   do not prove where a supplied function obtained its values; excluding a
   hidden oracle is a provenance and runtime-certificate obligation.
+* At the two WM selection seams whose likelihoods are read from declared
+  concentrations, every declared observation retains positive support.  An
+  unseen observation is therefore uncertain, not impossible.  Structural
+  impossibilities belong outside the declared support (or require a separate
+  witnessed support restriction); they are not manufactured by a zero
+  startup concentration.
 * This does not yet give a record or rational checker for a whole three-layer
   run.  That is the remaining runtime-certificate boundary.
 -/
@@ -301,6 +307,58 @@ theorem preserves_aif_wiring
   planningWitness := fun _ => rfl
   actionProcess := fun _ _ => rfl
   actionCoupling := p.actionEnacts
+
+/-! ## WM startup likelihood obligation
+
+`Concentrations` already requires every cell of `a` to be strictly positive.
+The following profile theorems make the operational consequence visible at
+the adapter boundary: both the task-selection and cascade-construction
+likelihoods have full support over their declared outcome types, including
+before any observation has been accumulated.  This is a WM conformance
+obligation over the generic AIF carrier, not a claim that every AIF model must
+use full support or that a normalized concentration mean is a full posterior
+over uncertain parameters. -/
+
+/-- A declared outer ending cannot acquire probability zero merely because it
+has not yet been observed. -/
+theorem task_likelihood_full_support [Nonempty S₃] [Nonempty O₃]
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁)
+    (s : S₃) (o : O₃) :
+    0 < p.taskCounts.model.A s o := by
+  rw [Concentrations.model_A]
+  exact div_pos (p.taskCounts.a.pos o s)
+    (Finset.sum_pos (fun o' _ => p.taskCounts.a.pos o' s)
+      Finset.univ_nonempty)
+
+/-- The same full-support obligation holds at cascade construction for every
+selected task. -/
+theorem planning_likelihood_full_support
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁)
+    (task : Task) (s : S₂) (o : O₂) :
+    0 < (p.planningCounts task).model.A s o := by
+  rw [Concentrations.model_A]
+  exact div_pos ((p.planningCounts task).a.pos o s)
+    (Finset.sum_pos (fun o' _ => (p.planningCounts task).a.pos o' s)
+      Finset.univ_nonempty)
+
+/-- Falsifier form used by adapters and generated certificates: an exact zero
+inside either declared WM outcome support contradicts the profile. -/
+theorem task_declared_zero_refused [Nonempty S₃] [Nonempty O₃]
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁)
+    (s : S₃) (o : O₃) :
+    p.taskCounts.model.A s o ≠ 0 :=
+  ne_of_gt (task_likelihood_full_support p s o)
+
+theorem planning_declared_zero_refused
+    (p : ActiveInferenceProfile Task S₃ O₃ S₂ O₂ O₁ V I T₃ T₂ T₁)
+    (task : Task) (s : S₂) (o : O₂) :
+    (p.planningCounts task).model.A s o ≠ 0 :=
+  ne_of_gt (planning_likelihood_full_support p task s o)
+
+#print axioms task_likelihood_full_support
+#print axioms planning_likelihood_full_support
+#print axioms task_declared_zero_refused
+#print axioms planning_declared_zero_refused
 
 end ActiveInferenceProfile
 
