@@ -28,6 +28,19 @@ inductive RefinementKind
   | extend | replace | split | reconnect
   deriving DecidableEq, Repr
 
+/-- The replay-visible shape of one WM refinement.  The identifiers are
+content digests in the runtime adapter; Lean keeps them abstract because their
+hash algorithm is substrate-specific.  Keeping both G decompositions prevents
+the receipt from degenerating into an unexplained winner label. -/
+structure RefinementReceipt (ι γ : Type*) where
+  predecessor : ι
+  predecessorG : γ
+  operation : RefinementKind
+  candidate : ι
+  candidateG : γ
+  successor : ι
+  deriving DecidableEq, Repr
+
 /-- The state visible at one construction/evaluation boundary. -/
 structure State (ι : Type*) where
   candidates : Finset ι
@@ -76,5 +89,12 @@ theorem consume_decreases {ι : Type*} (s : State ι) (successor : Finset ι)
     (consume s successor).budgetRemaining < s.budgetRemaining := by
   simp [consume]
   omega
+
+/-- The adapter's four live construction moves exhaust the declared operation
+vocabulary.  This says nothing about which move is best: that remains an
+ordinary rescore under G. -/
+theorem refinementKind_complete (k : RefinementKind) :
+    k = .extend ∨ k = .replace ∨ k = .split ∨ k = .reconnect := by
+  cases k <;> simp
 
 end DarkTower.WarMachine.BoundedCascadeRefinement
