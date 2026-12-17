@@ -62,15 +62,26 @@ structure RefinementReceipt (ι γ : Type*) where
   successor : ι
   deriving DecidableEq, Repr
 
+/-- A discriminating observation is a separate, checked structure-learning
+act.  Its producer receipt is abstract here and content-bound by the runtime
+adapter. -/
+structure ObservationReceipt (ι ρ : Type*) where
+  pattern : ι
+  outcomeStood : Bool
+  producerReceipt : ρ
+  deriving DecidableEq, Repr
+
 /-- The state visible at one construction/evaluation boundary. -/
 structure State (ι : Type*) where
   candidates : Finset ι
   budgetRemaining : Nat
+  observationBudgetRemaining : Nat := 0
 
 /-- What the adapter may do after evaluating the current candidate family. -/
 inductive Next (ι : Type*)
   | select (policy : ι)
   | refine (kind : RefinementKind) (ground : StructuralGround)
+  | observe (pattern : ι)
   | exhausted
   | noLegalRefinement
   deriving DecidableEq, Repr
@@ -85,6 +96,7 @@ def LegalNext {ι : Type*} (G : ι → ℝ) (s : State ι) (next : Next ι) : Pr
   | .select p => IsChosen G s.candidates p
   | .refine kind ground =>
       IsTie G s.candidates ∧ 0 < s.budgetRemaining ∧ Grounds kind ground
+  | .observe _ => IsTie G s.candidates ∧ 0 < s.observationBudgetRemaining
   | .exhausted => IsTie G s.candidates ∧ s.budgetRemaining = 0
   | .noLegalRefinement => IsTie G s.candidates
 
@@ -109,9 +121,18 @@ theorem reconnect_without_shared_structure_is_not_grounded :
     ¬ Grounds .reconnect .sameRowSubstitution := by
   simp [Grounds]
 
+/-- Asking for evidence is legal on a tie only under its own declared budget;
+it is not a structural refinement and does not consume refinement budget. -/
+theorem tie_with_observation_budget_observes {ι : Type*} {G : ι → ℝ} {s : State ι}
+    (ht : IsTie G s.candidates) (hb : 0 < s.observationBudgetRemaining)
+    (pattern : ι) : LegalNext G s (.observe pattern) :=
+  ⟨ht, hb⟩
+
 /-- Refinement consumes one unit of the declared construction budget. -/
 def consume {ι : Type*} (s : State ι) (successor : Finset ι) : State ι :=
-  { candidates := successor, budgetRemaining := s.budgetRemaining - 1 }
+  { candidates := successor
+    budgetRemaining := s.budgetRemaining - 1
+    observationBudgetRemaining := s.observationBudgetRemaining }
 
 theorem consume_decreases {ι : Type*} (s : State ι) (successor : Finset ι)
     (hb : 0 < s.budgetRemaining) :
