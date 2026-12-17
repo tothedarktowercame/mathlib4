@@ -1,0 +1,80 @@
+import DarkTower.WarMachine.WantChoice
+
+/-!
+# Bounded cascade refinement after an unresolved choice
+
+This is a **War Machine adapter contract**, not active inference per se.
+`WantChoice` correctly proves that equal minimum expected free energy gives no
+strictly most-likely policy.  It does not follow that the machine should stop.
+The WM constructs policies as pattern cascades, so an unresolved posterior is
+an observation for the construction process: while construction budget remains,
+the next operation is refinement of the candidate family, followed by another
+ordinary AIF evaluation.
+
+A refinement may extend, replace, split, or reconnect a cascade.  The runtime
+receipt must pin its predecessor family, operation, successor family and G
+decomposition; this module deliberately does not prescribe a search heuristic.
+The finite budget is an application resource bound, not a claim that the global
+minimum of G has been found.
+-/
+
+namespace DarkTower.WarMachine.BoundedCascadeRefinement
+
+open DarkTower.WarMachine.WantChoice
+
+/-- WM-specific structural operations which may construct a more discerning
+candidate family. -/
+inductive RefinementKind
+  | extend | replace | split | reconnect
+  deriving DecidableEq, Repr
+
+/-- The state visible at one construction/evaluation boundary. -/
+structure State (ι : Type*) where
+  candidates : Finset ι
+  budgetRemaining : Nat
+
+/-- What the adapter may do after evaluating the current candidate family. -/
+inductive Next (ι : Type*)
+  | select (policy : ι)
+  | refine (kind : RefinementKind)
+  | exhausted
+  | noLegalRefinement
+  deriving DecidableEq, Repr
+
+/-- A legal WM controller decision. A strict winner is selected. A tied menu
+with budget remaining must be refined; it cannot be reported as exhausted.
+With no budget, the honest result is exhaustion rather than an arbitrary
+winner. `noLegalRefinement` is permitted only when the construction layer has
+separately witnessed that no admitted structural rewrite applies. -/
+def LegalNext {ι : Type*} (G : ι → ℝ) (s : State ι) (next : Next ι) : Prop :=
+  match next with
+  | .select p => IsChosen G s.candidates p
+  | .refine _ => IsTie G s.candidates ∧ 0 < s.budgetRemaining
+  | .exhausted => IsTie G s.candidates ∧ s.budgetRemaining = 0
+  | .noLegalRefinement => IsTie G s.candidates
+
+/-- A tie with construction budget cannot legally terminate as exhausted. -/
+theorem tie_with_budget_not_exhausted {ι : Type*} {G : ι → ℝ} {s : State ι}
+    (_ht : IsTie G s.candidates) (hb : 0 < s.budgetRemaining) :
+    ¬ LegalNext G s (.exhausted : Next ι) := by
+  intro h
+  exact Nat.ne_of_gt hb h.2
+
+/-- A tie with budget admits a refinement step, independently of which
+evidence-backed structural operator the WM construction policy chooses. -/
+theorem tie_with_budget_refines {ι : Type*} {G : ι → ℝ} {s : State ι}
+    (ht : IsTie G s.candidates) (hb : 0 < s.budgetRemaining)
+    (kind : RefinementKind) : LegalNext G s (.refine kind) :=
+  ⟨ht, hb⟩
+
+/-- Refinement consumes one unit of the declared construction budget. -/
+def consume {ι : Type*} (s : State ι) (successor : Finset ι) : State ι :=
+  { candidates := successor, budgetRemaining := s.budgetRemaining - 1 }
+
+theorem consume_decreases {ι : Type*} (s : State ι) (successor : Finset ι)
+    (hb : 0 < s.budgetRemaining) :
+    (consume s successor).budgetRemaining < s.budgetRemaining := by
+  simp [consume]
+  omega
+
+end DarkTower.WarMachine.BoundedCascadeRefinement
