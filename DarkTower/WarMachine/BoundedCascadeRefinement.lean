@@ -11,9 +11,11 @@ an observation for the construction process: while construction budget remains,
 the next operation is refinement of the candidate family, followed by another
 ordinary AIF evaluation.
 
-A refinement may extend, replace, split, or reconnect a cascade.  The runtime
-receipt must pin its predecessor family, operation, successor family and G
-decomposition; this module deliberately does not prescribe a search heuristic.
+A refinement may extend, replace, split, or reconnect a cascade, but a lower G
+is not itself authority to change topology.  The operation must carry its
+structural ground.  The runtime receipt must pin its predecessor family,
+operation, ground, successor family and G decomposition; this module
+deliberately does not prescribe a search heuristic.
 The finite budget is an application resource bound, not a claim that the global
 minimum of G has been found.
 -/
@@ -28,6 +30,24 @@ inductive RefinementKind
   | extend | replace | split | reconnect
   deriving DecidableEq, Repr
 
+/-- Evidence that connects a structural edit to the structure it changes. -/
+inductive StructuralGround
+  | sameRowSubstitution
+  | sharedRow
+  | sharedPattern
+  | atomicFamilyPartition
+  deriving DecidableEq, Repr
+
+/-- The WM adapter's jurisdiction rule for structural changes.  In particular,
+two unrelated cascades may not be reconnected merely because their combined
+novelty credit lowers G. -/
+def Grounds : RefinementKind → StructuralGround → Prop
+  | .extend, .sharedRow | .extend, .sharedPattern => True
+  | .replace, .sameRowSubstitution => True
+  | .split, .atomicFamilyPartition => True
+  | .reconnect, .sharedRow | .reconnect, .sharedPattern => True
+  | _, _ => False
+
 /-- The replay-visible shape of one WM refinement.  The identifiers are
 content digests in the runtime adapter; Lean keeps them abstract because their
 hash algorithm is substrate-specific.  Keeping both G decompositions prevents
@@ -36,6 +56,7 @@ structure RefinementReceipt (ι γ : Type*) where
   predecessor : ι
   predecessorG : γ
   operation : RefinementKind
+  ground : StructuralGround
   candidate : ι
   candidateG : γ
   successor : ι
@@ -49,7 +70,7 @@ structure State (ι : Type*) where
 /-- What the adapter may do after evaluating the current candidate family. -/
 inductive Next (ι : Type*)
   | select (policy : ι)
-  | refine (kind : RefinementKind)
+  | refine (kind : RefinementKind) (ground : StructuralGround)
   | exhausted
   | noLegalRefinement
   deriving DecidableEq, Repr
@@ -62,7 +83,8 @@ separately witnessed that no admitted structural rewrite applies. -/
 def LegalNext {ι : Type*} (G : ι → ℝ) (s : State ι) (next : Next ι) : Prop :=
   match next with
   | .select p => IsChosen G s.candidates p
-  | .refine _ => IsTie G s.candidates ∧ 0 < s.budgetRemaining
+  | .refine kind ground =>
+      IsTie G s.candidates ∧ 0 < s.budgetRemaining ∧ Grounds kind ground
   | .exhausted => IsTie G s.candidates ∧ s.budgetRemaining = 0
   | .noLegalRefinement => IsTie G s.candidates
 
@@ -75,10 +97,17 @@ theorem tie_with_budget_not_exhausted {ι : Type*} {G : ι → ℝ} {s : State �
 
 /-- A tie with budget admits a refinement step, independently of which
 evidence-backed structural operator the WM construction policy chooses. -/
-theorem tie_with_budget_refines {ι : Type*} {G : ι → ℝ} {s : State ι}
+theorem tie_with_budget_refines_when_grounded {ι : Type*} {G : ι → ℝ} {s : State ι}
     (ht : IsTie G s.candidates) (hb : 0 < s.budgetRemaining)
-    (kind : RefinementKind) : LegalNext G s (.refine kind) :=
-  ⟨ht, hb⟩
+    (kind : RefinementKind) (ground : StructuralGround) (hg : Grounds kind ground) :
+    LegalNext G s (.refine kind ground) :=
+  ⟨ht, hb, hg⟩
+
+/-- The novelty-gaming move exposed by the retained 0.404 tie is forbidden:
+an unrelated reconnect has no typed structural ground. -/
+theorem reconnect_without_shared_structure_is_not_grounded :
+    ¬ Grounds .reconnect .sameRowSubstitution := by
+  simp [Grounds]
 
 /-- Refinement consumes one unit of the declared construction budget. -/
 def consume {ι : Type*} (s : State ι) (successor : Finset ι) : State ι :=
