@@ -6,6 +6,12 @@ import DarkTower.WarMachine.Requirements
 This module makes the field publication and its source pins part of click
 conformance.  The projector remains responsible for checking that the bytes
 named by a publication digest decode to `LiveFieldPublication.candidates`.
+
+The checker must decode publication `p` from the Giraffe run named by `p.ref`,
+independently of the click's own record; a click that supplies both sides proves
+nothing.  Exclusion reasons are recorded here, not justified here.  Run
+`6bba2043` excluded 143 of 397 candidates, and Joe has not ruled on those
+exclusions.
 -/
 
 namespace DarkTower.WarMachine.LiveField
