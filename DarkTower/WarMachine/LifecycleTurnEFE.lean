@@ -9,6 +9,30 @@ perception has zero evidence and consequently generic G is `⊤`.
 Preferences in this file remain arbitrary nonnegative declared masses.  The
 generic risk therefore retains its `EReal` unsupported branch; finite
 corollaries state positive-support hypotheses explicitly.
+
+## Departures and assumptions of this slice
+
+* The likelihood `A` is fixed, so the trial has no novelty or
+  parameter-learning contribution.
+* The initial observation is `(none, k₀)` and its return-cost mass is assumed
+  positive whenever a finite generic first-turn score is used.
+* Conditional on the action, cost is independent of claim truth.
+* This slice models a single residual.
+* The planning horizon is one.
+* Returning gains no information (`returnInformation_eq_zero`).
+* Preferences are declared directly in this slice rather than handed down
+  from a higher level.
+* Fuel is represented only by a declared-never preference, not by a budget
+  state or budget transition.
+* The habit `E` is uniform over the two policies.
+* Policy temperature is a free positive parameter, not a derived quantity.
+* Finite decompositions additionally require normalized preferences and
+  positive preference support for every positively predicted outcome.
+
+## Not yet proved
+
+* Strict positivity of attempt information for `0 < b < 1`.
+* Concrete numeric policy-ordering examples.
 -/
 
 namespace DarkTower.WarMachine.LifecycleTurnEFE
