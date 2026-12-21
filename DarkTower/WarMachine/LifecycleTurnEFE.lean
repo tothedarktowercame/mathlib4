@@ -458,6 +458,48 @@ noncomputable def returnInformation : ℝ :=
   CascadeEFE.information (truthPrior b hb0 hb1)
     (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1)
 
+/-! ### Q2d: the information kernels are the generic one-step kernels -/
+
+/-- B1: pushing the truth prior through the attempt information kernel is
+the generic trial's step-1 predicted observation distribution. -/
+theorem attempt_push_eq_predictedOutcome :
+    (CascadeEFE.push (truthPrior b hb0 hb1)
+      (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0)).mass () =
+      predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1 := by
+  funext o
+  rw [attempt_predictedOutcome instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+    b hb0 hb1]
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
+  change (∑ x : ClaimTruth,
+      (truthPrior b hb0 hb1).mass () x *
+        (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0).mass x o) = _
+  rw [hu]
+  simp [CascadeEFE.push, CascadeEFE.finiteKernel, truthPrior, attemptInformationKernel,
+    attemptPrediction, state_univ, initial]
+  ring
+
+/-- B1: pushing the truth prior through the return information kernel is
+the generic trial's step-1 predicted observation distribution. -/
+theorem return_push_eq_predictedOutcome :
+    (CascadeEFE.push (truthPrior b hb0 hb1)
+      (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1)).mass () =
+      predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1 := by
+  funext o
+  rw [return_predictedOutcome instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+    b hb0 hb1]
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
+  change (∑ x : ClaimTruth,
+      (truthPrior b hb0 hb1).mass () x *
+        (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1).mass x o) = _
+  rw [hu]
+  simp [CascadeEFE.push, CascadeEFE.finiteKernel, truthPrior, returnInformationKernel,
+    returnPrediction, state_univ, initial]
+  ring
+
 theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
