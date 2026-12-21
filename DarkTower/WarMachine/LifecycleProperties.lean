@@ -65,4 +65,41 @@ theorem assertedClick_not_conform : ¬ ModelConforms assertedClick := by
   have h := modelConforms_authorObservationCannotDecide assertedClick assertedObservation hc rfl
   exact h.2 rfl
 
+/-! ## P4: pinned reading -/
+
+theorem modelConforms_reading_fresh (c : LifecycleClickFacts) (live : SourcePin)
+    (hc : ModelConforms c) (hsource : c.liveClick.selectedSource = some live) :
+    c.reading.FreshFor live := by
+  obtain ⟨model, h⟩ := hc
+  obtain ⟨live', hs, hfresh⟩ := h.1
+  rw [hsource] at hs
+  cases hs
+  exact hfresh
+
+theorem modelConforms_has_selected_source (c : LifecycleClickFacts)
+    (hc : ModelConforms c) : ∃ live, c.liveClick.selectedSource = some live := by
+  obtain ⟨model, h⟩ := hc
+  obtain ⟨live, hs, _⟩ := h.1
+  exact ⟨live, hs⟩
+
+def staleReading : MissionReading :=
+  { reading with contentHash := "not-the-live-hash" }
+
+def staleReadingClick : LifecycleClickFacts :=
+  { resolvedClick with reading := staleReading }
+
+theorem staleReadingClick_not_conform : ¬ ModelConforms staleReadingClick := by
+  intro hc
+  have hfresh := modelConforms_reading_fresh staleReadingClick LiveField.Examples.pinA hc rfl
+  exact (by simpa [MissionReading.FreshFor, staleReadingClick, staleReading, reading,
+    source, LiveField.Examples.pinA] using hfresh : False)
+
+def AcceptedReading (r : MissionReading) (live : SourcePin) : Prop :=
+  ∃ c, ModelConforms c ∧ c.reading = r ∧ c.liveClick.selectedSource = some live
+
+theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading := by
+  intro r live hstale
+  rintro ⟨c, hc, rfl, hs⟩
+  exact hstale (modelConforms_reading_fresh c live hc hs)
+
 end DarkTower.WarMachine.LifecycleProperties
