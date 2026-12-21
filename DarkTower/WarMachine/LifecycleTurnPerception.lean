@@ -222,6 +222,30 @@ theorem adapter_transition_agrees (before after : LifecycleState) (o : ResidualO
     (hbounded o.residual).2 o.value o.cost hk htransition.1
   exact ⟨q, hq, hm.trans htransition.2.1.symm⟩
 
+/-- T5 in click-record form: the observed residual belief retained by the
+adapter is the mass computed by generic perception. -/
+theorem click_transition_agrees (c : LifecycleClickFacts) (o : ResidualObservation)
+    (_hreceived : c.received = .observed o)
+    (htransition : ClaimBeliefTransition c.before c.after o)
+    (hbounded : ClaimBeliefsBounded c.before)
+    (hk : 0 < attemptCostMass o.cost) :
+    ∃ q, bayesUpdate
+        (M o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+          (c.before.claimBelief o.residual) (hbounded o.residual).1 (hbounded o.residual).2)
+        ((M o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+          (c.before.claimBelief o.residual) (hbounded o.residual).1
+          (hbounded o.residual).2).B .attempt)
+        ((M o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+          (c.before.claimBelief o.residual) (hbounded o.residual).1
+          (hbounded o.residual).2).B_nonneg .attempt)
+        (some o.value, o.cost)
+        (initialBeliefAsBelief (M o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+          (c.before.claimBelief o.residual) (hbounded o.residual).1
+          (hbounded o.residual).2)) = some q ∧
+      q.p (.holds, .probed) + q.p (.holds, .notProbed) = c.after.claimBelief o.residual := by
+  exact adapter_transition_agrees attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+    c.before c.after o htransition hbounded hk
+
 namespace Numeric
 
 def numericInstrument : Instrument :=
