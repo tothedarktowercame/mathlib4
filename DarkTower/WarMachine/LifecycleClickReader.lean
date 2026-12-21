@@ -114,13 +114,25 @@ private def boundaryObservationIndependence (x : PartialLifecycleClickFacts) : C
       else .violated "observation lacks independent judgment"
   | a, b, c => .unverifiable (missing a ++ missing b ++ missing c)
 
-private def combineVerdicts (verdicts : List ClauseVerdict) : ClauseVerdict :=
-  match verdicts.find? (fun v => match v with | .violated _ => true | _ => false) with
-  | some (.violated detail) => .violated detail
-  | _ =>
-    let reasons := verdicts.flatMap fun v =>
-      match v with | .unverifiable rs => rs | _ => []
-    if reasons.isEmpty then .holds else .unverifiable reasons
+private def combineVerdicts : List ClauseVerdict → ClauseVerdict
+  | [] => .holds
+  | verdict :: rest =>
+      match verdict, combineVerdicts rest with
+      | .violated detail, _ => .violated detail
+      | _, .violated detail => .violated detail
+      | .holds, .holds => .holds
+      | .unverifiable reasons, .holds => .unverifiable reasons
+      | .holds, .unverifiable reasons => .unverifiable reasons
+      | .unverifiable reasons, .unverifiable later => .unverifiable (reasons ++ later)
+
+private theorem combineVerdicts_eq_holds (verdicts : List ClauseVerdict) :
+    combineVerdicts verdicts = .holds ↔ ∀ verdict ∈ verdicts, verdict = .holds := by
+  induction verdicts with
+  | nil => simp [combineVerdicts]
+  | cons verdict rest ih =>
+      cases verdict <;> cases hrest : combineVerdicts rest <;>
+        simp_all [combineVerdicts]
+      exact ih
 
 private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : ClauseVerdict :=
   match x.received.received with
@@ -301,24 +313,8 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
 /-- Clauses whose reader result is computed rather than deliberately left for
 a proof-producing checker. -/
 def readerDecidable : LifecycleClause → Bool
-  | .beliefsBounded | .modelOutcome | .boundaryObservation => false
+  | .beliefsBounded | .modelOutcome => false
   | _ => true
-
-/-- A conforming total click cannot be rejected by any clause this reader
-covered by this first soundness theorem. The excluded clauses require separate
-proof-producing correspondence lemmas. -/
-theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
-    (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
-    (hc : readerDecidable clause = true) (detail : String) :
-    verdictFor (.total c model) clause ≠ .violated detail := by
-  rcases h with ⟨hfresh, hlive, hb0, hb1, hcost, hboundary, houtcome, hrules⟩
-  rcases hboundary with ⟨hreading, hphase, haction, hes, hee, hcommit, hobservation⟩
-  cases clause <;> simp only [readerDecidable, Bool.true_eq] at hc <;>
-    simp_all [verdictFor, PartialLifecycleClickFacts.total, check, check₂, checkLive,
-      checkClick, boundaryObservationVerdict, MissionReading.FreshFor,
-      RunsAgainstLiveField, StepCostValid, JudgeIndependent]
-  all_goals cases hrec : c.received <;> simp_all [verdictFor,
-    PartialLifecycleClickFacts.total, boundaryObservationVerdict, JudgeIndependent]
 
 /-- A computed `holds` verdict for step cost states the actual retained
 `StepCostValid` conjunct. -/
@@ -372,6 +368,69 @@ theorem boundaryObservation_nothing_with_artifact_violated :
     verdictFor (.total nothingWithArtifactClick loopModel) .boundaryObservation =
       .violated "nothing received but artifact revision is present" := by decide
 
+theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
+    (h : verdictFor (.total c model) .boundaryObservation = .holds) :
+      match c.received with
+      | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
+          o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
+          c.selectedAction = .attemptFill o.residual ∧
+          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+      | .nothing _ => c.enactmentEvidence.artifactRevision = none := by
+  cases hrec : c.received with
+  | nothing cost =>
+      simpa [verdictFor, PartialLifecycleClickFacts.total, boundaryObservationVerdict,
+        hrec, check] using h
+  | observed o =>
+      simp [verdictFor, PartialLifecycleClickFacts.total,
+        boundaryObservationVerdict, boundaryObservationIndependence, hrec,
+        combineVerdicts_eq_holds, check, JudgeIndependent, List.any_eq_true] at h
+      exact h
+
+theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickModel)
+    (h : match c.received with
+      | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
+          o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
+          c.selectedAction = .attemptFill o.residual ∧
+          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+      | .nothing _ => c.enactmentEvidence.artifactRevision = none) :
+    verdictFor (.total c model) .boundaryObservation = .holds := by
+  cases hrec : c.received with
+  | nothing cost =>
+      simp_all [verdictFor, PartialLifecycleClickFacts.total,
+        boundaryObservationVerdict, check]
+  | observed o =>
+      simp only [hrec] at h
+      rcases h with ⟨h₁, h₂, h₃, h₄, h₅⟩
+      simp only [JudgeIndependent] at h₃
+      simp_all [verdictFor, PartialLifecycleClickFacts.total,
+        boundaryObservationVerdict, boundaryObservationIndependence,
+        combineVerdicts, check, List.any_eq_true]
+
+/-- The five computed boundary verdicts together recover exactly
+`BoundaryValid`: reading equality, legal phase, selected/enacted evidence,
+grounded commit, and the complete received-observation/nothing arm. -/
+theorem boundary_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
+    (hreading : verdictFor (.total c model) .boundaryReading = .holds)
+    (hphase : verdictFor (.total c model) .boundaryPhase = .holds)
+    (haction : verdictFor (.total c model) .boundaryActionEvidence = .holds)
+    (hcommit : verdictFor (.total c model) .boundaryCommit = .holds)
+    (hobservation : verdictFor (.total c model) .boundaryObservation = .holds) :
+    BoundaryValid c := by
+  unfold BoundaryValid
+  have hr : c.reading = c.before.reading := by
+    simpa [verdictFor, PartialLifecycleClickFacts.total, check₂] using hreading
+  have hp : LegalPhaseMove c.before.phase c.after.phase :=
+    (legalPhase_true_iff _ _).mp (by
+      simpa [verdictFor, PartialLifecycleClickFacts.total, check₂] using hphase)
+  have ha : c.selectedAction = c.enactedAction ∧
+      c.enactmentEvidence.selected = c.selectedAction ∧
+      c.enactmentEvidence.enacted = c.enactedAction := by
+    simpa [verdictFor, PartialLifecycleClickFacts.total] using haction
+  have hc : c.enactmentEvidence.groundedCommit = c.groundedCommit := by
+    simpa [verdictFor, PartialLifecycleClickFacts.total, check₂] using hcommit
+  exact ⟨hr, hp, ha.1, ha.2.1, ha.2.2, hc,
+    boundaryObservation_holds_sound c model hobservation⟩
+
 theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔
       (c.before.residuals.map (·.id)).Nodup ∧ (c.after.residuals.map (·.id)).Nodup := by
@@ -398,7 +457,11 @@ theorem ruledNothing_violated_iff (c : LifecycleClickFacts) (model : ClickModel)
     (∃ detail, verdictFor (.total c model) .ruledNothingPreservesState = .violated detail) ↔
       ¬(∀ cost, c.received = .nothing cost →
         c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) := by
-  cases hrec : c.received <;> simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
+  cases hrec : c.received
+  · simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
+  · by_cases h : c.after.phase = c.before.phase ∧
+        c.after.residuals = c.before.residuals <;>
+      simp [verdictFor, PartialLifecycleClickFacts.total, hrec, h]
 
 theorem ruledNoOperatorAttempt_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledNoOperatorAttempt = .holds ↔
@@ -411,9 +474,30 @@ theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : C
     (∃ detail, verdictFor (.total c model) .ruledNoOperatorAttempt = .violated detail) ↔
       ¬(∀ id, c.selectedAction = .attemptFill id →
         ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) := by
-  cases haction : c.selectedAction
-  · simp [verdictFor, PartialLifecycleClickFacts.total, haction, List.all_eq_true]
-  · simp [verdictFor, PartialLifecycleClickFacts.total, haction]
+  cases hs : c.selectedAction with
+  | attemptFill residual =>
+      by_cases hp : ∀ x ∈ c.before.residuals,
+          x.id ≠ residual ∨ x.resolver ≠ .operator
+      · have hnone : ¬∃ x ∈ c.before.residuals,
+            x.id = residual ∧ x.resolver = .operator := by
+          rintro ⟨x, hx, hid, hresolver⟩
+          rcases hp x hx with hne | hne
+          · exact hne hid
+          · exact hne hresolver
+        simp only [verdictFor, PartialLifecycleClickFacts.total, hs,
+          List.all_eq_true]
+        have hpBool : ∀ x ∈ c.before.residuals,
+            (x.id != residual || x.resolver != .operator) = true := by
+          intro x hx
+          simpa using hp x hx
+        rw [if_pos hpBool]
+        simp [hnone]
+      · simp [verdictFor, PartialLifecycleClickFacts.total, hs,
+          List.all_eq_true, hp]
+        push_neg at hp
+        exact hp
+  | returnToOperator residual request =>
+      simp [verdictFor, PartialLifecycleClickFacts.total, hs]
 
 theorem ruledExhaustion_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledExhaustionAttempt = .holds ↔
@@ -434,14 +518,54 @@ theorem ruledReturn_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
       ∀ id request, c.selectedAction = .returnToOperator id request →
         ∃ ending, c.outcome = .operatorReturn id request ending := by
   cases haction : c.selectedAction <;> cases hout : c.outcome <;>
-    simp [verdictFor, PartialLifecycleClickFacts.total, haction, hout, and_comm]
+    simp [verdictFor, PartialLifecycleClickFacts.total, haction, hout, and_comm, eq_comm]
 
 theorem ruledReturn_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
     (∃ detail, verdictFor (.total c model) .ruledReturnOutcome = .violated detail) ↔
       ¬(∀ id request, c.selectedAction = .returnToOperator id request →
         ∃ ending, c.outcome = .operatorReturn id request ending) := by
-  cases haction : c.selectedAction <;> cases hout : c.outcome <;>
-    simp [verdictFor, PartialLifecycleClickFacts.total, haction, hout, and_comm]
+  cases hs : c.selectedAction <;> cases ho : c.outcome <;>
+    try simp [verdictFor, PartialLifecycleClickFacts.total, hs, ho]
+  rename_i residualAction requestAction residualOutcome requestOutcome ending
+  by_cases hid : residualAction = residualOutcome <;>
+    by_cases hrequest : requestAction = requestOutcome <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, hs, ho, hid, hrequest] <;>
+    aesop
+
+/-- A conforming total click cannot be rejected by any computed clause. Only
+belief boundedness and the model outcome remain proof-producing checks. -/
+theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
+    (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
+    (hc : readerDecidable clause = true) (detail : String) :
+    verdictFor (.total c model) clause ≠ .violated detail := by
+  rcases h with ⟨hfresh, hlive, hb0, hb1, hcost, hboundary, houtcome, hrules⟩
+  rcases hboundary with ⟨hreading, hphase, haction, hes, hee, hcommit, hobservation⟩
+  rcases hrules with ⟨hdistinctBefore, hdistinctAfter, hnothing,
+    hoperator, hexhaustion, hreturn⟩
+  have hdistinct := And.intro hdistinctBefore hdistinctAfter
+  have hphaseBool : legalPhase c.before.phase c.after.phase = true :=
+    (legalPhase_true_iff _ _).2 hphase
+  cases clause <;> simp only [readerDecidable, Bool.true_eq] at hc
+  case boundaryObservation => simp [boundaryObservation_complete c model hobservation]
+  case ruledDistinctResiduals =>
+    rw [(ruledDistinct_holds_iff c model).2 hdistinct]
+    simp
+  case ruledNothingPreservesState =>
+    rw [(ruledNothing_holds_iff c model).2 hnothing]
+    simp
+  case ruledNoOperatorAttempt =>
+    rw [(ruledNoOperatorAttempt_holds_iff c model).2 hoperator]
+    simp
+  case ruledExhaustionAttempt =>
+    rw [(ruledExhaustion_holds_iff c model).2 hexhaustion]
+    simp
+  case ruledReturnOutcome =>
+    rw [(ruledReturn_holds_iff c model).2 hreturn]
+    simp
+  all_goals
+    simp_all [verdictFor, PartialLifecycleClickFacts.total, check, check₂, checkLive,
+      checkClick, MissionReading.FreshFor, RunsAgainstLiveField, StepCostValid,
+      JudgeIndependent]
 
 noncomputable def goodResolvedTotal : PartialLifecycleClickFacts :=
   .total goodResolvedClick loopModel
