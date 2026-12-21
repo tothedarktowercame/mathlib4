@@ -6,6 +6,14 @@ import DarkTower.WarMachine.RequirementsReader
 This reader never completes an old record with plausible values. Each clause
 is either checked from retained inputs or reported unverifiable with its
 missing-input reasons.
+
+Every computed clause has a two-way correspondence with the rule component
+it checks: the twelve live-field clauses, fresh reading, step cost, all five
+boundary clauses, and all five ruled clauses. `beliefsBounded` remains
+unverifiable because `ClaimBeliefsBounded` quantifies over every residual id,
+not merely the finite residual list carried by a state. `modelOutcome` also
+remains unverifiable because it needs the generic-model proof term. Neither is
+replaced by a weaker finite or Boolean check.
 -/
 
 namespace DarkTower.WarMachine.LifecycleClickReader
@@ -196,7 +204,8 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
       x.liveClick.record observationFromSelectedSource
   | .demonstrationNamesField => checkLive "demonstration names another field"
       demonstrationNamesField x
-  | .beliefsBounded => .unverifiable ["needs proof term; not computed here"]
+  | .beliefsBounded => .unverifiable
+      ["needs proof term: ClaimBeliefsBounded quantifies over every residual id; checking only listed residuals would weaken the rule"]
   | .stepCostValid =>
       match x.stepTokenCost, x.authorTokenCost, x.judgeTokenCost, x.instrumentTokenCost with
       | .known step, .known author, .known judge, .known instrument =>
@@ -322,10 +331,8 @@ theorem stepCost_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
     (h : verdictFor (.total c model) .stepCostValid = .holds) : StepCostValid c := by
   simpa [verdictFor, PartialLifecycleClickFacts.total, StepCostValid] using h
 
-/-! The boundary-observation reader currently checks the independently retained
-judge facts only. This counterexample pins the missing artifact-revision part
-of `BoundaryValid`; therefore full holds-soundness for this computed clause is
-false and later L6c items stop here. -/
+/-! The following one-field variants exercise each observed/nothing component
+of the boundary-observation verdict against the complete `BoundaryValid` arm. -/
 
 def wrongArtifactRevisionClick : LifecycleClickFacts :=
   { goodResolvedClick with enactmentEvidence :=
