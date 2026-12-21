@@ -116,8 +116,8 @@ def RuledClauses (c : LifecycleClickFacts) : Prop :=
   (∀ id request, c.selectedAction = .returnToOperator id request →
     ∃ ending, c.outcome = .operatorReturn id request ending)
 
-/-- `AdapterConsistent` with its belief clause exchanged and the operator's
-four lifecycle rulings added to the same rule. -/
+/-- The current adapter rule: live evidence, bounded beliefs, boundary and
+cost checks, a generic-model belief update, and the operator's lifecycle rulings. -/
 def ModelAdapterConsistent (m : ModelledClickFacts) : Prop :=
   (∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
   LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
@@ -140,8 +140,13 @@ theorem modelOutcome_iff_of_not_observed (m : ModelledClickFacts)
 theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
     (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
     (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
-    ModelAdapterConsistent m ↔ AdapterConsistent m.facts ∧ RuledClauses m.facts := by
-  unfold ModelAdapterConsistent AdapterConsistent
+    ModelAdapterConsistent m ↔
+      ((∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
+      LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
+      ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
+      StepCostValid m.facts ∧ BoundaryValid m.facts ∧ OutcomeObligations m.facts) ∧
+      RuledClauses m.facts := by
+  unfold ModelAdapterConsistent
   rw [modelOutcome_iff_of_not_observed m h1 h2]
   tauto
 
@@ -230,30 +235,6 @@ noncomputable def ClickModel.exact (instrument : Instrument)
     cases action <;> simp only [LifecycleTurnModel.transition] <;> split <;> norm_num
   B_rowsum := transition_rowsum
 
-/-- Exact A-correspondence is precisely the old instrument correspondence;
-the generalized predicate additionally asks for the explicitly displayed B
-equality. -/
-theorem exact_modelCorrespondence_iff {S U O : Type*} [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
-    (x : LifecycleTurnCarriers S U O H) (actionOf : SliceAction → U)
-    (instrument : Instrument) (ha0 : ∀ k, 0 ≤ x.attemptCostMass k)
-    (hr0 : ∀ k, 0 ≤ x.returnCostMass k) :
-    ModelCorrespondence x.trial x.truthState x.observedOf actionOf
-      (.exact instrument x.attemptCostMass x.returnCostMass ha0 x.attemptCostMass_sum
-        hr0 x.returnCostMass_sum) ↔
-      InstrumentLikelihoodCorrespondence x instrument ∧
-      ∀ action truth probe truth' probe',
-        transition action (truth, probe) (truth', probe') =
-          x.trial.gen.model.B (actionOf action)
-            (x.truthState truth probe) (x.truthState truth' probe') := by
-  simp only [ModelCorrespondence, ClickModel.exact,
-    InstrumentLikelihoodCorrespondence, LifecycleTurnModel.likelihood]
-  constructor
-  · rintro ⟨hA, hB⟩
-    exact ⟨fun t p v k => (hA t p v k).symm, hB⟩
-  · rintro ⟨hA, hB⟩
-    exact ⟨fun t p v k => (hA t p v k).symm, hB⟩
-
 /-- The accepted old adapter transition supplies the generalized generic
 Bayes transition at the exact click model. The converse needs observation-cost
 positivity to identify the generic posterior and is therefore not claimed by
@@ -281,12 +262,13 @@ theorem exact_modelTransition_of_legacy (c : LifecycleClickFacts)
 /-- A named mismatching A entry mechanically refuses correspondence. -/
 theorem correspondence_refuses_A_mismatch {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
-    (x : LifecycleTurnCarriers S U O H) (actionOf : SliceAction → U)
+    (trial : Trial S O U H) (truthState : ClaimTruth → Probe → S)
+    (observedOf : Option ObservationValue → CostBucket → O) (actionOf : SliceAction → U)
     (model : ClickModel) (truth : ClaimTruth) (probe : Probe)
     (value : Option ObservationValue) (cost : CostBucket)
     (hneq : model.A (truth, probe) (value, cost) ≠
-      x.trial.gen.model.A (x.truthState truth probe) (x.observedOf value cost)) :
-    ¬ ModelCorrespondence x.trial x.truthState x.observedOf actionOf model := by
+      trial.gen.model.A (truthState truth probe) (observedOf value cost)) :
+    ¬ ModelCorrespondence trial truthState observedOf actionOf model := by
   intro h
   exact hneq (h.1 truth probe value cost)
 
@@ -314,8 +296,10 @@ theorem transition_refuses_wrong_marginal (c : ModelledClickFacts)
 hypotheses beyond the original rule are those of
 `exact_modelTransition_of_legacy`: the exact model is built from the observing
 instrument, and the observed cost has positive attempt-cost mass. -/
-theorem exact_modelAdapter_of_legacy (c : LifecycleClickFacts) (instrument : Instrument)
-    (h : AdapterConsistent c)
+theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument : Instrument)
+    (h : (∃ live, c.liveClick.selectedSource = some live ∧ c.reading.FreshFor live) ∧
+      LiveField.RunsAgainstLiveField c.publication c.liveClick ∧ ClaimBeliefsBounded c.before ∧
+      ClaimBeliefsBounded c.after ∧ StepCostValid c ∧ BoundaryValid c ∧ OutcomeObligations c)
     (hrules : RuledClauses c)
     (attemptCostMass returnCostMass : CostBucket → ℚ)
     (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)

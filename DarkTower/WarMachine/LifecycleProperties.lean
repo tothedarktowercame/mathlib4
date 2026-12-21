@@ -416,7 +416,7 @@ private theorem goodResolvedClick_adapter_components :
 theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩
   have h := goodResolvedClick_adapter_components
-  exact exact_modelAdapter_of_legacy goodResolvedClick
+  exact exact_modelAdapter_of_components goodResolvedClick
     (instrument (9/10) (by norm_num) (by norm_num)) h
     (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentResidual,
       goodObservation, resolvedClick, base])
