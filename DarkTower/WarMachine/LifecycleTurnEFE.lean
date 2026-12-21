@@ -532,6 +532,56 @@ theorem return_ambiguity_eq_stepAmbiguity :
     CascadeEFE.entropy_eq, rowEntropy, rolloutState, policySeq, returnPolicy,
     M, forwardModel, LifecycleTurnModel.transition, initial, state_univ]
 
+/-- The declared step-1 preference as the normalized finite kernel required by
+`CascadeEFE.risk` and `CascadeEFE.step_decomposition`. -/
+noncomputable def preferenceKernel (hnormal : NormalizedAtOne preference) :
+    ProbabilityKernel Unit SliceObservation :=
+  CascadeEFE.finiteKernel (fun _ o => preference.mass 1 o)
+    (by intro _ o; exact preference.nonneg 1 o) (by intro; exact hnormal)
+
+/-- B3: support of every positive prediction, together with declared
+preference nonnegativity, is exactly the admissibility obligation for the
+normalized preference kernel. -/
+theorem riskAdmissible_of_support (prediction : SliceObservation → ℝ)
+    (q : ProbabilityKernel Unit SliceObservation)
+    (hq : q.mass () = prediction)
+    (hnormal : NormalizedAtOne preference)
+    (hsupport : SupportsPrediction preference prediction) :
+    PreferenceRiskSeparation.riskAdmissible q (preferenceKernel preference hnormal) := by
+  intro _ o _ hqo
+  have hpred : 0 < prediction o := by
+    rw [← hq]
+    exact lt_of_le_of_ne (q.nonnegative () o) (Ne.symm hqo)
+  have hne := hsupport o hpred
+  exact lt_of_le_of_ne (preference.nonneg 1 o) (Ne.symm hne)
+
+/-- B3: once finite support excludes the `⊤` branch, generic step risk is the
+same finite KL risk used by `CascadeEFE.step_decomposition`. -/
+theorem stepRisk_eq_cascadeRisk
+    (M' : ForwardModel SliceState SliceObservation SliceAction)
+    (σ : ℕ → SliceAction) (q : ProbabilityKernel Unit SliceObservation)
+    (hq : q.mass () = predictedOutcome M' σ 1)
+    (hnormal : NormalizedAtOne preference)
+    (hsupport : SupportsPrediction preference (predictedOutcome M' σ 1)) :
+    stepRisk M' σ 1 (preference.mass 1) =
+      (CascadeEFE.risk q (preferenceKernel preference hnormal)
+        (riskAdmissible_of_support preference (predictedOutcome M' σ 1) q hq
+          hnormal hsupport) : EReal) := by
+  unfold stepRisk CascadeEFE.risk
+  rw [if_neg]
+  · norm_cast
+    apply Finset.sum_congr rfl
+    intro o _
+    rw [hq]
+    by_cases hz : predictedOutcome M' σ 1 o = 0
+    · simp [hz, CascadeEFE.klTerm]
+    · have hp : 0 < predictedOutcome M' σ 1 o :=
+        lt_of_le_of_ne (predictedOutcome_nonneg M' σ 1 o) (Ne.symm hz)
+      simp [hp, hz, CascadeEFE.klTerm, preferenceKernel, CascadeEFE.finiteKernel]
+  · push_neg
+    intro o ho
+    exact hsupport o ho
+
 theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
