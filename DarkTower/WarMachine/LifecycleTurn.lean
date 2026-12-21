@@ -1,58 +1,37 @@
-import DarkTower.AIF.Turn
-import DarkTower.AIF.Stopping
-import DarkTower.AIF.Levels
-import DarkTower.AIF.Received
-import DarkTower.AIF.LikelihoodPrecision
 import DarkTower.AIF.RunRecord
+import DarkTower.AIF.Stopping
+import DarkTower.AIF.LikelihoodPrecision
 import DarkTower.WarMachine.LiveField
 
-/-!
-# A lifecycle turn for the War Machine
+/-! # The lifecycle-click adapter
 
-Statements for the adapter between a hash-pinned live mission and the generic
-active-inference turn.  This file supplies vocabulary and obligations only: it
-does not claim that a click satisfies them.
-
-The lifecycle state records a current phase rather than a probability over
-phases.  Phase inference and structure learning are not yet specified; legal
-moves are explicit and include revisits.  Instrument reliability is a rational
-probability in `(1/2, 1]`, from which a finite observation likelihood can be
-built without treating a record's assertion as evidence of its own accuracy.
+The hidden state is whether a claim holds. `LifecycleState` is the agent's
+belief record, not hidden state. Cost is a finite observation component.
+`ResolutionThreshold` is owned data. The entropy stopping test in `AIF.Stopping`
+is the corresponding generic notion; L2 must state their connection.
 -/
 
 namespace DarkTower.WarMachine.LifecycleTurn
-
-open DarkTower.AIF
-open DarkTower.WarMachine.LiveField
+open DarkTower.AIF DarkTower.WarMachine.LiveField
 
 abbrev Identity := String
 abbrev ResidualId := String
 abbrev Revision := String
-abbrev ContentHash := String
-abbrev Modality := String
 abbrev Tokens := Nat
 
-/-- A mission source and the exact bytes read from it. -/
 structure MissionReading where
   source : SourcePin
-  contentHash : ContentHash
-  receiptHash : ContentHash
+  contentHash : String
+  receiptHash : String
   deriving DecidableEq, Repr
 
-/-- Freshness is equality with the live source hash, not a supplied flag. -/
-def MissionReading.FreshFor (reading : MissionReading) (live : SourcePin) : Prop :=
-  reading.source = live ∧ reading.contentHash = live.sha256
+def MissionReading.FreshFor (r : MissionReading) (live : SourcePin) : Prop :=
+  r.source = live ∧ r.contentHash = live.sha256
 
-inductive Resolver where
-  | operator
-  | agent (identity : Identity)
+inductive Resolver where | operator | agent (identity : Identity)
   deriving DecidableEq, Repr
-
-inductive LifecyclePhase where
-  | identify | map | derive | argue | verify | instantiate | document
+inductive LifecyclePhase where | identify | map | derive | argue | verify | instantiate | document
   deriving DecidableEq, Repr, Fintype
-
-/-- Legal phase movement includes deliberate return from verification. -/
 inductive LegalPhaseMove : LifecyclePhase → LifecyclePhase → Prop where
   | stay (p) : LegalPhaseMove p p
   | identifyMap : LegalPhaseMove .identify .map
@@ -65,149 +44,181 @@ inductive LegalPhaseMove : LifecyclePhase → LifecyclePhase → Prop where
   | argueMap : LegalPhaseMove .argue .map
   | documentMap : LegalPhaseMove .document .map
 
-/-- The first-slice residual, kept extensible by an explicit kind. -/
 inductive ResidualKind where
   | executableWitnessOrRecordedMismatch (claim : String)
   deriving DecidableEq, Repr
-
 structure Residual where
   id : ResidualId
   kind : ResidualKind
   resolver : Resolver
   deriving DecidableEq, Repr
-
-/-- A finite resource allowance measured in tokens. -/
-structure Fuel where
-  tokens : Tokens
-  deriving DecidableEq, Repr
-
-/-- The retained state; fill belief is not a caller-supplied completion flag. -/
+structure Fuel where tokens : Tokens deriving DecidableEq, Repr
+structure ResolutionThreshold where
+  owner : Identity
+  value : ℚ
+  aboveHalf : 1/2 < value
+  belowOne : value < 1
 structure LifecycleState where
   reading : MissionReading
   phase : LifecyclePhase
   residuals : List Residual
-  fillBelief : ResidualId → ℚ
-  breadcrumbs : List ContentHash
+  claimBelief : ResidualId → ℚ
+  threshold : ResolutionThreshold
+  breadcrumbs : List String
   fuel : Fuel
 
-/-- Reliability is a probability of a correct finite observation. -/
 structure Reliability where
   probability : ℚ
-  informative : 1 / 2 < probability
+  informative : 1/2 < probability
   atMostOne : probability ≤ 1
-
 structure Instrument where
-  modality : Modality
+  modality : String
   revision : Revision
-  codeHash : ContentHash
+  codeHash : String
   reliability : Reliability
-
-inductive ResidualTruth where
-  | unfilled | filled
+inductive ClaimTruth where | holds | fails deriving DecidableEq, Repr, Fintype
+inductive ObservationValue where | passingWitness | recordedMismatch
+  deriving DecidableEq, Repr, Fintype
+inductive CostBucket where | low | medium | high | overBudget
   deriving DecidableEq, Repr, Fintype
 
-inductive ObservationValue where
-  | passingWitness
-  | recordedMismatch
-  | inconclusive
-  deriving DecidableEq, Repr, Fintype
+def instrumentLikelihood (i : Instrument) : ClaimTruth → ObservationValue → ℝ
+  | .holds, .passingWitness => i.reliability.probability
+  | .holds, .recordedMismatch => 1-i.reliability.probability
+  | .fails, .passingWitness => 1-i.reliability.probability
+  | .fails, .recordedMismatch => i.reliability.probability
 
-inductive CostBucket where
-  | low | medium | high | overBudget
-  deriving DecidableEq, Repr, Fintype
-
-/-- The first-slice likelihood induced by an instrument's reliability. -/
-def instrumentLikelihood (instrument : Instrument) : ResidualTruth → ObservationValue → ℝ
-  | .filled, .passingWitness => instrument.reliability.probability
-  | .filled, .recordedMismatch => 1 - instrument.reliability.probability
-  | .unfilled, .passingWitness => 1 - instrument.reliability.probability
-  | .unfilled, .recordedMismatch => instrument.reliability.probability
-  | _, .inconclusive => 0
-
-/-- Bayes update of the probability that one residual is filled. -/
-noncomputable def bayesFill (instrument : Instrument) (observed : ObservationValue)
-    (prior : ℚ) : ℝ :=
-  let yes := instrumentLikelihood instrument .filled observed * prior
-  let no := instrumentLikelihood instrument .unfilled observed * (1 - prior)
-  yes / (yes + no)
+noncomputable def bayesClaim (i : Instrument) (v : ObservationValue) (prior : ℚ) : ℝ :=
+  let yes := instrumentLikelihood i .holds v * prior
+  let no := instrumentLikelihood i .fails v * (1-prior)
+  yes / (yes+no)
 
 inductive EvidenceProvenance where
-  | independentReplay (receipt : ContentHash)
-  | externalJudgment (receipt : ContentHash)
-  | authorAssertion
+  | independentReplay (receipt : String) | externalJudgment (receipt : String) | authorAssertion
   deriving DecidableEq, Repr
-
 structure ResidualObservation where
   residual : ResidualId
   instrument : Instrument
   value : ObservationValue
+  cost : CostBucket
   artifactRevision : Revision
   author : Identity
   judge : Identity
   evidence : EvidenceProvenance
-  cost : CostBucket
-
-/-- The deciding evidence is independent; replaying author-written code is allowed. -/
 def JudgeIndependent (o : ResidualObservation) : Prop :=
   o.author ≠ o.judge ∧ o.evidence ≠ .authorAssertion
+inductive ClickReceived where | observed (observation : ResidualObservation) | nothing
 
 structure Breadcrumb where
   prior : LifecycleState
   observation : ResidualObservation
   posterior : LifecycleState
-  accountHash : ContentHash
-  hazelReceipt : ContentHash
-
+  accountHash : String
+  hazelReceipt : String
 inductive LifecycleAction where
-  | attemptFill (residual : ResidualId)
-  | returnToOperator (residual : ResidualId) (question : String)
+  | attemptFill (residual : ResidualId) | returnToOperator (residual : ResidualId) (question : String)
   deriving DecidableEq, Repr
-
 structure EnactmentEvidence where
   selected : LifecycleAction
   enacted : LifecycleAction
   groundedCommit : Revision
-  artifactRevision : Revision
+  artifactRevision : Option Revision
   deriving DecidableEq, Repr
-
-/-- Each terminal case retains its ending state; exhaustion is not filling. -/
 inductive LifecycleOutcome where
-  | residualFilled (residual : ResidualId) (breadcrumb : Breadcrumb)
+  | residualResolved (residual : ResidualId) (breadcrumb : Breadcrumb)
+  | residualObserved (residual : ResidualId) (breadcrumb : Breadcrumb)
   | operatorReturn (residual : ResidualId) (question : String) (state : LifecycleState)
   | fuelExhausted (state : LifecycleState)
 
-/-- Finite carriers and the A/B/C/D/E data supplied to a generic turn. -/
-structure LifecycleTurnCarriers (S U O : Type*) [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] (H : Nat) where
-  stateOf : LifecycleState → S
-  actionOf : LifecycleAction → U
-  observationOf : ResidualObservation → O
-  truthOf : LifecycleState → ResidualId → ResidualTruth
-  trial : Trial S O U H
+def ClaimBeliefsBounded (s : LifecycleState) : Prop :=
+  ∀ id, 0 ≤ s.claimBelief id ∧ s.claimBelief id ≤ 1
+def Resolved (τ b : ℚ) : Prop := τ ≤ b ∨ b ≤ 1-τ
+def BeliefsUnchanged (a b : LifecycleState) : Prop := ∀ id, b.claimBelief id = a.claimBelief id
+def ClaimBeliefTransition (a b : LifecycleState) (o : ResidualObservation) : Prop :=
+  0 < instrumentLikelihood o.instrument .holds o.value * a.claimBelief o.residual +
+      instrumentLikelihood o.instrument .fails o.value * (1-a.claimBelief o.residual) ∧
+  (b.claimBelief o.residual : ℝ) = bayesClaim o.instrument o.value (a.claimBelief o.residual) ∧
+  ∀ id, id ≠ o.residual → b.claimBelief id = a.claimBelief id
+def Breadcrumb.Valid (b : Breadcrumb) : Prop :=
+  ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
+  ClaimBeliefTransition b.prior b.posterior b.observation
 
-/-- Runtime facts retained at the adapter boundary.
-
-`selectedAction` is decoded from the immutable selection-boundary record;
-`enactedAction` and `enactmentEvidence` are decoded independently from the
-enactment/close record.  The checker, not the click producer, performs both
-decodings.  Supplying both sides in one unchecked record proves nothing. -/
-structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
+structure LifecycleClickFacts where
   publication : LiveFieldPublication
   liveClick : LiveField.ClickRecord Unit
   reading : MissionReading
   before : LifecycleState
   selectedAction : LifecycleAction
-  observation : ResidualObservation
+  received : ClickReceived
   after : LifecycleState
   outcome : LifecycleOutcome
   enactedAction : LifecycleAction
   enactmentEvidence : EnactmentEvidence
   groundedCommit : Revision
-  measuredTokenCost : Tokens
+  /-- Measured when the step ran; declared estimate when it did not. -/
+  stepTokenCost : Tokens
   authorTokenCost : Tokens
   judgeTokenCost : Tokens
   instrumentTokenCost : Tokens
-  step : Fin (H + 1)
+
+def StepCostValid (c : LifecycleClickFacts) : Prop :=
+  c.stepTokenCost = c.authorTokenCost+c.judgeTokenCost+c.instrumentTokenCost
+def BoundaryValid (c : LifecycleClickFacts) : Prop :=
+  c.reading = c.before.reading ∧ LegalPhaseMove c.before.phase c.after.phase ∧
+  c.selectedAction = c.enactedAction ∧ c.enactmentEvidence.selected = c.selectedAction ∧
+  c.enactmentEvidence.enacted = c.enactedAction ∧
+  c.enactmentEvidence.groundedCommit = c.groundedCommit ∧
+  match c.received with
+  | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
+      o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o
+  | .nothing => c.enactmentEvidence.artifactRevision = none
+
+def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
+    (b : Breadcrumb) (isResolved : Bool) : Prop :=
+  ∃ o, c.received = .observed o ∧ id = o.residual ∧ b.prior = c.before ∧
+    b.posterior = c.after ∧ b.observation = o ∧ b.Valid ∧
+    0 < c.stepTokenCost ∧ c.stepTokenCost ≤ c.before.fuel.tokens ∧
+    c.after.fuel.tokens = c.before.fuel.tokens-c.stepTokenCost ∧
+    (if isResolved then Resolved c.after.threshold.value (c.after.claimBelief id)
+     else ¬ Resolved c.after.threshold.value (c.after.claimBelief id))
+
+def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
+  match c.outcome with
+  | .residualResolved id b => ObservedObligations c id b true
+  | .residualObserved id b => ObservedObligations c id b false
+  | .operatorReturn id q state => c.received = .nothing ∧ c.after = state ∧
+      c.selectedAction = .returnToOperator id q ∧ BeliefsUnchanged c.before c.after ∧
+      c.after.fuel.tokens = c.before.fuel.tokens
+  | .fuelExhausted state => c.received = .nothing ∧ c.after = state ∧
+      c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
+      c.after.fuel.tokens = c.before.fuel.tokens
+
+def AdapterConsistent (c : LifecycleClickFacts) : Prop :=
+  (∃ live, c.liveClick.selectedSource = some live ∧ c.reading.FreshFor live) ∧
+  RunsAgainstLiveField c.publication c.liveClick ∧ ClaimBeliefsBounded c.before ∧
+  ClaimBeliefsBounded c.after ∧ StepCostValid c ∧ BoundaryValid c ∧ OutcomeObligations c
+
+structure LifecycleTurnCarriers (S U O : Type*) [Fintype S] [DecidableEq S]
+    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] (H : Nat) where
+  truthState : ClaimTruth → S
+  truthState_injective : Function.Injective truthState
+  actionOf : LifecycleAction → U
+  observedOf : ObservationValue → CostBucket → O
+  observedOf_injective : Function.Injective fun p : ObservationValue × CostBucket => observedOf p.1 p.2
+  costMass : CostBucket → ℚ
+  costMass_nonneg : ∀ c, 0 ≤ costMass c
+  costMass_sum : ∑ c, costMass c = 1
+  trial : Trial S O U H
+
+def InstrumentLikelihoodCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
+    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
+    (x : LifecycleTurnCarriers S U O H) (i : Instrument) : Prop :=
+  ∀ t v c, x.trial.gen.model.A (x.truthState t) (x.observedOf v c) =
+    instrumentLikelihood i t v * x.costMass c
+
+structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
+  facts : LifecycleClickFacts
+  step : Fin (H+1)
   policy : Fin nP
   stateIndex : S → Fin nS
   actionIndex : U → Fin nU
@@ -215,186 +226,134 @@ structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   policyOf : Fin nP → Policy U H
   trialRecord : TrialRecord nP nS nO nU H
 
-/-- Fill beliefs are probabilities. -/
-def FillBeliefsBounded (state : LifecycleState) : Prop :=
-  ∀ residual, 0 ≤ state.fillBelief residual ∧ state.fillBelief residual ≤ 1
-
-/-- The lifecycle posterior is the instrument-induced Bayes update. -/
-def FillBeliefTransition (before after : LifecycleState)
-    (observation : ResidualObservation) : Prop :=
-  0 < instrumentLikelihood observation.instrument .filled observation.value *
-      before.fillBelief observation.residual +
-    instrumentLikelihood observation.instrument .unfilled observation.value *
-      (1 - before.fillBelief observation.residual) ∧
-  (after.fillBelief observation.residual : ℝ) =
-      bayesFill observation.instrument observation.value
-        (before.fillBelief observation.residual) ∧
-  ∀ residual, residual ≠ observation.residual →
-    after.fillBelief residual = before.fillBelief residual
-
-def Breadcrumb.Valid (breadcrumb : Breadcrumb) : Prop :=
-  FillBeliefsBounded breadcrumb.prior ∧ FillBeliefsBounded breadcrumb.posterior ∧
-    FillBeliefTransition breadcrumb.prior breadcrumb.posterior breadcrumb.observation
-
-/-- The outcome is exactly the close record for this observation and ending state. -/
-def OutcomeMatches (click : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  (∃ residual breadcrumb,
-      click.outcome = .residualFilled residual breadcrumb ∧
-      residual = click.observation.residual ∧
-      breadcrumb.prior = click.before ∧ breadcrumb.posterior = click.after ∧
-      breadcrumb.observation = click.observation ∧ breadcrumb.Valid) ∨
-  (∃ residual question,
-      click.outcome = .operatorReturn residual question click.after) ∨
-  click.outcome = .fuelExhausted click.after
-
-/-- The measured cost includes authoring, judging, and running the instrument. -/
-def StepCostValid (click : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  click.measuredTokenCost =
-    click.authorTokenCost + click.judgeTokenCost + click.instrumentTokenCost
-
-/-- Fuel accounting and exhaustion semantics for one attempted step. -/
-def FuelTransition (click : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  (click.measuredTokenCost ≤ click.before.fuel.tokens →
-    click.after.fuel.tokens = click.before.fuel.tokens - click.measuredTokenCost) ∧
-  (click.outcome = .fuelExhausted click.after ↔
-    click.before.fuel.tokens < click.measuredTokenCost) ∧
-  (click.outcome = .fuelExhausted click.after →
-    ∀ residual, click.after.fillBelief residual = click.before.fillBelief residual)
-
-/-- A record step is the supplied generic trial at the lifecycle image points. -/
 def RecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU : Nat} (carriers : LifecycleTurnCarriers S U O H)
-    (click : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  ∃ record received,
-    Function.Bijective click.stateIndex ∧
-    Function.Bijective click.actionIndex ∧
-    Function.Bijective click.observationIndex ∧
-    Function.Bijective click.policyOf ∧
-    click.trialRecord.step click.step = some record ∧
-    click.trialRecord.rcv click.step = some received ∧
-    record.obs = click.observationIndex (carriers.observationOf click.observation) ∧
-    received = .said record.obs ∧
-    record.action = some (click.actionIndex (carriers.actionOf click.selectedAction)) ∧
-    (∀ state observation,
-      record.A (click.stateIndex (carriers.stateOf state))
-          (click.observationIndex (carriers.observationOf observation)) =
-        carriers.trial.gen.model.A (carriers.stateOf state)
-          (carriers.observationOf observation)) ∧
-    (∀ state action next,
-      record.B (click.actionIndex (carriers.actionOf action))
-          (click.stateIndex (carriers.stateOf state))
-          (click.stateIndex (carriers.stateOf next)) =
-        carriers.trial.gen.model.B (carriers.actionOf action)
-          (carriers.stateOf state) (carriers.stateOf next)) ∧
-    (∀ state,
-      record.D (click.stateIndex (carriers.stateOf state)) =
-        carriers.trial.gen.model.q₀ (carriers.stateOf state)) ∧
-    (∀ t observation,
-      record.C t (click.observationIndex (carriers.observationOf observation)) =
-        carriers.trial.gen.C.mass t.val (carriers.observationOf observation)) ∧
-    (∀ policy,
-      (record.E policy).value = carriers.trial.gen.E.weight (click.policyOf policy)) ∧
-    (∀ policy t,
-      record.policy policy t = click.actionIndex ((click.policyOf policy) t)) ∧
-    (∃ prior posterior,
-      record.priorUnder click.policy = some prior ∧
-      record.belief click.policy = some posterior ∧
-      prior (click.stateIndex (carriers.stateOf click.before)) =
-        click.before.fillBelief click.observation.residual ∧
-      posterior (click.stateIndex (carriers.stateOf click.after)) =
-        click.after.fillBelief click.observation.residual)
+    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
+    (c : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
+  ∃ r received, Function.Bijective c.stateIndex ∧ Function.Bijective c.actionIndex ∧
+    Function.Bijective c.observationIndex ∧ Function.Bijective c.policyOf ∧
+    c.trialRecord.step c.step = some r ∧ c.trialRecord.rcv c.step = some received ∧
+    r.action = some (c.actionIndex (x.actionOf c.facts.selectedAction)) ∧
+    (∀ t v k, r.A (c.stateIndex (x.truthState t)) (c.observationIndex (x.observedOf v k)) =
+      x.trial.gen.model.A (x.truthState t) (x.observedOf v k)) ∧
+    (∀ t a t', r.B (c.actionIndex (x.actionOf a)) (c.stateIndex (x.truthState t))
+      (c.stateIndex (x.truthState t')) = x.trial.gen.model.B (x.actionOf a)
+        (x.truthState t) (x.truthState t')) ∧
+    (∀ t, r.D (c.stateIndex (x.truthState t)) = x.trial.gen.model.q₀ (x.truthState t)) ∧
+    (∀ n v k, r.C n (c.observationIndex (x.observedOf v k)) =
+      x.trial.gen.C.mass n.val (x.observedOf v k)) ∧
+    (∀ p, (r.E p).value = x.trial.gen.E.weight (c.policyOf p)) ∧
+    (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n)) ∧
+    match c.facts.received with
+    | .observed o => r.obs = c.observationIndex (x.observedOf o.value o.cost) ∧
+        received = .said r.obs ∧ ∃ prior posterior,
+        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧
+        prior (c.stateIndex (x.truthState .holds)) = c.facts.before.claimBelief o.residual ∧
+        posterior (c.stateIndex (x.truthState .holds)) = c.facts.after.claimBelief o.residual
+    | .nothing => received = .nothing ∧ ∃ prior posterior,
+        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧ prior = posterior
 
-/-- At every represented lifecycle point, A is the named instrument likelihood. -/
-def InstrumentLikelihoodCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H : Nat} (carriers : LifecycleTurnCarriers S U O H) : Prop :=
-  ∀ state (observation : ResidualObservation),
-    carriers.trial.gen.model.A (carriers.stateOf state)
-        (carriers.observationOf observation) =
-      instrumentLikelihood observation.instrument
-        (carriers.truthOf state observation.residual) observation.value
-
-/-- A click is an instance only through checked source, carrier, record and enactment facts. -/
 structure LifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU : Nat} (carriers : LifecycleTurnCarriers S U O H)
-    (click : LifecycleClickRecord S U O nP nS nO nU H) (ε : ℝ) : Prop where
-  sourceFresh : ∃ live, click.liveClick.selectedSource = some live ∧
-    click.reading.FreshFor live
-  liveField : RunsAgainstLiveField click.publication click.liveClick
-  readingStartsState : click.reading = click.before.reading
-  beliefsBeforeBounded : FillBeliefsBounded click.before
-  beliefsAfterBounded : FillBeliefsBounded click.after
-  likelihoodFromInstrument : InstrumentLikelihoodCorrespondence carriers
-  recordRepresentsTrial : RecordRepresentsTrial carriers click
-  genericRecordValid : click.trialRecord.Valid ε
-  beliefTransition : FillBeliefTransition click.before click.after click.observation
-  outcomeMatches : OutcomeMatches click
-  selectionEnacted : click.selectedAction = click.enactedAction
-  enactmentEvidenceRetained :
-    click.enactmentEvidence.selected = click.selectedAction ∧
-    click.enactmentEvidence.enacted = click.enactedAction ∧
-    click.enactmentEvidence.groundedCommit = click.groundedCommit ∧
-    click.enactmentEvidence.artifactRevision = click.observation.artifactRevision
-  evidenceBindsArtifact : click.observation.artifactRevision = click.groundedCommit
-  decidingEvidenceIndependent : JudgeIndependent click.observation
-  costValid : StepCostValid click
-  fuelTransition : FuelTransition click
-  phaseMove : LegalPhaseMove click.before.phase click.after.phase
-
-/-! Properties to be proved, with negative witnesses, in L3. -/
-
-def AuthorObservationCannotDecide (decides : ResidualObservation → Prop) : Prop :=
-  ∀ o, (o.author = o.judge ∨ o.evidence = .authorAssertion) → ¬ decides o
-
-/-- Reachability through a relation which records each step's measured cost. -/
-inductive ReachesIn
-    (advance : LifecycleState → Tokens → LifecycleState → Prop) :
-    Nat → LifecycleState → LifecycleState → Prop where
-  | zero (state) : ReachesIn advance 0 state state
-  | succ {n before middle after cost} :
-      advance before cost middle → ReachesIn advance n middle after →
-      ReachesIn advance (n + 1) before after
-
-/-- Positive-cost transitions exhaust or halt within the initial token bound. -/
-def StepLoopTerminates
-    (advance : LifecycleState → Tokens → LifecycleState → Prop)
-    (halts : LifecycleState → Tokens → LifecycleState → LifecycleOutcome → Prop) : Prop :=
-  (∀ before cost after, advance before cost after →
-    0 < cost ∧ cost ≤ before.fuel.tokens ∧
-      after.fuel.tokens = before.fuel.tokens - cost) ∧
-  (∀ before cost after outcome, halts before cost after outcome →
-    0 < cost ∧
-    (outcome = .fuelExhausted after ↔ before.fuel.tokens < cost) ∧
-    (outcome = .fuelExhausted after →
-      ∀ residual, after.fillBelief residual = before.fillBelief residual)) ∧
-  ∀ initial, ∃ n, n ≤ initial.fuel.tokens ∧
-    ∃ before cost after outcome, ReachesIn advance n initial before ∧
-      halts before cost after outcome
+    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
+    (c : LifecycleClickRecord S U O nP nS nO nU H) (ε : ℝ) : Prop where
+  adapter : AdapterConsistent c.facts
+  likelihood : ∀ o, c.facts.received = .observed o → InstrumentLikelihoodCorrespondence x o.instrument
+  represents : RecordRepresentsTrial x c
+  genericValid : c.trialRecord.Valid ε
 
 def SplitWithoutObservationPreservesBelief
     (split : LifecycleState → ResidualId → List Residual → LifecycleState) : Prop :=
-  ∀ state parent children id,
-    (split state parent children).fillBelief id = state.fillBelief id
-
-def RefusesStaleReading (accepted : MissionReading → SourcePin → Prop) : Prop :=
-  ∀ reading live, ¬ reading.FreshFor live → ¬ accepted reading live
-
+  ∀ s parent children id, (split s parent children).claimBelief id = s.claimBelief id
+def RefusesStaleReading (accept : MissionReading → SourcePin → Prop) : Prop :=
+  ∀ r live, ¬r.FreshFor live → ¬accept r live
 def OperatorResidualOnlyReturns
-    (steps : LifecycleState → LifecycleAction → LifecycleOutcome → Prop) : Prop :=
-  ∀ state residual action outcome,
-    residual ∈ state.residuals → residual.resolver = .operator →
-    (action = .attemptFill residual.id ∨
-      ∃ question, action = .returnToOperator residual.id question) →
-    (action ≠ .attemptFill residual.id ∧
-      (steps state action outcome →
-        ∃ question ending, outcome = .operatorReturn residual.id question ending))
+    (step : LifecycleState → LifecycleAction → LifecycleOutcome → Prop) : Prop :=
+  (∀ s r out, r ∈ s.residuals → r.resolver = .operator → ¬step s (.attemptFill r.id) out) ∧
+  (∀ s r q out, r ∈ s.residuals → r.resolver = .operator →
+    step s (.returnToOperator r.id q) out → ∃ ending, out = .operatorReturn r.id q ending)
+def ConformingClickRunsAgainstLiveField (conforms : LifecycleClickFacts → Prop) : Prop :=
+  ∀ c, conforms c → RunsAgainstLiveField c.publication c.liveClick
 
-def ConformingClickRunsAgainstLiveField
-    (conforms : ∀ {S U O nP nS nO nU H},
-      LifecycleClickRecord S U O nP nS nO nU H → Prop) : Prop :=
-  ∀ {S U O nP nS nO nU H} (click : LifecycleClickRecord S U O nP nS nO nU H),
-    conforms click → RunsAgainstLiveField click.publication click.liveClick
+namespace Examples
+def source : SourcePin := ⟨"mission", "hash"⟩
+def reading : MissionReading := ⟨source, "hash", "receipt"⟩
+def threshold : ResolutionThreshold := ⟨"joe", 4/5, by norm_num, by norm_num⟩
+def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
+  ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
+def state (b : ℚ) (fuel : Nat) : LifecycleState :=
+  ⟨reading,.verify,[],fun id => if id="r" then b else 0,threshold,[],⟨fuel⟩⟩
+def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : ResidualObservation :=
+  ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
+def crumb (a b : LifecycleState) (o : ResidualObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
+def base (before after : LifecycleState) (received : ClickReceived) (out : LifecycleOutcome)
+    (action : LifecycleAction) (cost : Nat) : LifecycleClickFacts :=
+  ⟨LiveField.Examples.publication,LiveField.Examples.good,reading,before,action,received,after,out,action,
+   ⟨action,action,"commit",match received with | .observed _ => some "commit" | .nothing => none⟩,
+   "commit",cost,1,1,cost-2⟩
 
+def resolvedClick : LifecycleClickFacts := by
+  let a:=state (1/2) 10; let b:=state (9/10) 7
+  let o:=obs (9/10) (by norm_num) (by norm_num)
+  exact base a b (.observed o) (.residualResolved "r" (crumb a b o)) (.attemptFill "r") 3
+def observedClick : LifecycleClickFacts := by
+  let a:=state (1/2) 10; let b:=state (3/5) 7
+  let o:=obs (3/5) (by norm_num) (by norm_num)
+  exact base a b (.observed o) (.residualObserved "r" (crumb a b o)) (.attemptFill "r") 3
+def operatorClick := base (state (1/2) 10) (state (1/2) 10) .nothing
+  (.operatorReturn "r" "ask" (state (1/2) 10)) (.returnToOperator "r" "ask") 3
+def exhaustedClick := base (state (1/2) 2) (state (1/2) 2) .nothing
+  (.fuelExhausted (state (1/2) 2)) (.attemptFill "r") 3
+
+theorem example_resolved : OutcomeObligations resolvedClick := by
+  simp [OutcomeObligations,resolvedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
+  constructor
+  · constructor
+    · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
+    · constructor
+      · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
+      · constructor
+        · norm_num
+        · constructor
+          · norm_num
+          · intro id h; simp [h]
+  · norm_num
+theorem example_observed : OutcomeObligations observedClick := by
+  simp [OutcomeObligations,observedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
+  constructor
+  · constructor
+    · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
+    · constructor
+      · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
+      · constructor
+        · norm_num
+        · constructor
+          · norm_num
+          · intro id h; simp [h]
+  · norm_num
+theorem example_operator : OutcomeObligations operatorClick := by simp [OutcomeObligations,operatorClick,base,BeliefsUnchanged,state]
+theorem example_exhausted : OutcomeObligations exhaustedClick := by simp [OutcomeObligations,exhaustedClick,base,BeliefsUnchanged,state]
+
+def badResolved := { resolvedClick with stepTokenCost := 11 }
+def badObserved : LifecycleClickFacts := by
+  let o := obs (3/5) (by norm_num) (by norm_num)
+  exact { observedClick with outcome :=
+    (LifecycleOutcome.residualResolved "r" (crumb (state (1/2) 10) (state (3/5) 7) o)) }
+def badOperator := { operatorClick with received := .observed (obs (9/10) (by norm_num) (by norm_num)) }
+def badExhausted :=
+  { exhaustedClick with stepTokenCost := 2 }
+theorem example_bad_resolved : ¬OutcomeObligations badResolved := by
+  simp [OutcomeObligations,badResolved,resolvedClick,base,ObservedObligations,
+    Breadcrumb.Valid,ClaimBeliefTransition,state,obs,instrument,crumb,threshold]
+theorem example_bad_observed : ¬OutcomeObligations badObserved := by
+  simp [OutcomeObligations,badObserved,observedClick,base,ObservedObligations,Breadcrumb.Valid,
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
+  intros
+  norm_num
+theorem example_bad_operator : ¬OutcomeObligations badOperator := by simp [OutcomeObligations,badOperator,operatorClick,base]
+theorem example_bad_exhausted : ¬OutcomeObligations badExhausted := by
+  simp [OutcomeObligations,badExhausted,exhaustedClick,base,BeliefsUnchanged,state]
+end Examples
 end DarkTower.WarMachine.LifecycleTurn
