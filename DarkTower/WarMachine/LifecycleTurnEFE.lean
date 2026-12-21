@@ -582,6 +582,86 @@ theorem stepRisk_eq_cascadeRisk
     intro o ho
     exact hsupport o ho
 
+/-- B4: the built trial's generic one-step expected free energy for attempting
+is pragmatic cost minus the information carried by its actual observation
+kernel. Initial evidence makes generic perception defined; normalization and
+support discharge the finite-risk admission. -/
+theorem attempt_expectedFreeEnergy_eq_pragmaticCost_sub_information
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hsupport : SupportsPrediction preference
+      (predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1)) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).expectedFreeEnergy (initialObservations k₀) attemptPolicy 0 =
+      (CascadeEFE.pragmaticCost
+          (CascadeEFE.push (truthPrior b hb0 hb1)
+            (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0))
+          (preferenceKernel preference hnormal) -
+        attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0
+          b hb0 hb1 : ℝ) := by
+  let q := CascadeEFE.push (truthPrior b hb0 hb1)
+    (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0)
+  let c := preferenceKernel preference hnormal
+  have hq : q.mass () = predictedOutcome
+      (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos attemptPolicy) 1 :=
+    attempt_push_eq_predictedOutcome instrument attemptCostMass returnCostMass
+      ha0 ha1 hr0 hr1 b hb0 hb1
+  have hadm : PreferenceRiskSeparation.riskAdmissible q c :=
+    riskAdmissible_of_support preference _ q hq hnormal hsupport
+  rw [attempt_expectedFreeEnergy instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀]
+  rw [stepRisk_eq_cascadeRisk preference _ _ q hq hnormal hsupport]
+  rw [← attempt_ambiguity_eq_stepAmbiguity instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1]
+  rw [← EReal.coe_add]
+  change (CascadeEFE.stepG (truthPrior b hb0 hb1)
+    (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0)
+    c hadm : EReal) = _
+  rw [CascadeEFE.step_decomposition]
+  rfl
+
+/-- B4: the built trial's generic one-step expected free energy for returning
+is pragmatic cost minus the (zero) return information. -/
+theorem return_expectedFreeEnergy_eq_pragmaticCost_sub_information
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hsupport : SupportsPrediction preference
+      (predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1)) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).expectedFreeEnergy (initialObservations k₀) returnPolicy 0 =
+      (CascadeEFE.pragmaticCost
+          (CascadeEFE.push (truthPrior b hb0 hb1)
+            (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
+          (preferenceKernel preference hnormal) -
+        returnInformation instrument attemptCostMass returnCostMass ha0 hr0 hr1
+          b hb0 hb1 : ℝ) := by
+  let q := CascadeEFE.push (truthPrior b hb0 hb1)
+    (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1)
+  let c := preferenceKernel preference hnormal
+  have hq : q.mass () = predictedOutcome
+      (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos returnPolicy) 1 :=
+    return_push_eq_predictedOutcome instrument attemptCostMass returnCostMass
+      ha0 ha1 hr0 hr1 b hb0 hb1
+  have hadm : PreferenceRiskSeparation.riskAdmissible q c :=
+    riskAdmissible_of_support preference _ q hq hnormal hsupport
+  rw [return_expectedFreeEnergy instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀]
+  rw [stepRisk_eq_cascadeRisk preference _ _ q hq hnormal hsupport]
+  rw [← return_ambiguity_eq_stepAmbiguity instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1]
+  rw [← EReal.coe_add]
+  change (CascadeEFE.stepG (truthPrior b hb0 hb1)
+    (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1)
+    c hadm : EReal) = _
+  rw [CascadeEFE.step_decomposition]
+  rfl
+
 theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
@@ -617,6 +697,27 @@ theorem returnInformation_eq_zero :
   simp_rw [hrow]
   rw [← Finset.sum_mul, CascadeEFE.kernel_sum]
   ring
+
+/-- For return-to-operator the information term vanishes, leaving only
+pragmatic cost in the generic expected free energy. -/
+theorem return_expectedFreeEnergy_eq_pragmaticCost
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hsupport : SupportsPrediction preference
+      (predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1)) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).expectedFreeEnergy (initialObservations k₀) returnPolicy 0 =
+      (CascadeEFE.pragmaticCost
+        (CascadeEFE.push (truthPrior b hb0 hb1)
+          (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
+        (preferenceKernel preference hnormal) : ℝ) := by
+  rw [return_expectedFreeEnergy_eq_pragmaticCost_sub_information instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+    k₀ hk₀ hnormal hsupport]
+  rw [returnInformation_eq_zero instrument attemptCostMass returnCostMass
+    ha0 hr0 hr1 b hb0 hb1, sub_zero]
 
 theorem attemptInformation_eq_zero_of_prior_zero (hzero : b = 0) :
     attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 = 0 := by
