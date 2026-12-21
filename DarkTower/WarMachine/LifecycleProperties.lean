@@ -1,9 +1,20 @@
 import DarkTower.WarMachine.LifecycleClickModel
 
-/-! # Lifecycle adapter properties
+/-! # Lifecycle adapter properties after the operator's rulings
 
 The six build-plan properties are proved for the current model-bearing adapter
-rule. This module is theorem-only: no live click or runtime data is read.
+rule. Ruling 1 makes residual ids distinct. Ruling 3 makes a no-observation
+click preserve phase and residuals. Ruling 4 refuses every attempted fill of an
+operator-reserved residual. The no-fuel-cost ruling for returns implies that
+only an attempted fill may exhaust fuel and that selecting a return ends with
+an operator-return outcome.
+
+Ruling 2 is a property of a run: `RespectsTerminalOutcome` permits a
+non-observing click only at the end and yields the `fuel + 1` length bound. Raw
+`ClickRun` intentionally remains unbounded because it does not encode that
+terminal condition. The old counterexamples are now explicit refusals, while
+the observed and return witnesses remain conforming. This module is
+theorem-only: no live click or runtime data is read.
 -/
 
 namespace DarkTower.WarMachine.LifecycleProperties
@@ -273,6 +284,31 @@ theorem no_observation_of_operator_residual_of_unique_ids
   have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
   subst r'
   exact hr'nonop hresolver
+
+/-- Ruling 4 removes the former uniqueness premise: selecting the attempted
+residual itself proves every matching residual is not operator-reserved. -/
+theorem no_observation_of_operator_residual
+    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+    (hc : ModelConforms c) (hreceived : c.received = .observed o)
+    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
+    (hresolver : r.resolver = .operator) : False := by
+  obtain ⟨model, h⟩ := hc
+  have hb := h.2.2.2.2.2.1
+  unfold BoundaryValid at hb
+  have hboundary := hb.2.2.2.2.2.2
+  rw [hreceived] at hboundary
+  have hselected : c.selectedAction = .attemptFill o.residual :=
+    hboundary.2.2.2.1
+  have hrules := h.2.2.2.2.2.2.2
+  exact hrules.2.2.2.1 o.residual hselected r hmem hid hresolver
+
+/-- Ruling 3: a click receiving nothing changes neither phase nor residuals. -/
+theorem no_observation_click_preserves_phase_and_residuals
+    (c : LifecycleClickFacts) (cost : CostBucket)
+    (hc : ModelConforms c) (hreceived : c.received = .nothing cost) :
+    c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals := by
+  obtain ⟨model, h⟩ := hc
+  exact h.2.2.2.2.2.2.2.2.2.1 cost hreceived
 
 /-! ## P3: splitting residuals -/
 
