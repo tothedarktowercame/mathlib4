@@ -297,4 +297,87 @@ theorem arbitrarily_long_conforming_runs (n : Nat) :
     ∃ run, ClickRun ModelConforms loopState run ∧ run.length = n :=
   ⟨loopRun n, loopRun_conforms n, loopRun_length n⟩
 
+/-! ## P5: operator-reserved residuals -/
+
+def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
+  ∃ c, ModelConforms c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
+
+theorem operator_attempt_clause_false :
+    ¬ (∀ s r out, r ∈ s.residuals → r.resolver = .operator →
+      ¬ ModelStep s (.attemptFill r.id) out) := by
+  intro h
+  exact h loopState operatorResidual (.fuelExhausted loopState)
+    (by simp [loopState, state, operatorResidual]) rfl
+    ⟨loopClick, loopClick_conforms, rfl, rfl, rfl⟩
+
+def returnLoopAction : LifecycleAction := .returnToOperator "r" reservedRequest
+
+def returnLoopClick : LifecycleClickFacts :=
+  { loopClick with
+      selectedAction := returnLoopAction
+      enactedAction := returnLoopAction
+      enactmentEvidence :=
+        { selected := returnLoopAction
+          enacted := returnLoopAction
+          groundedCommit := "commit"
+          artifactRevision := none } }
+
+theorem returnLoopClick_conforms : ModelConforms returnLoopClick := by
+  refine ⟨loopModel, ?_⟩
+  rw [modelAdapter_iff_of_not_observed]
+  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor, returnLoopClick,
+        loopClick, loopReading, LiveField.Examples.pinA]⟩
+    · intro id
+      by_cases hid : id = "r" <;> simp [returnLoopClick, loopClick, loopState, state, hid] <;> norm_num
+    · intro id
+      by_cases hid : id = "r" <;> simp [returnLoopClick, loopClick, loopState, state, hid] <;> norm_num
+    · norm_num [StepCostValid, returnLoopClick, loopClick, exhaustedClick, base]
+    · simp [BoundaryValid, returnLoopClick, returnLoopAction, loopClick, exhaustedClick,
+        base, loopState]
+      exact LegalPhaseMove.stay _
+    · simp [OutcomeObligations, returnLoopClick, loopClick, exhaustedClick, base,
+        BeliefsUnchanged]
+      norm_num [loopState, state]
+  · intro id crumb h
+    simp [returnLoopClick, loopClick] at h
+  · intro id crumb h
+    simp [returnLoopClick, loopClick] at h
+
+theorem operator_return_clause_false :
+    ¬ (∀ s r request out, r ∈ s.residuals → r.resolver = .operator →
+      ModelStep s (.returnToOperator r.id request) out →
+        ∃ ending, out = .operatorReturn r.id request ending) := by
+  intro h
+  obtain ⟨ending, heq⟩ := h loopState operatorResidual reservedRequest
+    (.fuelExhausted loopState) (by simp [loopState, state, operatorResidual]) rfl
+    ⟨returnLoopClick, returnLoopClick_conforms, rfl, rfl, rfl⟩
+  cases heq
+
+theorem operatorResidualOnlyReturns_false :
+    ¬ OperatorResidualOnlyReturns ModelStep := by
+  intro h
+  exact operator_attempt_clause_false h.1
+
+def ResidualIdsUnique (s : LifecycleState) : Prop :=
+  ∀ r₁, r₁ ∈ s.residuals → ∀ r₂, r₂ ∈ s.residuals →
+    r₁.id = r₂.id → r₁ = r₂
+
+/-- With unique residual ids, a conforming observed click cannot observe an
+operator-reserved residual. Without uniqueness, BoundaryValid's existential
+agent residual may be a distinct record with the same id. -/
+theorem no_observation_of_operator_residual_of_unique_ids
+    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+    (hc : ModelConforms c) (hreceived : c.received = .observed o)
+    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
+    (hresolver : r.resolver = .operator) (hunique : ResidualIdsUnique c.before) : False := by
+  obtain ⟨model, h⟩ := hc
+  have hb := h.2.2.2.2.2.1
+  unfold BoundaryValid at hb
+  rw [hreceived] at hb
+  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
+  have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
+  subst r'
+  exact hr'nonop hresolver
+
 end DarkTower.WarMachine.LifecycleProperties
