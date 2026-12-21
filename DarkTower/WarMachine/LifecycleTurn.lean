@@ -257,27 +257,6 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
 
-def AdapterConsistent (c : LifecycleClickFacts) : Prop :=
-  (∃ live, c.liveClick.selectedSource = some live ∧ c.reading.FreshFor live) ∧
-  RunsAgainstLiveField c.publication c.liveClick ∧ ClaimBeliefsBounded c.before ∧
-  ClaimBeliefsBounded c.after ∧ StepCostValid c ∧ BoundaryValid c ∧ OutcomeObligations c
-
-structure LifecycleTurnCarriers (S U O : Type*) [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] (H : Nat) where
-  truthState : ClaimTruth → Probe → S
-  truthState_injective : Function.Injective fun p : ClaimTruth × Probe => truthState p.1 p.2
-  actionOf : LifecycleAction → U
-  observedOf : Option ObservationValue → CostBucket → O
-  observedOf_injective : Function.Injective fun p : Option ObservationValue × CostBucket =>
-    observedOf p.1 p.2
-  attemptCostMass : CostBucket → ℚ
-  attemptCostMass_nonneg : ∀ c, 0 ≤ attemptCostMass c
-  attemptCostMass_sum : ∑ c, attemptCostMass c = 1
-  returnCostMass : CostBucket → ℚ
-  returnCostMass_nonneg : ∀ c, 0 ≤ returnCostMass c
-  returnCostMass_sum : ∑ c, returnCostMass c = 1
-  trial : Trial S O U H
-
 def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
     (truth : ClaimTruth) (probe : Probe) (value : Option ObservationValue)
     (cost : CostBucket) : ℝ :=
@@ -286,13 +265,6 @@ def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass 
   | .probed, none => 0
   | .notProbed, none => returnCostMass cost
   | .notProbed, some _ => 0
-
-def InstrumentLikelihoodCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
-    (x : LifecycleTurnCarriers S U O H) (i : Instrument) : Prop :=
-  ∀ truth probe value cost,
-    x.trial.gen.model.A (x.truthState truth probe) (x.observedOf value cost) =
-      adapterLikelihood i x.attemptCostMass x.returnCostMass truth probe value cost
 
 structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   facts : LifecycleClickFacts
@@ -303,51 +275,6 @@ structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   observationIndex : O → Fin nO
   policyOf : Fin nP → Policy U H
   trialRecord : TrialRecord nP nS nO nU H
-
-def RecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
-    (c : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  ∃ r received, Function.Bijective c.stateIndex ∧ Function.Bijective c.actionIndex ∧
-    Function.Bijective c.observationIndex ∧ Function.Bijective c.policyOf ∧
-    c.trialRecord.step c.step = some r ∧ c.trialRecord.rcv c.step = some received ∧
-    r.action = some (c.actionIndex (x.actionOf c.facts.selectedAction)) ∧
-    (∀ t probe v k, r.A (c.stateIndex (x.truthState t probe))
-      (c.observationIndex (x.observedOf v k)) =
-      x.trial.gen.model.A (x.truthState t probe) (x.observedOf v k)) ∧
-    (∀ t probe a t' probe', r.B (c.actionIndex (x.actionOf a))
-      (c.stateIndex (x.truthState t probe)) (c.stateIndex (x.truthState t' probe')) =
-      x.trial.gen.model.B (x.actionOf a) (x.truthState t probe) (x.truthState t' probe')) ∧
-    (∀ t probe, r.D (c.stateIndex (x.truthState t probe)) =
-      x.trial.gen.model.q₀ (x.truthState t probe)) ∧
-    (∀ n v k, r.C n (c.observationIndex (x.observedOf v k)) =
-      x.trial.gen.C.mass n.val (x.observedOf v k)) ∧
-    (∀ p, (r.E p).value = x.trial.gen.E.weight (c.policyOf p)) ∧
-    (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n)) ∧
-    match c.facts.received with
-    | .observed o => r.obs = c.observationIndex (x.observedOf (some o.value) o.cost) ∧
-        received = .said r.obs ∧ ∃ prior posterior,
-        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧
-        prior (c.stateIndex (x.truthState .holds .notProbed)) =
-          c.facts.before.claimBelief o.residual ∧
-        posterior (c.stateIndex (x.truthState .holds .probed)) =
-          c.facts.after.claimBelief o.residual
-    | .nothing cost => r.obs = c.observationIndex (x.observedOf none cost) ∧
-        received = .said r.obs ∧ ∃ prior posterior,
-        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧ prior = posterior ∧
-        prior (c.stateIndex (x.truthState .holds .notProbed)) =
-          c.facts.before.claimBelief c.facts.selectedAction.residual ∧
-        posterior (c.stateIndex (x.truthState .holds .notProbed)) =
-          c.facts.after.claimBelief c.facts.selectedAction.residual
-
-structure LifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
-    [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
-    (c : LifecycleClickRecord S U O nP nS nO nU H) (ε : ℝ) : Prop where
-  adapter : AdapterConsistent c.facts
-  likelihood : ∀ o, c.facts.received = .observed o → InstrumentLikelihoodCorrespondence x o.instrument
-  represents : RecordRepresentsTrial x c
-  genericValid : c.trialRecord.Valid ε
 
 def SplitWithoutObservationPreservesBelief
     (split : LifecycleState → ResidualId → List Residual → LifecycleState) : Prop :=

@@ -216,46 +216,6 @@ def trial (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket
   betaPrior := ⟨1, by norm_num⟩
   horizon_pos := by norm_num
 
-def carriers (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
-    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
-    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
-    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
-    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
-    (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
-    (preference : DeclaredPreference) :
-    LifecycleTurnCarriers SliceState SliceAction SliceObservation 1 where
-  truthState := Prod.mk
-  truthState_injective := Function.injective_id
-  actionOf := sliceAction
-  observedOf := Prod.mk
-  observedOf_injective := Function.injective_id
-  attemptCostMass := attemptCostMass
-  attemptCostMass_nonneg := attemptCostMass_nonneg
-  attemptCostMass_sum := attemptCostMass_sum
-  returnCostMass := returnCostMass
-  returnCostMass_nonneg := returnCostMass_nonneg
-  returnCostMass_sum := returnCostMass_sum
-  trial := trial instrument attemptCostMass returnCostMass
-    attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
-    belief belief_nonneg belief_le_one preference
-
-/-- P2. This is definitional: its content is that `A` above was defined from
-the instrument likelihood and declared cost mass, rather than supplied freely. -/
-theorem carriers_likelihood_correspondence (instrument : Instrument)
-    (attemptCostMass returnCostMass : CostBucket → ℚ)
-    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
-    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
-    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
-    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
-    (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
-    (preference : DeclaredPreference) :
-    InstrumentLikelihoodCorrespondence
-      (carriers instrument attemptCostMass returnCostMass
-        attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
-        belief belief_nonneg belief_le_one preference) instrument := by
-  intro truth probe value cost
-  rfl
-
 /-- P3a: below perfect reliability, either value remains possible under either truth. -/
 theorem instrumentLikelihood_positive_of_lt_one (instrument : Instrument)
     (less_than_one : instrument.reliability.probability < 1)
