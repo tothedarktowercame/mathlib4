@@ -77,6 +77,7 @@ structure Instrument where
   codeHash : String
   reliability : Reliability
 inductive ClaimTruth where | holds | fails deriving DecidableEq, Repr, Fintype
+inductive Probe where | probed | notProbed deriving DecidableEq, Repr, Fintype
 inductive ObservationValue where | passingWitness | recordedMismatch
   deriving DecidableEq, Repr, Fintype
 inductive CostBucket where | low | medium | high | overBudget
@@ -107,7 +108,9 @@ structure ResidualObservation where
   evidence : EvidenceProvenance
 def JudgeIndependent (o : ResidualObservation) : Prop :=
   o.author ≠ o.judge ∧ o.evidence ≠ .authorAssertion
-inductive ClickReceived where | observed (observation : ResidualObservation) | nothing
+inductive ClickReceived where
+  | observed (observation : ResidualObservation)
+  | nothing (cost : CostBucket)
 
 structure Breadcrumb where
   prior : LifecycleState
@@ -177,7 +180,7 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
       -- and that residual is not one reserved to the operator
       c.selectedAction = .attemptFill o.residual ∧
       ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
-  | .nothing => c.enactmentEvidence.artifactRevision = none
+  | .nothing _ => c.enactmentEvidence.artifactRevision = none
 
 def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
     (b : Breadcrumb) : Prop :=
@@ -192,10 +195,10 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       Resolved c.after.threshold.value (c.after.claimBelief id)
   | .residualObserved id b => ObservedObligations c id b ∧
       ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
-  | .operatorReturn id q state => c.received = .nothing ∧ c.after = state ∧
+  | .operatorReturn id q state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
       c.selectedAction = .returnToOperator id q ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
-  | .fuelExhausted state => c.received = .nothing ∧ c.after = state ∧
+  | .fuelExhausted state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
       c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
 
@@ -206,21 +209,35 @@ def AdapterConsistent (c : LifecycleClickFacts) : Prop :=
 
 structure LifecycleTurnCarriers (S U O : Type*) [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] (H : Nat) where
-  truthState : ClaimTruth → S
-  truthState_injective : Function.Injective truthState
+  truthState : ClaimTruth → Probe → S
+  truthState_injective : Function.Injective fun p : ClaimTruth × Probe => truthState p.1 p.2
   actionOf : LifecycleAction → U
-  observedOf : ObservationValue → CostBucket → O
-  observedOf_injective : Function.Injective fun p : ObservationValue × CostBucket => observedOf p.1 p.2
-  costMass : CostBucket → ℚ
-  costMass_nonneg : ∀ c, 0 ≤ costMass c
-  costMass_sum : ∑ c, costMass c = 1
+  observedOf : Option ObservationValue → CostBucket → O
+  observedOf_injective : Function.Injective fun p : Option ObservationValue × CostBucket =>
+    observedOf p.1 p.2
+  attemptCostMass : CostBucket → ℚ
+  attemptCostMass_nonneg : ∀ c, 0 ≤ attemptCostMass c
+  attemptCostMass_sum : ∑ c, attemptCostMass c = 1
+  returnCostMass : CostBucket → ℚ
+  returnCostMass_nonneg : ∀ c, 0 ≤ returnCostMass c
+  returnCostMass_sum : ∑ c, returnCostMass c = 1
   trial : Trial S O U H
+
+def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (truth : ClaimTruth) (probe : Probe) (value : Option ObservationValue)
+    (cost : CostBucket) : ℝ :=
+  match probe, value with
+  | .probed, some observed => instrumentLikelihood instrument truth observed * attemptCostMass cost
+  | .probed, none => 0
+  | .notProbed, none => returnCostMass cost
+  | .notProbed, some _ => 0
 
 def InstrumentLikelihoodCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
     (x : LifecycleTurnCarriers S U O H) (i : Instrument) : Prop :=
-  ∀ t v c, x.trial.gen.model.A (x.truthState t) (x.observedOf v c) =
-    instrumentLikelihood i t v * x.costMass c
+  ∀ truth probe value cost,
+    x.trial.gen.model.A (x.truthState truth probe) (x.observedOf value cost) =
+      adapterLikelihood i x.attemptCostMass x.returnCostMass truth probe value cost
 
 structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   facts : LifecycleClickFacts
@@ -240,27 +257,32 @@ def RecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
     Function.Bijective c.observationIndex ∧ Function.Bijective c.policyOf ∧
     c.trialRecord.step c.step = some r ∧ c.trialRecord.rcv c.step = some received ∧
     r.action = some (c.actionIndex (x.actionOf c.facts.selectedAction)) ∧
-    (∀ t v k, r.A (c.stateIndex (x.truthState t)) (c.observationIndex (x.observedOf v k)) =
-      x.trial.gen.model.A (x.truthState t) (x.observedOf v k)) ∧
-    (∀ t a t', r.B (c.actionIndex (x.actionOf a)) (c.stateIndex (x.truthState t))
-      (c.stateIndex (x.truthState t')) = x.trial.gen.model.B (x.actionOf a)
-        (x.truthState t) (x.truthState t')) ∧
-    (∀ t, r.D (c.stateIndex (x.truthState t)) = x.trial.gen.model.q₀ (x.truthState t)) ∧
+    (∀ t probe v k, r.A (c.stateIndex (x.truthState t probe))
+      (c.observationIndex (x.observedOf v k)) =
+      x.trial.gen.model.A (x.truthState t probe) (x.observedOf v k)) ∧
+    (∀ t probe a t' probe', r.B (c.actionIndex (x.actionOf a))
+      (c.stateIndex (x.truthState t probe)) (c.stateIndex (x.truthState t' probe')) =
+      x.trial.gen.model.B (x.actionOf a) (x.truthState t probe) (x.truthState t' probe')) ∧
+    (∀ t probe, r.D (c.stateIndex (x.truthState t probe)) =
+      x.trial.gen.model.q₀ (x.truthState t probe)) ∧
     (∀ n v k, r.C n (c.observationIndex (x.observedOf v k)) =
       x.trial.gen.C.mass n.val (x.observedOf v k)) ∧
     (∀ p, (r.E p).value = x.trial.gen.E.weight (c.policyOf p)) ∧
     (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n)) ∧
     match c.facts.received with
-    | .observed o => r.obs = c.observationIndex (x.observedOf o.value o.cost) ∧
+    | .observed o => r.obs = c.observationIndex (x.observedOf (some o.value) o.cost) ∧
         received = .said r.obs ∧ ∃ prior posterior,
         r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧
-        prior (c.stateIndex (x.truthState .holds)) = c.facts.before.claimBelief o.residual ∧
-        posterior (c.stateIndex (x.truthState .holds)) = c.facts.after.claimBelief o.residual
-    | .nothing => received = .nothing ∧ ∃ prior posterior,
+        prior (c.stateIndex (x.truthState .holds .notProbed)) =
+          c.facts.before.claimBelief o.residual ∧
+        posterior (c.stateIndex (x.truthState .holds .probed)) =
+          c.facts.after.claimBelief o.residual
+    | .nothing cost => r.obs = c.observationIndex (x.observedOf none cost) ∧
+        received = .said r.obs ∧ ∃ prior posterior,
         r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧ prior = posterior ∧
-        prior (c.stateIndex (x.truthState .holds)) =
+        prior (c.stateIndex (x.truthState .holds .notProbed)) =
           c.facts.before.claimBelief c.facts.selectedAction.residual ∧
-        posterior (c.stateIndex (x.truthState .holds)) =
+        posterior (c.stateIndex (x.truthState .holds .notProbed)) =
           c.facts.after.claimBelief c.facts.selectedAction.residual
 
 structure LifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
@@ -323,7 +345,7 @@ def crumb (a b : LifecycleState) (o : ResidualObservation) : Breadcrumb := ⟨a,
 def base (before after : LifecycleState) (received : ClickReceived) (out : LifecycleOutcome)
     (action : LifecycleAction) (cost : Nat) : LifecycleClickFacts :=
   ⟨LiveField.Examples.publication,LiveField.Examples.good,reading,before,action,received,after,out,action,
-   ⟨action,action,"commit",match received with | .observed _ => some "commit" | .nothing => none⟩,
+   ⟨action,action,"commit",match received with | .observed _ => some "commit" | .nothing _ => none⟩,
    "commit",cost,1,1,cost-2⟩
 
 def resolvedClick : LifecycleClickFacts := by
@@ -334,9 +356,9 @@ def observedClick : LifecycleClickFacts := by
   let a:=state (1/2) 10; let b:=state (3/5) 7
   let o:=obs (3/5) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.residualObserved "r" (crumb a b o)) (.attemptFill "r") 3
-def operatorClick := base (state (1/2) 10) (state (1/2) 10) .nothing
+def operatorClick := base (state (1/2) 10) (state (1/2) 10) (.nothing .low)
   (.operatorReturn "r" "ask" (state (1/2) 10)) (.returnToOperator "r" "ask") 3
-def exhaustedClick := base (state (1/2) 2) (state (1/2) 2) .nothing
+def exhaustedClick := base (state (1/2) 2) (state (1/2) 2) (.nothing .low)
   (.fuelExhausted (state (1/2) 2)) (.attemptFill "r") 3
 
 theorem example_resolved : OutcomeObligations resolvedClick := by

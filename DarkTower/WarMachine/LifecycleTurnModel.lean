@@ -13,7 +13,8 @@ open DarkTower.AIF DarkTower.WarMachine
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.PolicyRollout
 
-abbrev SliceObservation := ObservationValue × CostBucket
+abbrev SliceState := ClaimTruth × Probe
+abbrev SliceObservation := Option ObservationValue × CostBucket
 
 inductive SliceAction where
   | attempt
@@ -39,120 +40,219 @@ structure DeclaredPreference where
   mass : Nat → SliceObservation → ℝ
   nonneg : ∀ step observation, 0 ≤ mass step observation
 
-def likelihood (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (truth : ClaimTruth) (observation : SliceObservation) : ℝ :=
-  instrumentLikelihood instrument truth observation.1 * costMass observation.2
+def likelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (state : SliceState) (observation : SliceObservation) : ℝ :=
+  adapterLikelihood instrument attemptCostMass returnCostMass
+    state.1 state.2 observation.1 observation.2
 
-def transition (_action : SliceAction) (truth next : ClaimTruth) : ℝ :=
-  if truth = next then 1 else 0
+def transition (action : SliceAction) (state next : SliceState) : ℝ :=
+  if next = (state.1, match action with
+      | .attempt => .probed | .returnToOperator => .notProbed)
+  then 1 else 0
 
-def initial (belief : ℚ) : ClaimTruth → ℝ
-  | .holds => belief
-  | .fails => 1 - belief
+def initial (belief : ℚ) : SliceState → ℝ
+  | (.holds, .notProbed) => belief
+  | (.fails, .notProbed) => 1 - belief
+  | (_, .probed) => 0
 
-/-- P1: instrument and cost masses form a normalized joint likelihood. -/
-theorem likelihood_rowsum (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1) (truth : ClaimTruth) :
-    ∑ observation : SliceObservation, likelihood instrument costMass truth observation = 1 := by
-  have hc : ∑ cost, (costMass cost : ℝ) = 1 := by exact_mod_cast costMass_sum
-  have hv : (Finset.univ : Finset ObservationValue) =
-      {.passingWitness, .recordedMismatch} := by decide
+theorem transition_rowsum (action : SliceAction) (state : SliceState) :
+    ∑ next, transition action state next = 1 := by
+  simp [transition]
+
+theorem initial_nonneg (belief : ℚ) (belief_nonneg : 0 ≤ belief)
+    (belief_le_one : belief ≤ 1) (state : SliceState) : 0 ≤ initial belief state := by
+  rcases state with ⟨truth, probe⟩
+  have hb : (0 : ℝ) ≤ belief := by exact_mod_cast belief_nonneg
+  have hs : (0 : ℝ) ≤ 1 - belief := by exact_mod_cast sub_nonneg.mpr belief_le_one
+  cases truth <;> cases probe <;> simp [initial, hb, hs]
+
+theorem initial_sum (belief : ℚ) : ∑ state, initial belief state = 1 := by
+  have hs : (Finset.univ : Finset SliceState) =
+      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} := by decide
+  rw [hs]
+  simp [initial]
+
+theorem likelihood_nonneg (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (ha : ∀ cost, 0 ≤ attemptCostMass cost) (hr : ∀ cost, 0 ≤ returnCostMass cost)
+    (state : SliceState) (observation : SliceObservation) :
+    0 ≤ likelihood instrument attemptCostMass returnCostMass state observation := by
+  have hp : (0 : ℝ) ≤ instrument.reliability.probability := by
+    exact_mod_cast le_trans (by norm_num : (0:ℚ) ≤ 1/2) instrument.reliability.informative.le
+  have h1 : (instrument.reliability.probability : ℝ) ≤ 1 := by
+    exact_mod_cast instrument.reliability.atMostOne
+  have hcomp : (0 : ℝ) ≤ 1 - instrument.reliability.probability := sub_nonneg.mpr h1
+  have haR : ∀ cost, (0 : ℝ) ≤ attemptCostMass cost := by
+    intro cost; exact_mod_cast ha cost
+  have hrR : ∀ cost, (0 : ℝ) ≤ returnCostMass cost := by
+    intro cost; exact_mod_cast hr cost
+  rcases state with ⟨truth, probe⟩
+  rcases observation with ⟨value, cost⟩
+  cases probe with
+  | probed =>
+      cases value with
+      | none => simp [likelihood, adapterLikelihood]
+      | some value =>
+          cases truth <;> cases value <;> simp only [likelihood, adapterLikelihood,
+            instrumentLikelihood] <;>
+            first | exact mul_nonneg hp (haR cost) |
+                    exact mul_nonneg hcomp (haR cost)
+  | notProbed =>
+      cases value <;> simp [likelihood, adapterLikelihood, hrR cost]
+
+/-- P1a: a probed row is the normalized instrument/cost product. -/
+theorem likelihood_rowsum_probed (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1) (truth : ClaimTruth) :
+    ∑ observation, likelihood instrument attemptCostMass returnCostMass
+      (truth, .probed) observation = 1 := by
+  have hc : ∑ cost, (attemptCostMass cost : ℝ) = 1 := by exact_mod_cast attemptCostMass_sum
   rw [Fintype.sum_prod_type]
-  calc
-    ∑ value, ∑ cost, instrumentLikelihood instrument truth value * (costMass cost : ℝ) =
-        ∑ value, instrumentLikelihood instrument truth value *
-          (∑ cost, (costMass cost : ℝ)) := by
-            apply Finset.sum_congr rfl
-            intro value _
-            rw [Finset.mul_sum]
-    _ = ∑ value, instrumentLikelihood instrument truth value := by rw [hc]; simp
+  have hv : (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} := by decide
   rw [hv]
-  cases truth <;> simp [likelihood, instrumentLikelihood]
+  simp [likelihood, adapterLikelihood, instrumentLikelihood, ← Finset.mul_sum, hc]
+  cases truth <;> ring
 
-def forwardModel (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1)
+/-- P1b: a not-probed row reports `none` with the normalized return cost. -/
+theorem likelihood_rowsum_notProbed (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1) (truth : ClaimTruth) :
+    ∑ observation, likelihood instrument attemptCostMass returnCostMass
+      (truth, .notProbed) observation = 1 := by
+  have hc : ∑ cost, (returnCostMass cost : ℝ) = 1 := by exact_mod_cast returnCostMass_sum
+  rw [Fintype.sum_prod_type]
+  have hv : (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} := by decide
+  rw [hv]
+  simp [likelihood, adapterLikelihood, hc]
+
+/-- The observation distribution one step after an action. -/
+def predictedObservation (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (action : SliceAction) (state : SliceState) (observation : SliceObservation) : ℝ :=
+  ∑ next, transition action state next *
+    likelihood instrument attemptCostMass returnCostMass next observation
+
+theorem predicted_none_after_attempt (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ) (state : SliceState) :
+    ∑ cost, predictedObservation instrument attemptCostMass returnCostMass
+      .attempt state (none, cost) = 0 := by
+  simp [predictedObservation, transition, likelihood, adapterLikelihood]
+
+theorem predicted_none_after_returnToOperator (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1) (state : SliceState) :
+    ∑ cost, predictedObservation instrument attemptCostMass returnCostMass
+      .returnToOperator state (none, cost) = 1 := by
+  have hc : ∑ cost, (returnCostMass cost : ℝ) = 1 := by exact_mod_cast returnCostMass_sum
+  simp [predictedObservation, transition, likelihood, adapterLikelihood, hc]
+
+/-- The two actions predict different observation distributions: their `none`
+marginals are respectively zero and one. -/
+theorem predicted_observation_distributions_differ (instrument : Instrument)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1) (state : SliceState) :
+    (fun observation => predictedObservation instrument attemptCostMass returnCostMass
+      .attempt state observation) ≠
+    (fun observation => predictedObservation instrument attemptCostMass returnCostMass
+      .returnToOperator state observation) := by
+  intro equal
+  have sums := congrArg (fun distribution : SliceObservation → ℝ =>
+    ∑ cost, distribution (none, cost)) equal
+  rw [predicted_none_after_attempt, predicted_none_after_returnToOperator
+    instrument attemptCostMass returnCostMass returnCostMass_sum state] at sums
+  norm_num at sums
+
+def forwardModel (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
+    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
     (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1) :
-    ForwardModel ClaimTruth SliceObservation SliceAction where
+    ForwardModel SliceState SliceObservation SliceAction where
   B := transition
-  B_nonneg := by intro action truth next; simp [transition]; positivity
-  B_rowsum := by intro action truth; cases truth <;> simp [transition]
-  A := likelihood instrument costMass
-  A_nonneg := by
-    intro truth observation
-    apply mul_nonneg
-    · have hp : (0 : ℚ) ≤ instrument.reliability.probability :=
-        le_trans (by norm_num) instrument.reliability.informative.le
-      have hp' : (0 : ℝ) ≤ instrument.reliability.probability := by exact_mod_cast hp
-      have h1 : (instrument.reliability.probability : ℝ) ≤ 1 := by
-        exact_mod_cast instrument.reliability.atMostOne
-      cases truth <;> cases observation.1 <;> simp [instrumentLikelihood, hp', h1]
-    · exact_mod_cast costMass_nonneg observation.2
-  A_colsum := likelihood_rowsum instrument costMass costMass_nonneg costMass_sum
+  B_nonneg := by intro action state next; simp [transition]; positivity
+  B_rowsum := transition_rowsum
+  A := likelihood instrument attemptCostMass returnCostMass
+  A_nonneg := likelihood_nonneg instrument attemptCostMass returnCostMass
+    attemptCostMass_nonneg returnCostMass_nonneg
+  A_colsum := fun state => match state with
+    | (truth, .probed) => likelihood_rowsum_probed instrument attemptCostMass returnCostMass
+        attemptCostMass_sum truth
+    | (truth, .notProbed) => likelihood_rowsum_notProbed instrument attemptCostMass returnCostMass
+        returnCostMass_sum truth
   q₀ := initial belief
-  q₀_nonneg := by
-    intro truth
-    cases truth with
-    | holds => simpa [initial] using (show (0 : ℝ) ≤ belief by exact_mod_cast belief_nonneg)
-    | fails => simpa [initial] using
-        (show (0 : ℝ) ≤ 1 - belief by exact_mod_cast sub_nonneg.mpr belief_le_one)
-  q₀_sum := by
-    have hs : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
-    rw [hs]
-    simp [initial]
+  q₀_nonneg := initial_nonneg belief belief_nonneg belief_le_one
+  q₀_sum := initial_sum belief
 
-def generativeModel (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1)
+def generativeModel (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
+    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
     (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
     (preference : DeclaredPreference) :
-    GenerativeModel ClaimTruth SliceObservation SliceAction 1 where
-  model := forwardModel instrument costMass costMass_nonneg costMass_sum
+    GenerativeModel SliceState SliceObservation SliceAction 1 where
+  model := forwardModel instrument attemptCostMass returnCostMass
+    attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
     belief belief_nonneg belief_le_one
   C := ⟨preference.mass, preference.nonneg⟩
   E := Habit.uniform _
 
 /-- The one-step trial uses neutral uniform habit and prior temperature one. -/
-def trial (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1)
+def trial (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
+    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
     (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
     (preference : DeclaredPreference) :
-    Trial ClaimTruth SliceObservation SliceAction 1 where
-  gen := generativeModel instrument costMass costMass_nonneg costMass_sum
+    Trial SliceState SliceObservation SliceAction 1 where
+  gen := generativeModel instrument attemptCostMass returnCostMass
+    attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
     belief belief_nonneg belief_le_one preference
   betaPrior := ⟨1, by norm_num⟩
   horizon_pos := by norm_num
 
-def carriers (instrument : Instrument) (costMass : CostBucket → ℚ)
-    (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1)
+def carriers (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
+    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
     (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
     (preference : DeclaredPreference) :
-    LifecycleTurnCarriers ClaimTruth SliceAction SliceObservation 1 where
-  truthState := id
+    LifecycleTurnCarriers SliceState SliceAction SliceObservation 1 where
+  truthState := Prod.mk
   truthState_injective := Function.injective_id
   actionOf := sliceAction
   observedOf := Prod.mk
   observedOf_injective := Function.injective_id
-  costMass := costMass
-  costMass_nonneg := costMass_nonneg
-  costMass_sum := costMass_sum
-  trial := trial instrument costMass costMass_nonneg costMass_sum
+  attemptCostMass := attemptCostMass
+  attemptCostMass_nonneg := attemptCostMass_nonneg
+  attemptCostMass_sum := attemptCostMass_sum
+  returnCostMass := returnCostMass
+  returnCostMass_nonneg := returnCostMass_nonneg
+  returnCostMass_sum := returnCostMass_sum
+  trial := trial instrument attemptCostMass returnCostMass
+    attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
     belief belief_nonneg belief_le_one preference
 
 /-- P2. This is definitional: its content is that `A` above was defined from
 the instrument likelihood and declared cost mass, rather than supplied freely. -/
 theorem carriers_likelihood_correspondence (instrument : Instrument)
-    (costMass : CostBucket → ℚ) (costMass_nonneg : ∀ cost, 0 ≤ costMass cost)
-    (costMass_sum : ∑ cost, costMass cost = 1)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (attemptCostMass_nonneg : ∀ cost, 0 ≤ attemptCostMass cost)
+    (attemptCostMass_sum : ∑ cost, attemptCostMass cost = 1)
+    (returnCostMass_nonneg : ∀ cost, 0 ≤ returnCostMass cost)
+    (returnCostMass_sum : ∑ cost, returnCostMass cost = 1)
     (belief : ℚ) (belief_nonneg : 0 ≤ belief) (belief_le_one : belief ≤ 1)
     (preference : DeclaredPreference) :
     InstrumentLikelihoodCorrespondence
-      (carriers instrument costMass costMass_nonneg costMass_sum
+      (carriers instrument attemptCostMass returnCostMass
+        attemptCostMass_nonneg attemptCostMass_sum returnCostMass_nonneg returnCostMass_sum
         belief belief_nonneg belief_le_one preference) instrument := by
-  intro truth value cost
+  intro truth probe value cost
   rfl
 
 /-- P3a: below perfect reliability, either value remains possible under either truth. -/
