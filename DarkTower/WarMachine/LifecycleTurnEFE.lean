@@ -15,6 +15,7 @@ namespace DarkTower.WarMachine.LifecycleTurnEFE
 
 open scoped BigOperators
 open DarkTower.AIF DarkTower.WarMachine
+open DarkTower.WarMachine.Holes
 open DarkTower.WarMachine.PolicyRollout
 open DarkTower.WarMachine.ExactBeliefTrajectory
 open DarkTower.WarMachine.PolicyHorizon
@@ -415,5 +416,50 @@ theorem stepRisk_finite_of_support (M' : ForwardModel SliceState SliceObservatio
   · push_neg
     intro o ho
     exact hsupport o (by simpa [hprediction o] using ho)
+
+/-! ## Q2: information gain through the existing `CascadeEFE.information` -/
+
+noncomputable def truthPrior : ProbabilityKernel Unit ClaimTruth :=
+  CascadeEFE.finiteKernel (fun _ truth => match truth with
+    | .holds => b | .fails => 1-b)
+    (by intro _ truth; cases truth
+        · simp; exact_mod_cast hb0
+        · simp
+          have h : (b : ℝ) ≤ 1 := by exact_mod_cast hb1
+          exact h)
+    (by intro; have hu : (Finset.univ : Finset ClaimTruth) = {.holds,.fails} := by decide
+        rw [hu]; simp)
+
+noncomputable def attemptInformationKernel : ProbabilityKernel ClaimTruth SliceObservation :=
+  CascadeEFE.finiteKernel
+    (fun truth observation => likelihood instrument attemptCostMass returnCostMass
+      (truth,.probed) observation)
+    (by intro truth observation
+        exact likelihood_nonneg instrument attemptCostMass returnCostMass ha0 hr0
+          (truth,.probed) observation)
+    (by intro truth
+        exact likelihood_rowsum_probed instrument attemptCostMass returnCostMass ha1 truth)
+
+noncomputable def returnInformationKernel : ProbabilityKernel ClaimTruth SliceObservation :=
+  CascadeEFE.finiteKernel
+    (fun truth observation => likelihood instrument attemptCostMass returnCostMass
+      (truth,.notProbed) observation)
+    (by intro truth observation
+        exact likelihood_nonneg instrument attemptCostMass returnCostMass ha0 hr0
+          (truth,.notProbed) observation)
+    (by intro truth
+        exact likelihood_rowsum_notProbed instrument attemptCostMass returnCostMass hr1 truth)
+
+noncomputable def attemptInformation : ℝ :=
+  CascadeEFE.information (truthPrior b hb0 hb1)
+    (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0)
+
+noncomputable def returnInformation : ℝ :=
+  CascadeEFE.information (truthPrior b hb0 hb1)
+    (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1)
+
+theorem attemptInformation_nonnegative :
+    0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
+  CascadeEFE.information_nonnegative _ _
 
 end DarkTower.WarMachine.LifecycleTurnEFE
