@@ -14,8 +14,9 @@ model reuses the original slice likelihood and transition definitions.
 
 ## Not yet proved
 
-The reverse exact-model belief implication without a positive observed-cost
-mass, and a full count-derived lifecycle instance.
+The reverse exact-model belief implication (new rule to old rule). That the
+generic belief after a return agrees with the adapter's unchanged belief when
+the transition table leaks.
 -/
 
 namespace DarkTower.WarMachine.LifecycleClickModel
@@ -79,35 +80,117 @@ def ModelClaimBeliefTransition (c : ModelledClickFacts) : Prop :=
       ∀ id, id ≠ o.residual →
         c.facts.after.claimBelief id = c.facts.before.claimBelief id
 
-/-- Both carried tables are the tables of the represented generic trial. -/
+/-- `ObservedObligations` with the reliability-number belief rule replaced by
+the model rule. Every other clause is the original text. -/
+def ModelObservedObligations (m : ModelledClickFacts) (id : ResidualId)
+    (b : Breadcrumb) : Prop :=
+  ∃ o, m.facts.received = .observed o ∧ id = o.residual ∧ b.prior = m.facts.before ∧
+    b.posterior = m.facts.after ∧ b.observation = o ∧
+    (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
+      ModelClaimBeliefTransition m) ∧
+    0 < m.facts.stepTokenCost ∧ m.facts.stepTokenCost ≤ m.facts.before.fuel.tokens ∧
+    m.facts.after.fuel.tokens = m.facts.before.fuel.tokens-m.facts.stepTokenCost
+
+/-- `OutcomeObligations` with the two observed branches using the model rule.
+The operator-return and fuel-exhausted branches are the original predicate. -/
+def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
+  match m.facts.outcome with
+  | .residualResolved id b => ModelObservedObligations m id b ∧
+      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+  | .residualObserved id b => ModelObservedObligations m id b ∧
+      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+  | _ => OutcomeObligations m.facts
+
+/-- `AdapterConsistent` with only its belief clause exchanged. -/
+def ModelAdapterConsistent (m : ModelledClickFacts) : Prop :=
+  (∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
+  LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
+  ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
+  StepCostValid m.facts ∧ BoundaryValid m.facts ∧ ModelOutcomeObligations m
+
+/-- Nothing but the belief clause changed: for an outcome with no observation
+the model rule is the original rule, whatever tables the click carries. -/
+theorem modelOutcome_iff_of_not_observed (m : ModelledClickFacts)
+    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
+    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
+    ModelOutcomeObligations m ↔ OutcomeObligations m.facts := by
+  unfold ModelOutcomeObligations
+  split
+  · exact absurd ‹_› (h1 _ _)
+  · exact absurd ‹_› (h2 _ _)
+  · exact Iff.rfl
+
+theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
+    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
+    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
+    ModelAdapterConsistent m ↔ AdapterConsistent m.facts := by
+  unfold ModelAdapterConsistent AdapterConsistent
+  rw [modelOutcome_iff_of_not_observed m h1 h2]
+
+/-- Both carried tables are the tables of the represented generic trial. The
+predicate reads the trial and the three encodings only; no cost-mass field of
+the old carriers enters. -/
 def ModelCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
-    (x : LifecycleTurnCarriers S U O H) (actionOf : SliceAction → U)
+    (trial : Trial S O U H) (truthState : ClaimTruth → Probe → S)
+    (observedOf : Option ObservationValue → CostBucket → O) (actionOf : SliceAction → U)
     (model : ClickModel) : Prop :=
   (∀ truth probe value cost,
     model.A (truth, probe) (value, cost) =
-      x.trial.gen.model.A (x.truthState truth probe) (x.observedOf value cost)) ∧
+      trial.gen.model.A (truthState truth probe) (observedOf value cost)) ∧
   ∀ action truth probe truth' probe',
     model.B action (truth, probe) (truth', probe') =
-      x.trial.gen.model.B (actionOf action)
-        (x.truthState truth probe) (x.truthState truth' probe')
+      trial.gen.model.B (actionOf action)
+        (truthState truth probe) (truthState truth' probe')
 
+/-- The generic record lays a click out over two consecutive steps: the step
+that records the selected action, and the next step, which records the reading
+and the belief after it. The original `RecordRepresentsTrial` asked for both in
+one step and for the after-belief to be the mass of one state; this predicate
+asks for the two steps and for the claim-truth share of the recorded belief.
+After a return only the prior clause is asked: the adapter keeps the belief
+unchanged, and that the generic belief agrees is not claimed here. -/
 def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
+    {H nP nS nO nU} (trial : Trial S O U H) (truthState : ClaimTruth → Probe → S)
+    (observedOf : Option ObservationValue → CostBucket → O) (actionOf : SliceAction → U)
     (c : LifecycleClickRecord S U O nP nS nO nU H) : Prop :=
-  RecordRepresentsTrial x c
+  ∃ (t₀ : Fin (H+1)) (r₀ r₁ : StepRecord nP nS nO nU H),
+    t₀.val + 1 = c.step.val ∧
+    Function.Bijective c.stateIndex ∧ Function.Bijective c.actionIndex ∧
+    Function.Bijective c.observationIndex ∧ Function.Bijective c.policyOf ∧
+    c.trialRecord.step t₀ = some r₀ ∧ c.trialRecord.step c.step = some r₁ ∧
+    c.trialRecord.rcv c.step = some (.said r₁.obs) ∧
+    r₀.action = some (c.actionIndex (actionOf (selectedSliceAction c.facts.selectedAction))) ∧
+    (∀ r, (r = r₀ ∨ r = r₁) →
+      (∀ s o, r.A (c.stateIndex s) (c.observationIndex o) = trial.gen.model.A s o) ∧
+      (∀ u s s', r.B (c.actionIndex u) (c.stateIndex s) (c.stateIndex s') =
+        trial.gen.model.B u s s') ∧
+      (∀ s, r.D (c.stateIndex s) = trial.gen.model.q₀ s) ∧
+      (∀ n o, r.C n (c.observationIndex o) = trial.gen.C.mass n.val o) ∧
+      (∀ p, (r.E p).value = trial.gen.E.weight (c.policyOf p)) ∧
+      (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n))) ∧
+    (∃ prior, r₀.priorUnder c.policy = some prior ∧
+      prior (c.stateIndex (truthState .holds .notProbed)) =
+        c.facts.before.claimBelief c.facts.selectedAction.residual) ∧
+    match c.facts.received with
+    | .observed o => r₁.obs = c.observationIndex (observedOf (some o.value) o.cost) ∧
+        ∃ posterior, r₁.belief c.policy = some posterior ∧
+          posterior (c.stateIndex (truthState .holds .probed)) +
+            posterior (c.stateIndex (truthState .holds .notProbed)) =
+          c.facts.after.claimBelief o.residual
+    | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost)
 
 structure ModelLifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
-    {H nP nS nO nU} (x : LifecycleTurnCarriers S U O H)
-    (actionOf : SliceAction → U) (modelled : ModelledClickFacts)
+    {H nP nS nO nU} (trial : Trial S O U H) (truthState : ClaimTruth → Probe → S)
+    (observedOf : Option ObservationValue → CostBucket → O) (actionOf : SliceAction → U)
+    (modelled : ModelledClickFacts)
     (c : LifecycleClickRecord S U O nP nS nO nU H) (epsilon : ℝ) : Prop where
   facts_eq : c.facts = modelled.facts
-  adapter : AdapterConsistent modelled.facts
-  beliefTransition : ModelClaimBeliefTransition modelled
-  correspondence : ModelCorrespondence x actionOf modelled.model
-  represents : ModelRecordRepresentsTrial x c
+  adapter : ModelAdapterConsistent modelled
+  correspondence : ModelCorrespondence trial truthState observedOf actionOf modelled.model
+  represents : ModelRecordRepresentsTrial trial truthState observedOf actionOf c
   genericValid : c.trialRecord.Valid epsilon
 
 /-- The original exact-zero likelihood and deterministic transition, reused
@@ -137,7 +220,7 @@ theorem exact_modelCorrespondence_iff {S U O : Type*} [Fintype S] [DecidableEq S
     (x : LifecycleTurnCarriers S U O H) (actionOf : SliceAction → U)
     (instrument : Instrument) (ha0 : ∀ k, 0 ≤ x.attemptCostMass k)
     (hr0 : ∀ k, 0 ≤ x.returnCostMass k) :
-    ModelCorrespondence x actionOf
+    ModelCorrespondence x.trial x.truthState x.observedOf actionOf
       (.exact instrument x.attemptCostMass x.returnCostMass ha0 x.attemptCostMass_sum
         hr0 x.returnCostMass_sum) ↔
       InstrumentLikelihoodCorrespondence x instrument ∧
@@ -185,7 +268,7 @@ theorem correspondence_refuses_A_mismatch {S U O : Type*} [Fintype S] [Decidable
     (value : Option ObservationValue) (cost : CostBucket)
     (hneq : model.A (truth, probe) (value, cost) ≠
       x.trial.gen.model.A (x.truthState truth probe) (x.observedOf value cost)) :
-    ¬ ModelCorrespondence x actionOf model := by
+    ¬ ModelCorrespondence x.trial x.truthState x.observedOf actionOf model := by
   intro h
   exact hneq (h.1 truth probe value cost)
 
@@ -208,5 +291,77 @@ theorem transition_refuses_wrong_marginal (c : ModelledClickFacts)
   rw [hreceived] at ho'
   cases ho'
   exact hwrong hb0 hb1 q hq hm
+
+/-- The original adapter rule implies the model rule at the exact tables. The
+hypotheses beyond the original rule are those of
+`exact_modelTransition_of_legacy`: the exact model is built from the observing
+instrument, and the observed cost has positive attempt-cost mass. -/
+theorem exact_modelAdapter_of_legacy (c : LifecycleClickFacts) (instrument : Instrument)
+    (h : AdapterConsistent c)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
+    (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
+    (hinst : ∀ o, c.received = .observed o → o.instrument = instrument)
+    (hk : ∀ o, c.received = .observed o → 0 < attemptCostMass o.cost) :
+    ModelAdapterConsistent
+      ⟨c, .exact instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1⟩ := by
+  obtain ⟨hl, hrun, hb, ha, hs, hbv, ho⟩ := h
+  have key : ∀ id b, ObservedObligations c id b →
+      ModelObservedObligations
+        ⟨c, .exact instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1⟩ id b := by
+    rintro id b ⟨o, hrec, hid, hp, hq, hobs, hvalid, rest⟩
+    refine ⟨o, hrec, hid, hp, hq, hobs, ⟨hvalid.1, hvalid.2.1, ?_⟩, rest⟩
+    have ht : ClaimBeliefTransition c.before c.after o := by
+      have h3 := hvalid.2.2
+      rw [hp, hq, hobs] at h3
+      exact h3
+    have hsel : c.selectedAction = .attemptFill o.residual := by
+      have h4 := hbv.2.2.2.2.2.2
+      rw [hrec] at h4
+      exact h4.2.2.2.1
+    have hi := hinst o hrec
+    subst hi
+    exact exact_modelTransition_of_legacy c o hrec hsel ht hb attemptCostMass returnCostMass
+      ha0 ha1 hr0 hr1 (hk o hrec)
+  refine ⟨hl, hrun, hb, ha, hs, hbv, ?_⟩
+  unfold ModelOutcomeObligations
+  split
+  · rename_i id b heq
+    unfold OutcomeObligations at ho
+    rw [show c.outcome = _ from heq] at ho
+    exact ⟨key _ _ ho.1, ho.2⟩
+  · rename_i id b heq
+    unfold OutcomeObligations at ho
+    rw [show c.outcome = _ from heq] at ho
+    exact ⟨key _ _ ho.1, ho.2⟩
+  · exact ho
+
+/-- Re-encoding states and observations along a bijection commutes with the
+exact belief update. Used to carry a generic update on an encoded trial back to
+the adapter's named states. -/
+theorem exactUpdate_pullback {S S' O O' : Type*} [Fintype S] [Fintype S']
+    (e : S ≃ S') (f : O → O') (A : S' → O' → ℝ) (B : S' → S' → ℝ) (o : O) (p : S' → ℝ) :
+    ExactBeliefTrajectory.exactUpdate (fun s o => A (e s) (f o))
+        (fun s s' => B (e s) (e s')) o (fun s => p (e s)) =
+      (ExactBeliefTrajectory.exactUpdate A B (f o) p).map (fun q s => q (e s)) := by
+  have hpred : ∀ x, ExactBeliefTrajectory.predictedState (fun s s' => B (e s) (e s'))
+      (fun s => p (e s)) x = ExactBeliefTrajectory.predictedState B p (e x) := by
+    intro x
+    unfold ExactBeliefTrajectory.predictedState
+    exact e.sum_comp (fun s' => B s' (e x) * p s')
+  have hobs : ExactBeliefTrajectory.observationProbability (fun s o => A (e s) (f o))
+      (fun s s' => B (e s) (e s')) o (fun s => p (e s)) =
+      ExactBeliefTrajectory.observationProbability A B (f o) p := by
+    unfold ExactBeliefTrajectory.observationProbability
+    simp_rw [hpred]
+    exact e.sum_comp (fun x => A x (f o) * ExactBeliefTrajectory.predictedState B p x)
+  unfold ExactBeliefTrajectory.exactUpdate
+  rw [hobs]
+  split_ifs with h
+  · rfl
+  · simp only [Option.map_some]
+    congr 1
+    funext x
+    rw [hpred]
 
 end DarkTower.WarMachine.LifecycleClickModel
