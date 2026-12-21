@@ -494,4 +494,46 @@ theorem returnInformation_eq_zero :
   rw [← Finset.sum_mul, CascadeEFE.kernel_sum]
   ring
 
+theorem attemptInformation_eq_zero_of_prior_zero (hzero : b = 0) :
+    attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 = 0 := by
+  subst b
+  let q := truthPrior (0 : ℚ) hb0 hb1
+  let a := attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0
+  unfold attemptInformation
+  rw [CascadeEFE.information_entropy_identity]
+  have hpush : (CascadeEFE.push q a).mass () = a.mass .fails := by
+    funext observation
+    simp only [q, truthPrior, a, CascadeEFE.push, CascadeEFE.finiteKernel]
+    have hu : (Finset.univ : Finset ClaimTruth) = {.holds,.fails} := by decide
+    rw [hu]
+    simp
+  rw [hpush]
+  unfold CascadeEFE.ambiguity
+  change CascadeEFE.entropy (a.mass .fails) -
+    ∑ s, q.mass () s * CascadeEFE.entropy (a.mass s) = 0
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds,.fails} := by decide
+  rw [hu]
+  simp [q, truthPrior, CascadeEFE.finiteKernel]
+
+theorem attemptInformation_eq_zero_of_prior_one (hone : b = 1) :
+    attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 = 0 := by
+  subst b
+  let q := truthPrior (1 : ℚ) hb0 hb1
+  let a := attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0
+  unfold attemptInformation
+  rw [CascadeEFE.information_entropy_identity]
+  have hpush : (CascadeEFE.push q a).mass () = a.mass .holds := by
+    funext observation
+    simp only [q, truthPrior, a, CascadeEFE.push, CascadeEFE.finiteKernel]
+    have hu : (Finset.univ : Finset ClaimTruth) = {.holds,.fails} := by decide
+    rw [hu]
+    simp
+  rw [hpush]
+  unfold CascadeEFE.ambiguity
+  change CascadeEFE.entropy (a.mass .holds) -
+    ∑ s, q.mass () s * CascadeEFE.entropy (a.mass s) = 0
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds,.fails} := by decide
+  rw [hu]
+  simp [q, truthPrior, CascadeEFE.finiteKernel]
+
 end DarkTower.WarMachine.LifecycleTurnEFE
