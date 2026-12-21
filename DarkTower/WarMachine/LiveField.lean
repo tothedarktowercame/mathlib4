@@ -53,8 +53,8 @@ structure ClickRecord (Acceptance : Type) where
   excluded : List ExcludedCandidate
   selected : String
   selectedSource : Option SourcePin
-  wantSource : Option SourcePin
-  acceptanceSource : Option SourcePin
+  readingSource : Option SourcePin
+  observationSource : Option SourcePin
   acceptance : Acceptance
   demonstrationField : Option FieldRef
 
@@ -94,11 +94,11 @@ def selectedAdmitted (r : ClickRecord Acceptance) : Bool :=
 def selectedSourcePinned (p : LiveFieldPublication) (r : ClickRecord Acceptance) : Bool :=
   r.selectedSource == publicationSource p r.selected && r.selectedSource.isSome
 
-def wantFromSelectedSource (r : ClickRecord Acceptance) : Bool :=
-  r.wantSource == r.selectedSource && r.wantSource.isSome
+def readingFromSelectedSource (r : ClickRecord Acceptance) : Bool :=
+  r.readingSource == r.selectedSource && r.readingSource.isSome
 
-def acceptanceFromSelectedSource (r : ClickRecord Acceptance) : Bool :=
-  r.acceptanceSource == r.selectedSource && r.acceptanceSource.isSome
+def observationFromSelectedSource (r : ClickRecord Acceptance) : Bool :=
+  r.observationSource == r.selectedSource && r.observationSource.isSome
 
 def demonstrationNamesField (p : LiveFieldPublication) (r : ClickRecord Acceptance) : Bool :=
   r.demonstrationField == some p.ref
@@ -115,8 +115,8 @@ def RunsAgainstLiveField (p : LiveFieldPublication) (r : ClickRecord Acceptance)
   selectedPublished p r = true ∧
   selectedAdmitted r = true ∧
   selectedSourcePinned p r = true ∧
-  wantFromSelectedSource r = true ∧
-  acceptanceFromSelectedSource r = true ∧
+  readingFromSelectedSource r = true ∧
+  observationFromSelectedSource r = true ∧
   demonstrationNamesField p r = true
 
 instance (p : LiveFieldPublication) (r : ClickRecord Acceptance) :
@@ -134,8 +134,8 @@ def failingConjuncts (p : LiveFieldPublication) (r : ClickRecord Acceptance) : L
     ("selected-published", selectedPublished p r),
     ("selected-admitted", selectedAdmitted r),
     ("selected-source-pinned", selectedSourcePinned p r),
-    ("want-from-selected-source", wantFromSelectedSource r),
-    ("acceptance-from-selected-source", acceptanceFromSelectedSource r),
+    ("reading-from-selected-source", readingFromSelectedSource r),
+    ("observation-from-selected-source", observationFromSelectedSource r),
     ("demonstration-names-field", demonstrationNamesField p r) ]
     |>.filterMap fun (name, passed) => if passed then none else some name
 
@@ -163,14 +163,15 @@ def good : ClickRecord Unit where
   excluded := [⟨"F", some .noBenefitPath⟩]
   selected := "A"
   selectedSource := some pinA
-  wantSource := some pinA
-  acceptanceSource := some pinA
+  readingSource := some pinA
+  observationSource := some pinA
   acceptance := ()
   demonstrationField := some field
 
 def fixedFive := { good with admitted := ["A", "B", "C", "D", "E"], excluded := [] }
 def selectedForeign := { good with selected := "Z", selectedSource := none }
-def facadeWant := { good with wantSource := some ⟨"resources/wm/cascade-sources/A.md", "facade"⟩ }
+def foreignReading := { good with readingSource := some pinB }
+def foreignObservation := { good with observationSource := some pinB }
 def wrongDemonstration := { good with demonstrationField := some otherField }
 def untypedExclusion := { good with excluded := [⟨"F", none⟩] }
 def missingCandidate := { good with admitted := ["A", "B", "C", "D"], excluded := [⟨"F", some .noBenefitPath⟩] }
@@ -178,14 +179,16 @@ def missingCandidate := { good with admitted := ["A", "B", "C", "D"], excluded :
 theorem good_accepted : RunsAgainstLiveField publication good := by decide
 theorem fixed_five_refused : ¬ RunsAgainstLiveField publication fixedFive := by decide
 theorem selected_foreign_refused : ¬ RunsAgainstLiveField publication selectedForeign := by decide
-theorem facade_want_refused : ¬ RunsAgainstLiveField publication facadeWant := by decide
+theorem foreign_reading_refused : ¬ RunsAgainstLiveField publication foreignReading := by decide
+theorem foreign_observation_refused : ¬ RunsAgainstLiveField publication foreignObservation := by decide
 theorem wrong_demonstration_refused : ¬ RunsAgainstLiveField publication wrongDemonstration := by decide
 theorem untyped_exclusion_refused : ¬ RunsAgainstLiveField publication untypedExclusion := by decide
 theorem missing_candidate_refused : ¬ RunsAgainstLiveField publication missingCandidate := by decide
 
 #eval failingConjuncts publication fixedFive
 #eval failingConjuncts publication selectedForeign
-#eval failingConjuncts publication facadeWant
+#eval failingConjuncts publication foreignReading
+#eval failingConjuncts publication foreignObservation
 #eval failingConjuncts publication wrongDemonstration
 #eval failingConjuncts publication untypedExclusion
 #eval failingConjuncts publication missingCandidate
@@ -621,15 +624,15 @@ def click : ClickRecord Unit where
   excluded := excluded
   selected := "M-typed-memories"
   selectedSource := some selectedPin
-  wantSource := none
-  acceptanceSource := none
+  readingSource := none
+  observationSource := none
   acceptance := ()
   demonstrationField := none
 
 theorem retained_unknowns_refuse : ¬ RunsAgainstLiveField publication click := by
   intro h
   rcases h with ⟨_, _, _, _, _, _, _, _, _, wantKnown, _, _⟩
-  simp [wantFromSelectedSource, click] at wantKnown
+  simp [readingFromSelectedSource, click] at wantKnown
 
 #eval failingConjuncts publication click
 
@@ -638,7 +641,8 @@ end RealRun6bba2043
 #print axioms Examples.good_accepted
 #print axioms Examples.fixed_five_refused
 #print axioms Examples.selected_foreign_refused
-#print axioms Examples.facade_want_refused
+#print axioms Examples.foreign_reading_refused
+#print axioms Examples.foreign_observation_refused
 #print axioms Examples.wrong_demonstration_refused
 #print axioms Examples.untyped_exclusion_refused
 #print axioms Examples.missing_candidate_refused
