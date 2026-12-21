@@ -181,4 +181,15 @@ theorem stateInformation_entropy_form
           CascadeEFE.entropy ((observationKernel M).mass s) := by
   exact CascadeEFE.information_entropy_identity _ _
 
+theorem expectedFreeEnergy_ne_top (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (cost : CostBucket) (policy : Policy (Fin ActionN) 1) :
+    (trial counts β b hb0 hb1).expectedFreeEnergy
+      (initialObservations cost) policy 0 ≠ ⊤ := by
+  obtain ⟨q, _, hG⟩ := expectedFreeEnergy_eq_pragmaticCost_sub_stateInformation
+    counts β b hb0 hb1 cost policy
+  rw [hG]
+  norm_cast
+  exact EReal.coe_ne_top _
+
 end DarkTower.WarMachine.LifecycleCountSliceEFE

@@ -106,6 +106,7 @@ abbrev ActionN := Fintype.card SliceAction
 
 instance : NeZero StateN := ⟨by decide⟩
 instance : NeZero ObservationN := ⟨by decide⟩
+instance : NeZero ActionN := ⟨by decide⟩
 
 noncomputable def stateEquiv : SliceState ≃ Fin StateN := Fintype.equivFin SliceState
 noncomputable def observationEquiv : SliceObservation ≃ Fin ObservationN :=
