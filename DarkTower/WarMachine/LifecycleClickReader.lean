@@ -112,10 +112,22 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
   | a, b, c => .unverifiable (missing a ++ missing b ++ missing c)
 
 private def legalPhase : LifecyclePhase → LifecyclePhase → Bool
+  | .identify, .identify | .map, .map | .derive, .derive | .argue, .argue
+  | .verify, .verify | .instantiate, .instantiate | .document, .document
   | .identify, .map | .map, .derive | .derive, .argue | .argue, .verify
   | .verify, .instantiate | .instantiate, .document | .verify, .derive
   | .argue, .map | .document, .map => true
-  | a, b => a == b
+  | _, _ => false
+
+theorem legalPhase_true_iff (a b : LifecyclePhase) :
+    legalPhase a b = true ↔ LegalPhaseMove a b := by
+  cases a <;> cases b <;> simp only [legalPhase, Bool.false_eq_true, false_iff,
+    Bool.true_eq, true_iff]
+  all_goals first
+    | exact .stay _ | exact .identifyMap | exact .mapDerive | exact .deriveArgue
+    | exact .argueVerify | exact .verifyInstantiate | exact .instantiateDocument
+    | exact .verifyDerive | exact .argueMap | exact .documentMap
+    | intro h; cases h
 
 def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerdict
   | .freshReading => check₂ "reading is not fresh for selected source"
