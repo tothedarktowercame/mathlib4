@@ -875,6 +875,70 @@ theorem attempt_sub_return_expectedFreeEnergy
   norm_cast
   ring
 
+/-- Q5a: information outweighing the attempt policy's excess pragmatic cost
+makes the generic trial prefer attempting. -/
+theorem attempt_expectedFreeEnergy_lt_return
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hattempt : SupportsPrediction preference
+      (predictedOutcome (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1))
+    (hreturn : SupportsPrediction preference
+      (predictedOutcome (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1))
+    (hcost : CascadeEFE.pragmaticCost
+        (CascadeEFE.push (truthPrior b hb0 hb1)
+          (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0))
+        (preferenceKernel preference hnormal) -
+      CascadeEFE.pragmaticCost
+        (CascadeEFE.push (truthPrior b hb0 hb1)
+          (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
+        (preferenceKernel preference hnormal) <
+      attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+        (initialObservations k₀) attemptPolicy 0 <
+      (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+        (initialObservations k₀) returnPolicy 0 := by
+  rw [attempt_expectedFreeEnergy_eq_pragmaticCost_sub_information instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+    k₀ hk₀ hnormal hattempt]
+  rw [return_expectedFreeEnergy_eq_pragmaticCost instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀ hnormal hreturn]
+  norm_cast
+  linarith
+
+/-- Q5b: excess pragmatic attempt cost outweighing information makes the
+generic trial prefer returning to the operator. -/
+theorem return_expectedFreeEnergy_lt_attempt
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hattempt : SupportsPrediction preference
+      (predictedOutcome (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1))
+    (hreturn : SupportsPrediction preference
+      (predictedOutcome (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1))
+    (hcost : attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 <
+      CascadeEFE.pragmaticCost
+        (CascadeEFE.push (truthPrior b hb0 hb1)
+          (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0))
+        (preferenceKernel preference hnormal) -
+      CascadeEFE.pragmaticCost
+        (CascadeEFE.push (truthPrior b hb0 hb1)
+          (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
+        (preferenceKernel preference hnormal)) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+        (initialObservations k₀) returnPolicy 0 <
+      (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+        (initialObservations k₀) attemptPolicy 0 := by
+  rw [attempt_expectedFreeEnergy_eq_pragmaticCost_sub_information instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+    k₀ hk₀ hnormal hattempt]
+  rw [return_expectedFreeEnergy_eq_pragmaticCost instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀ hnormal hreturn]
+  norm_cast
+  linarith
+
 /-! ## Q4: the first-turn policy posterior -/
 
 /-- Positive initial evidence makes first-turn variational free energy finite
