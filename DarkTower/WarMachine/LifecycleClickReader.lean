@@ -301,7 +301,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
 /-- Clauses whose reader result is computed rather than deliberately left for
 a proof-producing checker. -/
 def readerDecidable : LifecycleClause → Bool
-  | .beliefsBounded | .modelOutcome => false
+  | .beliefsBounded | .modelOutcome | .boundaryObservation => false
   | _ => true
 
 /-- A conforming total click cannot be rejected by any clause this reader
@@ -335,7 +335,7 @@ def wrongArtifactRevisionClick : LifecycleClickFacts :=
   { goodResolvedClick with enactmentEvidence :=
       { goodResolvedClick.enactmentEvidence with artifactRevision := some "wrong-revision" } }
 
-theorem boundaryObservation_reader_false_positive :
+theorem boundaryObservation_wrong_artifact_violated :
     verdictFor (.total wrongArtifactRevisionClick loopModel) .boundaryObservation =
       .violated "enactment artifact revision differs from observation revision" := by decide
 
@@ -343,6 +343,34 @@ theorem boundaryObservation_rule_refuses_wrong_artifact :
     ¬ BoundaryValid wrongArtifactRevisionClick := by
   simp [BoundaryValid, wrongArtifactRevisionClick, goodResolvedClick, goodObservation,
     obs, base, resolvedClick]
+
+def wrongObservationGroundedCommitClick : LifecycleClickFacts :=
+  { goodResolvedClick with groundedCommit := "wrong-grounded-commit" }
+
+theorem boundaryObservation_wrong_grounded_commit_violated :
+    verdictFor (.total wrongObservationGroundedCommitClick loopModel) .boundaryObservation =
+      .violated "observation revision differs from grounded commit" := by decide
+
+def wrongObservedActionClick : LifecycleClickFacts :=
+  { goodResolvedClick with selectedAction := .attemptFill "another-residual" }
+
+theorem boundaryObservation_wrong_action_violated :
+    verdictFor (.total wrongObservedActionClick loopModel) .boundaryObservation =
+      .violated "selected action does not attempt the observed residual" := by decide
+
+def missingObservedResidualClick : LifecycleClickFacts :=
+  { goodResolvedClick with before := { goodResolvedClick.before with residuals := [] } }
+
+theorem boundaryObservation_missing_residual_violated :
+    verdictFor (.total missingObservedResidualClick loopModel) .boundaryObservation =
+      .violated "observed residual is absent or operator-reserved" := by decide
+
+def nothingWithArtifactClick : LifecycleClickFacts :=
+  { goodResolvedClick with received := .nothing .low }
+
+theorem boundaryObservation_nothing_with_artifact_violated :
+    verdictFor (.total nothingWithArtifactClick loopModel) .boundaryObservation =
+      .violated "nothing received but artifact revision is present" := by decide
 
 theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔
