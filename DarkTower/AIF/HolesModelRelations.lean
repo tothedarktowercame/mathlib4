@@ -21,6 +21,22 @@ sensory data) modulated by expected variances (or inverse precisions)”
 (`refs/buckley2017.txt:215-220`). This is the Gaussian family represented by
 `Holes.variationalFreeEnergy`.
 
+## Two quantities called F (diagram queue DQ10)
+
+`Holes.variationalFreeEnergy` is one half the mean over channels of
+precision times squared error. It is **not** the `F` of `AIF.Turn`.
+`Turn`'s `F` for a policy is the discrete quantity of eq. B.2, and for a
+trial it is minus the logarithm of the evidence
+(`Smoothing.freeEnergy_eq_neg_log_evidence`). The older quantity has no
+likelihood, prior or belief over states among its arguments, so neither can
+be computed from the other. The only relation stated is that both are 0 in
+one degenerate case (`zero_case_agrees`); `gaussian_reference_is_one`
+evaluates the older quantity alone. Wherever the
+specification of a turn, a trial or a record says `F`, it means `Turn`'s. The
+older definition keeps its name in `Holes.lean`, which is not edited here: it
+has 68 importers and its declarations are cited by line in records. Read
+`Holes.variationalFreeEnergy` as "the half mean of weighted squared error".
+
 The two `GenerativeModel` carriers are not mutually convertible without extra
 data. The census has one observation type, controlled `A` and `B`, and `q₀`;
 the Holes structure has a vertex-indexed outcome sigma type, kernel `A`, kernel
