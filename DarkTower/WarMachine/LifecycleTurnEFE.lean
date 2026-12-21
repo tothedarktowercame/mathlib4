@@ -302,6 +302,101 @@ theorem instrumentEntropy_eq_zero_of_eq_one
     instrumentEntropy instrument = 0 := by
   simp [instrumentEntropy, hperfect]
 
+private theorem mul_log_mul (x y : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y) :
+    x * y * Real.log (x * y) =
+      y * (x * Real.log x) + x * (y * Real.log y) := by
+  rcases hx.eq_or_lt with rfl | hx
+  · simp
+  rcases hy.eq_or_lt with rfl | hy
+  · simp
+  rw [Real.log_mul hx.ne' hy.ne']
+  ring
+
+private theorem likelihood_value_sum (truth : ClaimTruth) :
+    ∑ value, instrumentLikelihood instrument truth value = 1 := by
+  have hv : (Finset.univ : Finset ObservationValue) =
+      {.passingWitness,.recordedMismatch} := by decide
+  rw [hv]
+  cases truth <;> simp [instrumentLikelihood]
+
+private theorem likelihood_value_nonneg (truth : ClaimTruth) (value : ObservationValue) :
+    0 ≤ instrumentLikelihood instrument truth value := by
+  have hp : (0 : ℝ) ≤ instrument.reliability.probability := by
+    exact_mod_cast le_trans (by norm_num : (0:ℚ) ≤ 1/2) instrument.reliability.informative.le
+  have h1 : (instrument.reliability.probability : ℝ) ≤ 1 := by
+    exact_mod_cast instrument.reliability.atMostOne
+  cases truth <;> cases value <;> simp [instrumentLikelihood, hp, sub_nonneg.mpr h1]
+
+private theorem reading_entropy (truth : ClaimTruth) :
+    -∑ value, instrumentLikelihood instrument truth value *
+        Real.log (instrumentLikelihood instrument truth value) = instrumentEntropy instrument := by
+  have hv : (Finset.univ : Finset ObservationValue) =
+      {.passingWitness,.recordedMismatch} := by decide
+  rw [hv]
+  cases truth <;>
+    simp [instrumentLikelihood, instrumentEntropy,
+      Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub, Real.negMulLog, neg_mul]
+  · ring
+  · ring
+
+/-- A probed product likelihood has entropy equal to reading entropy plus
+attempt-cost entropy, including cost buckets of mass zero. -/
+theorem attempt_rowEntropy (truth : ClaimTruth) :
+    rowEntropy (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (truth,.probed) = instrumentEntropy instrument + massEntropy attemptCostMass := by
+  rw [rowEntropy]
+  rw [Fintype.sum_prod_type]
+  have ho : (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} := by decide
+  rw [ho]
+  simp [M, forwardModel, LifecycleTurnModel.likelihood, adapterLikelihood]
+  have hac : ∀ k, (0 : ℝ) ≤ attemptCostMass k := by
+    intro k
+    exact_mod_cast ha0 k
+  simp_rw [mul_log_mul _ _ (likelihood_value_nonneg instrument truth _)
+    (hac _)]
+  simp_rw [Finset.sum_add_distrib, ← Finset.sum_mul, ← Finset.mul_sum]
+  have hc : (∑ k, (attemptCostMass k : ℝ)) = 1 := by exact_mod_cast ha1
+  rw [hc]
+  have hl := reading_entropy instrument truth
+  have hv : (Finset.univ : Finset ObservationValue) =
+      {.passingWitness,.recordedMismatch} := by decide
+  rw [hv] at hl
+  simp at hl
+  have hs := likelihood_value_sum instrument truth
+  rw [hv] at hs
+  simp at hs
+  simp [massEntropy]
+  linear_combination hl - (∑ k, (attemptCostMass k : ℝ) *
+    Real.log (attemptCostMass k)) * hs
+
+theorem attempt_stepAmbiguity_eq_entropies :
+    stepAmbiguity (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos attemptPolicy) 1 =
+      instrumentEntropy instrument + massEntropy attemptCostMass := by
+  rw [attempt_stepAmbiguity_closed instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1]
+  rw [attempt_rowEntropy instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1,
+    attempt_rowEntropy instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1]
+  ring
+
+theorem attempt_stepAmbiguity_gt_costEntropy
+    (hperfect : instrument.reliability.probability < 1) :
+    massEntropy attemptCostMass <
+      stepAmbiguity (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1 := by
+  rw [attempt_stepAmbiguity_eq_entropies instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1]
+  exact lt_add_of_pos_left _ (instrumentEntropy_pos_of_lt_one instrument hperfect)
+
+theorem attempt_stepAmbiguity_eq_costEntropy_of_perfect
+    (hperfect : instrument.reliability.probability = 1) :
+    stepAmbiguity (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos attemptPolicy) 1 = massEntropy attemptCostMass := by
+  rw [attempt_stepAmbiguity_eq_entropies instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1,
+    instrumentEntropy_eq_zero_of_eq_one instrument hperfect, zero_add]
+
 /-- E1 finite corollary. Normalization makes this the canonical KL risk;
 positive support is what excludes the generic `⊤` branch. -/
 theorem stepRisk_finite_of_support (M' : ForwardModel SliceState SliceObservation SliceAction)
