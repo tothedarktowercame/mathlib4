@@ -119,4 +119,41 @@ theorem imperfect_passingWitness_not_resolved :
   · norm_num [Resolved]
   · norm_num [bayesClaim, instrumentLikelihood]
 
+/-! ## Exact-slice expected-free-energy corollaries -/
+
+/-- A perfect instrument contributes zero conditional entropy. -/
+theorem perfectInstrument_zero_instrumentEntropy (i : Instrument)
+    (hperfect : i.reliability.probability = 1) :
+    LifecycleTurnEFE.instrumentEntropy i = 0 :=
+  LifecycleTurnEFE.instrumentEntropy_eq_zero_of_eq_one i hperfect
+
+/-- With a perfect instrument there is no instrument ambiguity; the remaining
+step ambiguity is exactly the entropy of the attempt-cost distribution. -/
+theorem perfectInstrument_stepAmbiguity_eq_costEntropy
+    (i : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
+    (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (hperfect : i.reliability.probability = 1) :
+    PolicyHorizon.stepAmbiguity
+      (LifecycleTurnEFE.M i attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (PolicyRollout.policySeq Nat.one_pos LifecycleTurnEFE.attemptPolicy) 1 =
+      LifecycleTurnEFE.massEntropy attemptCostMass :=
+  LifecycleTurnEFE.attempt_stepAmbiguity_eq_costEntropy_of_perfect
+    i attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 hperfect
+
+/-- A perfect instrument still provides positive information for every
+interior truth prior. -/
+theorem perfectInstrument_attemptInformation_pos
+    (i : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
+    (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (hperfect : i.reliability.probability = 1)
+    (hbpos : 0 < b) (hblt : b < 1) :
+    0 < LifecycleTurnEFE.attemptInformation i attemptCostMass returnCostMass
+      ha0 ha1 hr0 b hb0 hb1 := by
+  exact LifecycleTurnEFE.attemptInformation_pos i attemptCostMass returnCostMass
+    ha0 ha1 hr0 b hb0 hb1 hr1 hbpos hblt
+
 end DarkTower.WarMachine.LifecycleCheckboxSpecialCase
