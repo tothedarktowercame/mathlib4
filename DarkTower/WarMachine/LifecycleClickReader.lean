@@ -10,6 +10,8 @@ missing-input reasons.
 
 namespace DarkTower.WarMachine.LifecycleClickReader
 
+set_option maxHeartbeats 800000
+
 open LifecycleTurn LifecycleClickModel LifecycleProperties LiveField
 open LifecycleTurn.Examples
 open RequirementsReader
@@ -105,12 +107,43 @@ private def checkClick (label : String) (p : ClickRecord Unit → Bool)
   | .known click => if p click then .holds else .violated label
   | .nr reason => .unverifiable [reason]
 
-private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : ClauseVerdict :=
+private def boundaryObservationIndependence (x : PartialLifecycleClickFacts) : ClauseVerdict :=
   match x.received.author, x.received.judge, x.received.provenance with
   | .known author, .known judge, .known provenance =>
       if author != judge && provenance != .authorAssertion then .holds
       else .violated "observation lacks independent judgment"
   | a, b, c => .unverifiable (missing a ++ missing b ++ missing c)
+
+private def combineVerdicts (verdicts : List ClauseVerdict) : ClauseVerdict :=
+  match verdicts.find? (fun v => match v with | .violated _ => true | _ => false) with
+  | some (.violated detail) => .violated detail
+  | _ =>
+    let reasons := verdicts.flatMap fun v =>
+      match v with | .unverifiable rs => rs | _ => []
+    if reasons.isEmpty then .holds else .unverifiable reasons
+
+private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : ClauseVerdict :=
+  match x.received.received with
+  | .nr reason => .unverifiable [reason]
+  | .known (.nothing _) =>
+      check "nothing received but artifact revision is present" x.enactmentEvidence
+        (fun evidence => evidence.artifactRevision.isNone)
+  | .known (.observed receivedObservation) =>
+      let observationAgreement := check "retained observation is missing"
+        x.received.observation (fun _ => true)
+      let artifactAgreement := check "enactment artifact revision differs from observation revision"
+        x.enactmentEvidence
+        (fun evidence => evidence.artifactRevision == some receivedObservation.artifactRevision)
+      let groundedAgreement := check "observation revision differs from grounded commit"
+        x.groundedCommit (fun commit => receivedObservation.artifactRevision == commit)
+      let independence := boundaryObservationIndependence x
+      let actionAgreement := check "selected action does not attempt the observed residual"
+        x.selectedAction (fun action => action == .attemptFill receivedObservation.residual)
+      let residualAgreement := check "observed residual is absent or operator-reserved"
+        x.before.residuals (fun residuals => residuals.any fun residual =>
+          residual.id == receivedObservation.residual && residual.resolver != .operator)
+      combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
+        independence, actionAgreement, residualAgreement]
 
 private def legalPhase : LifecyclePhase → LifecyclePhase → Bool
   | .identify, .identify | .map, .map | .derive, .derive | .argue, .argue
@@ -274,7 +307,6 @@ def readerDecidable : LifecycleClause → Bool
 /-- A conforming total click cannot be rejected by any clause this reader
 covered by this first soundness theorem. The excluded clauses require separate
 proof-producing correspondence lemmas. -/
-set_option maxHeartbeats 800000 in
 theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
     (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
     (hc : readerDecidable clause = true) (detail : String) :
@@ -304,8 +336,8 @@ def wrongArtifactRevisionClick : LifecycleClickFacts :=
       { goodResolvedClick.enactmentEvidence with artifactRevision := some "wrong-revision" } }
 
 theorem boundaryObservation_reader_false_positive :
-    verdictFor (.total wrongArtifactRevisionClick loopModel) .boundaryObservation = .holds := by
-  rfl
+    verdictFor (.total wrongArtifactRevisionClick loopModel) .boundaryObservation =
+      .violated "enactment artifact revision differs from observation revision" := by decide
 
 theorem boundaryObservation_rule_refuses_wrong_artifact :
     ¬ BoundaryValid wrongArtifactRevisionClick := by
