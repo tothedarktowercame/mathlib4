@@ -13,7 +13,8 @@ temperature is free.
 ## Not yet proved
 
 Adapter correspondence, `RecordRepresentsTrial`, and a full
-`LifecycleTurnInstance` remain open.
+`LifecycleTurnInstance` remain open because the adapter's scalar claim belief
+does not specify how to marginalize the count model's leaking probe state.
 -/
 
 namespace DarkTower.WarMachine.LifecycleCountSliceInstance

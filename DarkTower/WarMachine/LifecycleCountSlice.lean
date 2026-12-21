@@ -15,8 +15,9 @@ temperature is free.
 
 ## Not yet proved
 
-Perception formulae, EFE decomposition and information, policy choice, a
-generic run record, and a full lifecycle instance.
+The scalar expansion of the return posterior in primitive leak counts,
+strict positivity of state information, its claim-truth marginal, adapter
+correspondence, and a full lifecycle instance.
 -/
 
 namespace DarkTower.WarMachine.LifecycleCountSlice
