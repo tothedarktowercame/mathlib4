@@ -164,4 +164,80 @@ noncomputable def lifecycleVerdicts (x : PartialLifecycleClickFacts) :
     let clause := Fintype.equivFin LifecycleClause |>.symm i
     (clause, verdictFor x clause))
 
+def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickModel) :
+    PartialLifecycleClickFacts :=
+  { facts := .known c
+    publication := .known c.publication
+    liveClick :=
+      { record := .known c.liveClick
+        fieldRef := .known c.liveClick.fieldRef
+        selected := .known c.liveClick.selected
+        selectedSource := .known c.liveClick.selectedSource
+        readingSource := .known c.liveClick.readingSource
+        observationSource := .known c.liveClick.observationSource }
+    reading := .known c.reading
+    before :=
+      { state := .known c.before, phase := .known c.before.phase
+        residuals := .known c.before.residuals, beliefs := .known c.before.claimBelief
+        fuel := .known c.before.fuel }
+    selectedAction := .known c.selectedAction
+    received :=
+      { received := .known c.received
+        observation := (match c.received with
+          | .observed o => .known o
+          | .nothing _ => .nr "click received nothing")
+        author := (match c.received with
+          | .observed o => .known o.author
+          | .nothing _ => .nr "click received nothing")
+        judge := (match c.received with
+          | .observed o => .known o.judge
+          | .nothing _ => .nr "click received nothing")
+        provenance := (match c.received with
+          | .observed o => .known o.evidence
+          | .nothing _ => .nr "click received nothing") }
+    after :=
+      { state := .known c.after, phase := .known c.after.phase
+        residuals := .known c.after.residuals, beliefs := .known c.after.claimBelief
+        fuel := .known c.after.fuel }
+    outcome := .known c.outcome
+    enactedAction := .known c.enactedAction
+    enactmentEvidence := .known c.enactmentEvidence
+    groundedCommit := .known c.groundedCommit
+    stepTokenCost := .known c.stepTokenCost
+    authorTokenCost := .known c.authorTokenCost
+    judgeTokenCost := .known c.judgeTokenCost
+    instrumentTokenCost := .known c.instrumentTokenCost
+    model := .known model
+    genericRecord := .nr "generic record is separate from click totality" }
+
+/-- Clauses whose reader result is computed rather than deliberately left for
+a proof-producing checker. -/
+def readerDecidable : LifecycleClause → Bool
+  | .beliefsBounded | .boundaryPhase | .modelOutcome
+  | .ruledDistinctResiduals | .ruledNothingPreservesState
+  | .ruledNoOperatorAttempt | .ruledExhaustionAttempt | .ruledReturnOutcome => false
+  | _ => true
+
+/-- A conforming total click cannot be rejected by any clause this reader
+computes. The remaining eight clauses deliberately return `unverifiable` and
+need proof terms rather than computation in this first reader. -/
+theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
+    (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
+    (hc : readerDecidable clause = true) (detail : String) :
+    verdictFor (.total c model) clause ≠ .violated detail := by
+  rcases h with ⟨hfresh, hlive, hb0, hb1, hcost, hboundary, houtcome, hrules⟩
+  rcases hboundary with ⟨hreading, hphase, haction, hes, hee, hcommit, hobservation⟩
+  cases clause <;> simp only [readerDecidable, Bool.true_eq] at hc <;>
+    simp_all [verdictFor, PartialLifecycleClickFacts.total, check, check₂, checkLive,
+      checkClick, boundaryObservationVerdict, MissionReading.FreshFor,
+      RunsAgainstLiveField, StepCostValid, JudgeIndependent]
+  all_goals cases hrec : c.received <;> simp_all [verdictFor,
+    PartialLifecycleClickFacts.total, boundaryObservationVerdict, JudgeIndependent]
+
+/-- A computed `holds` verdict for step cost states the actual retained
+`StepCostValid` conjunct. -/
+theorem stepCost_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
+    (h : verdictFor (.total c model) .stepCostValid = .holds) : StepCostValid c := by
+  simpa [verdictFor, PartialLifecycleClickFacts.total, StepCostValid] using h
+
 end DarkTower.WarMachine.LifecycleClickReader
