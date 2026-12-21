@@ -659,6 +659,13 @@ def unverifiableClauses (x : PartialLifecycleClickFacts) : List LifecycleClause 
 theorem run512e33df_all_unverifiable : unverifiableClauses run512e33df = LifecycleClause.all := by
   decide
 
+/-- The repaired observation checker does not turn an absent retained
+`ClickReceived` into either a pass or a refusal. -/
+theorem run512e33df_boundaryObservation_unverifiable :
+    verdictFor run512e33df .boundaryObservation =
+      .unverifiable ["ClickReceived not retained"] := by
+  decide
+
 theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).length = 26 := by
   decide
 
