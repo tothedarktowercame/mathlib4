@@ -215,6 +215,42 @@ theorem stepRisk_eq_top_of_declared_never (prediction : SliceObservation → ℝ
   rw [if_pos]
   exact ⟨o, by simpa [hprediction o] using hpred, hnever⟩
 
+/-- C1: a declared-never outcome predicted by attempt makes the whole generic G top. -/
+theorem attempt_expectedFreeEnergy_eq_top_of_declared_never
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (o : SliceObservation)
+    (hpred : 0 < attemptPrediction instrument attemptCostMass returnCostMass b o)
+    (hnever : preference.mass 1 o = 0) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+      (initialObservations k₀) attemptPolicy 0 = ⊤ := by
+  rw [attempt_expectedFreeEnergy instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+    b hb0 hb1 preference k₀ hk₀]
+  rw [stepRisk_eq_top_of_declared_never preference
+    (attemptPrediction instrument attemptCostMass returnCostMass b)
+    (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+    (policySeq Nat.one_pos attemptPolicy)
+    (attempt_predictedOutcome instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+      b hb0 hb1) o hpred hnever]
+  simp
+
+/-- C1: the corresponding hard-limit corollary for return-to-operator. -/
+theorem return_expectedFreeEnergy_eq_top_of_declared_never
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (o : SliceObservation)
+    (hpred : 0 < returnPrediction instrument attemptCostMass returnCostMass b o)
+    (hnever : preference.mass 1 o = 0) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
+      (initialObservations k₀) returnPolicy 0 = ⊤ := by
+  rw [return_expectedFreeEnergy instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+    b hb0 hb1 preference k₀ hk₀]
+  rw [stepRisk_eq_top_of_declared_never preference
+    (returnPrediction instrument attemptCostMass returnCostMass b)
+    (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+    (policySeq Nat.one_pos returnPolicy)
+    (return_predictedOutcome instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1
+      b hb0 hb1) o hpred hnever]
+  simp
+
 /-- Positive support is the exact hypothesis making the generic risk finite. -/
 def SupportsPrediction (prediction : SliceObservation → ℝ) : Prop :=
   ∀ o, 0 < prediction o → preference.mass 1 o ≠ 0
