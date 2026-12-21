@@ -111,6 +111,12 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
       else .violated "observation lacks independent judgment"
   | a, b, c => .unverifiable (missing a ++ missing b ++ missing c)
 
+private def legalPhase : LifecyclePhase → LifecyclePhase → Bool
+  | .identify, .map | .map, .derive | .derive, .argue | .argue, .verify
+  | .verify, .instantiate | .instantiate, .document | .verify, .derive
+  | .argue, .map | .document, .map => true
+  | a, b => a == b
+
 def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerdict
   | .freshReading => check₂ "reading is not fresh for selected source"
       x.reading x.liveClick.selectedSource
@@ -141,7 +147,7 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
       | a, b, c, d => .unverifiable (missing a ++ missing b ++ missing c ++ missing d)
   | .boundaryReading => check₂ "reading differs from before-state reading" x.reading x.before.state
       (fun reading state => decide (reading = state.reading))
-  | .boundaryPhase => .unverifiable ["needs proof term; not computed here"]
+  | .boundaryPhase => check₂ "illegal lifecycle phase move" x.before.phase x.after.phase legalPhase
   | .boundaryActionEvidence =>
       match x.selectedAction, x.enactedAction, x.enactmentEvidence with
       | .known selected, .known enacted, .known evidence =>
@@ -152,11 +158,39 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
       x.groundedCommit x.enactmentEvidence (fun commit evidence => evidence.groundedCommit == commit)
   | .boundaryObservation => boundaryObservationVerdict x
   | .modelOutcome => .unverifiable ["needs proof term; not computed here"]
-  | .ruledDistinctResiduals => .unverifiable ["needs proof term; not computed here"]
-  | .ruledNothingPreservesState => .unverifiable ["needs proof term; not computed here"]
-  | .ruledNoOperatorAttempt => .unverifiable ["needs proof term; not computed here"]
-  | .ruledExhaustionAttempt => .unverifiable ["needs proof term; not computed here"]
-  | .ruledReturnOutcome => .unverifiable ["needs proof term; not computed here"]
+  | .ruledDistinctResiduals =>
+      match x.before.residuals, x.after.residuals with
+      | .known before, .known after =>
+          if (before.map (·.id)).Nodup ∧ (after.map (·.id)).Nodup then .holds
+          else .violated "residual ids are not distinct"
+      | a, b => .unverifiable (missing a ++ missing b)
+  | .ruledNothingPreservesState =>
+      match x.received.received, x.before.phase, x.after.phase,
+          x.before.residuals, x.after.residuals with
+      | .known (.nothing _), .known bp, .known ap, .known br, .known ar =>
+          if ap = bp ∧ ar = br then .holds else .violated "nothing changed phase or residuals"
+      | .known (.observed _), _, _, _, _ => .holds
+      | a, b, c, d, e => .unverifiable (missing a ++ missing b ++ missing c ++ missing d ++ missing e)
+  | .ruledNoOperatorAttempt =>
+      match x.selectedAction, x.before.residuals with
+      | .known (.attemptFill id), .known rs =>
+          if rs.all (fun r => r.id != id || r.resolver != .operator) then .holds
+          else .violated "attempt selected on operator residual"
+      | .known (.returnToOperator _ _), .known _ => .holds
+      | a, b => .unverifiable (missing a ++ missing b)
+  | .ruledExhaustionAttempt =>
+      match x.outcome, x.selectedAction with
+      | .known (.fuelExhausted _), .known (.attemptFill _) => .holds
+      | .known (.fuelExhausted _), .known _ => .violated "fuel exhaustion did not select attempt"
+      | .known _, .known _ => .holds
+      | a, b => .unverifiable (missing a ++ missing b)
+  | .ruledReturnOutcome =>
+      match x.selectedAction, x.outcome with
+      | .known (.returnToOperator id request), .known (.operatorReturn id' request' _) =>
+          if id = id' ∧ request = request' then .holds else .violated "return action/outcome mismatch"
+      | .known (.returnToOperator _ _), .known _ => .violated "return action did not return to operator"
+      | .known (.attemptFill _), .known _ => .holds
+      | a, b => .unverifiable (missing a ++ missing b)
 
 def LifecycleClause.all : List LifecycleClause :=
   [.freshReading, .fieldPublicationMatches, .admittedUnique, .excludedUnique,
@@ -221,14 +255,14 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
 /-- Clauses whose reader result is computed rather than deliberately left for
 a proof-producing checker. -/
 def readerDecidable : LifecycleClause → Bool
-  | .beliefsBounded | .boundaryPhase | .modelOutcome
+  | .beliefsBounded | .modelOutcome | .boundaryPhase
   | .ruledDistinctResiduals | .ruledNothingPreservesState
   | .ruledNoOperatorAttempt | .ruledExhaustionAttempt | .ruledReturnOutcome => false
   | _ => true
 
 /-- A conforming total click cannot be rejected by any clause this reader
-computes. The remaining eight clauses deliberately return `unverifiable` and
-need proof terms rather than computation in this first reader. -/
+covered by this first soundness theorem. The excluded clauses require separate
+proof-producing correspondence lemmas. -/
 theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
     (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
     (hc : readerDecidable clause = true) (detail : String) :
@@ -269,5 +303,72 @@ theorem sameJudgeTotal_one_violation :
 theorem unknownEvidenceTotal_observation_unverifiable :
     verdictFor unknownEvidenceTotal .boundaryObservation =
       .unverifiable ["evidence provenance not retained"] := by rfl
+
+/-! `run512e33df` encodes only retained fields from
+`futon2/data/wm-runs/tick-run-record-2026-12-20-512e33df-47d1-45a3-87d5-9a87e555fa7a.edn`,
+sha256 `b73d7a798aa6a5a8a4d5947dbc51c125820947d8e811976750e3c6af15701ac8`.
+The old `want-cascade` action and `grounded-progress` outcome are deliberately
+not mapped to lifecycle constructors. -/
+
+private def absent {α : Type} (reason : String) : Evidence α := .nr reason
+
+def run512e33df : PartialLifecycleClickFacts :=
+  { facts := absent "LifecycleClickFacts not retained"
+    publication := absent "LiveFieldPublication not retained"
+    liveClick :=
+      { record := absent "ClickRecord not retained"
+        fieldRef := absent "publication field reference not retained"
+        selected := .known "M-descriptive-essay-of-the-stack"
+        selectedSource := .known (some
+          ⟨"/home/joe/code/futon7/holes/M-descriptive-essay-of-the-stack.md",
+           "443e4452349e7fa4f7246bd456256e1fd076585e4550fa140e61f0f193d4daee"⟩)
+        readingSource := absent "reading source not retained"
+        observationSource := absent "observation source not retained" }
+    reading := absent "MissionReading not retained; selected-target-reading is not-applicable"
+    before :=
+      { state := absent "before lifecycle state not retained"
+        phase := absent "before phase not retained"
+        residuals := absent "before residuals not retained"
+        beliefs := absent "prior belief not retained"
+        fuel := absent "fuel allowance not retained" }
+    selectedAction := absent "old want-cascade is not a LifecycleAction"
+    received :=
+      { received := absent "ClickReceived not retained"
+        observation := absent "ResidualObservation not retained"
+        author := .known "wm-author"
+        judge := .known "wm-reviewer"
+        provenance := absent "evidence provenance not retained" }
+    after :=
+      { state := absent "after lifecycle state not retained"
+        phase := absent "after phase not retained"
+        residuals := absent "after residuals not retained"
+        beliefs := absent "posterior belief not retained"
+        fuel := absent "fuel after not retained" }
+    outcome := absent "old grounded-progress is not a LifecycleOutcome"
+    enactedAction := absent "enactment-record absent: no-d-task-completion"
+    enactmentEvidence := absent "EnactmentEvidence not retained"
+    groundedCommit := .known "1f53631993364daa080dee8df3966d0cf7c08f07"
+    stepTokenCost := absent "whole-run tokens are not lifecycle step cost"
+    authorTokenCost := absent
+      "derivable only under an unstated rule: sum of per-job tokens by role"
+    judgeTokenCost := absent
+      "derivable only under an unstated rule: sum of per-job tokens by role"
+    instrumentTokenCost := absent "instrument and instrument token cost not retained"
+    model := absent "likelihood and transition tables not retained"
+    genericRecord := absent "generic run record not retained" }
+
+def unverifiableClauses (x : PartialLifecycleClickFacts) : List LifecycleClause :=
+  (lifecycleVerdicts x).filterMap fun (clause, verdict) =>
+    match verdict with | .unverifiable _ => some clause | _ => none
+
+theorem run512e33df_all_unverifiable : unverifiableClauses run512e33df = LifecycleClause.all := by
+  decide
+
+theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).length = 26 := by
+  decide
+
+theorem run512e33df_none_violated : violatedClauses run512e33df = [] := by decide
+
+#eval lifecycleVerdicts run512e33df
 
 end DarkTower.WarMachine.LifecycleClickReader
