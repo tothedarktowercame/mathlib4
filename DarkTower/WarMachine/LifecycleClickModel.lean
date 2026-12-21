@@ -101,12 +101,29 @@ def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
   | _ => OutcomeObligations m.facts
 
-/-- `AdapterConsistent` with only its belief clause exchanged. -/
+/-- Joe's 2026-12-21 lifecycle rulings.  Clause (d), and hence clause (e)'s
+exclusion of exhausted returns, is the adapter consequence of returns costing
+no recursion fuel: only an attempted fill can exhaust that fuel. -/
+def RuledClauses (c : LifecycleClickFacts) : Prop :=
+  (c.before.residuals.map (·.id)).Nodup ∧
+  (c.after.residuals.map (·.id)).Nodup ∧
+  (∀ cost, c.received = .nothing cost →
+    c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) ∧
+  (∀ id, c.selectedAction = .attemptFill id →
+    ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) ∧
+  (∀ state, c.outcome = .fuelExhausted state →
+    ∃ id, c.selectedAction = .attemptFill id) ∧
+  (∀ id request, c.selectedAction = .returnToOperator id request →
+    ∃ ending, c.outcome = .operatorReturn id request ending)
+
+/-- `AdapterConsistent` with its belief clause exchanged and the operator's
+four lifecycle rulings added to the same rule. -/
 def ModelAdapterConsistent (m : ModelledClickFacts) : Prop :=
   (∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
   LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
   ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
-  StepCostValid m.facts ∧ BoundaryValid m.facts ∧ ModelOutcomeObligations m
+  StepCostValid m.facts ∧ BoundaryValid m.facts ∧
+  ModelOutcomeObligations m ∧ RuledClauses m.facts
 
 /-- Nothing but the belief clause changed: for an outcome with no observation
 the model rule is the original rule, whatever tables the click carries. -/
@@ -123,9 +140,10 @@ theorem modelOutcome_iff_of_not_observed (m : ModelledClickFacts)
 theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
     (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
     (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
-    ModelAdapterConsistent m ↔ AdapterConsistent m.facts := by
+    ModelAdapterConsistent m ↔ AdapterConsistent m.facts ∧ RuledClauses m.facts := by
   unfold ModelAdapterConsistent AdapterConsistent
   rw [modelOutcome_iff_of_not_observed m h1 h2]
+  tauto
 
 /-- Both carried tables are the tables of the represented generic trial. The
 predicate reads the trial and the three encodings only; no cost-mass field of
@@ -298,6 +316,7 @@ hypotheses beyond the original rule are those of
 instrument, and the observed cost has positive attempt-cost mass. -/
 theorem exact_modelAdapter_of_legacy (c : LifecycleClickFacts) (instrument : Instrument)
     (h : AdapterConsistent c)
+    (hrules : RuledClauses c)
     (attemptCostMass returnCostMass : CostBucket → ℚ)
     (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
     (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
@@ -323,7 +342,7 @@ theorem exact_modelAdapter_of_legacy (c : LifecycleClickFacts) (instrument : Ins
     subst hi
     exact exact_modelTransition_of_legacy c o hrec hsel ht hb attemptCostMass returnCostMass
       ha0 ha1 hr0 hr1 (hk o hrec)
-  refine ⟨hl, hrun, hb, ha, hs, hbv, ?_⟩
+  refine ⟨hl, hrun, hb, ha, hs, hbv, ?_, hrules⟩
   unfold ModelOutcomeObligations
   split
   · rename_i id b heq
