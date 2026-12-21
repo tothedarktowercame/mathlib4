@@ -31,7 +31,6 @@ corollaries state positive-support hypotheses explicitly.
 
 ## Not yet proved
 
-* Strict positivity of attempt information for `0 < b < 1`.
 * Concrete numeric policy-ordering examples.
 -/
 
@@ -753,6 +752,40 @@ theorem attemptInformation_eq_binEntropy_sub_instrumentEntropy
   simp [massEntropy, Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub,
     Real.negMulLog]
   ring
+
+/-- Q2c-ii: every nondegenerate truth prior gains strictly positive
+information from the informative instrument.  This covers both imperfect
+reliability and the endpoint of perfect reliability. -/
+theorem attemptInformation_pos (hr1norm : ∑ k, returnCostMass k = 1)
+    (hbpos : 0 < b) (hblt : b < 1) :
+    0 < attemptInformation instrument attemptCostMass returnCostMass
+      ha0 ha1 hr0 b hb0 hb1 := by
+  have hr0' : (0 : ℝ) ≤ instrument.reliability.probability := by
+    exact_mod_cast le_trans (by norm_num : (0 : ℚ) ≤ 1 / 2)
+      instrument.reliability.informative.le
+  have hr1' : (instrument.reliability.probability : ℝ) ≤ 1 := by
+    exact_mod_cast instrument.reliability.atMostOne
+  have hbpos' : (0 : ℝ) < b := by exact_mod_cast hbpos
+  have hblt' : (b : ℝ) < 1 := by exact_mod_cast hblt
+  have hne : (instrument.reliability.probability : ℝ) ≠
+      1 - instrument.reliability.probability := by
+    intro h
+    have hq : instrument.reliability.probability =
+        1 - instrument.reliability.probability := by exact_mod_cast h
+    linarith [instrument.reliability.informative]
+  have hc := Real.strictConcave_binEntropy.2
+    ⟨hr0', hr1'⟩ ⟨sub_nonneg.mpr hr1', by linarith⟩ hne
+    hbpos' (sub_pos.mpr hblt') (by ring : (b : ℝ) + (1 - b) = 1)
+  simp only [smul_eq_mul, Real.binEntropy_one_sub] at hc
+  have hweighted :
+      (b : ℝ) * Real.binEntropy instrument.reliability.probability +
+        (1 - b : ℝ) * Real.binEntropy instrument.reliability.probability =
+        Real.binEntropy instrument.reliability.probability := by ring
+  rw [hweighted] at hc
+  rw [attemptInformation_eq_binEntropy_sub_instrumentEntropy instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 hr1norm]
+  unfold instrumentEntropy
+  linarith
 
 /-- Q2a: returning is state-independent, hence conveys zero information about
 claim truth for every prior `b`. -/
