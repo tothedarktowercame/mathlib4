@@ -100,4 +100,69 @@ def aParams (counts : SliceCounts) :
 theorem preferenceCount_pos (counts : SliceCounts) (observation : SliceObservation) :
     0 < counts.preference observation := counts.preference_pos observation
 
+abbrev StateN := Fintype.card SliceState
+abbrev ObservationN := Fintype.card SliceObservation
+abbrev ActionN := Fintype.card SliceAction
+
+instance : NeZero StateN := ⟨by decide⟩
+instance : NeZero ObservationN := ⟨by decide⟩
+
+noncomputable def stateEquiv : SliceState ≃ Fin StateN := Fintype.equivFin SliceState
+noncomputable def observationEquiv : SliceObservation ≃ Fin ObservationN :=
+  Fintype.equivFin SliceObservation
+noncomputable def actionEquiv : SliceAction ≃ Fin ActionN := Fintype.equivFin SliceAction
+
+/-- The stock indexed concentrations used by `runRecord_valid`. -/
+noncomputable def concentrations (counts : SliceCounts) :
+    Concentrations (Fin StateN) (Fin ObservationN) (Fin ActionN) 1 where
+  a := ⟨fun o s => aCount counts (observationEquiv.symm o) (stateEquiv.symm s),
+    fun o s => aCount_pos counts _ _⟩
+  b := fun u s s' => bCount counts (actionEquiv.symm u) (stateEquiv.symm s) (stateEquiv.symm s')
+  b_pos := fun u s s' => bCount_pos counts _ _ _
+  c := fun o => counts.preference (observationEquiv.symm o)
+  c_pos := fun o => counts.preference_pos _
+  d := fun _ => 1
+  d_pos := fun _ => by norm_num
+  e := Habit.uniform _
+
+/-- The handed prior has mass `b` on holds/not-probed and `1-b` on
+fails/not-probed, with zero mass on probed states. -/
+noncomputable def handedPrior (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    HandedDown (Fin StateN) where
+  first :=
+    { p := fun s => LifecycleTurnModel.initial b (stateEquiv.symm s)
+      nonneg := fun s => LifecycleTurnModel.initial_nonneg b hb0 hb1 _
+      sum_one := by
+        rw [← stateEquiv.sum_comp]
+        simpa using LifecycleTurnModel.initial_sum b }
+
+/-- The one-step count trial is literally the stock count trial with D handed
+down; no model field is assembled locally. -/
+noncomputable def trial (counts : SliceCounts) (β : PolicyPrecision.PolicyTemperature)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    Trial (Fin StateN) (Fin ObservationN) (Fin ActionN) 1 :=
+  (concentrations counts).trialOf β (by norm_num) (some (handedPrior b hb0 hb1))
+
+noncomputable def attemptPolicy : Policy (Fin ActionN) 1 := fun _ => actionEquiv .attempt
+noncomputable def returnPolicy : Policy (Fin ActionN) 1 := fun _ => actionEquiv .returnToOperator
+
+theorem trial_A_pos (counts : SliceCounts) (β : PolicyPrecision.PolicyTemperature)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (s : Fin StateN) (o : Fin ObservationN) :
+    0 < (trial counts β b hb0 hb1).gen.model.A s o := by
+  exact (concentrations counts).trial_A_pos β (by norm_num) s o
+
+theorem trial_B_pos (counts : SliceCounts) (β : PolicyPrecision.PolicyTemperature)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (u : Fin ActionN)
+    (s s' : Fin StateN) : 0 < (trial counts β b hb0 hb1).gen.model.B u s s' := by
+  change 0 < (concentrations counts).model.B u s s'
+  rw [Concentrations.model_B]
+  exact div_pos ((concentrations counts).b_pos u s s')
+    (Finset.sum_pos (fun z _ => (concentrations counts).b_pos u s z) Finset.univ_nonempty)
+
+theorem trial_C_pos (counts : SliceCounts) (β : PolicyPrecision.PolicyTemperature)
+    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (t : ℕ) (o : Fin ObservationN) :
+    0 < (trial counts β b hb0 hb1).gen.C.mass t o := by
+  change 0 < (concentrations counts).preference.mass t o
+  exact (concentrations counts).preference_pos t o
+
 end DarkTower.WarMachine.LifecycleCountSlice
