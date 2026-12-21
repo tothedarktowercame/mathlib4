@@ -1,5 +1,6 @@
 import DarkTower.AIF.PrecisionExists
 import DarkTower.WarMachine.LifecycleCountSliceEFE
+import DarkTower.WarMachine.LifecycleClickModel
 
 /-! # Run record for the count-derived lifecycle slice
 
@@ -13,8 +14,10 @@ temperature is free.
 ## Not yet proved
 
 Adapter correspondence, `RecordRepresentsTrial`, and a full
-`LifecycleTurnInstance` remain open because the adapter's scalar claim belief
-does not specify how to marginalize the count model's leaking probe state.
+`ModelLifecycleTurnInstance` remain open. The count model and its A/B
+correspondence are proved, but the unchanged `AdapterConsistent` field still
+requires the legacy reliability-number `ClaimBeliefTransition`, which an
+arbitrary count posterior need not satisfy.
 -/
 
 namespace DarkTower.WarMachine.LifecycleCountSliceInstance
@@ -24,6 +27,7 @@ open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 open DarkTower.WarMachine.LifecycleCountSlice
 open DarkTower.WarMachine.LifecycleCountSliceEFE
+open DarkTower.WarMachine.LifecycleClickModel
 
 abbrev PolicyN := Fintype.card (Policy (Fin ActionN) 1)
 
@@ -34,6 +38,62 @@ noncomputable def observations (initialCost : CostBucket)
     (value : ObservationValue) (cost : CostBucket) : ℕ → Fin ObservationN
   | 0 => observationEquiv (none, initialCost)
   | _ => observationEquiv (some value, cost)
+
+/-- The full-support normalized A/B tables of the count trial, transported
+back to the adapter's named state, observation, and action types. -/
+noncomputable def countClickModel (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    ClickModel where
+  A := fun s o => (trial counts β b hb0 hb1).gen.model.A (stateEquiv s) (observationEquiv o)
+  A_nonneg := fun s o => (trial counts β b hb0 hb1).gen.model.A_nonneg _ _
+  A_rowsum := by
+    intro s
+    rw [observationEquiv.sum_comp]
+    exact (trial counts β b hb0 hb1).gen.model.A_colsum _
+  B := fun u s s' => (trial counts β b hb0 hb1).gen.model.B
+    (actionEquiv u) (stateEquiv s) (stateEquiv s')
+  B_nonneg := fun u s s' => (trial counts β b hb0 hb1).gen.model.B_nonneg _ _ _
+  B_rowsum := by
+    intro u s
+    rw [stateEquiv.sum_comp]
+    exact (trial counts β b hb0 hb1).gen.model.B_rowsum _ _
+
+def uniformCostMass (_ : CostBucket) : ℚ := 1/4
+theorem uniformCostMass_nonneg : ∀ k, 0 ≤ uniformCostMass k := by
+  intro; norm_num [uniformCostMass]
+theorem uniformCostMass_sum : ∑ k, uniformCostMass k = 1 := by
+  have hu : (Finset.univ : Finset CostBucket) = {.low, .medium, .high, .overBudget} := by decide
+  rw [hu]
+  have hc : ({.low, .medium, .high, .overBudget} : Finset CostBucket).card = 4 := by decide
+  simp [uniformCostMass, hc]
+
+noncomputable def countCarriers (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    LifecycleTurnCarriers (Fin StateN) (Fin ActionN) (Fin ObservationN) 1 where
+  truthState := fun t p => stateEquiv (t, p)
+  truthState_injective := by
+    intro a b h
+    exact stateEquiv.injective h
+  actionOf := fun a => match a with
+    | .attemptFill _ => actionEquiv .attempt
+    | .returnToOperator _ _ => actionEquiv .returnToOperator
+  observedOf := fun v k => observationEquiv (v, k)
+  observedOf_injective := by
+    intro a b h
+    exact observationEquiv.injective h
+  attemptCostMass := uniformCostMass
+  attemptCostMass_nonneg := uniformCostMass_nonneg
+  attemptCostMass_sum := uniformCostMass_sum
+  returnCostMass := uniformCostMass
+  returnCostMass_nonneg := uniformCostMass_nonneg
+  returnCostMass_sum := uniformCostMass_sum
+  trial := trial counts β b hb0 hb1
+
+theorem countClickModel_correspondence (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    ModelCorrespondence (countCarriers counts β b hb0 hb1) actionEquiv
+      (countClickModel counts β b hb0 hb1) := by
+  constructor <;> intros <;> rfl
 
 /-- Full-support A and C make F and G finite, so `exists_yields` supplies the
 one turn. The resulting stopped run is passed to the stock `runRecord`; its
