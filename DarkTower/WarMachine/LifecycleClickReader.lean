@@ -314,10 +314,13 @@ private def absent {α : Type} (reason : String) : Evidence α := .nr reason
 
 def run512e33df : PartialLifecycleClickFacts :=
   { facts := absent "LifecycleClickFacts not retained"
-    publication := absent "LiveFieldPublication not retained"
+    publication := absent
+      "retained in old form, not encoded: [:outer/selection :giraffe/run-id] 20261220T045235.906Z-322a379e with :giraffe/manifest-sha256; needs the adapter rule from a Giraffe run to LiveFieldPublication"
     liveClick :=
-      { record := absent "ClickRecord not retained"
-        fieldRef := absent "publication field reference not retained"
+      { record := absent
+          "retained in old form, not encoded: [:outer/selection :outer-field/admitted] (256) and :outer-field/excluded (140, each with :reason and :pin); needs the adapter rule to ClickRecord, and the exclusion content is under the operator's hold"
+        fieldRef := absent
+          "retained in old form, not encoded: the Giraffe run id above; no demonstration field reference"
         selected := .known "M-descriptive-essay-of-the-stack"
         selectedSource := .known (some
           ⟨"/home/joe/code/futon7/holes/M-descriptive-essay-of-the-stack.md",
