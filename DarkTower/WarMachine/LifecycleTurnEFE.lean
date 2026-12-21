@@ -500,6 +500,38 @@ theorem return_push_eq_predictedOutcome :
     returnPrediction, state_univ, initial]
   ring
 
+/-- B2: deterministic probing transports the truth prior to the two probed
+slice states, so kernel ambiguity is exactly generic step ambiguity. -/
+theorem attempt_ambiguity_eq_stepAmbiguity :
+    CascadeEFE.ambiguity (truthPrior b hb0 hb1)
+      (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0) =
+      stepAmbiguity
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1 := by
+  rw [attempt_stepAmbiguity_closed instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1]
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
+  unfold CascadeEFE.ambiguity
+  rw [hu]
+  simp [truthPrior, attemptInformationKernel, CascadeEFE.finiteKernel,
+    CascadeEFE.entropy_eq, rowEntropy, M, forwardModel]
+  ring
+
+/-- B2: deterministic return transports the truth prior to the two not-probed
+slice states, so kernel ambiguity is exactly generic step ambiguity. -/
+theorem return_ambiguity_eq_stepAmbiguity :
+    CascadeEFE.ambiguity (truthPrior b hb0 hb1)
+      (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1) =
+      stepAmbiguity
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1 := by
+  have hu : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
+  unfold CascadeEFE.ambiguity stepAmbiguity
+  rw [hu]
+  simp [truthPrior, returnInformationKernel, CascadeEFE.finiteKernel,
+    CascadeEFE.entropy_eq, rowEntropy, rolloutState, policySeq, returnPolicy,
+    M, forwardModel, LifecycleTurnModel.transition, initial, state_univ]
+
 theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
