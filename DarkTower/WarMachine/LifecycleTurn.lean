@@ -174,18 +174,18 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   | .nothing => c.enactmentEvidence.artifactRevision = none
 
 def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
-    (b : Breadcrumb) (isResolved : Bool) : Prop :=
+    (b : Breadcrumb) : Prop :=
   ∃ o, c.received = .observed o ∧ id = o.residual ∧ b.prior = c.before ∧
     b.posterior = c.after ∧ b.observation = o ∧ b.Valid ∧
     0 < c.stepTokenCost ∧ c.stepTokenCost ≤ c.before.fuel.tokens ∧
-    c.after.fuel.tokens = c.before.fuel.tokens-c.stepTokenCost ∧
-    (if isResolved then Resolved c.after.threshold.value (c.after.claimBelief id)
-     else ¬ Resolved c.after.threshold.value (c.after.claimBelief id))
+    c.after.fuel.tokens = c.before.fuel.tokens-c.stepTokenCost
 
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
-  | .residualResolved id b => ObservedObligations c id b true
-  | .residualObserved id b => ObservedObligations c id b false
+  | .residualResolved id b => ObservedObligations c id b ∧
+      Resolved c.after.threshold.value (c.after.claimBelief id)
+  | .residualObserved id b => ObservedObligations c id b ∧
+      ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
   | .operatorReturn id q state => c.received = .nothing ∧ c.after = state ∧
       c.selectedAction = .returnToOperator id q ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
