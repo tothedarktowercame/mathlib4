@@ -31,7 +31,8 @@ theorem sliceAction_surjective : Function.Surjective sliceAction := by
   intro action
   cases action with
   | attempt => exact ⟨.attemptFill "residual", rfl⟩
-  | returnToOperator => exact ⟨.returnToOperator "residual" "question", rfl⟩
+  | returnToOperator => exact ⟨.returnToOperator "residual"
+      ⟨"question", "hash", [⟨0, 1⟩], .operatorReserved⟩, rfl⟩
 
 /-- Operator-owned preferences. This is where preference for low cost and for
 a decisive observation will be expressed; this module chooses no values. -/

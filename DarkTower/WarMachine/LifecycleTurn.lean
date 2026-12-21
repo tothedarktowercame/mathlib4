@@ -118,8 +118,37 @@ structure Breadcrumb where
   posterior : LifecycleState
   accountHash : String
   hazelReceipt : String
+
+/-- A half-open citation into the pinned mission reading. -/
+structure ReadingSpan where
+  startByte : Nat
+  endByte : Nat
+  deriving DecidableEq, Repr
+
+/-- One local action actually considered before returning, with the residual
+it addressed and the stated reason it cannot settle that residual. -/
+structure ConsideredLocalAction where
+  residual : ResidualId
+  action : String
+  insufficientReason : String
+  deriving DecidableEq, Repr
+
+inductive OperatorReturnGround where
+  | operatorReserved
+  | localStepsInsufficient (considered : List ConsideredLocalAction)
+  deriving DecidableEq, Repr
+
+/-- The evidence-bearing request delivered to the operator. -/
+structure OperatorReturnRequest where
+  question : String
+  readingHash : String
+  citedSpans : List ReadingSpan
+  ground : OperatorReturnGround
+  deriving DecidableEq, Repr
+
 inductive LifecycleAction where
-  | attemptFill (residual : ResidualId) | returnToOperator (residual : ResidualId) (question : String)
+  | attemptFill (residual : ResidualId)
+  | returnToOperator (residual : ResidualId) (request : OperatorReturnRequest)
   deriving DecidableEq, Repr
 def LifecycleAction.residual : LifecycleAction → ResidualId
   | .attemptFill id | .returnToOperator id _ => id
@@ -132,8 +161,29 @@ structure EnactmentEvidence where
 inductive LifecycleOutcome where
   | residualResolved (residual : ResidualId) (breadcrumb : Breadcrumb)
   | residualObserved (residual : ResidualId) (breadcrumb : Breadcrumb)
-  | operatorReturn (residual : ResidualId) (question : String) (state : LifecycleState)
+  | operatorReturn (residual : ResidualId) (request : OperatorReturnRequest) (state : LifecycleState)
   | fuelExhausted (state : LifecycleState)
+
+/-- Adapter-checkable validity of a return.  The adapter checks the nonempty
+question and citations, the pinned-reading hash, resolver agreement for an
+operator-reserved residual, and the nonempty residual-specific considered
+action/reason data for local insufficiency. -/
+def OperatorReturnValid (reading : MissionReading) (residual : Residual)
+    (request : OperatorReturnRequest) : Prop :=
+  request.question ≠ "" ∧ request.readingHash = reading.contentHash ∧
+  request.citedSpans ≠ [] ∧ match request.ground with
+    | .operatorReserved => residual.resolver = .operator
+    | .localStepsInsufficient considered => considered ≠ [] ∧
+        ∀ item ∈ considered, item.residual = residual.id ∧
+          item.action ≠ "" ∧ item.insufficientReason ≠ ""
+
+/-- Instance-level model obligation, not an adapter attestation: the generic
+EFE of returning is no greater than the EFE of each named local attempt. -/
+def LocalReturnEFEObligation (request : OperatorReturnRequest) (returnEFE : EReal)
+    (attemptEFE : ConsideredLocalAction → EReal) : Prop :=
+  match request.ground with
+  | .operatorReserved => True
+  | .localStepsInsufficient considered => ∀ item ∈ considered, returnEFE ≤ attemptEFE item
 
 def ClaimBeliefsBounded (s : LifecycleState) : Prop :=
   ∀ id, 0 ≤ s.claimBelief id ∧ s.claimBelief id ≤ 1
@@ -195,9 +245,11 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       Resolved c.after.threshold.value (c.after.claimBelief id)
   | .residualObserved id b => ObservedObligations c id b ∧
       ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
-  | .operatorReturn id q state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
-      c.selectedAction = .returnToOperator id q ∧ BeliefsUnchanged c.before c.after ∧
-      c.after.fuel.tokens = c.before.fuel.tokens
+  | .operatorReturn id request state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
+      c.selectedAction = .returnToOperator id request ∧
+      (∃ residual ∈ c.before.residuals, residual.id = id ∧
+        OperatorReturnValid c.reading residual request) ∧
+      BeliefsUnchanged c.before c.after ∧ c.after.fuel.tokens = c.before.fuel.tokens
   | .fuelExhausted state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
       c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
@@ -302,8 +354,9 @@ def RefusesStaleReading (accept : MissionReading → SourcePin → Prop) : Prop 
 def OperatorResidualOnlyReturns
     (step : LifecycleState → LifecycleAction → LifecycleOutcome → Prop) : Prop :=
   (∀ s r out, r ∈ s.residuals → r.resolver = .operator → ¬step s (.attemptFill r.id) out) ∧
-  (∀ s r q out, r ∈ s.residuals → r.resolver = .operator →
-    step s (.returnToOperator r.id q) out → ∃ ending, out = .operatorReturn r.id q ending)
+  (∀ s r request out, r ∈ s.residuals → r.resolver = .operator →
+    step s (.returnToOperator r.id request) out →
+      ∃ ending, out = .operatorReturn r.id request ending)
 def ConformingClickRunsAgainstLiveField (conforms : LifecycleClickFacts → Prop) : Prop :=
   ∀ c, conforms c → RunsAgainstLiveField c.publication c.liveClick
 
@@ -335,10 +388,12 @@ namespace Examples
 def source : SourcePin := ⟨"mission", "hash"⟩
 def reading : MissionReading := ⟨source, "hash", "receipt"⟩
 def threshold : ResolutionThreshold := ⟨"joe", 4/5, by norm_num, by norm_num⟩
+def operatorResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .operator⟩
+def agentResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .agent "agent"⟩
 def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
   ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
 def state (b : ℚ) (fuel : Nat) : LifecycleState :=
-  ⟨reading,.verify,[],fun id => if id="r" then b else 0,threshold,[],⟨fuel⟩⟩
+  ⟨reading,.verify,[operatorResidual],fun id => if id="r" then b else 0,threshold,[],⟨fuel⟩⟩
 def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : ResidualObservation :=
   ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
 def crumb (a b : LifecycleState) (o : ResidualObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
@@ -356,8 +411,11 @@ def observedClick : LifecycleClickFacts := by
   let a:=state (1/2) 10; let b:=state (3/5) 7
   let o:=obs (3/5) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.residualObserved "r" (crumb a b o)) (.attemptFill "r") 3
+def reservedRequest : OperatorReturnRequest :=
+  ⟨"Which external judgment settles r?", reading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
 def operatorClick := base (state (1/2) 10) (state (1/2) 10) (.nothing .low)
-  (.operatorReturn "r" "ask" (state (1/2) 10)) (.returnToOperator "r" "ask") 3
+  (.operatorReturn "r" reservedRequest (state (1/2) 10))
+  (.returnToOperator "r" reservedRequest) 3
 def exhaustedClick := base (state (1/2) 2) (state (1/2) 2) (.nothing .low)
   (.fuelExhausted (state (1/2) 2)) (.attemptFill "r") 3
 
@@ -389,7 +447,9 @@ theorem example_observed : OutcomeObligations observedClick := by
           · norm_num
           · intro id h; simp [h]
   · norm_num
-theorem example_operator : OutcomeObligations operatorClick := by simp [OutcomeObligations,operatorClick,base,BeliefsUnchanged,state]
+theorem example_operator : OutcomeObligations operatorClick := by
+  simp [OutcomeObligations, operatorClick, base, BeliefsUnchanged, state,
+    operatorResidual, reservedRequest, OperatorReturnValid, reading]
 theorem example_exhausted : OutcomeObligations exhaustedClick := by simp [OutcomeObligations,exhaustedClick,base,BeliefsUnchanged,state]
 
 def badResolved := { resolvedClick with stepTokenCost := 11 }
@@ -411,5 +471,32 @@ theorem example_bad_observed : ¬OutcomeObligations badObserved := by
 theorem example_bad_operator : ¬OutcomeObligations badOperator := by simp [OutcomeObligations,badOperator,operatorClick,base]
 theorem example_bad_exhausted : ¬OutcomeObligations badExhausted := by
   simp [OutcomeObligations,badExhausted,exhaustedClick,base,BeliefsUnchanged,state]
+
+def localRequest : OperatorReturnRequest :=
+  ⟨"Which premise is available externally?", reading.contentHash, [⟨5, 9⟩],
+    .localStepsInsufficient [⟨"r", "search local declarations", "no declaration proves the premise"⟩]⟩
+
+theorem empty_question_invalid (request : OperatorReturnRequest)
+    (h : request.question = "") : ¬OperatorReturnValid reading operatorResidual request := by
+  simp [OperatorReturnValid, h]
+
+theorem empty_cited_spans_invalid (request : OperatorReturnRequest)
+    (h : request.citedSpans = []) : ¬OperatorReturnValid reading operatorResidual request := by
+  simp [OperatorReturnValid, h]
+
+theorem operatorReserved_wrong_resolver_invalid :
+    ¬OperatorReturnValid reading agentResidual reservedRequest := by
+  simp [OperatorReturnValid, reading, agentResidual, reservedRequest]
+
+theorem localStepsInsufficient_empty_invalid :
+    ¬OperatorReturnValid reading agentResidual
+      ⟨"question", reading.contentHash, [⟨0, 1⟩], .localStepsInsufficient []⟩ := by
+  simp [OperatorReturnValid]
+
+theorem reserved_return_valid : OperatorReturnValid reading operatorResidual reservedRequest := by
+  simp [OperatorReturnValid, reading, operatorResidual, reservedRequest]
+
+theorem local_insufficiency_return_valid : OperatorReturnValid reading agentResidual localRequest := by
+  simp [OperatorReturnValid, reading, agentResidual, localRequest]
 end Examples
 end DarkTower.WarMachine.LifecycleTurn
