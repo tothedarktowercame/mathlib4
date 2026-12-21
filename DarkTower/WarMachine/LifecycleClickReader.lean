@@ -158,11 +158,19 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
   | .ruledExhaustionAttempt => .unverifiable ["needs proof term; not computed here"]
   | .ruledReturnOutcome => .unverifiable ["needs proof term; not computed here"]
 
-noncomputable def lifecycleVerdicts (x : PartialLifecycleClickFacts) :
+def LifecycleClause.all : List LifecycleClause :=
+  [.freshReading, .fieldPublicationMatches, .admittedUnique, .excludedUnique,
+   .admittedExcludedDisjoint, .completePublishedField, .exclusionsTyped,
+   .selectedPublished, .selectedAdmitted, .selectedSourcePinned,
+   .readingFromSelectedSource, .observationFromSelectedSource, .demonstrationNamesField,
+   .beliefsBounded, .stepCostValid, .boundaryReading, .boundaryPhase,
+   .boundaryActionEvidence, .boundaryCommit, .boundaryObservation, .modelOutcome,
+   .ruledDistinctResiduals, .ruledNothingPreservesState, .ruledNoOperatorAttempt,
+   .ruledExhaustionAttempt, .ruledReturnOutcome]
+
+def lifecycleVerdicts (x : PartialLifecycleClickFacts) :
     List (LifecycleClause × ClauseVerdict) :=
-  (List.ofFn fun i : Fin (Fintype.card LifecycleClause) =>
-    let clause := Fintype.equivFin LifecycleClause |>.symm i
-    (clause, verdictFor x clause))
+  LifecycleClause.all.map fun clause => (clause, verdictFor x clause)
 
 def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickModel) :
     PartialLifecycleClickFacts :=
@@ -239,5 +247,27 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
 theorem stepCost_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
     (h : verdictFor (.total c model) .stepCostValid = .holds) : StepCostValid c := by
   simpa [verdictFor, PartialLifecycleClickFacts.total, StepCostValid] using h
+
+noncomputable def goodResolvedTotal : PartialLifecycleClickFacts :=
+  .total goodResolvedClick loopModel
+
+noncomputable def sameJudgeTotal : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.author := .known "judge" }
+
+noncomputable def unknownEvidenceTotal : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.provenance := .nr "evidence provenance not retained" }
+
+def violatedClauses (x : PartialLifecycleClickFacts) : List LifecycleClause :=
+  (lifecycleVerdicts x).filterMap fun (clause, verdict) =>
+    match verdict with | .violated _ => some clause | _ => none
+
+theorem goodResolvedTotal_no_violations : violatedClauses goodResolvedTotal = [] := by decide
+
+theorem sameJudgeTotal_one_violation :
+    violatedClauses sameJudgeTotal = [.boundaryObservation] := by decide
+
+theorem unknownEvidenceTotal_observation_unverifiable :
+    verdictFor unknownEvidenceTotal .boundaryObservation =
+      .unverifiable ["evidence provenance not retained"] := by rfl
 
 end DarkTower.WarMachine.LifecycleClickReader
