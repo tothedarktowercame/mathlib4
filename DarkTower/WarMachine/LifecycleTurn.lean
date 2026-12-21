@@ -172,7 +172,11 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   c.enactmentEvidence.groundedCommit = c.groundedCommit ∧
   match c.received with
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
-      o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o
+      o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
+      -- an observation is only ever of the residual the click set out to fill,
+      -- and that residual is not one reserved to the operator
+      c.selectedAction = .attemptFill o.residual ∧
+      ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
   | .nothing => c.enactmentEvidence.artifactRevision = none
 
 def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
@@ -280,6 +284,30 @@ def OperatorResidualOnlyReturns
     step s (.returnToOperator r.id q) out → ∃ ending, out = .operatorReturn r.id q ending)
 def ConformingClickRunsAgainstLiveField (conforms : LifecycleClickFacts → Prop) : Prop :=
   ∀ c, conforms c → RunsAgainstLiveField c.publication c.liveClick
+
+/-! Properties 1 and 2 of the build plan (stated; to be proved in L3). -/
+
+/-- The author's own observation cannot be the deciding evidence of a conforming click. -/
+def AuthorObservationCannotDecide (conforms : LifecycleClickFacts → Prop) : Prop :=
+  ∀ c o, conforms c → c.received = .observed o →
+    o.author ≠ o.judge ∧ o.evidence ≠ .authorAssertion
+
+/-- A run of conforming clicks, each starting where the last ended. -/
+inductive ClickRun (conforms : LifecycleClickFacts → Prop) :
+    LifecycleState → List LifecycleClickFacts → Prop where
+  | nil (s) : ClickRun conforms s []
+  | cons {s c rest} : conforms c → c.before = s → ClickRun conforms c.after rest →
+      ClickRun conforms s (c :: rest)
+
+def IsObserved (c : LifecycleClickFacts) : Prop := ∃ o, c.received = .observed o
+
+/-- Fuel bounds the work: a run cannot contain more observing clicks than the tokens
+it started with, and an exhausted click leaves every belief as it was. -/
+def FuelBoundsTheRun (conforms : LifecycleClickFacts → Prop) : Prop :=
+  (∀ s run, ClickRun conforms s run →
+    ∀ observing : List LifecycleClickFacts, observing.Sublist run →
+      (∀ c ∈ observing, IsObserved c) → observing.length ≤ s.fuel.tokens) ∧
+  (∀ c state, conforms c → c.outcome = .fuelExhausted state → BeliefsUnchanged c.before c.after)
 
 namespace Examples
 def source : SourcePin := ⟨"mission", "hash"⟩
