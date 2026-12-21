@@ -754,6 +754,79 @@ theorem attempt_sub_return_expectedFreeEnergy
   norm_cast
   ring
 
+/-! ## Q4: the first-turn policy posterior -/
+
+/-- Positive initial evidence makes first-turn variational free energy finite
+and common to every policy, so the generic posterior is exactly its `F = 0`
+policy prior and is decided only by generic expected free energy. -/
+theorem policyPosterior_zero_eq_policyPrior (β : PolicyPrecision.PolicyTemperature)
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (π : Policy SliceAction 1) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).policyPosterior (initialObservations k₀) β 0 π =
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).policyPrior (initialObservations k₀) β 0 π := by
+  let x := X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+  let s := initialBeliefAsBelief
+    (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+  have hbelief (ρ : Policy SliceAction 1) :
+      x.beliefUnder (initialObservations k₀) ρ 0 = some s := by
+    rw [Trial.beliefUnder_zero x (initialObservations k₀) ρ attemptPolicy]
+    exact step_zero_belief_eq_initial instrument attemptCostMass returnCostMass
+      ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀
+  let c : ℝ := -Real.log (observationProbability x.gen.model.A noTransition
+    ((initialObservations k₀) 0) x.gen.model.q₀)
+  have hF (ρ : Policy SliceAction 1) :
+      x.freeEnergy (initialObservations k₀) ρ 0 = (c : EReal) := by
+    change x.stepFreeEnergy (initialObservations k₀) ρ 0 = (c : EReal)
+    exact Trial.stepFreeEnergy_zero x (initialObservations k₀) ρ (hbelief ρ)
+  unfold Trial.policyPosterior Trial.policyPrior
+  rw [show (fun ρ => x.freeEnergy (initialObservations k₀) ρ 0) =
+      fun _ => (c : EReal) by funext ρ; exact hF ρ]
+  exact extendedPolicyPosterior_const β x.gen.E c
+    (fun ρ => x.expectedFreeEnergy (initialObservations k₀) ρ 0) π
+
+/-- With the built trial's uniform habit, the exact generic posterior is the
+two-way softmax of the attempt and return generic `G` values. -/
+theorem policyPosterior_zero_eq_two_G_softmax (β : PolicyPrecision.PolicyTemperature)
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (π : Policy SliceAction 1) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).policyPosterior (initialObservations k₀) β 0 π =
+      EReal.exp (-((PolicyPrecision.policyPrecision β : EReal) *
+        (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+          preference).expectedFreeEnergy (initialObservations k₀) π 0)) /
+      (EReal.exp (-((PolicyPrecision.policyPrecision β : EReal) *
+          (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+            preference).expectedFreeEnergy (initialObservations k₀) attemptPolicy 0)) +
+       EReal.exp (-((PolicyPrecision.policyPrecision β : EReal) *
+          (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+            preference).expectedFreeEnergy (initialObservations k₀) returnPolicy 0))) := by
+  rw [policyPosterior_zero_eq_policyPrior instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference β k₀ hk₀ π]
+  let x := X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+  have hpol : (Finset.univ : Finset (Policy SliceAction 1)) =
+      {attemptPolicy, returnPolicy} := by
+    ext ρ
+    simp only [Finset.mem_univ, Finset.mem_insert, Finset.mem_singleton, true_iff]
+    cases h : ρ 0
+    · apply Or.inl
+      funext j
+      fin_cases j
+      exact h
+    · apply Or.inr
+      funext j
+      fin_cases j
+      exact h
+  have hne : attemptPolicy ≠ returnPolicy := by
+    intro h
+    have := congrFun h 0
+    simp [attemptPolicy, returnPolicy] at this
+  unfold Trial.policyPrior extendedPolicyPosterior extendedPolicyWeight
+  rw [hpol]
+  rw [Finset.sum_insert (by simpa using hne), Finset.sum_singleton]
+  simp [x, X, trial, generativeModel, Habit.uniform]
+
 theorem attemptInformation_eq_zero_of_prior_zero (hzero : b = 0) :
     attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 = 0 := by
   subst b
