@@ -116,17 +116,11 @@
 (defn mutate-early-test [record]
   (assoc-in record [:testValue 1] (:testBound record)))
 
-(defn theorem [{:keys [theorem name delta expected lean-expected]} delta-l]
-  (let [lean-expected (if (nil? lean-expected) expected lean-expected)
-        clj-name (str theorem "_clojure")]
+(defn theorem [{:keys [theorem name delta expected]} delta-l]
+  (let [clj-name (str theorem "_clojure")]
     (str "def " clj-name " : Bool := " expected "\n\n"
          "theorem " theorem " : " name ".checkRun (" (rational delta) ") ("
-         (rational delta-l) ") 64 = " lean-expected " := by decide +kernel\n\n"
-         (when (not= expected lean-expected)
-           (str "/-- Clojure accepts this changed top-level log, but Lean checks and refuses it. -/\n"
-                "theorem " theorem "_disagrees : " name ".checkRun ("
-                (rational delta) ") (" (rational delta-l) ") 64 ≠ " clj-name
-                " := by decide +kernel\n\n")))))
+         (rational delta-l) ") 64 = " clj-name " := by decide +kernel\n\n")))
 
 (defn -main [& [record-path output-path]]
   (when-not (= fixture-sha (sha256 record-path))
@@ -142,8 +136,8 @@
                 :record (assoc base :delta small-delta) :delta small-delta}
                {:name "recordPosteriorStep2Changed" :theorem "posterior_step2_changed_agrees"
                 :record (mutate-posterior base) :delta delta}
-               {:name "recordLogStep1Changed" :theorem "log_step1_changed_lean_refuses"
-                :record (mutate-log base) :delta delta :lean-expected false}
+               {:name "recordLogStep1Changed" :theorem "log_step1_changed_agrees"
+                :record (mutate-log base) :delta delta}
                {:name "recordEarlyTestAtBound" :theorem "early_test_at_bound_agrees"
                 :record (mutate-early-test base) :delta delta}]
         cases (mapv #(assoc % :expected (valid? (:record %))) cases)

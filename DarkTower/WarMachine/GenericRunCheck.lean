@@ -562,26 +562,23 @@ def recordEarlyTestAtBound : QTrialRecord 4 2 2 2 2 :=
 
 def record_at_delta_agrees_clojure : Bool := true
 
-theorem record_at_delta_agrees : recordAtDelta.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = true := by decide +kernel
+theorem record_at_delta_agrees : recordAtDelta.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = record_at_delta_agrees_clojure := by decide +kernel
 
 def record_at_smaller_delta_agrees_clojure : Bool := false
 
-theorem record_at_smaller_delta_agrees : recordAtSmallerDelta.checkRun (381817667198067867 / 2251799813685248000) (47200342077659 / 1125899906842624) 64 = false := by decide +kernel
+theorem record_at_smaller_delta_agrees : recordAtSmallerDelta.checkRun (381817667198067867 / 2251799813685248000) (47200342077659 / 1125899906842624) 64 = record_at_smaller_delta_agrees_clojure := by decide +kernel
 
 def posterior_step2_changed_agrees_clojure : Bool := false
 
-theorem posterior_step2_changed_agrees : recordPosteriorStep2Changed.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = false := by decide +kernel
+theorem posterior_step2_changed_agrees : recordPosteriorStep2Changed.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = posterior_step2_changed_agrees_clojure := by decide +kernel
 
-def log_step1_changed_lean_refuses_clojure : Bool := true
+def log_step1_changed_agrees_clojure : Bool := false
 
-theorem log_step1_changed_lean_refuses : recordLogStep1Changed.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = false := by decide +kernel
-
-/-- Clojure accepts this changed top-level log, but Lean checks and refuses it. -/
-theorem log_step1_changed_lean_refuses_disagrees : recordLogStep1Changed.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 ≠ log_step1_changed_lean_refuses_clojure := by decide +kernel
+theorem log_step1_changed_agrees : recordLogStep1Changed.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = log_step1_changed_agrees_clojure := by decide +kernel
 
 def early_test_at_bound_agrees_clojure : Bool := false
 
-theorem early_test_at_bound_agrees : recordEarlyTestAtBound.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = false := by decide +kernel
+theorem early_test_at_bound_agrees : recordEarlyTestAtBound.checkRun (382199867065133 / 2251799813685248) (47200342077659 / 1125899906842624) 64 = early_test_at_bound_agrees_clojure := by decide +kernel
 
 -- END GENERATED GENERIC RUN CHECK
 
