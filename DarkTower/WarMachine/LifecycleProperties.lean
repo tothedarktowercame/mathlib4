@@ -379,7 +379,13 @@ def goodResolvedClick : LifecycleClickFacts :=
       after := goodAfter
       outcome := .residualResolved "r" goodBreadcrumb }
 
-theorem goodResolvedClick_adapter : AdapterConsistent goodResolvedClick := by
+private theorem goodResolvedClick_adapter_components :
+    (∃ live, goodResolvedClick.liveClick.selectedSource = some live ∧
+      goodResolvedClick.reading.FreshFor live) ∧
+    LiveField.RunsAgainstLiveField goodResolvedClick.publication goodResolvedClick.liveClick ∧
+    ClaimBeliefsBounded goodResolvedClick.before ∧
+    ClaimBeliefsBounded goodResolvedClick.after ∧ StepCostValid goodResolvedClick ∧
+    BoundaryValid goodResolvedClick ∧ OutcomeObligations goodResolvedClick := by
   refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
   · exact ⟨LiveField.Examples.pinA, rfl, by
       simp [MissionReading.FreshFor, goodResolvedClick, loopReading, LiveField.Examples.pinA]⟩
@@ -409,8 +415,9 @@ theorem goodResolvedClick_adapter : AdapterConsistent goodResolvedClick := by
 
 theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩
+  have h := goodResolvedClick_adapter_components
   exact exact_modelAdapter_of_legacy goodResolvedClick
-    (instrument (9/10) (by norm_num) (by norm_num)) goodResolvedClick_adapter
+    (instrument (9/10) (by norm_num) (by norm_num)) h
     (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentResidual,
       goodObservation, resolvedClick, base])
     quarterMass quarterMass quarterMass_nonneg quarterMass_sum
