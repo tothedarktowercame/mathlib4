@@ -690,6 +690,70 @@ theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
 
+/-- Q2c-i: attempt information is the entropy of the mixed instrument report
+minus the instrument's conditional entropy.  The truth-independent attempt
+cost entropy cancels from the two sides. -/
+theorem attemptInformation_eq_binEntropy_sub_instrumentEntropy
+    (hr1' : ∑ k, returnCostMass k = 1) :
+    attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 =
+      Real.binEntropy
+        ((b : ℝ) * instrument.reliability.probability +
+          (1 - b : ℝ) * (1 - instrument.reliability.probability)) -
+        instrumentEntropy instrument := by
+  rw [attemptInformation, CascadeEFE.information_entropy_identity]
+  rw [attempt_ambiguity_eq_stepAmbiguity instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1' b hb0 hb1]
+  rw [attempt_stepAmbiguity_eq_entropies instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1' b hb0 hb1]
+  have hp0 : (0 : ℝ) ≤ instrument.reliability.probability := by
+    exact_mod_cast le_trans (by norm_num : (0 : ℚ) ≤ 1 / 2)
+      instrument.reliability.informative.le
+  have hp1 : (instrument.reliability.probability : ℝ) ≤ 1 := by
+    exact_mod_cast instrument.reliability.atMostOne
+  have hb0' : (0 : ℝ) ≤ b := by exact_mod_cast hb0
+  have hb1' : (b : ℝ) ≤ 1 := by exact_mod_cast hb1
+  let p : ℝ := (b : ℝ) * instrument.reliability.probability +
+    (1 - b : ℝ) * (1 - instrument.reliability.probability)
+  have hp : 0 ≤ p := add_nonneg (mul_nonneg hb0' hp0)
+    (mul_nonneg (sub_nonneg.mpr hb1') (sub_nonneg.mpr hp1))
+  have hp_le : p ≤ 1 := by
+    dsimp [p]
+    nlinarith
+  rw [CascadeEFE.entropy_eq, attempt_push_eq_predictedOutcome instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 hr1' b hb0 hb1]
+  simp_rw [attempt_predictedOutcome instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1' b hb0 hb1]
+  rw [Fintype.sum_prod_type]
+  have ho : (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} := by decide
+  rw [ho]
+  have hac : ∀ k, (0 : ℝ) ≤ attemptCostMass k := by
+    intro k; exact_mod_cast ha0 k
+  have hc : (∑ k, (attemptCostMass k : ℝ)) = 1 := by exact_mod_cast ha1
+  have hnone (k : CostBucket) :
+      attemptPrediction instrument attemptCostMass returnCostMass b (none, k) = 0 := by
+    simp [attemptPrediction, state_univ, LifecycleTurnModel.likelihood, adapterLikelihood]
+  have hpass (k : CostBucket) :
+      attemptPrediction instrument attemptCostMass returnCostMass b
+        (some .passingWitness, k) = p * attemptCostMass k := by
+    simp [attemptPrediction, state_univ, LifecycleTurnModel.likelihood,
+      adapterLikelihood, instrumentLikelihood, p]
+    ring
+  have hmismatch (k : CostBucket) :
+      attemptPrediction instrument attemptCostMass returnCostMass b
+        (some .recordedMismatch, k) = (1 - p) * attemptCostMass k := by
+    simp [attemptPrediction, state_univ, LifecycleTurnModel.likelihood,
+      adapterLikelihood, instrumentLikelihood, p]
+    ring
+  simp [hnone, hpass, hmismatch]
+  simp_rw [mul_log_mul _ _ hp (hac _),
+    mul_log_mul _ _ (sub_nonneg.mpr hp_le) (hac _)]
+  simp_rw [Finset.sum_add_distrib, ← Finset.sum_mul, ← Finset.mul_sum]
+  rw [hc]
+  simp [massEntropy, Real.binEntropy_eq_negMulLog_add_negMulLog_one_sub,
+    Real.negMulLog]
+  ring
+
 /-- Q2a: returning is state-independent, hence conveys zero information about
 claim truth for every prior `b`. -/
 theorem returnInformation_eq_zero :
