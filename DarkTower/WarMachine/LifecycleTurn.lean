@@ -118,6 +118,8 @@ structure Breadcrumb where
 inductive LifecycleAction where
   | attemptFill (residual : ResidualId) | returnToOperator (residual : ResidualId) (question : String)
   deriving DecidableEq, Repr
+def LifecycleAction.residual : LifecycleAction → ResidualId
+  | .attemptFill id | .returnToOperator id _ => id
 structure EnactmentEvidence where
   selected : LifecycleAction
   enacted : LifecycleAction
@@ -251,7 +253,11 @@ def RecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
         prior (c.stateIndex (x.truthState .holds)) = c.facts.before.claimBelief o.residual ∧
         posterior (c.stateIndex (x.truthState .holds)) = c.facts.after.claimBelief o.residual
     | .nothing => received = .nothing ∧ ∃ prior posterior,
-        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧ prior = posterior
+        r.priorUnder c.policy = some prior ∧ r.belief c.policy = some posterior ∧ prior = posterior ∧
+        prior (c.stateIndex (x.truthState .holds)) =
+          c.facts.before.claimBelief c.facts.selectedAction.residual ∧
+        posterior (c.stateIndex (x.truthState .holds)) =
+          c.facts.after.claimBelief c.facts.selectedAction.residual
 
 structure LifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
