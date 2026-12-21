@@ -41,4 +41,10 @@ theorem observedCompletion_eq_completed_iff {V : Type*} [DecidableEq V]
     observedCompletion wants s = .completed ↔ wants ⊆ s := by
   simp [observedCompletion]
 
+/-- Interpret the old token-subset check as a binary instrument reading.
+This interpretation is chosen in this file; neither old module states it. -/
+def checkboxReading {V : Type*} [DecidableEq V] (wants s : Finset V) :
+    ObservationValue :=
+  if wants ⊆ s then .passingWitness else .recordedMismatch
+
 end DarkTower.WarMachine.LifecycleCheckboxSpecialCase
