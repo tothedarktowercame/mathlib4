@@ -9,6 +9,9 @@
 (def excluded-sha
   "7aa0eee183120097293cc5bc199767cb4b803525da93f14578050f10df12c307")
 
+(def pass-ids-sha
+  "baf9b0fede2d43dca254b8c7a52ddb64a739627d9048a83fb870fa26e7bac887")
+
 (def reason->lean
   {:completion-definition-not-found "completionDefinitionNotFound"
    :unread-new "unreadNew"
@@ -50,6 +53,7 @@
     (throw (ex-info "usage: record.edn excluded.tsv pass-ids.txt output.lean" {})))
   (require-sha! record-path record-sha)
   (require-sha! excluded-tsv excluded-sha)
+  (require-sha! pass-ids pass-ids-sha)
   (let [record (edn/read-string (slurp record-path))
         admitted (get-in record [:outer/selection :outer-field/admitted])
         excluded (get-in record [:outer/selection :outer-field/excluded])

@@ -1711,6 +1711,25 @@ theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).lengt
 theorem run512e33df_violated :
     violatedClauses run512e33df = [.completePublishedField] := by decide
 
+/-! Witnesses for the violated `completePublishedField`, one per conjunct of
+`LiveField.completePublishedField`: published candidates absent from
+admitted ++ excluded, and listed targets absent from the publication. -/
+theorem run512e33df_publishedButUnlisted :
+    LifecycleRun512e33dfData.publishedCandidates.filter
+        (fun t => t ∉ LifecycleRun512e33dfData.admitted ++
+          LifecycleRun512e33dfData.excluded.map (·.target)) =
+      LifecycleRun512e33dfData.publishedButUnlisted := by decide
+
+theorem run512e33df_listedButUnpublished :
+    (LifecycleRun512e33dfData.admitted ++
+        LifecycleRun512e33dfData.excluded.map (·.target)).filter
+      (fun t => t ∉ LifecycleRun512e33dfData.publishedCandidates) =
+      LifecycleRun512e33dfData.listedButUnpublished := by decide
+
+theorem run512e33df_witness_counts :
+    LifecycleRun512e33dfData.publishedButUnlisted.length = 54 ∧
+      LifecycleRun512e33dfData.listedButUnpublished = ["E-pattern-monkey"] := by decide
+
 #eval lifecycleVerdicts run512e33df
 
 end DarkTower.WarMachine.LifecycleClickReader
