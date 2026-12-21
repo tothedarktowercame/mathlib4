@@ -66,7 +66,7 @@ theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading 
 theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
     (hc : ModelConforms c) : c.after.fuel.tokens ≤ c.before.fuel.tokens := by
   obtain ⟨model, h⟩ := hc
-  have ho := h.2.2.2.2.2.2
+  have ho := h.2.2.2.2.2.2.1
   cases hout : c.outcome with
   | residualResolved id crumb =>
       simp only [ModelOutcomeObligations, hout] at ho
@@ -90,7 +90,7 @@ theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
     c.after.fuel.tokens + 1 ≤ c.before.fuel.tokens := by
   obtain ⟨model, h⟩ := hc
   obtain ⟨o, hr⟩ := hobs
-  have ho := h.2.2.2.2.2.2
+  have ho := h.2.2.2.2.2.2.1
   cases hout : c.outcome with
   | residualResolved id crumb =>
       simp only [ModelOutcomeObligations, hout] at ho
@@ -161,7 +161,7 @@ theorem modelConforms_fuelBoundsTheRun : FuelBoundsTheRun ModelConforms := by
     exact clickRun_observed_sublist_bound hrun observing hsub hall
   · intro c state hc hout
     obtain ⟨model, h⟩ := hc
-    have ho := h.2.2.2.2.2.2
+    have ho := h.2.2.2.2.2.2.1
     unfold ModelOutcomeObligations OutcomeObligations at ho
     rw [hout] at ho
     exact ho.2.2.2.1
@@ -170,7 +170,7 @@ theorem exhausted_receives_nothing (c : LifecycleClickFacts) (state : LifecycleS
     (hc : ModelConforms c) (hout : c.outcome = .fuelExhausted state) :
     ∃ cost, c.received = .nothing cost := by
   obtain ⟨model, h⟩ := hc
-  have ho := h.2.2.2.2.2.2
+  have ho := h.2.2.2.2.2.2.1
   unfold ModelOutcomeObligations OutcomeObligations at ho
   rw [hout] at ho
   exact ho.1
@@ -210,57 +210,16 @@ noncomputable def loopModel : ClickModel :=
   .exact (instrument (9/10) (by norm_num) (by norm_num)) quarterMass quarterMass
     quarterMass_nonneg quarterMass_sum quarterMass_nonneg quarterMass_sum
 
-theorem loopClick_conforms : ModelConforms loopClick := by
-  refine ⟨loopModel, ?_⟩
-  rw [modelAdapter_iff_of_not_observed]
-  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
-    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor, loopClick,
-        loopReading, LiveField.Examples.pinA]⟩
-    · intro id
-      by_cases hid : id = "r" <;> simp [loopClick, loopState, state, hid] <;> norm_num
-    · intro id
-      by_cases hid : id = "r" <;> simp [loopClick, loopState, state, hid] <;> norm_num
-    · norm_num [StepCostValid, loopClick, exhaustedClick, base]
-    · simp [BoundaryValid, loopClick, exhaustedClick, base, loopState]
-      exact LegalPhaseMove.stay _
-    · simp [OutcomeObligations, loopClick, exhaustedClick, base, BeliefsUnchanged]
-      norm_num [loopState, state]
-  · intro id crumb h
-    simp [loopClick] at h
-  · intro id crumb h
-    simp [loopClick] at h
-
-def loopRun : Nat → List LifecycleClickFacts
-  | 0 => []
-  | n + 1 => loopClick :: loopRun n
-
-theorem loopRun_conforms (n : Nat) : ClickRun ModelConforms loopState (loopRun n) := by
-  induction n with
-  | zero => exact .nil _
-  | succ n ih =>
-      exact .cons loopClick_conforms (by rfl) ih
-
-theorem loopRun_length (n : Nat) : (loopRun n).length = n := by
-  induction n <;> simp [loopRun, *]
-
-/-- The current rule does not bound no-observation clicks: the same exhausted
-self-loop can be repeated arbitrarily often without spending fuel. -/
-theorem arbitrarily_long_conforming_runs (n : Nat) :
-    ∃ run, ClickRun ModelConforms loopState run ∧ run.length = n :=
-  ⟨loopRun n, loopRun_conforms n, loopRun_length n⟩
+theorem loopClick_not_conform : ¬ ModelConforms loopClick := by
+  rintro ⟨model, h⟩
+  have hrules := h.2.2.2.2.2.2.2
+  exact hrules.2.2.2.1 "r" rfl operatorResidual
+    (by simp [loopClick, loopState, state, operatorResidual]) rfl rfl
 
 /-! ## P5: operator-reserved residuals -/
 
 def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
   ∃ c, ModelConforms c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
-
-theorem operator_attempt_clause_false :
-    ¬ (∀ s r out, r ∈ s.residuals → r.resolver = .operator →
-      ¬ ModelStep s (.attemptFill r.id) out) := by
-  intro h
-  exact h loopState operatorResidual (.fuelExhausted loopState)
-    (by simp [loopState, state, operatorResidual]) rfl
-    ⟨loopClick, loopClick_conforms, rfl, rfl, rfl⟩
 
 def returnLoopAction : LifecycleAction := .returnToOperator "r" reservedRequest
 
@@ -274,42 +233,11 @@ def returnLoopClick : LifecycleClickFacts :=
           groundedCommit := "commit"
           artifactRevision := none } }
 
-theorem returnLoopClick_conforms : ModelConforms returnLoopClick := by
-  refine ⟨loopModel, ?_⟩
-  rw [modelAdapter_iff_of_not_observed]
-  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
-    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor, returnLoopClick,
-        loopClick, loopReading, LiveField.Examples.pinA]⟩
-    · intro id
-      by_cases hid : id = "r" <;> simp [returnLoopClick, loopClick, loopState, state, hid] <;> norm_num
-    · intro id
-      by_cases hid : id = "r" <;> simp [returnLoopClick, loopClick, loopState, state, hid] <;> norm_num
-    · norm_num [StepCostValid, returnLoopClick, loopClick, exhaustedClick, base]
-    · simp [BoundaryValid, returnLoopClick, returnLoopAction, loopClick, exhaustedClick,
-        base, loopState]
-      exact LegalPhaseMove.stay _
-    · simp [OutcomeObligations, returnLoopClick, loopClick, exhaustedClick, base,
-        BeliefsUnchanged]
-      norm_num [loopState, state]
-  · intro id crumb h
-    simp [returnLoopClick, loopClick] at h
-  · intro id crumb h
-    simp [returnLoopClick, loopClick] at h
-
-theorem operator_return_clause_false :
-    ¬ (∀ s r request out, r ∈ s.residuals → r.resolver = .operator →
-      ModelStep s (.returnToOperator r.id request) out →
-        ∃ ending, out = .operatorReturn r.id request ending) := by
-  intro h
-  obtain ⟨ending, heq⟩ := h loopState operatorResidual reservedRequest
-    (.fuelExhausted loopState) (by simp [loopState, state, operatorResidual]) rfl
-    ⟨returnLoopClick, returnLoopClick_conforms, rfl, rfl, rfl⟩
+theorem returnLoopClick_not_conform : ¬ ModelConforms returnLoopClick := by
+  rintro ⟨model, h⟩
+  have hrules := h.2.2.2.2.2.2.2
+  obtain ⟨ending, heq⟩ := hrules.2.2.2.2.2 "r" reservedRequest rfl
   cases heq
-
-theorem operatorResidualOnlyReturns_false :
-    ¬ OperatorResidualOnlyReturns ModelStep := by
-  intro h
-  exact operator_attempt_clause_false h.1
 
 def ResidualIdsUnique (s : LifecycleState) : Prop :=
   ∀ r₁, r₁ ∈ s.residuals → ∀ r₂, r₂ ∈ s.residuals →
@@ -372,37 +300,12 @@ def residualChangingClick : LifecycleClickFacts :=
       after := changedResidualState
       outcome := .fuelExhausted changedResidualState }
 
-theorem residualChangingClick_conforms : ModelConforms residualChangingClick := by
-  refine ⟨loopModel, ?_⟩
-  rw [modelAdapter_iff_of_not_observed]
-  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
-    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
-        residualChangingClick, loopClick, loopReading, LiveField.Examples.pinA]⟩
-    · intro id
-      by_cases hid : id = "r" <;>
-        simp [residualChangingClick, loopClick, loopState, state, hid] <;> norm_num
-    · intro id
-      by_cases hid : id = "r" <;>
-        simp [residualChangingClick, changedResidualState, loopClick, loopState, state, hid] <;>
-          norm_num
-    · norm_num [StepCostValid, residualChangingClick, loopClick, exhaustedClick, base]
-    · simp [BoundaryValid, residualChangingClick, changedResidualState, loopClick,
-        exhaustedClick, base, loopState]
-      exact LegalPhaseMove.stay _
-    · simp [OutcomeObligations, residualChangingClick, changedResidualState, loopClick,
-        exhaustedClick, base, BeliefsUnchanged]
-      norm_num [loopState, state]
-  · intro id crumb h
-    simp [residualChangingClick, loopClick] at h
-  · intro id crumb h
-    simp [residualChangingClick, loopClick] at h
-
-/-- Contrary to the proposed separation theorem, the current adapter permits
-a click to change the residual list. -/
-theorem conforming_click_can_change_residuals :
-    ∃ c, ModelConforms c ∧ c.before.residuals ≠ c.after.residuals := by
-  refine ⟨residualChangingClick, residualChangingClick_conforms, ?_⟩
-  simp [residualChangingClick, changedResidualState, loopClick, loopState, state]
+theorem residualChangingClick_not_conform : ¬ ModelConforms residualChangingClick := by
+  rintro ⟨model, h⟩
+  have hrules := h.2.2.2.2.2.2.2
+  obtain ⟨_, hresiduals⟩ := hrules.2.2.1 .low (by
+    simp [residualChangingClick, loopClick, exhaustedClick, base])
+  simpa [residualChangingClick, changedResidualState, loopClick, loopState, state] using hresiduals
 
 /-! ## L3b: non-vacuous observed and return witnesses -/
 
@@ -458,6 +361,8 @@ theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩
   exact exact_modelAdapter_of_legacy goodResolvedClick
     (instrument (9/10) (by norm_num) (by norm_num)) goodResolvedClick_adapter
+    (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentResidual,
+      goodObservation, resolvedClick, base])
     quarterMass quarterMass quarterMass_nonneg quarterMass_sum
     quarterMass_nonneg quarterMass_sum
     (by intro o h; rw [show o = goodObservation by simpa [goodResolvedClick] using h.symm]; rfl)
@@ -489,20 +394,23 @@ def goodReturnClick : LifecycleClickFacts :=
 theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
   refine ⟨loopModel, ?_⟩
   rw [modelAdapter_iff_of_not_observed]
-  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
-    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
-        goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
-    · intro id
-      by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
-    · intro id
-      by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
-    · norm_num [StepCostValid, goodReturnClick, operatorClick, base]
-    · simp [BoundaryValid, goodReturnClick, goodReturnAction, operatorClick, base,
-        goodReturnState]
-      exact LegalPhaseMove.stay _
-    · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
-        goodReturnState, operatorClick, base, BeliefsUnchanged, OperatorReturnValid,
-        loopReading, state, operatorResidual]
+  · constructor
+    · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+      · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
+          goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
+      · intro id
+        by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
+      · intro id
+        by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
+      · norm_num [StepCostValid, goodReturnClick, operatorClick, base]
+      · simp [BoundaryValid, goodReturnClick, goodReturnAction, operatorClick, base,
+          goodReturnState]
+        exact LegalPhaseMove.stay _
+      · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
+          goodReturnState, operatorClick, base, BeliefsUnchanged, OperatorReturnValid,
+          loopReading, state, operatorResidual]
+    · simp [RuledClauses, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
+        base, state, operatorResidual]
   · intro id crumb h
     simp [goodReturnClick] at h
   · intro id crumb h
@@ -557,7 +465,7 @@ def badResolved : LifecycleClickFacts :=
 
 theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
   rintro ⟨model, h⟩
-  have ho := h.2.2.2.2.2.2
+  have ho := h.2.2.2.2.2.2.1
   simp [ModelOutcomeObligations, badResolved, goodResolvedClick, goodBreadcrumb,
     ModelObservedObligations] at ho
   norm_num [goodBefore, state] at ho
