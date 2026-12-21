@@ -24,7 +24,10 @@ inventing values:
 
 Theorems below concern only completion, the interpreted observation, exact
 Bayesian belief, resolution, and the corresponding exact-slice information
-quantities.  Nothing here was run on live data.
+quantities.  In particular, old `.notCompleted` records no proposition about a
+claim because the old carrier has no belief field; under the interpretation
+here, a perfect-instrument mismatch instead gives belief zero and resolves the
+claim as false.  Nothing here was run on live data.
 -/
 
 namespace DarkTower.WarMachine.LifecycleCheckboxSpecialCase
@@ -155,5 +158,22 @@ theorem perfectInstrument_attemptInformation_pos
       ha0 ha1 hr0 b hb0 hb1 := by
   exact LifecycleTurnEFE.attemptInformation_pos i attemptCostMass returnCostMass
     ha0 ha1 hr0 b hb0 hb1 hr1 hbpos hblt
+
+/-- Unlike old `.notCompleted`, the interpreted perfect-instrument mismatch
+has epistemic content: it sends an interior prior to belief zero, which is a
+resolved endpoint. -/
+theorem notCompleted_as_perfect_mismatch {V : Type*} [DecidableEq V]
+    (wants s : Finset V) (i : Instrument)
+    (hperfect : i.reliability.probability = 1)
+    (b : ℚ) (hb0 : 0 < b) (hb1 : b < 1)
+    (τ : ℚ) (hτone : τ ≤ 1) :
+    observedCompletion wants s = .notCompleted ↔
+      checkboxReading wants s = .recordedMismatch ∧
+      bayesClaim i (checkboxReading wants s) b = 0 ∧
+      Resolved τ 0 := by
+  have hp := perfectInstrument_bayesClaim i hperfect b hb0 hb1
+  by_cases h : wants ⊆ s
+  · simp [observedCompletion, checkboxReading, h]
+  · simp [observedCompletion, checkboxReading, h, hp.2, Resolved, hτone]
 
 end DarkTower.WarMachine.LifecycleCheckboxSpecialCase
