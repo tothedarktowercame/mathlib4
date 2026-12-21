@@ -84,4 +84,39 @@ theorem perfectInstrument_mismatch_bayesClaim_at_prior_one
     bayesClaim i .recordedMismatch 1 = 0 := by
   simp [bayesClaim, instrumentLikelihood, hperfect]
 
+/-- The rational endpoint belief represented by the interpreted checkbox reading. -/
+def checkboxBelief {V : Type*} [DecidableEq V] (wants s : Finset V) : ℚ :=
+  if wants ⊆ s then 1 else 0
+
+/-- With a perfect instrument and nondegenerate prior, checkbox completion is
+equivalent to posterior belief one.  Either endpoint settles the claim at every
+admissible lifecycle threshold. -/
+theorem checkbox_is_perfect_belief_rule {V : Type*} [DecidableEq V]
+    (wants s : Finset V) (i : Instrument)
+    (hperfect : i.reliability.probability = 1)
+    (b : ℚ) (hb0 : 0 < b) (hb1 : b < 1)
+    (τ : ℚ) (hτhalf : 1 / 2 < τ) (hτone : τ ≤ 1) :
+    (observedCompletion wants s = .completed ↔
+      bayesClaim i (checkboxReading wants s) b = 1) ∧
+    bayesClaim i (checkboxReading wants s) b = checkboxBelief wants s ∧
+    Resolved τ (checkboxBelief wants s) := by
+  have hp := perfectInstrument_bayesClaim i hperfect b hb0 hb1
+  by_cases h : wants ⊆ s
+  · simp [observedCompletion, checkboxReading, checkboxBelief, h, hp.1,
+      Resolved, hτone]
+  · simp [observedCompletion, checkboxReading, checkboxBelief, h, hp.2,
+      Resolved, hτone]
+
+/-- A merely reliable instrument need not settle the claim after one passing
+witness: reliability `9/10`, prior `1/2`, and threshold `19/20` are a concrete
+counterexample. -/
+theorem imperfect_passingWitness_not_resolved :
+    let i := LifecycleTurn.Examples.instrument (9 / 10) (by norm_num) (by norm_num)
+    ¬ Resolved (19 / 20) (9 / 10) ∧
+      bayesClaim i .passingWitness (1 / 2) = (9 / 10 : ℚ) := by
+  dsimp [LifecycleTurn.Examples.instrument]
+  constructor
+  · norm_num [Resolved]
+  · norm_num [bayesClaim, instrumentLikelihood]
+
 end DarkTower.WarMachine.LifecycleCheckboxSpecialCase
