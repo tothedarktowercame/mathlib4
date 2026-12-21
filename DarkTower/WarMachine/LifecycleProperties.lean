@@ -25,13 +25,6 @@ theorem modelConforms_runsAgainstLiveField :
   obtain ⟨model, h⟩ := hc
   exact h.2.1
 
-def badLiveClick : LifecycleClickFacts :=
-  { resolvedClick with liveClick := LiveField.Examples.selectedForeign }
-
-theorem badLiveClick_not_conform : ¬ ModelConforms badLiveClick := by
-  rintro ⟨model, h⟩
-  exact LiveField.Examples.selected_foreign_refused h.2.1
-
 /-! ## P1: independent judgment -/
 
 theorem modelConforms_authorObservationCannotDecide :
@@ -42,28 +35,6 @@ theorem modelConforms_authorObservationCannotDecide :
   unfold BoundaryValid at hb
   rw [hreceived] at hb
   exact hb.2.2.2.2.2.2.2.2.1
-
-def sameJudgeObservation : ResidualObservation :=
-  { obs (9/10) (by norm_num) (by norm_num) with judge := "author" }
-
-def sameJudgeClick : LifecycleClickFacts :=
-  { resolvedClick with received := .observed sameJudgeObservation }
-
-theorem sameJudgeClick_not_conform : ¬ ModelConforms sameJudgeClick := by
-  intro hc
-  have h := modelConforms_authorObservationCannotDecide sameJudgeClick sameJudgeObservation hc rfl
-  exact h.1 rfl
-
-def assertedObservation : ResidualObservation :=
-  { obs (9/10) (by norm_num) (by norm_num) with evidence := .authorAssertion }
-
-def assertedClick : LifecycleClickFacts :=
-  { resolvedClick with received := .observed assertedObservation }
-
-theorem assertedClick_not_conform : ¬ ModelConforms assertedClick := by
-  intro hc
-  have h := modelConforms_authorObservationCannotDecide assertedClick assertedObservation hc rfl
-  exact h.2 rfl
 
 /-! ## P4: pinned reading -/
 
@@ -81,18 +52,6 @@ theorem modelConforms_has_selected_source (c : LifecycleClickFacts)
   obtain ⟨model, h⟩ := hc
   obtain ⟨live, hs, _⟩ := h.1
   exact ⟨live, hs⟩
-
-def staleReading : MissionReading :=
-  { reading with contentHash := "not-the-live-hash" }
-
-def staleReadingClick : LifecycleClickFacts :=
-  { resolvedClick with reading := staleReading }
-
-theorem staleReadingClick_not_conform : ¬ ModelConforms staleReadingClick := by
-  intro hc
-  have hfresh := modelConforms_reading_fresh staleReadingClick LiveField.Examples.pinA hc rfl
-  exact (by simpa [MissionReading.FreshFor, staleReadingClick, staleReading, reading,
-    source, LiveField.Examples.pinA] using hfresh : False)
 
 def AcceptedReading (r : MissionReading) (live : SourcePin) : Prop :=
   ∃ c, ModelConforms c ∧ c.reading = r ∧ c.liveClick.selectedSource = some live
@@ -225,13 +184,6 @@ theorem exhausted_ne_observed (state : LifecycleState) (id : ResidualId)
     (crumb : Breadcrumb) :
     LifecycleOutcome.fuelExhausted state ≠ .residualObserved id crumb := by
   intro h; cases h
-
-theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
-  rintro ⟨model, h⟩
-  have ho := h.2.2.2.2.2.2
-  simp [ModelOutcomeObligations, badResolved, resolvedClick, base,
-    ModelObservedObligations] at ho
-  norm_num [state] at ho
 
 def loopReading : MissionReading :=
   ⟨LiveField.Examples.pinA, LiveField.Examples.pinA.sha256, "receipt"⟩
@@ -555,5 +507,59 @@ theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
     simp [goodReturnClick] at h
   · intro id crumb h
     simp [goodReturnClick] at h
+
+/-! Each refusal below changes exactly one top-level field of the conforming
+`goodResolvedClick`. -/
+
+def badLiveClick : LifecycleClickFacts :=
+  { goodResolvedClick with liveClick := LiveField.Examples.selectedForeign }
+
+theorem badLiveClick_not_conform : ¬ ModelConforms badLiveClick := by
+  rintro ⟨model, h⟩
+  exact LiveField.Examples.selected_foreign_refused h.2.1
+
+def sameJudgeObservation : ResidualObservation :=
+  { goodObservation with judge := goodObservation.author }
+
+def sameJudgeClick : LifecycleClickFacts :=
+  { goodResolvedClick with received := .observed sameJudgeObservation }
+
+theorem sameJudgeClick_not_conform : ¬ ModelConforms sameJudgeClick := by
+  intro hc
+  have h := modelConforms_authorObservationCannotDecide sameJudgeClick sameJudgeObservation hc rfl
+  exact h.1 rfl
+
+def assertedObservation : ResidualObservation :=
+  { goodObservation with evidence := .authorAssertion }
+
+def assertedClick : LifecycleClickFacts :=
+  { goodResolvedClick with received := .observed assertedObservation }
+
+theorem assertedClick_not_conform : ¬ ModelConforms assertedClick := by
+  intro hc
+  have h := modelConforms_authorObservationCannotDecide assertedClick assertedObservation hc rfl
+  exact h.2 rfl
+
+def staleReading : MissionReading :=
+  { goodResolvedClick.reading with contentHash := "not-the-live-hash" }
+
+def staleReadingClick : LifecycleClickFacts :=
+  { goodResolvedClick with reading := staleReading }
+
+theorem staleReadingClick_not_conform : ¬ ModelConforms staleReadingClick := by
+  intro hc
+  have hfresh := modelConforms_reading_fresh staleReadingClick LiveField.Examples.pinA hc rfl
+  exact (by simpa [MissionReading.FreshFor, staleReadingClick, staleReading,
+    goodResolvedClick, loopReading, LiveField.Examples.pinA] using hfresh : False)
+
+def badResolved : LifecycleClickFacts :=
+  { goodResolvedClick with stepTokenCost := 11 }
+
+theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
+  rintro ⟨model, h⟩
+  have ho := h.2.2.2.2.2.2
+  simp [ModelOutcomeObligations, badResolved, goodResolvedClick, goodBreadcrumb,
+    ModelObservedObligations] at ho
+  norm_num [goodBefore, state] at ho
 
 end DarkTower.WarMachine.LifecycleProperties
