@@ -4,6 +4,11 @@ import DarkTower.WarMachine.FactorizedPreferenceSemantics
 /-!
 # Task execution observed in two modalities, through the same cascade G
 
+Historical module: this checkbox/want rule has not been normative for the
+running machine since 2026-12-21. It remains only as the old side of the
+comparison in `LifecycleCheckboxSpecialCase`; the current lifecycle rule is
+`LifecycleClickModel.ModelAdapterConsistent`.
+
 The work run compares reading policies (cascades of patterns) for one selected
 mission.  It scores them with the same canonical cascade G as selection
 (`GOverCascades.cascadeGrainG`, via `CascadeCoApplyGNovelty.CandidateN`); only the
