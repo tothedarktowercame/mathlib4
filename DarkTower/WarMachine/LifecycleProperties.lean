@@ -502,4 +502,59 @@ theorem goodResolvedClick_run_fuel_bound :
       subst c
       exact goodResolvedClick_isObserved)
 
+/-! ## Ruling 2: termination belongs to runs -/
+
+/-- A ruled run may have one final non-observing click; every earlier click is
+observing. Thus an exhausted click or operator return ends this run, even though
+the single-click rule remains composable. -/
+def RespectsTerminalOutcome (run : List LifecycleClickFacts) : Prop :=
+  ∀ c ∈ run.dropLast, IsObserved c
+
+private theorem dropLast_sublist (run : List LifecycleClickFacts) :
+    run.dropLast.Sublist run := by
+  induction run with
+  | nil => simp
+  | cons c rest ih =>
+      cases rest with
+      | nil => simp
+      | cons d ds =>
+          simp only [List.dropLast_cons_cons]
+          exact ih.cons₂ c
+
+theorem terminalRun_length_le_fuel_add_one {s : LifecycleState}
+    {run : List LifecycleClickFacts}
+    (hrun : ClickRun ModelConforms s run) (hterminal : RespectsTerminalOutcome run) :
+    run.length ≤ s.fuel.tokens + 1 := by
+  have hdrop : run.dropLast.length ≤ s.fuel.tokens :=
+    clickRun_observed_sublist_bound hrun run.dropLast (dropLast_sublist run) hterminal
+  have hlen : run.length ≤ run.dropLast.length + 1 := by
+    cases run <;> simp
+  omega
+
+theorem two_returns_refused_by_terminal_run :
+    ¬ RespectsTerminalOutcome [goodReturnClick, goodReturnClick] := by
+  intro h
+  obtain ⟨o, ho⟩ := h goodReturnClick (by simp [RespectsTerminalOutcome])
+  simp [goodReturnClick, operatorClick, base] at ho
+
+def returnRun : Nat → List LifecycleClickFacts
+  | 0 => []
+  | n + 1 => goodReturnClick :: returnRun n
+
+theorem returnRun_clickRun (n : Nat) :
+    ClickRun ModelConforms goodReturnState (returnRun n) := by
+  induction n with
+  | zero => exact .nil _
+  | succ n ih => exact .cons goodReturnClick_conforms rfl ih
+
+theorem returnRun_length (n : Nat) : (returnRun n).length = n := by
+  induction n <;> simp [returnRun, *]
+
+/-- Raw `ClickRun` remains unbounded because it does not encode terminality:
+the same conforming operator return can repeat. Ruling 2 is enforced by
+`RespectsTerminalOutcome`, not by making a terminal click ill-typed. -/
+theorem arbitrarily_long_clickRuns_without_terminal_rule (n : Nat) :
+    ∃ run, ClickRun ModelConforms goodReturnState run ∧ run.length = n :=
+  ⟨returnRun n, returnRun_clickRun n, returnRun_length n⟩
+
 end DarkTower.WarMachine.LifecycleProperties
