@@ -102,4 +102,199 @@ theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading 
   rintro ⟨c, hc, rfl, hs⟩
   exact hstale (modelConforms_reading_fresh c live hc hs)
 
+/-! ## P2: fuel -/
+
+theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
+    (hc : ModelConforms c) : c.after.fuel.tokens ≤ c.before.fuel.tokens := by
+  obtain ⟨model, h⟩ := hc
+  have ho := h.2.2.2.2.2.2
+  cases hout : c.outcome with
+  | residualResolved id crumb =>
+      simp only [ModelOutcomeObligations, hout] at ho
+      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
+      rw [hfuel]
+      exact Nat.sub_le _ _
+  | residualObserved id crumb =>
+      simp only [ModelOutcomeObligations, hout] at ho
+      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
+      rw [hfuel]
+      exact Nat.sub_le _ _
+  | operatorReturn id request state =>
+      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
+      exact le_of_eq ho.2.2.2.2.2
+  | fuelExhausted state =>
+      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
+      exact le_of_eq ho.2.2.2.2
+
+theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
+    (hc : ModelConforms c) (hobs : IsObserved c) :
+    c.after.fuel.tokens + 1 ≤ c.before.fuel.tokens := by
+  obtain ⟨model, h⟩ := hc
+  obtain ⟨o, hr⟩ := hobs
+  have ho := h.2.2.2.2.2.2
+  cases hout : c.outcome with
+  | residualResolved id crumb =>
+      simp only [ModelOutcomeObligations, hout] at ho
+      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
+      dsimp only at hpos hle hfuel ⊢
+      rw [hfuel]
+      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
+  | residualObserved id crumb =>
+      simp only [ModelOutcomeObligations, hout] at ho
+      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
+      dsimp only at hpos hle hfuel ⊢
+      rw [hfuel]
+      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
+  | operatorReturn id request state =>
+      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
+      obtain ⟨k, hk⟩ := ho.1
+      rw [hr] at hk
+      cases hk
+  | fuelExhausted state =>
+      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
+      obtain ⟨k, hk⟩ := ho.1
+      rw [hr] at hk
+      cases hk
+
+theorem clickRun_fuel_nonincrease {s : LifecycleState} {run : List LifecycleClickFacts}
+    (h : ClickRun ModelConforms s run) :
+    match run.getLast? with
+    | none => True
+    | some c => c.after.fuel.tokens ≤ s.fuel.tokens := by
+  induction h with
+  | nil => simp
+  | @cons s c rest hc hbefore hrest ih =>
+      cases rest with
+      | nil => simpa [hbefore] using modelConforms_fuel_nonincrease c hc
+      | cons d ds =>
+          have htail : (d :: ds).getLast? = (d :: ds).getLast? := rfl
+          simp only [List.getLast?_cons] at ih ⊢
+          exact le_trans ih (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
+
+theorem clickRun_observed_sublist_bound {s : LifecycleState} {run : List LifecycleClickFacts}
+    (h : ClickRun ModelConforms s run) :
+    ∀ (observing : List LifecycleClickFacts), observing.Sublist run →
+      (∀ c ∈ observing, IsObserved c) → observing.length ≤ s.fuel.tokens := by
+  induction h with
+  | nil =>
+      intro observing hs _
+      cases hs
+      simp
+  | @cons s c rest hc hbefore hrest ih =>
+      intro observing hs hall
+      cases hs with
+      | cons _ hs' =>
+          exact le_trans (ih observing hs' hall)
+            (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
+      | cons_cons _ hs' =>
+          have hcobs : IsObserved c := hall c (by simp)
+          have hlen := ih _ hs' (by
+            intro d hd
+            exact hall d (by simp [hd]))
+          have hspend := modelConforms_observed_spends_fuel c hc hcobs
+          simp only [hbefore] at hspend
+          simp only [List.length_cons]
+          exact le_trans (Nat.add_le_add_right hlen 1) hspend
+
+theorem modelConforms_fuelBoundsTheRun : FuelBoundsTheRun ModelConforms := by
+  constructor
+  · intro s run hrun observing hsub hall
+    exact clickRun_observed_sublist_bound hrun observing hsub hall
+  · intro c state hc hout
+    obtain ⟨model, h⟩ := hc
+    have ho := h.2.2.2.2.2.2
+    unfold ModelOutcomeObligations OutcomeObligations at ho
+    rw [hout] at ho
+    exact ho.2.2.2.1
+
+theorem exhausted_receives_nothing (c : LifecycleClickFacts) (state : LifecycleState)
+    (hc : ModelConforms c) (hout : c.outcome = .fuelExhausted state) :
+    ∃ cost, c.received = .nothing cost := by
+  obtain ⟨model, h⟩ := hc
+  have ho := h.2.2.2.2.2.2
+  unfold ModelOutcomeObligations OutcomeObligations at ho
+  rw [hout] at ho
+  exact ho.1
+
+theorem exhausted_ne_resolved (state : LifecycleState) (id : ResidualId)
+    (crumb : Breadcrumb) :
+    LifecycleOutcome.fuelExhausted state ≠ .residualResolved id crumb := by
+  intro h; cases h
+
+theorem exhausted_ne_observed (state : LifecycleState) (id : ResidualId)
+    (crumb : Breadcrumb) :
+    LifecycleOutcome.fuelExhausted state ≠ .residualObserved id crumb := by
+  intro h; cases h
+
+theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
+  rintro ⟨model, h⟩
+  have ho := h.2.2.2.2.2.2
+  simp [ModelOutcomeObligations, badResolved, resolvedClick, base,
+    ModelObservedObligations] at ho
+  norm_num [state] at ho
+
+def loopReading : MissionReading :=
+  ⟨LiveField.Examples.pinA, LiveField.Examples.pinA.sha256, "receipt"⟩
+
+def loopState : LifecycleState :=
+  { state (1/2) 2 with reading := loopReading }
+
+def loopClick : LifecycleClickFacts :=
+  { exhaustedClick with
+      reading := loopReading
+      before := loopState
+      after := loopState
+      outcome := .fuelExhausted loopState }
+
+def quarterMass (_ : CostBucket) : ℚ := 1/4
+theorem quarterMass_nonneg : ∀ k, 0 ≤ quarterMass k := by intro; norm_num [quarterMass]
+theorem quarterMass_sum : ∑ k, quarterMass k = 1 := by
+  have hu : (Finset.univ : Finset CostBucket) = {.low, .medium, .high, .overBudget} := by decide
+  rw [hu]
+  have hc : ({.low, .medium, .high, .overBudget} : Finset CostBucket).card = 4 := by decide
+  simp [quarterMass, hc]
+
+noncomputable def loopModel : ClickModel :=
+  .exact (instrument (9/10) (by norm_num) (by norm_num)) quarterMass quarterMass
+    quarterMass_nonneg quarterMass_sum quarterMass_nonneg quarterMass_sum
+
+theorem loopClick_conforms : ModelConforms loopClick := by
+  refine ⟨loopModel, ?_⟩
+  rw [modelAdapter_iff_of_not_observed]
+  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor, loopClick,
+        loopReading, LiveField.Examples.pinA]⟩
+    · intro id
+      by_cases hid : id = "r" <;> simp [loopClick, loopState, state, hid] <;> norm_num
+    · intro id
+      by_cases hid : id = "r" <;> simp [loopClick, loopState, state, hid] <;> norm_num
+    · norm_num [StepCostValid, loopClick, exhaustedClick, base]
+    · simp [BoundaryValid, loopClick, exhaustedClick, base, loopState]
+      exact LegalPhaseMove.stay _
+    · simp [OutcomeObligations, loopClick, exhaustedClick, base, BeliefsUnchanged]
+      norm_num [loopState, state]
+  · intro id crumb h
+    simp [loopClick] at h
+  · intro id crumb h
+    simp [loopClick] at h
+
+def loopRun : Nat → List LifecycleClickFacts
+  | 0 => []
+  | n + 1 => loopClick :: loopRun n
+
+theorem loopRun_conforms (n : Nat) : ClickRun ModelConforms loopState (loopRun n) := by
+  induction n with
+  | zero => exact .nil _
+  | succ n ih =>
+      exact .cons loopClick_conforms (by rfl) ih
+
+theorem loopRun_length (n : Nat) : (loopRun n).length = n := by
+  induction n <;> simp [loopRun, *]
+
+/-- The current rule does not bound no-observation clicks: the same exhausted
+self-loop can be repeated arbitrarily often without spending fuel. -/
+theorem arbitrarily_long_conforming_runs (n : Nat) :
+    ∃ run, ClickRun ModelConforms loopState run ∧ run.length = n :=
+  ⟨loopRun n, loopRun_conforms n, loopRun_length n⟩
+
 end DarkTower.WarMachine.LifecycleProperties
