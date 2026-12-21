@@ -562,4 +562,22 @@ theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
     ModelObservedObligations] at ho
   norm_num [goodBefore, state] at ho
 
+theorem goodResolvedClick_isObserved : IsObserved goodResolvedClick :=
+  ⟨goodObservation, rfl⟩
+
+theorem goodResolvedClick_run :
+    ClickRun ModelConforms goodBefore [goodResolvedClick] := by
+  exact .cons goodResolvedClick_conforms rfl (.nil goodAfter)
+
+/-- The fuel theorem is exercised on an actually nonempty observing run. -/
+theorem goodResolvedClick_run_fuel_bound :
+    [goodResolvedClick].length ≤ goodBefore.fuel.tokens := by
+  exact modelConforms_fuelBoundsTheRun.1 goodBefore [goodResolvedClick]
+    goodResolvedClick_run [goodResolvedClick] (.refl _)
+    (by
+      intro c hc
+      simp only [List.mem_singleton] at hc
+      subst c
+      exact goodResolvedClick_isObserved)
+
 end DarkTower.WarMachine.LifecycleProperties
