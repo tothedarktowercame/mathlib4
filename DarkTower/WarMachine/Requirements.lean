@@ -441,6 +441,7 @@ def Q2 (r : RunFacts) : Bool :=
     tc.targets = r.constructionTargets ∧
     tc.reading = r.currentReadingAuthority ∧
     tc.reading.contentHash = r.selectedLiveSourceHash ∧
+    tc.reading.sourcePin ≠ 0 ∧ tc.reading.contentHash ≠ 0 ∧ tc.reading.receiptHash ≠ 0 ∧
     tc.library ≠ 0 ∧ tc.graph ≠ 0 ∧ tc.kernel ≠ 0 ∧
     tc.pool = tc.slice ∧ tc.pool.Nonempty ∧ tc.sliceFromWholeLibrary = true ∧
     tc.slice.card ≤ r.libraryPatternCount ∧
@@ -1068,6 +1069,15 @@ def constructionReadingDiffers : RunFacts :=
 reading's content hash with the independently projected live-source hash. -/
 def nonzeroReadingNotLiveHash : RunFacts :=
   { selectionGood with selectedLiveSourceHash := selectionReading.contentHash + 1 }
+
+/-- Absence is not agreement: a run whose construction, retained authority and
+live-source hash are all the absent value 0 agrees with itself and is still
+refused. Without the three non-absence clauses of Q2 this run would pass. -/
+def absentReadingEverywhere : RunFacts :=
+  { selectionGood with
+    targetConstruction := [{ selectionConstruction with reading := ⟨0, 0, 0⟩ }]
+    currentReadingAuthority := ⟨0, 0, 0⟩
+    selectedLiveSourceHash := 0 }
 
 /-- `outer-makeup.edn`'s shape: three cascades listed in a file, over a pool of
 three pattern ids that is no retrieval slice, and no library pin. -/
@@ -1743,6 +1753,7 @@ theorem wrong_reading_content_hash_not_Q2 : Q2 wrongReadingContentHash = false :
 theorem reading_from_different_source_not_Q2 : Q2 readingFromDifferentSource = false := by decide
 theorem construction_reading_differs_not_Q2 : Q2 constructionReadingDiffers = false := by decide
 theorem nonzero_reading_not_live_hash_not_Q2 : Q2 nonzeroReadingNotLiveHash = false := by decide
+theorem absent_reading_everywhere_not_Q2 : Q2 absentReadingEverywhere = false := by decide
 theorem selection_good_conforms : conforms selectionGood = true := by native_decide
 theorem hand_listed_menu_not_Q2 : Q2 handListedMenu = false := by native_decide
 theorem one_cascade_menu_Q2 : Q2 oneCascadeMenu = true := by native_decide
