@@ -452,4 +452,64 @@ theorem conforming_click_can_change_residuals :
   refine ⟨residualChangingClick, residualChangingClick_conforms, ?_⟩
   simp [residualChangingClick, changedResidualState, loopClick, loopState, state]
 
+/-! ## L3b: non-vacuous observed and return witnesses -/
+
+def goodBefore : LifecycleState :=
+  { state (1/2) 10 with reading := loopReading, residuals := [agentResidual] }
+
+def goodAfter : LifecycleState :=
+  { state (9/10) 7 with reading := loopReading, residuals := [agentResidual] }
+
+def goodObservation : ResidualObservation :=
+  obs (9/10) (by norm_num) (by norm_num)
+
+def goodBreadcrumb : Breadcrumb :=
+  crumb goodBefore goodAfter goodObservation
+
+def goodResolvedClick : LifecycleClickFacts :=
+  { resolvedClick with
+      reading := loopReading
+      before := goodBefore
+      received := .observed goodObservation
+      after := goodAfter
+      outcome := .residualResolved "r" goodBreadcrumb }
+
+theorem goodResolvedClick_adapter : AdapterConsistent goodResolvedClick := by
+  refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+  · exact ⟨LiveField.Examples.pinA, rfl, by
+      simp [MissionReading.FreshFor, goodResolvedClick, loopReading, LiveField.Examples.pinA]⟩
+  · intro id
+    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodBefore, state, hid] <;> norm_num
+  · intro id
+    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid] <;> norm_num
+  · norm_num [StepCostValid, goodResolvedClick, resolvedClick, base]
+  · simp [BoundaryValid, goodResolvedClick, resolvedClick, base, goodBefore, goodAfter,
+      agentResidual, goodObservation, obs]
+    exact ⟨LegalPhaseMove.stay _, by simp [JudgeIndependent]⟩
+  · simp [OutcomeObligations, goodResolvedClick, goodBreadcrumb, goodBefore, goodAfter,
+      goodObservation, resolvedClick, base, ObservedObligations, Breadcrumb.Valid,
+      ClaimBeliefTransition, bayesClaim, instrumentLikelihood, state, obs, instrument, crumb,
+      Resolved, threshold]
+    constructor
+    · constructor
+      · intro id; by_cases hid : id = "r" <;> simp [hid] <;> norm_num
+      · constructor
+        · intro id; by_cases hid : id = "r" <;> simp [hid] <;> norm_num
+        · constructor
+          · norm_num
+          · constructor
+            · norm_num
+            · intro id hid; simp [hid]
+    · norm_num
+
+theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
+  refine ⟨loopModel, ?_⟩
+  exact exact_modelAdapter_of_legacy goodResolvedClick
+    (instrument (9/10) (by norm_num) (by norm_num)) goodResolvedClick_adapter
+    quarterMass quarterMass quarterMass_nonneg quarterMass_sum
+    quarterMass_nonneg quarterMass_sum
+    (by intro o h; rw [show o = goodObservation by simpa [goodResolvedClick] using h.symm]; rfl)
+    (by intro o h; rw [show o = goodObservation by simpa [goodResolvedClick] using h.symm];
+        norm_num [quarterMass, goodObservation])
+
 end DarkTower.WarMachine.LifecycleProperties
