@@ -512,4 +512,48 @@ theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
     (by intro o h; rw [show o = goodObservation by simpa [goodResolvedClick] using h.symm];
         norm_num [quarterMass, goodObservation])
 
+def goodReturnState : LifecycleState :=
+  { state (1/2) 10 with reading := loopReading }
+
+def goodReturnRequest : OperatorReturnRequest :=
+  ⟨"Which external judgment settles r?", loopReading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
+
+def goodReturnAction : LifecycleAction := .returnToOperator "r" goodReturnRequest
+
+def goodReturnClick : LifecycleClickFacts :=
+  { operatorClick with
+      reading := loopReading
+      before := goodReturnState
+      selectedAction := goodReturnAction
+      after := goodReturnState
+      outcome := .operatorReturn "r" goodReturnRequest goodReturnState
+      enactedAction := goodReturnAction
+      enactmentEvidence :=
+        { selected := goodReturnAction
+          enacted := goodReturnAction
+          groundedCommit := "commit"
+          artifactRevision := none } }
+
+theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
+  refine ⟨loopModel, ?_⟩
+  rw [modelAdapter_iff_of_not_observed]
+  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
+        goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
+    · intro id
+      by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
+    · intro id
+      by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
+    · norm_num [StepCostValid, goodReturnClick, operatorClick, base]
+    · simp [BoundaryValid, goodReturnClick, goodReturnAction, operatorClick, base,
+        goodReturnState]
+      exact LegalPhaseMove.stay _
+    · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
+        goodReturnState, operatorClick, base, BeliefsUnchanged, OperatorReturnValid,
+        loopReading, state, operatorResidual]
+  · intro id crumb h
+    simp [goodReturnClick] at h
+  · intro id crumb h
+    simp [goodReturnClick] at h
+
 end DarkTower.WarMachine.LifecycleProperties
