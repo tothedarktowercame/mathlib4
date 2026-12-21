@@ -257,6 +257,51 @@ def SupportsPrediction (prediction : SliceObservation → ℝ) : Prop :=
 
 def NormalizedAtOne : Prop := ∑ o, preference.mass 1 o = 1
 
+/-! ## E2: ambiguity -/
+
+/-- Shannon entropy in the exact sign convention used by generic
+`PolicyHorizon.rowEntropy`: `-Σ p log p`; `Real.log 0 = 0`. -/
+noncomputable def massEntropy (p : CostBucket → ℚ) : ℝ :=
+  -∑ k, (p k : ℝ) * Real.log (p k)
+
+/-- The generic attempt ambiguity, before factoring the product likelihood. -/
+theorem attempt_stepAmbiguity_closed :
+    stepAmbiguity (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos attemptPolicy) 1 =
+      (b : ℝ) * rowEntropy
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (.holds,.probed) +
+      (1-b : ℝ) * rowEntropy
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (.fails,.probed) := by
+  simp [stepAmbiguity, rolloutState, policySeq, attemptPolicy, M, forwardModel,
+    LifecycleTurnModel.transition, initial, state_univ]
+
+/-- The generic return ambiguity is the entropy of its declared cost mass. -/
+theorem return_stepAmbiguity_eq_costEntropy :
+    stepAmbiguity (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+      (policySeq Nat.one_pos returnPolicy) 1 = massEntropy returnCostMass := by
+  simp [stepAmbiguity, rowEntropy, rolloutState, policySeq, returnPolicy, M, forwardModel,
+    LifecycleTurnModel.transition, LifecycleTurnModel.likelihood, adapterLikelihood,
+    initial, state_univ, massEntropy, Fintype.sum_prod_type]
+  ring
+
+/-- The instrument's two-valued conditional entropy. Both truth values have
+the same entropy because the likelihood rows are mirrors. -/
+noncomputable def instrumentEntropy : ℝ := Real.binEntropy instrument.reliability.probability
+
+theorem instrumentEntropy_pos_of_lt_one
+    (hperfect : instrument.reliability.probability < 1) :
+    0 < instrumentEntropy instrument := by
+  apply Real.binEntropy_pos
+  · exact_mod_cast lt_trans (by norm_num : (0:ℚ) < 1/2) instrument.reliability.informative
+  · exact_mod_cast hperfect
+
+theorem instrumentEntropy_eq_zero_of_eq_one
+    (hperfect : instrument.reliability.probability = 1) :
+    instrumentEntropy instrument = 0 := by
+  simp [instrumentEntropy, hperfect]
+
 /-- E1 finite corollary. Normalization makes this the canonical KL risk;
 positive support is what excludes the generic `⊤` branch. -/
 theorem stepRisk_finite_of_support (M' : ForwardModel SliceState SliceObservation SliceAction)
