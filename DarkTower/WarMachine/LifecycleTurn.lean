@@ -165,13 +165,16 @@ inductive LifecycleOutcome where
   | fuelExhausted (state : LifecycleState)
 
 /-- Adapter-checkable validity of a return.  The adapter checks the nonempty
-question and citations, the pinned-reading hash, resolver agreement for an
-operator-reserved residual, and the nonempty residual-specific considered
-action/reason data for local insufficiency. -/
+question and citations, that every half-open citation has `startByte < endByte`,
+the pinned-reading hash, resolver agreement for an operator-reserved residual,
+and the nonempty residual-specific considered action/reason data for local
+insufficiency. `MissionReading` carries no content length, so this predicate
+cannot additionally check that a citation ends within the reading. -/
 def OperatorReturnValid (reading : MissionReading) (residual : Residual)
     (request : OperatorReturnRequest) : Prop :=
   request.question ≠ "" ∧ request.readingHash = reading.contentHash ∧
-  request.citedSpans ≠ [] ∧ match request.ground with
+  request.citedSpans ≠ [] ∧ (∀ span ∈ request.citedSpans, span.startByte < span.endByte) ∧
+  match request.ground with
     | .operatorReserved => residual.resolver = .operator
     | .localStepsInsufficient considered => considered ≠ [] ∧
         ∀ item ∈ considered, item.residual = residual.id ∧
@@ -482,6 +485,18 @@ theorem empty_question_invalid (request : OperatorReturnRequest)
 
 theorem empty_cited_spans_invalid (request : OperatorReturnRequest)
     (h : request.citedSpans = []) : ¬OperatorReturnValid reading operatorResidual request := by
+  simp [OperatorReturnValid, h]
+
+theorem malformed_cited_span_invalid (request : OperatorReturnRequest)
+    (span : ReadingSpan) (hmem : span ∈ request.citedSpans)
+    (hmalformed : span.endByte ≤ span.startByte) :
+    ¬OperatorReturnValid reading operatorResidual request := by
+  intro hvalid
+  exact Nat.not_lt_of_ge hmalformed (hvalid.2.2.2.1 span hmem)
+
+theorem mismatched_reading_hash_invalid (request : OperatorReturnRequest)
+    (h : request.readingHash ≠ reading.contentHash) :
+    ¬OperatorReturnValid reading operatorResidual request := by
   simp [OperatorReturnValid, h]
 
 theorem operatorReserved_wrong_resolver_invalid :
