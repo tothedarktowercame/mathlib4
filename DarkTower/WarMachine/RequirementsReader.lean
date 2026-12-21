@@ -12,7 +12,7 @@ inductive Evidence (α : Type*) where
   | nr (reason : String)
   deriving Repr
 
-inductive Outcome where | holds | violated | unverifiable
+inductive Outcome where | holds | violated (detail : String) | unverifiable
   deriving DecidableEq, Repr
 
 structure PartialRunFacts where
@@ -30,11 +30,23 @@ structure PartialRunFacts where
   q12 : Evidence RunFacts := .nr "cascadeComposition not projected"
 
 def assess (check : RunFacts → Bool) : Evidence RunFacts → Outcome
-  | .known facts => if check facts then .holds else .violated
+  | .known facts => if check facts then .holds else .violated "requirement failed"
+  | .nr _ => .unverifiable
+
+def q2Failure (facts : RunFacts) : String :=
+  if facts.targetConstruction.any (fun tc => tc.reading != facts.currentReadingAuthority) then
+    "target construction reading != run reading authority"
+  else if facts.targetConstruction.any
+      (fun tc => tc.reading.contentHash != facts.selectedLiveSourceHash) then
+    "reading content hash != selected live source hash"
+  else "Q2 structural condition failed"
+
+def assessQ2 : Evidence RunFacts → Outcome
+  | .known facts => if Q2 facts then .holds else .violated (q2Failure facts)
   | .nr _ => .unverifiable
 
 def outcomes (p : PartialRunFacts) : List (Requirement × Outcome) :=
-  [(.q1, assess Q1 p.q1), (.q2, assess Q2 p.q2),
+  [(.q1, assess Q1 p.q1), (.q2, assessQ2 p.q2),
    (.q3, assess Q3 p.q3), (.q4, assess Q4 p.q4),
    (.q5, assess Q5 p.q5), (.q6, assess Q6 p.q6),
    (.q7, assess Q7 p.q7),
