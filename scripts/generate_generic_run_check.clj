@@ -8,7 +8,7 @@
 (def fixture-sha
   "4cd61177ba706699dbfa4de957167e77da31e37f1c56f2af8783a6e557f8364a")
 (def full-fixture-sha
-  "e0f256fd1f0238a16dc1a6e038fd387f13b296579b6be52c2691fde05b913f5b")
+  "9e1f65a82c15e7abc34575f1dc51744221de77797a5780ae4a6b687600a69568")
 (def begin-marker "-- BEGIN GENERATED GENERIC RUN CHECK")
 (def end-marker "-- END GENERATED GENERIC RUN CHECK")
 
@@ -118,7 +118,9 @@
          ", dAfter := " (fin-vector (if real-learning? (:dAfter record) [0 0]) rational) "\n"
          "  eBefore := " (fin-vector (if real-learning? (:eBefore record) [0 0 0 0]) rational)
          ", eAfter := " (fin-vector (if real-learning? (:eAfter record) [0 0 0 0]) rational) "\n"
-         "  dHanded := none }\n\n")))
+         "  dHanded := " (if real-learning?
+                            (option (:dHanded record) #(fin-vector % rational))
+                            "none") " }\n\n")))
 
 (defn valid? [record]
   (= :valid (:run (run-record/check-run-valid record))))
@@ -149,23 +151,30 @@
         (assoc-in [:wholeCounts :aAfter] (:aAfter learned))
         (assoc :dAfter (:dAfter learned)))))
 
+(defn mutate-step1-observation [record]
+  (assoc-in record [:step 1 :obs] 0))
+
+(defn mutate-handed [record handed]
+  (assoc record :dHanded handed))
+
 (defn theorem [{:keys [theorem name delta expected]} delta-l]
   (let [clj-name (str theorem "_clojure")]
     (str "def " clj-name " : Bool := " expected "\n\n"
          "theorem " theorem " : " name ".checkRun (" (rational delta) ") ("
          (rational delta-l) ") 64 = " clj-name " := by decide +kernel\n\n")))
 
-(defn full-theorems [{:keys [theorem name run-delta counts-delta
+(defn full-theorems [{:keys [theorem name run-delta run-delta-l counts-delta
                              run-expected counts-expected full?]} delta-l]
-  (str "def " theorem "_run_clojure : Bool := " run-expected "\n"
+  (let [run-delta-l (or run-delta-l delta-l)]
+   (str "def " theorem "_run_clojure : Bool := " run-expected "\n"
        "def " theorem "_counts_clojure : Bool := " counts-expected "\n\n"
        "theorem " theorem "_run : " name ".checkRun (" (rational run-delta) ") ("
-       (rational delta-l) ") 64 = " theorem "_run_clojure := by decide +kernel\n\n"
+       (rational run-delta-l) ") 64 = " theorem "_run_clojure := by decide +kernel\n\n"
        "theorem " theorem "_counts : decide (" name ".QCountsValid ("
        (rational counts-delta) ")) = " theorem "_counts_clojure := by decide +kernel\n\n"
        (when full?
          (str "theorem " theorem "_full : " name ".check (" (rational run-delta)
-              ") (" (rational delta-l) ") 64 = true := by decide +kernel\n\n"))))
+              ") (" (rational run-delta-l) ") 64 = true := by decide +kernel\n\n")))))
 
 (defn -main [& [record-path full-record-path output-path]]
   (when-not (= fixture-sha (sha256 record-path))
@@ -208,11 +217,30 @@
                      :run-delta full-delta :counts-delta 0}
                     {:name "fullRecordSmoothingTrustBoundary" :theorem "smoothing_trust_boundary"
                      :record (mutate-smoothing-trust-boundary full-base)
-                     :run-delta full-delta :counts-delta 0}]
+                     :run-delta full-delta :counts-delta 0}
+                    {:name "fullRecordStep1ObservationChanged" :theorem "step1_observation_changed"
+                     :record (mutate-step1-observation full-base)
+                     :run-delta full-delta :counts-delta 0}
+                    {:name "fullRecordHandedDifferent" :theorem "handed_different"
+                     :record (mutate-handed full-base [1 0])
+                     :run-delta full-delta :counts-delta 0}
+                    {:name "fullRecordHandedNotDistribution" :theorem "handed_not_distribution"
+                     :record (mutate-handed full-base [1/2 1/4])
+                     :run-delta full-delta :counts-delta 0}
+                    {:name "fullRecordDeltaLZero" :theorem "delta_l_zero"
+                     :record (assoc full-base :delta-l 0)
+                     :run-delta full-delta :run-delta-l 0 :counts-delta 0}
+                    {:name "fullRecordDeltaLHalved" :theorem "delta_l_halved"
+                     :record (update full-base :delta-l #(/ % 2))
+                     :run-delta full-delta :run-delta-l (/ full-delta-l 2)
+                     :counts-delta 0}]
         full-cases (mapv (fn [case]
                            (assoc case
                                   :run-expected
-                                  (valid? (assoc (:record case) :delta (:run-delta case)))
+                                  (valid? (assoc (:record case)
+                                                 :delta (:run-delta case)
+                                                 :delta-l (or (:run-delta-l case)
+                                                              full-delta-l)))
                                   :counts-expected
                                   (counts-valid? (assoc (:record case)
                                                         :delta (:counts-delta case)))))
