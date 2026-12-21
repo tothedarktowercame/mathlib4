@@ -719,6 +719,41 @@ theorem return_expectedFreeEnergy_eq_pragmaticCost
   rw [returnInformation_eq_zero instrument attemptCostMass returnCostMass
     ha0 hr0 hr1 b hb0 hb1, sub_zero]
 
+/-- Q3: the difference of the two generic trial expected free energies is the
+difference of pragmatic costs, less the information gained by attempting. -/
+theorem attempt_sub_return_expectedFreeEnergy
+    (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (hnormal : NormalizedAtOne preference)
+    (hattempt : SupportsPrediction preference
+      (predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos attemptPolicy) 1))
+    (hreturn : SupportsPrediction preference
+      (predictedOutcome
+        (M instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1)
+        (policySeq Nat.one_pos returnPolicy) 1)) :
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).expectedFreeEnergy (initialObservations k₀) attemptPolicy 0 -
+    (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1
+      preference).expectedFreeEnergy (initialObservations k₀) returnPolicy 0 =
+      (((CascadeEFE.pragmaticCost
+          (CascadeEFE.push (truthPrior b hb0 hb1)
+            (attemptInformationKernel instrument attemptCostMass returnCostMass ha0 ha1 hr0))
+          (preferenceKernel preference hnormal) -
+        CascadeEFE.pragmaticCost
+          (CascadeEFE.push (truthPrior b hb0 hb1)
+            (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
+          (preferenceKernel preference hnormal)) -
+        attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0
+          b hb0 hb1 : ℝ) : EReal) := by
+  rw [attempt_expectedFreeEnergy_eq_pragmaticCost_sub_information instrument
+    attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference
+    k₀ hk₀ hnormal hattempt]
+  rw [return_expectedFreeEnergy_eq_pragmaticCost instrument attemptCostMass returnCostMass
+    ha0 ha1 hr0 hr1 b hb0 hb1 preference k₀ hk₀ hnormal hreturn]
+  norm_cast
+  ring
+
 theorem attemptInformation_eq_zero_of_prior_zero (hzero : b = 0) :
     attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 = 0 := by
   subst b
