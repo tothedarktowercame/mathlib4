@@ -11,6 +11,7 @@ missing-input reasons.
 namespace DarkTower.WarMachine.LifecycleClickReader
 
 open LifecycleTurn LifecycleClickModel LifecycleProperties LiveField
+open LifecycleTurn.Examples
 open RequirementsReader
 
 inductive ClauseVerdict where
@@ -273,6 +274,7 @@ def readerDecidable : LifecycleClause → Bool
 /-- A conforming total click cannot be rejected by any clause this reader
 covered by this first soundness theorem. The excluded clauses require separate
 proof-producing correspondence lemmas. -/
+set_option maxHeartbeats 800000 in
 theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickModel)
     (h : ModelAdapterConsistent ⟨c, model⟩) (clause : LifecycleClause)
     (hc : readerDecidable clause = true) (detail : String) :
@@ -291,6 +293,24 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
 theorem stepCost_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
     (h : verdictFor (.total c model) .stepCostValid = .holds) : StepCostValid c := by
   simpa [verdictFor, PartialLifecycleClickFacts.total, StepCostValid] using h
+
+/-! The boundary-observation reader currently checks the independently retained
+judge facts only. This counterexample pins the missing artifact-revision part
+of `BoundaryValid`; therefore full holds-soundness for this computed clause is
+false and later L6c items stop here. -/
+
+def wrongArtifactRevisionClick : LifecycleClickFacts :=
+  { goodResolvedClick with enactmentEvidence :=
+      { goodResolvedClick.enactmentEvidence with artifactRevision := some "wrong-revision" } }
+
+theorem boundaryObservation_reader_false_positive :
+    verdictFor (.total wrongArtifactRevisionClick loopModel) .boundaryObservation = .holds := by
+  rfl
+
+theorem boundaryObservation_rule_refuses_wrong_artifact :
+    ¬ BoundaryValid wrongArtifactRevisionClick := by
+  simp [BoundaryValid, wrongArtifactRevisionClick, goodResolvedClick, goodObservation,
+    obs, base, resolvedClick]
 
 theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔
