@@ -11,13 +11,27 @@ not-probed row is shared; there is one residual and horizon one. Preferences
 and novelty come from counts, fuel remains an adapter cap, and policy
 temperature is free.
 
+## What is proved here
+
+`exists_count_instance`: for an observed attempt, the count-derived click is a
+`ModelLifecycleTurnInstance` at tolerance 0, on the stock run record.
+`count_modelTransition`: the table-level belief rule follows from the trial's
+generic update. `step_one_belief_eq_update`: the record's step-1 belief is that
+same update. `exact_model_refused_by_count`: a closed refusal.
+
+## Hypotheses the instance keeps
+
+Click facts no table determines (live field, boundary, step cost, fuel,
+threshold); that the retained after-belief is the claim-truth share of the
+generic belief; and that the generic turn's action is the attempt. When the
+turn selects the attempt is the policy-ordering result in
+`LifecycleCountSliceEFE`; the two are not joined here.
+
 ## Not yet proved
 
-Adapter correspondence, `RecordRepresentsTrial`, and a full
-`ModelLifecycleTurnInstance` remain open. The count model and its A/B
-correspondence are proved, but the unchanged `AdapterConsistent` field still
-requires the legacy reliability-number `ClaimBeliefTransition`, which an
-arbitrary count posterior need not satisfy.
+A count-derived instance for an operator return. The adapter keeps the belief
+unchanged on return, while the count transition table lets the generic belief
+move by the leak; the instance predicate asks only the prior clause there.
 -/
 
 namespace DarkTower.WarMachine.LifecycleCountSliceInstance
@@ -319,5 +333,84 @@ theorem exists_count_instance (counts : SliceCounts)
       some q.p
     rw [Equiv.apply_symm_apply, hq]
     rfl
+
+/-- The two not-probed states have the same normalized likelihood row. -/
+theorem trial_A_notProbed_shared (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (o : Fin ObservationN) :
+    (trial counts β b hb0 hb1).gen.model.A (stateEquiv (.fails, .notProbed)) o =
+      (trial counts β b hb0 hb1).gen.model.A (stateEquiv (.holds, .notProbed)) o := by
+  have h := fun ob => congrFun (aCount_notProbed_shared counts) ob
+  change (concentrations counts).model.A _ _ = (concentrations counts).model.A _ _
+  simp only [Concentrations.model_A, concentrations, Equiv.symm_apply_apply]
+  simp_rw [h]
+
+/-- The initial "no reading yet" observation does not move the handed prior:
+the prior sits on the not-probed states, and their likelihood rows agree. -/
+theorem beliefUnder_zero_eq_prior (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (o : ℕ → Fin ObservationN) (cost : CostBucket)
+    (ho : o 0 = observationEquiv (none, cost)) (π : Policy (Fin ActionN) 1) :
+    (trial counts β b hb0 hb1).beliefUnder o π 0 =
+      some (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) := by
+  have hapos := trial_A_pos counts β b hb0 hb1 (stateEquiv (.holds, .notProbed)) (o 0)
+  have hmul : ∀ s, (trial counts β b hb0 hb1).gen.model.A s (o 0) *
+      (trial counts β b hb0 hb1).gen.model.q₀ s =
+      (trial counts β b hb0 hb1).gen.model.A (stateEquiv (.holds, .notProbed)) (o 0) *
+        (trial counts β b hb0 hb1).gen.model.q₀ s := by
+    intro s
+    obtain ⟨s', rfl⟩ := stateEquiv.surjective s
+    rw [trial_q₀]
+    rcases s' with ⟨t, p⟩
+    cases t <;> cases p <;>
+      simp [LifecycleClickModel.prior, LifecycleTurnModel.initial, trial_A_notProbed_shared]
+  have hobs : ExactBeliefTrajectory.observationProbability
+      (trial counts β b hb0 hb1).gen.model.A noTransition (o 0)
+      (trial counts β b hb0 hb1).gen.model.q₀ =
+      (trial counts β b hb0 hb1).gen.model.A (stateEquiv (.holds, .notProbed)) (o 0) := by
+    unfold ExactBeliefTrajectory.observationProbability
+    rw [predictedState_noTransition]
+    simp_rw [hmul]
+    rw [← Finset.mul_sum, (trial counts β b hb0 hb1).gen.model.q₀_sum, mul_one]
+  have hex : exactBeliefUpdate (trial counts β b hb0 hb1).gen.model.A noTransition (o 0)
+      (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model).p =
+      some (trial counts β b hb0 hb1).gen.model.q₀ := by
+    rw [exactBeliefUpdate_def]
+    unfold ExactBeliefTrajectory.exactUpdate
+    rw [show (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model).p =
+      (trial counts β b hb0 hb1).gen.model.q₀ from rfl, hobs, if_neg hapos.ne']
+    congr 1
+    funext s
+    rw [predictedState_noTransition, hmul]
+    field_simp
+  have hmap := bayesUpdate_p (trial counts β b hb0 hb1).gen.model noTransition
+    noTransition_nonneg (o 0) (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model)
+  rw [hex] at hmap
+  obtain ⟨q', hq', hqp⟩ := Option.map_eq_some_iff.mp hmap
+  have hq'' : q' = initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model := by
+    cases q'
+    simp only [initialBeliefAsBelief]
+    congr
+  show bayesUpdate (trial counts β b hb0 hb1).gen.model noTransition noTransition_nonneg (o 0)
+    (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) = _
+  rw [hq', hq'']
+
+/-- The trial's generic belief at step 1 under the attempt policy is the
+generic update of the handed prior on the reading. So the record hypothesis of
+`exists_count_instance` and the update hypothesis of `count_modelTransition`
+speak of the same belief. -/
+theorem step_one_belief_eq_update (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (initialCost : CostBucket) (value : ObservationValue) (cost : CostBucket) :
+    (trial counts β b hb0 hb1).beliefUnder (observations initialCost value cost)
+        attemptPolicy 1 =
+      bayesUpdate (trial counts β b hb0 hb1).gen.model
+        ((trial counts β b hb0 hb1).gen.model.B (actionEquiv .attempt))
+        ((trial counts β b hb0 hb1).gen.model.B_nonneg _)
+        (observationEquiv (some value, cost))
+        (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) := by
+  rw [Trial.beliefUnder_succ _ _ _ 0
+    (beliefUnder_zero_eq_prior counts β b hb0 hb1 _ initialCost rfl attemptPolicy)]
+  rfl
 
 end DarkTower.WarMachine.LifecycleCountSliceInstance
