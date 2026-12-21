@@ -462,4 +462,36 @@ theorem attemptInformation_nonnegative :
     0 ≤ attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1 :=
   CascadeEFE.information_nonnegative _ _
 
+/-- Q2a: returning is state-independent, hence conveys zero information about
+claim truth for every prior `b`. -/
+theorem returnInformation_eq_zero :
+    returnInformation instrument attemptCostMass returnCostMass ha0 hr0 hr1 b hb0 hb1 = 0 := by
+  let q := truthPrior b hb0 hb1
+  let a := returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1
+  have hind : ∀ truth observation, a.mass truth observation = a.mass .holds observation := by
+    intro truth observation
+    rcases observation with ⟨value, cost⟩
+    cases truth <;> cases value <;>
+      simp [a, returnInformationKernel, CascadeEFE.finiteKernel,
+        LifecycleTurnModel.likelihood, adapterLikelihood]
+  have hrow : ∀ truth, a.mass truth = a.mass .holds := by
+    intro truth
+    funext observation
+    exact hind truth observation
+  unfold returnInformation
+  rw [CascadeEFE.information_entropy_identity]
+  have hpush : (CascadeEFE.push q a).mass () = a.mass .holds := by
+    funext observation
+    simp only [CascadeEFE.push, CascadeEFE.finiteKernel]
+    simp_rw [hind]
+    rw [← Finset.sum_mul, CascadeEFE.kernel_sum]
+    rw [one_mul]
+  rw [hpush]
+  unfold CascadeEFE.ambiguity
+  change CascadeEFE.entropy (a.mass .holds) -
+    ∑ s, q.mass () s * CascadeEFE.entropy (a.mass s) = 0
+  simp_rw [hrow]
+  rw [← Finset.sum_mul, CascadeEFE.kernel_sum]
+  ring
+
 end DarkTower.WarMachine.LifecycleTurnEFE
