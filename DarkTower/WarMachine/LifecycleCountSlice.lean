@@ -165,4 +165,98 @@ theorem trial_C_pos (counts : SliceCounts) (β : PolicyPrecision.PolicyTemperatu
   change 0 < (concentrations counts).preference.mass t o
   exact (concentrations counts).preference_pos t o
 
+noncomputable def claimMarginal (q : Belief (Fin StateN)) (truth : ClaimTruth) : ℝ :=
+  ∑ s, if (stateEquiv.symm s).1 = truth then q.p s else 0
+
+noncomputable def claimNumerator (M : PolicyRollout.ForwardModel
+    (Fin StateN) (Fin ObservationN) (Fin ActionN)) (action : Fin ActionN)
+    (prior : Belief (Fin StateN)) (observation : Fin ObservationN)
+    (truth : ClaimTruth) : ℝ :=
+  ∑ s, if (stateEquiv.symm s).1 = truth then
+    M.A s observation * ExactBeliefTrajectory.predictedState (M.B action) prior.p s else 0
+
+/-- Full-support count likelihood makes every action/observation update exist.
+Its claim marginal is the exact Bayes quotient after the leaky count-derived
+transition. This is the common formula specialized below to attempt/reading
+and return/none. -/
+theorem posterior_claim_formula (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (action : Fin ActionN) (observation : Fin ObservationN) :
+    ∃ q, bayesUpdate (trial counts β b hb0 hb1).gen.model
+          ((trial counts β b hb0 hb1).gen.model.B action)
+          ((trial counts β b hb0 hb1).gen.model.B_nonneg action) observation
+          (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) = some q ∧
+      claimMarginal q .holds =
+        claimNumerator (trial counts β b hb0 hb1).gen.model action
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) observation .holds /
+          ExactBeliefTrajectory.observationProbability
+            (trial counts β b hb0 hb1).gen.model.A
+            ((trial counts β b hb0 hb1).gen.model.B action) observation
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model).p := by
+  let x := trial counts β b hb0 hb1
+  let M := x.gen.model
+  let prior := initialBeliefAsBelief M
+  have hisSome : (bayesUpdate M (M.B action) (M.B_nonneg action) observation prior).isSome :=
+    x.bayesUpdate_isSome_of_pos (trial_A_pos counts β b hb0 hb1) _
+      (M.B_nonneg action) (M.B_rowsum action) observation prior
+  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hisSome
+  refine ⟨q, hq, ?_⟩
+  have he : ExactBeliefTrajectory.observationProbability M.A (M.B action)
+      observation prior.p ≠ 0 := by
+    intro hz
+    have hn := (bayesUpdate_eq_none_iff M (M.B action) (M.B_nonneg action)
+      observation prior).mpr hz
+    rw [hq] at hn
+    contradiction
+  have hp := bayesUpdate_eq_some M (M.B action) (M.B_nonneg action)
+    observation prior q hq
+  rw [exactBeliefUpdate_def] at hp
+  unfold ExactBeliefTrajectory.exactUpdate at hp
+  rw [if_neg he] at hp
+  injection hp with hp
+  change claimMarginal q .holds = claimNumerator M action prior observation .holds /
+    ExactBeliefTrajectory.observationProbability M.A (M.B action) observation prior.p
+  unfold claimMarginal claimNumerator
+  rw [← hp]
+  rw [Finset.sum_div]
+  apply Finset.sum_congr rfl
+  intro s _
+  split <;> simp_all
+
+theorem attempt_reading_posterior (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (value : ObservationValue) (cost : CostBucket) :
+    ∃ q, bayesUpdate (trial counts β b hb0 hb1).gen.model
+          ((trial counts β b hb0 hb1).gen.model.B (actionEquiv .attempt))
+          ((trial counts β b hb0 hb1).gen.model.B_nonneg _) (observationEquiv (some value, cost))
+          (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) = some q ∧
+      claimMarginal q .holds =
+        claimNumerator (trial counts β b hb0 hb1).gen.model (actionEquiv .attempt)
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model)
+            (observationEquiv (some value, cost)) .holds /
+          ExactBeliefTrajectory.observationProbability
+            (trial counts β b hb0 hb1).gen.model.A
+            ((trial counts β b hb0 hb1).gen.model.B (actionEquiv .attempt))
+            (observationEquiv (some value, cost))
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model).p :=
+  posterior_claim_formula counts β b hb0 hb1 _ _
+
+theorem return_none_posterior (counts : SliceCounts)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (cost : CostBucket) :
+    ∃ q, bayesUpdate (trial counts β b hb0 hb1).gen.model
+          ((trial counts β b hb0 hb1).gen.model.B (actionEquiv .returnToOperator))
+          ((trial counts β b hb0 hb1).gen.model.B_nonneg _) (observationEquiv (none, cost))
+          (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model) = some q ∧
+      claimMarginal q .holds =
+        claimNumerator (trial counts β b hb0 hb1).gen.model (actionEquiv .returnToOperator)
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model)
+            (observationEquiv (none, cost)) .holds /
+          ExactBeliefTrajectory.observationProbability
+            (trial counts β b hb0 hb1).gen.model.A
+            ((trial counts β b hb0 hb1).gen.model.B (actionEquiv .returnToOperator))
+            (observationEquiv (none, cost))
+            (initialBeliefAsBelief (trial counts β b hb0 hb1).gen.model).p :=
+  posterior_claim_formula counts β b hb0 hb1 _ _
+
 end DarkTower.WarMachine.LifecycleCountSlice
