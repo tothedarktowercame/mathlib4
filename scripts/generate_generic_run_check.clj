@@ -195,6 +195,11 @@
         full-cases [{:name "fullRecordAtDelta" :theorem "full_record_at_delta"
                      :record full-base :run-delta full-delta :counts-delta full-delta
                      :full? true}
+                    ;; Control for the δ-0 learning cases: the unmutated record
+                    ;; passes QCountsValid at δ 0, so their refusals come from
+                    ;; the mutation, not from δ 0 (claude-72 review, s35).
+                    {:name "fullRecordCountsAtZero" :theorem "full_record_counts_at_zero"
+                     :record full-base :run-delta full-delta :counts-delta 0}
                     {:name "fullRecordSwappedEtaAAndEtaC" :theorem "swapped_rates"
                      :record (mutate-swapped-rates full-base)
                      :run-delta full-delta :counts-delta 0}
