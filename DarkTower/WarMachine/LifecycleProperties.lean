@@ -380,4 +380,76 @@ theorem no_observation_of_operator_residual_of_unique_ids
   subst r'
   exact hr'nonop hresolver
 
+/-! ## P3: splitting residuals -/
+
+/-- Minimal split: replace the named residual by children carrying its
+resolver. Beliefs and fuel are untouched; how child beliefs should be
+initialized is intentionally not decided here. -/
+def splitResidual (s : LifecycleState) (parent : ResidualId)
+    (children : List Residual) : LifecycleState :=
+  { s with
+      residuals := s.residuals.flatMap (fun r =>
+        if r.id = parent then children.map (fun child => { child with resolver := r.resolver })
+        else [r]) }
+
+theorem splitResidual_preserves_belief :
+    SplitWithoutObservationPreservesBelief splitResidual := by
+  intro s parent children id
+  rfl
+
+theorem splitResidual_preserves_fuel (s : LifecycleState) (parent : ResidualId)
+    (children : List Residual) :
+    (splitResidual s parent children).fuel = s.fuel := rfl
+
+def badSplit (s : LifecycleState) (parent : ResidualId)
+    (children : List Residual) : LifecycleState :=
+  { splitResidual s parent children with
+      claimBelief := fun id => if id = parent then 1 else s.claimBelief id }
+
+theorem badSplit_fails_belief_property :
+    ¬ SplitWithoutObservationPreservesBelief badSplit := by
+  intro h
+  have heq := h (state (1/2) 2) "r" [] "r"
+  norm_num [badSplit, state] at heq
+
+def changedResidualState : LifecycleState :=
+  { loopState with residuals := [] }
+
+def residualChangingClick : LifecycleClickFacts :=
+  { loopClick with
+      after := changedResidualState
+      outcome := .fuelExhausted changedResidualState }
+
+theorem residualChangingClick_conforms : ModelConforms residualChangingClick := by
+  refine ⟨loopModel, ?_⟩
+  rw [modelAdapter_iff_of_not_observed]
+  · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
+    · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
+        residualChangingClick, loopClick, loopReading, LiveField.Examples.pinA]⟩
+    · intro id
+      by_cases hid : id = "r" <;>
+        simp [residualChangingClick, loopClick, loopState, state, hid] <;> norm_num
+    · intro id
+      by_cases hid : id = "r" <;>
+        simp [residualChangingClick, changedResidualState, loopClick, loopState, state, hid] <;>
+          norm_num
+    · norm_num [StepCostValid, residualChangingClick, loopClick, exhaustedClick, base]
+    · simp [BoundaryValid, residualChangingClick, changedResidualState, loopClick,
+        exhaustedClick, base, loopState]
+      exact LegalPhaseMove.stay _
+    · simp [OutcomeObligations, residualChangingClick, changedResidualState, loopClick,
+        exhaustedClick, base, BeliefsUnchanged]
+      norm_num [loopState, state]
+  · intro id crumb h
+    simp [residualChangingClick, loopClick] at h
+  · intro id crumb h
+    simp [residualChangingClick, loopClick] at h
+
+/-- Contrary to the proposed separation theorem, the current adapter permits
+a click to change the residual list. -/
+theorem conforming_click_can_change_residuals :
+    ∃ c, ModelConforms c ∧ c.before.residuals ≠ c.after.residuals := by
+  refine ⟨residualChangingClick, residualChangingClick_conforms, ?_⟩
+  simp [residualChangingClick, changedResidualState, loopClick, loopState, state]
+
 end DarkTower.WarMachine.LifecycleProperties
