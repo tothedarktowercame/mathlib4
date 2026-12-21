@@ -21,6 +21,17 @@ set_option maxHeartbeats 5000000
 
 abbrev Id := Nat
 
+/-- Independently retained authority for the reading used to construct a
+policy family. The futon2 projection (codex-23) supplies this from the reading
+receipt; the selected live-source hash is supplied separately from the live
+field projection. Reusing one caller-supplied value for both producers would
+make Q2's equality vacuous. -/
+structure ReadingAuthority where
+  sourcePin : Id
+  contentHash : Id
+  receiptHash : Id
+  deriving DecidableEq, Repr
+
 /-- Which of a click's two runs a `RunFacts` describes.  One loop, one set of
 requirements: a `selection` run's policies are task-selection cascades and its
 field is the open tasks; a `work` run's policies are tactical cascades for the
@@ -38,8 +49,8 @@ structure TargetConstruction where
   targets : Finset Id
   /-- Stable identity of the action the construction serves. -/
   action : Id
-  /-- Digest of the current reading (excerpt and analysis) the family was built from. -/
-  reading : Id
+  /-- Authority of the current reading the family was built from. -/
+  reading : ReadingAuthority
   /-- Pin of the whole pattern-library manifest the slice was checked against. -/
   library : Id
   /-- Pin of the pattern graph the constructor read. -/
@@ -216,6 +227,12 @@ structure RunFacts where
   targetsWithG : Finset Id
   /-- Number of pattern files in the pinned pattern-library manifest. -/
   libraryPatternCount : Nat
+  /-- Current reading authority, independently read from the reading receipt by
+  the futon2 projection (codex-23). -/
+  currentReadingAuthority : ReadingAuthority
+  /-- Hash independently read from the selected live source by the live-field
+  projection (codex-23). -/
+  selectedLiveSourceHash : Id
   /-- Construction census: slice, pool, pins and policies. -/
   targetConstruction : List TargetConstruction
   /-- Number of distinct patterns across pools the constructor could draw on. -/
@@ -422,7 +439,9 @@ def Q2 (r : RunFacts) : Bool :=
   r.targetConstruction.length = 1 ∧
   (∀ tc ∈ r.targetConstruction,
     tc.targets = r.constructionTargets ∧
-    tc.reading ≠ 0 ∧ tc.library ≠ 0 ∧ tc.graph ≠ 0 ∧ tc.kernel ≠ 0 ∧
+    tc.reading = r.currentReadingAuthority ∧
+    tc.reading.contentHash = r.selectedLiveSourceHash ∧
+    tc.library ≠ 0 ∧ tc.graph ≠ 0 ∧ tc.kernel ≠ 0 ∧
     tc.pool = tc.slice ∧ tc.pool.Nonempty ∧ tc.sliceFromWholeLibrary = true ∧
     tc.slice.card ≤ r.libraryPatternCount ∧
     0 < tc.policyCount ∧ tc.policies.card = tc.policyCount ∧
@@ -770,6 +789,10 @@ def goodPreferenceCertificate :
     DarkTower.WarMachine.FactorizedPreferenceSemantics.Certificate :=
   ⟨goodCalibration, 108, 106, 1, 107, 104, 105⟩
 
+def click20Reading : ReadingAuthority := ⟨0, 0, 0⟩
+def goodReading : ReadingAuthority := ⟨80, 81, 89⟩
+def selectionReading : ReadingAuthority := ⟨90, 91, 99⟩
+
 /-! Click 20 provenance. The selection certificate/exporter supplies reaching
 scoring, with-G, constructed/compared singleton counts, horizon/preference
 rows, risk-only terms, and 62 path-scoped absences. The 221/373/43 historical
@@ -787,8 +810,10 @@ def click20 : RunFacts where
   targetsReachingScoring := {0, 1, 2}
   targetsWithG := {0}
   libraryPatternCount := 1431
+  currentReadingAuthority := click20Reading
+  selectedLiveSourceHash := click20Reading.contentHash
   targetConstruction :=
-    [{ targets := {0}, action := 0, reading := 0, library := 0, graph := 0, kernel := 0,
+    [{ targets := {0}, action := 0, reading := click20Reading, library := 0, graph := 0, kernel := 0,
        slice := {10, 11}, pool := {10, 11},
        sliceFromWholeLibrary := false, policyCount := 1, policies := {20} }]
   constructorPatternCount := 2
@@ -851,7 +876,7 @@ def goodPolicy (policy horizon : Nat)
 def goodConstruction : TargetConstruction where
   targets := {1}
   action := 71
-  reading := 81
+  reading := goodReading
   library := 82
   graph := 83
   kernel := 84
@@ -870,6 +895,8 @@ def good : RunFacts where
   targetsReachingScoring := {1, 2, 3}
   targetsWithG := {1, 2, 3}
   libraryPatternCount := 1431
+  currentReadingAuthority := goodReading
+  selectedLiveSourceHash := goodReading.contentHash
   targetConstruction := [goodConstruction]
   constructorPatternCount := 30
   constructedCascades := {60000, 60001}
@@ -966,7 +993,7 @@ def substitutedFactorization : RunFacts :=
 def selectionConstruction : TargetConstruction where
   targets := {1, 2, 3}
   action := 70
-  reading := 91
+  reading := selectionReading
   library := 92
   graph := 93
   kernel := 94
@@ -991,6 +1018,8 @@ def selectionRun (tc : TargetConstruction) (compared : List Id) : RunFacts :=
     kind := .selection
     selectionPath := some goodSelectionPath
     libraryPatternCount := 19
+    currentReadingAuthority := selectionReading
+    selectedLiveSourceHash := selectionReading.contentHash
     targetConstruction := [tc]
     constructorPatternCount := tc.pool.card
     constructedCascades := tc.policies
@@ -1014,6 +1043,31 @@ def selectionRun (tc : TargetConstruction) (compared : List Id) : RunFacts :=
 
 def selectionGood : RunFacts :=
   selectionRun selectionConstruction [70000, 70001, 70002]
+
+/-- One independently read field differs: the construction cites the wrong
+bytes for the selected source. -/
+def wrongReadingContentHash : RunFacts :=
+  { selectionGood with targetConstruction :=
+      [{ selectionConstruction with reading :=
+          { selectionReading with contentHash := selectionReading.contentHash + 1 } }] }
+
+/-- One independently read field differs: the construction cites another source. -/
+def readingFromDifferentSource : RunFacts :=
+  { selectionGood with targetConstruction :=
+      [{ selectionConstruction with reading :=
+          { selectionReading with sourcePin := selectionReading.sourcePin + 1 } }] }
+
+/-- One independently read field differs: the construction receipt is not the
+run's retained reading authority. -/
+def constructionReadingDiffers : RunFacts :=
+  { selectionGood with targetConstruction :=
+      [{ selectionConstruction with reading :=
+          { selectionReading with receiptHash := selectionReading.receiptHash + 1 } }] }
+
+/-- The former nonzero-digest rule accepted this shape; Q2 now compares the
+reading's content hash with the independently projected live-source hash. -/
+def nonzeroReadingNotLiveHash : RunFacts :=
+  { selectionGood with selectedLiveSourceHash := selectionReading.contentHash + 1 }
 
 /-- `outer-makeup.edn`'s shape: three cascades listed in a file, over a pool of
 three pattern ids that is no retrieval slice, and no library pin. -/
@@ -1044,7 +1098,7 @@ def menuNotFromSlice : RunFacts :=
     [70000, 70001, 70002]
 
 def unpinnedGiraffe : RunFacts :=
-  selectionRun { selectionConstruction with reading := 0 } [70000, 70001, 70002]
+  selectionRun { selectionConstruction with reading := click20Reading } [70000, 70001, 70002]
 
 /-! One field of `selectionGood` wrong at a time, for the conjuncts the four
 named witnesses do not isolate. -/
@@ -1685,6 +1739,10 @@ theorem strict_minimum_negatives_fail_only_Q11 :
     violations workTieAtMinimum = [.q11] := by native_decide
 
 theorem selection_good_Q2 : Q2 selectionGood = true := by native_decide
+theorem wrong_reading_content_hash_not_Q2 : Q2 wrongReadingContentHash = false := by decide
+theorem reading_from_different_source_not_Q2 : Q2 readingFromDifferentSource = false := by decide
+theorem construction_reading_differs_not_Q2 : Q2 constructionReadingDiffers = false := by decide
+theorem nonzero_reading_not_live_hash_not_Q2 : Q2 nonzeroReadingNotLiveHash = false := by decide
 theorem selection_good_conforms : conforms selectionGood = true := by native_decide
 theorem hand_listed_menu_not_Q2 : Q2 handListedMenu = false := by native_decide
 theorem one_cascade_menu_Q2 : Q2 oneCascadeMenu = true := by native_decide
