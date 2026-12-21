@@ -2,9 +2,11 @@ import DarkTower.WarMachine.LifecycleTurnPerception
 
 /-! # Model-bearing lifecycle clicks
 
-This downstream adapter leaves the original lifecycle structures unchanged.
-It pairs a click with the full A/B tables actually used for that click and
-checks the retained scalar belief against generic full-state Bayes.
+This is the current lifecycle acceptance rule. It pairs a click with the full
+A/B tables actually used for that click and checks the retained scalar belief
+against generic full-state Bayes. The old instance predicates were removed on
+2026-12-21: stock generic records place action selection and the resulting
+reading in consecutive steps, while those predicates required one step.
 
 ## Departures and assumptions
 
@@ -14,9 +16,9 @@ model reuses the original slice likelihood and transition definitions.
 
 ## Not yet proved
 
-The reverse exact-model belief implication (new rule to old rule). That the
-generic belief after a return agrees with the adapter's unchanged belief when
-the transition table leaks.
+That the generic belief after a return agrees with the adapter's unchanged
+belief when the transition table leaks. A complete live
+`ModelLifecycleTurnInstance` remains data work rather than a missing rule.
 -/
 
 namespace DarkTower.WarMachine.LifecycleClickModel

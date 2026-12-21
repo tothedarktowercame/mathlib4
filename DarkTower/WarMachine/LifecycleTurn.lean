@@ -9,6 +9,12 @@ The hidden state is whether a claim holds. `LifecycleState` is the agent's
 belief record, not hidden state. Cost is a finite observation component.
 `ResolutionThreshold` is owned data. The entropy stopping test in `AIF.Stopping`
 is the corresponding generic notion; L2 must state their connection.
+
+The current acceptance rule is `LifecycleClickModel.ModelAdapterConsistent`.
+The former adapter, carrier, correspondence, record-representation, and
+instance predicates were removed on 2026-12-21: no stock generic record could
+meet them because action selection and the resulting reading occupy consecutive
+record steps.
 -/
 
 namespace DarkTower.WarMachine.LifecycleTurn
