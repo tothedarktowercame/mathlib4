@@ -294,6 +294,77 @@ theorem stepCost_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
     (h : verdictFor (.total c model) .stepCostValid = .holds) : StepCostValid c := by
   simpa [verdictFor, PartialLifecycleClickFacts.total, StepCostValid] using h
 
+theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔
+      (c.before.residuals.map (·.id)).Nodup ∧ (c.after.residuals.map (·.id)).Nodup := by
+  simp [verdictFor, PartialLifecycleClickFacts.total]
+
+theorem ruledDistinct_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    (∃ detail, verdictFor (.total c model) .ruledDistinctResiduals = .violated detail) ↔
+      ¬((c.before.residuals.map (·.id)).Nodup ∧
+        (c.after.residuals.map (·.id)).Nodup) := by
+  by_cases h : (c.before.residuals.map (·.id)).Nodup ∧
+      (c.after.residuals.map (·.id)).Nodup <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, h]
+
+theorem ruledNothing_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    verdictFor (.total c model) .ruledNothingPreservesState = .holds ↔
+      ∀ cost, c.received = .nothing cost →
+        c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals := by
+  cases hrec : c.received
+  · simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
+  · by_cases h : c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals <;>
+      simp [verdictFor, PartialLifecycleClickFacts.total, hrec, h]
+
+theorem ruledNothing_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    (∃ detail, verdictFor (.total c model) .ruledNothingPreservesState = .violated detail) ↔
+      ¬(∀ cost, c.received = .nothing cost →
+        c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) := by
+  cases hrec : c.received <;> simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
+
+theorem ruledNoOperatorAttempt_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    verdictFor (.total c model) .ruledNoOperatorAttempt = .holds ↔
+      ∀ id, c.selectedAction = .attemptFill id →
+        ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator := by
+  cases haction : c.selectedAction <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, haction, List.all_eq_true]
+
+theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    (∃ detail, verdictFor (.total c model) .ruledNoOperatorAttempt = .violated detail) ↔
+      ¬(∀ id, c.selectedAction = .attemptFill id →
+        ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) := by
+  cases haction : c.selectedAction
+  · simp [verdictFor, PartialLifecycleClickFacts.total, haction, List.all_eq_true]
+  · simp [verdictFor, PartialLifecycleClickFacts.total, haction]
+
+theorem ruledExhaustion_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    verdictFor (.total c model) .ruledExhaustionAttempt = .holds ↔
+      ∀ state, c.outcome = .fuelExhausted state →
+        ∃ id, c.selectedAction = .attemptFill id := by
+  cases hout : c.outcome <;> cases haction : c.selectedAction <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, hout, haction]
+
+theorem ruledExhaustion_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    (∃ detail, verdictFor (.total c model) .ruledExhaustionAttempt = .violated detail) ↔
+      ¬(∀ state, c.outcome = .fuelExhausted state →
+        ∃ id, c.selectedAction = .attemptFill id) := by
+  cases hout : c.outcome <;> cases haction : c.selectedAction <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, hout, haction]
+
+theorem ruledReturn_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    verdictFor (.total c model) .ruledReturnOutcome = .holds ↔
+      ∀ id request, c.selectedAction = .returnToOperator id request →
+        ∃ ending, c.outcome = .operatorReturn id request ending := by
+  cases haction : c.selectedAction <;> cases hout : c.outcome <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, haction, hout, and_comm]
+
+theorem ruledReturn_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
+    (∃ detail, verdictFor (.total c model) .ruledReturnOutcome = .violated detail) ↔
+      ¬(∀ id request, c.selectedAction = .returnToOperator id request →
+        ∃ ending, c.outcome = .operatorReturn id request ending) := by
+  cases haction : c.selectedAction <;> cases hout : c.outcome <;>
+    simp [verdictFor, PartialLifecycleClickFacts.total, haction, hout, and_comm]
+
 noncomputable def goodResolvedTotal : PartialLifecycleClickFacts :=
   .total goodResolvedClick loopModel
 
