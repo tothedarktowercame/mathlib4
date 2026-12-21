@@ -221,6 +221,20 @@ theorem loopClick_not_conform : ¬ ModelConforms loopClick := by
 def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
   ∃ c, ModelConforms c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
 
+theorem modelStep_operatorResidualOnlyReturns :
+    OperatorResidualOnlyReturns ModelStep := by
+  constructor
+  · intro s r out hmem hop
+    rintro ⟨c, ⟨model, hc⟩, hbefore, haction, hout⟩
+    have hrules := hc.2.2.2.2.2.2.2
+    have hnonop := hrules.2.2.2.1 r.id haction r (by simpa [hbefore] using hmem) rfl
+    exact hnonop hop
+  · intro s r request out hmem hop
+    rintro ⟨c, ⟨model, hc⟩, hbefore, haction, hout⟩
+    have hrules := hc.2.2.2.2.2.2.2
+    obtain ⟨ending, hending⟩ := hrules.2.2.2.2.2 r.id request haction
+    exact ⟨ending, hout.symm.trans hending⟩
+
 def returnLoopAction : LifecycleAction := .returnToOperator "r" reservedRequest
 
 def returnLoopClick : LifecycleClickFacts :=
