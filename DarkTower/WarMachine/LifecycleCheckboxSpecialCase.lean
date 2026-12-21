@@ -47,4 +47,41 @@ def checkboxReading {V : Type*} [DecidableEq V] (wants s : Finset V) :
     ObservationValue :=
   if wants ⊆ s then .passingWitness else .recordedMismatch
 
+/-- A perfect binary instrument sends a nondegenerate prior to the endpoint
+named by its reading. -/
+theorem perfectInstrument_bayesClaim
+    (i : Instrument) (hperfect : i.reliability.probability = 1)
+    (b : ℚ) (hb0 : 0 < b) (hb1 : b < 1) :
+    bayesClaim i .passingWitness b = 1 ∧
+    bayesClaim i .recordedMismatch b = 0 := by
+  constructor
+  · simp [bayesClaim, instrumentLikelihood, hperfect]
+    exact_mod_cast hb0.ne'
+  · simp [bayesClaim, instrumentLikelihood, hperfect]
+
+/-- At prior zero a passing witness under the perfect model has zero evidence;
+Lean's total division therefore assigns the undefined `0 / 0` update value 0. -/
+theorem perfectInstrument_passing_zeroEvidence_at_prior_zero
+    (i : Instrument) (hperfect : i.reliability.probability = 1) :
+    instrumentLikelihood i .holds .passingWitness * (0 : ℚ) +
+      instrumentLikelihood i .fails .passingWitness * (1 - (0 : ℚ)) = 0 := by
+  simp [instrumentLikelihood, hperfect]
+
+theorem perfectInstrument_passing_bayesClaim_at_prior_zero
+    (i : Instrument) (hperfect : i.reliability.probability = 1) :
+    bayesClaim i .passingWitness 0 = 0 := by
+  simp [bayesClaim, instrumentLikelihood, hperfect]
+
+/-- At prior one a mismatch under the perfect model likewise has zero evidence. -/
+theorem perfectInstrument_mismatch_zeroEvidence_at_prior_one
+    (i : Instrument) (hperfect : i.reliability.probability = 1) :
+    instrumentLikelihood i .holds .recordedMismatch * (1 : ℚ) +
+      instrumentLikelihood i .fails .recordedMismatch * (1 - (1 : ℚ)) = 0 := by
+  simp [instrumentLikelihood, hperfect]
+
+theorem perfectInstrument_mismatch_bayesClaim_at_prior_one
+    (i : Instrument) (hperfect : i.reliability.probability = 1) :
+    bayesClaim i .recordedMismatch 1 = 0 := by
+  simp [bayesClaim, instrumentLikelihood, hperfect]
+
 end DarkTower.WarMachine.LifecycleCheckboxSpecialCase
