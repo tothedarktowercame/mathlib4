@@ -267,9 +267,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
 /-- Clauses whose reader result is computed rather than deliberately left for
 a proof-producing checker. -/
 def readerDecidable : LifecycleClause → Bool
-  | .beliefsBounded | .modelOutcome | .boundaryPhase
-  | .ruledDistinctResiduals | .ruledNothingPreservesState
-  | .ruledNoOperatorAttempt | .ruledExhaustionAttempt | .ruledReturnOutcome => false
+  | .beliefsBounded | .modelOutcome => false
   | _ => true
 
 /-- A conforming total click cannot be rejected by any clause this reader
