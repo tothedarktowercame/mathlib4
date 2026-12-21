@@ -115,12 +115,17 @@ private def checkClick (label : String) (p : ClickRecord Unit → Bool)
   | .known click => if p click then .holds else .violated label
   | .nr reason => .unverifiable [reason]
 
-private def boundaryObservationIndependence (x : PartialLifecycleClickFacts) : ClauseVerdict :=
-  match x.received.author, x.received.judge, x.received.provenance with
-  | .known author, .known judge, .known provenance =>
-      if author != judge && provenance != .authorAssertion then .holds
-      else .violated "observation lacks independent judgment"
-  | a, b, c => .unverifiable (missing a ++ missing b ++ missing c)
+private def boundaryObservationIndependence (o : ResidualObservation) : ClauseVerdict :=
+  if o.author != o.judge && o.evidence != .authorAssertion then .holds
+  else .violated "observation lacks independent judgment"
+
+/-- A separately retained projection is optional on the observed arm. When it
+is present, it must agree with the authoritative `ResidualObservation`. -/
+private def checkObservedProjection {α : Type} [BEq α]
+    (label : String) (projection : Evidence α) (observed : α) : ClauseVerdict :=
+  match projection with
+  | .known value => if value == observed then .holds else .violated label
+  | .nr _ => .holds
 
 private def combineVerdicts : List ClauseVerdict → ClauseVerdict
   | [] => .holds
@@ -156,14 +161,24 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
         (fun evidence => evidence.artifactRevision == some receivedObservation.artifactRevision)
       let groundedAgreement := check "observation revision differs from grounded commit"
         x.groundedCommit (fun commit => receivedObservation.artifactRevision == commit)
-      let independence := boundaryObservationIndependence x
+      let independence := boundaryObservationIndependence receivedObservation
+      let authorAgreement := checkObservedProjection
+        "retained author disagrees with observed author"
+        x.received.author receivedObservation.author
+      let judgeAgreement := checkObservedProjection
+        "retained judge disagrees with observed judge"
+        x.received.judge receivedObservation.judge
+      let provenanceAgreement := checkObservedProjection
+        "retained provenance disagrees with observed provenance"
+        x.received.provenance receivedObservation.evidence
       let actionAgreement := check "selected action does not attempt the observed residual"
         x.selectedAction (fun action => action == .attemptFill receivedObservation.residual)
       let residualAgreement := check "observed residual is absent or operator-reserved"
         x.before.residuals (fun residuals => residuals.any fun residual =>
           residual.id == receivedObservation.residual && residual.resolver != .operator)
       combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
-        independence, actionAgreement, residualAgreement]
+        independence, authorAgreement, judgeAgreement, provenanceAgreement,
+        actionAgreement, residualAgreement]
 
 private def legalPhase : LifecyclePhase → LifecyclePhase → Bool
   | .identify, .identify | .map, .map | .derive, .derive | .argue, .argue
@@ -390,8 +405,22 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
   | observed o =>
       simp [verdictFor, PartialLifecycleClickFacts.total,
         boundaryObservationVerdict, boundaryObservationIndependence, hrec,
-        combineVerdicts_eq_holds, check, JudgeIndependent, List.any_eq_true] at h
+        checkObservedProjection, combineVerdicts_eq_holds, check,
+        JudgeIndependent, List.any_eq_true] at h
       exact h
+
+/-- Soundness on genuinely partial evidence: when the retained receipt itself
+contains `o`, a `holds` verdict entails the rule's own independence predicate
+on `o`, irrespective of whether the optional projected fields were retained. -/
+theorem boundaryObservation_partial_holds_implies_judgeIndependent
+    (x : PartialLifecycleClickFacts) (o : ResidualObservation)
+    (hreceived : x.received.received = .known (.observed o))
+    (hholds : verdictFor x .boundaryObservation = .holds) :
+    JudgeIndependent o := by
+  simp [verdictFor, boundaryObservationVerdict, hreceived,
+    boundaryObservationIndependence, combineVerdicts_eq_holds,
+    JudgeIndependent] at hholds
+  exact hholds.2.2.2.1
 
 theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickModel)
     (h : match c.received with
@@ -411,7 +440,7 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
       simp only [JudgeIndependent] at h₃
       simp_all [verdictFor, PartialLifecycleClickFacts.total,
         boundaryObservationVerdict, boundaryObservationIndependence,
-        combineVerdicts, check, List.any_eq_true]
+        checkObservedProjection, combineVerdicts, check, List.any_eq_true]
 
 /-- The five computed boundary verdicts together recover exactly
 `BoundaryValid`: reading equality, legal phase, selected/enacted evidence,
@@ -583,6 +612,21 @@ noncomputable def sameJudgeTotal : PartialLifecycleClickFacts :=
 noncomputable def unknownEvidenceTotal : PartialLifecycleClickFacts :=
   { goodResolvedTotal with received.provenance := .nr "evidence provenance not retained" }
 
+/-- The review probe: the authoritative observed judge equals the author, while
+the separately retained projections still contain the original good values. -/
+noncomputable def observedSameJudgePartial : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.received := .known (.observed
+      { goodObservation with judge := goodObservation.author }) }
+
+noncomputable def mismatchedAuthorProjection : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.author := .known "different-author" }
+
+noncomputable def mismatchedJudgeProjection : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.judge := .known "different-judge" }
+
+noncomputable def mismatchedProvenanceProjection : PartialLifecycleClickFacts :=
+  { goodResolvedTotal with received.provenance := .known .authorAssertion }
+
 def violatedClauses (x : PartialLifecycleClickFacts) : List LifecycleClause :=
   (lifecycleVerdicts x).filterMap fun (clause, verdict) =>
     match verdict with | .violated _ => some clause | _ => none
@@ -592,9 +636,24 @@ theorem goodResolvedTotal_no_violations : violatedClauses goodResolvedTotal = []
 theorem sameJudgeTotal_one_violation :
     violatedClauses sameJudgeTotal = [.boundaryObservation] := by decide
 
-theorem unknownEvidenceTotal_observation_unverifiable :
-    verdictFor unknownEvidenceTotal .boundaryObservation =
-      .unverifiable ["evidence provenance not retained"] := by rfl
+theorem unknownEvidenceTotal_observation_holds :
+    verdictFor unknownEvidenceTotal .boundaryObservation = .holds := by decide
+
+theorem observedSameJudgePartial_boundaryObservation_violated :
+    verdictFor observedSameJudgePartial .boundaryObservation =
+      .violated "observation lacks independent judgment" := by decide
+
+theorem mismatchedAuthorProjection_violated :
+    verdictFor mismatchedAuthorProjection .boundaryObservation =
+      .violated "retained author disagrees with observed author" := by decide
+
+theorem mismatchedJudgeProjection_violated :
+    verdictFor mismatchedJudgeProjection .boundaryObservation =
+      .violated "retained judge disagrees with observed judge" := by decide
+
+theorem mismatchedProvenanceProjection_violated :
+    verdictFor mismatchedProvenanceProjection .boundaryObservation =
+      .violated "retained provenance disagrees with observed provenance" := by decide
 
 /-! `run512e33df` encodes only retained fields from
 `futon2/data/wm-runs/tick-run-record-2026-12-20-512e33df-47d1-45a3-87d5-9a87e555fa7a.edn`,
