@@ -68,7 +68,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
-open DarkTower.WarMachine.ExactBeliefTrajectory
+open DarkTower.AIF.ExactBeliefTrajectory
 
 namespace Smoothing
 

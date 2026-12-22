@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.ExactBeliefTrajectory
+import DarkTower.AIF.ExactBeliefTrajectory
 
 /-!
 # AIF term census: generic terms identified with existing carriers
@@ -17,7 +17,7 @@ The literature passages checked for these identifications are:
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
+open DarkTower.AIF
 
 /-! ## Exact categorical belief update -/
 

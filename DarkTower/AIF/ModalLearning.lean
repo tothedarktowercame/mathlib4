@@ -237,7 +237,7 @@ open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
-open DarkTower.WarMachine.ExactBeliefTrajectory
+open DarkTower.AIF.ExactBeliefTrajectory
 
 variable [∀ m, DecidableEq (O m)] [∀ m, Nonempty (O m)]
   {U : Type*} {O₀ : Type*} [Fintype O₀] [DecidableEq O₀] {T : ℕ}

@@ -44,7 +44,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
-open DarkTower.WarMachine.ExactBeliefTrajectory
+open DarkTower.AIF.ExactBeliefTrajectory
 
 variable {S O O' U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
   [Fintype O'] [DecidableEq O']

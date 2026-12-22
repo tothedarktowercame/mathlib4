@@ -74,7 +74,7 @@ open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
-open DarkTower.WarMachine.ExactBeliefTrajectory
+open DarkTower.AIF.ExactBeliefTrajectory
 
 set_option linter.unusedSectionVars false
 
