@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.Holes
+import Mathlib.Analysis.SpecialFunctions.Log.Basic
 
 /-!
 # Per-policy variational free energy F(π) (registry `:policy-free-energy`)
