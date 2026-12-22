@@ -5,8 +5,9 @@ import DarkTower.AIF.RationalCheck
 
 This file is deliberately not wired into `QRunValid`.  `ExactRouteRecord`
 projects the relevant fields from a `QStepRecord` and records the finite
-F/G class table used by the exact route.  `none` in `fValue` and in the
-step's recorded `F` means `⊤`.
+F/G class table used by the exact route.  Only `Live` policies (finite F and
+positive E) enter W. `none` in `fValue` and in the step's recorded `F` means
+`⊤`; such a row is always zero in W.
 
 The rational check proves that the stored table is the supported habit mass,
 that its classes agree with the recorded F and G values, that every 2×2 minor
@@ -58,11 +59,12 @@ noncomputable def kappa : ℝ :=
   (∑ k, ∑ g, r.fFactor k * r.realW k g) /
     (∑ k, ∑ g, r.realW k g)
 
-/-- Habit mass in a cell, restricted to the prior support `E > 0`.
-All recorded G values are rational and hence finite. -/
+/-- Habit mass in a cell, restricted to `Live`: finite F and positive E.
+G of a non-Live policy is deliberately absent from the table. -/
 def cellMass (k : Fin nF) (g : Fin nG) : ℚ :=
-  ∑ p ∈ univ.filter (fun p => 0 < (r.step.E p).value ∧
-      r.fClass p = k ∧ r.gClass p = g), (r.step.E p).value
+  ∑ p ∈ univ.filter (fun p => (r.step.F p).value.isSome ∧
+      0 < (r.step.E p).value ∧ r.fClass p = k ∧ r.gClass p = g),
+    (r.step.E p).value
 
 /-- The decidable exact-route certificate. -/
 def Valid : Prop :=
@@ -286,27 +288,37 @@ def pass : ExactRouteRecord 4 1 1 1 1 2 2 where
   gClass := ![0, 1, 1, 0]
   fValue := ![some 0, none]
   gValue := ![0, 1]
-  W := ![![1, 1], ![1, 1]]
+  W := ![![1, 1], ![0, 0]]
 
 def rankTwo : ExactRouteRecord 4 1 1 1 1 2 2 where
   step := { baseStep with F := ![⟨some 0, .computed⟩, ⟨some 0, .computed⟩,
-    ⟨some 0, .computed⟩, ⟨none, .computed⟩] }
-  fClass := ![0, 0, 0, 1]
-  gClass := ![0, 1, 1, 0]
-  fValue := ![some 0, none]
+    ⟨some 1, .computed⟩, ⟨some 1, .computed⟩] }
+  fClass := ![0, 0, 1, 1]
+  gClass := ![0, 1, 1, 1]
+  fValue := ![some 0, some 1]
   gValue := ![0, 1]
-  W := ![![1, 2], ![1, 0]]
+  W := ![![1, 1], ![0, 2]]
 
 def wrongBeta : ExactRouteRecord 4 1 1 1 1 2 2 :=
   { pass with step := { baseStep with beta := 2 } }
 
 def wrongW : ExactRouteRecord 4 1 1 1 1 2 2 :=
-  { pass with W := ![![2, 1], ![1, 1]] }
+  { pass with W := ![![2, 1], ![0, 0]] }
+
+/-- A ruled-out policy's G and class can change without entering W. -/
+def topMassIgnored : ExactRouteRecord 4 1 1 1 1 2 2 where
+  step := { baseStep with G := ![0, 1, 0, 0] }
+  fClass := ![0, 0, 1, 1]
+  gClass := ![0, 1, 0, 0]
+  fValue := ![some 0, none]
+  gValue := ![0, 1]
+  W := ![![1, 1], ![0, 0]]
 
 theorem pass_accepts : pass.Valid := by decide +kernel
 theorem rankTwo_refuses : ¬rankTwo.Valid := by decide +kernel
 theorem wrongBeta_refuses : ¬wrongBeta.Valid := by decide +kernel
 theorem wrongW_refuses : ¬wrongW.Valid := by decide +kernel
+theorem topMassIgnored_accepts : topMassIgnored.Valid := by decide +kernel
 
 end RationalPrecisionExactFixtures
 
