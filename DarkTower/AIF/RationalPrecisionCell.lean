@@ -135,6 +135,26 @@ theorem priorW_lo_nonneg (c : PrecisionCell) (i : Fin nP) :
       (expTaylor_lo_nonneg _ _ _ _)
   · simp [priorW, hlive]
 
+theorem postN_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
+    (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) (i : Fin nP) :
+    let h0 := (r.reciprocal_bounds hc hβ).1
+    ((r.postN c i).1 : ℝ) ≤ (r.toReal).postAt ⟨β, h0⟩ i ∧
+      (r.toReal).postAt ⟨β, h0⟩ i ≤ ((r.postN c i).2 : ℝ) := by
+  dsimp
+  rw [r.postAt_toReal_shift _ (c.sPost : ℝ) i]
+  exact mem_normOne _ _ _ i (r.postW_lo_nonneg c)
+    (fun j => (r.postW_mem hc hβ j).1) (fun j => (r.postW_mem hc hβ j).2)
+
+theorem priorN_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
+    (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) (i : Fin nP) :
+    let h0 := (r.reciprocal_bounds hc hβ).1
+    ((r.priorN c i).1 : ℝ) ≤ (r.toReal).priorAt ⟨β, h0⟩ i ∧
+      (r.toReal).priorAt ⟨β, h0⟩ i ≤ ((r.priorN c i).2 : ℝ) := by
+  dsimp
+  rw [r.priorAt_toReal_shift _ (c.sPrior : ℝ) i]
+  exact mem_normOne _ _ _ i (r.priorW_lo_nonneg c)
+    (fun j => (r.priorW_mem hc hβ j).1) (fun j => (r.priorW_mem hc hβ j).2)
+
 end QStepRecord
 
 end DarkTower.AIF
