@@ -1,19 +1,13 @@
+import DarkTower.AIF.Ambiguity
 import DarkTower.AIF.Terms
 import DarkTower.WarMachine.PolicyExpectedFreeEnergy
 import DarkTower.WarMachine.CascadeEFE
 import DarkTower.WarMachine.GNonPointMassDecomposition
 
 /-!
-# Ambiguity: the census entry and how the other definitions relate to it
+# Ambiguity: relation between the census entry and other definitions
 
-Da Costa et al. 2020, eq. (42), first term and the text after it
-(`refs/dacosta2020.txt:1403`, `:1428`): "The ambiguity term of (42) is
-`E_{Q(s_τ|π)} [H[P(o_τ|s_τ)]]`": the expected entropy of the likelihood under
-the predicted state.
-
-The census entry is `PolicyHorizon.stepAmbiguity`, the term the census's
-`expectedFreeEnergy` sums (decision: futon2
-`holes/labs/wm-contract/CENSUS-decisions.md`). Four other modules define a
+Four other modules define a
 quantity called `ambiguity`. This module proves each is the same formula read
 on different carriers:
 
@@ -37,18 +31,6 @@ open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
-
-/-- Ambiguity at step `n` of an action sequence: the census entry. -/
-noncomputable def ambiguity (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) : ℝ :=
-  stepAmbiguity M σ n
-
-theorem ambiguity_def (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) :
-    ambiguity M σ n = stepAmbiguity M σ n := rfl
-
-/-- Written out: the expected entropy of the likelihood under the predicted state. -/
-theorem ambiguity_eq (M : ForwardModel S O U) (σ : ℕ → U) (n : ℕ) :
-    ambiguity M σ n =
-      ∑ s, rolloutState M σ n s * -(∑ o, M.A s o * Real.log (M.A s o)) := rfl
 
 /-- `PolicyExpectedFreeEnergy.ambiguity` is the census ambiguity, with the
 likelihood read outcome-first and the predicted state passed as a vector. -/

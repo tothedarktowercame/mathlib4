@@ -1,6 +1,6 @@
 import DarkTower.AIF.Turn
-import DarkTower.AIF.AmbiguityRelations
-import DarkTower.AIF.RiskRelations
+import DarkTower.AIF.Ambiguity
+import DarkTower.AIF.Risk
 
 /-!
 # Several kinds of outcome, several state factors
