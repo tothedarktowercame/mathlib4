@@ -1,7 +1,7 @@
 import DarkTower.AIF.Terms
 import DarkTower.WarMachine.PatternTheta
-import DarkTower.WarMachine.PatternThetaNovelty
-import DarkTower.WarMachine.WantFreeEnergy
+import DarkTower.AIF.BetaNovelty
+import DarkTower.AIF.WantTerm
 
 /-!
 # AIF term census, continued: terms the cascade-era modules introduced
@@ -37,19 +37,19 @@ that absence is recorded in the inventory and is not repaired here.
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.Holes
+open DarkTower.AIF.Carriers
 
 /-- Novelty of one binary learned parameter with counts `a`, `b`
 (Da Costa et al. 2020, eq. 42, third term), identified with its carrier. -/
-noncomputable def parameterNovelty (a b : ℝ) : ℝ := PatternThetaNovelty.novelty a b
+noncomputable def parameterNovelty (a b : ℝ) : ℝ := BetaNovelty.novelty a b
 
 theorem parameterNovelty_def (a b : ℝ) :
-    parameterNovelty a b = PatternThetaNovelty.novelty a b := rfl
+    parameterNovelty a b = BetaNovelty.novelty a b := rfl
 
 /-- The closed form on positive counts, restated at the census name. -/
 theorem parameterNovelty_eq (a b : ℝ) (ha : 0 < a) (hb : 0 < b) :
     parameterNovelty a b = 1 / (2 * (a + b)) :=
-  PatternThetaNovelty.novelty_eq a b ha hb
+  BetaNovelty.novelty_eq a b ha hb
 
 /-- Learned transition probability of one pattern from prior pseudo-counts and
 witnessed outcomes (Da Costa et al. 2020, Appendix A.1), identified with its
@@ -63,11 +63,11 @@ theorem transitionLearning_def (r : PatternTheta.ThetaReading) (xs : List Bool) 
 /-- The pragmatic term of G′: minus the log of the chance the wants are met.
 A named variant of the pragmatic term, distinct from the risk of eq. 42. -/
 noncomputable def wantTerm {O : Type} [Fintype O] (q : ProbabilityKernel Unit O)
-    (w : WantFreeEnergy.WantEffect O) : ℝ :=
-  WantFreeEnergy.wantTerm q w
+    (w : WantTerm.WantEffect O) : ℝ :=
+  WantTerm.wantTerm q w
 
 theorem wantTerm_def {O : Type} [Fintype O] (q : ProbabilityKernel Unit O)
-    (w : WantFreeEnergy.WantEffect O) :
-    wantTerm q w = WantFreeEnergy.wantTerm q w := rfl
+    (w : WantTerm.WantEffect O) :
+    wantTerm q w = WantTerm.wantTerm q w := rfl
 
 end DarkTower.AIF
