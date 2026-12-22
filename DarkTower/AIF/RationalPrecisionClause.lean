@@ -98,6 +98,12 @@ theorem runPrecise_sound {δ δl : ℚ} {n : ℕ}
   intro t s hs
   exact s.certOk_sound (h.2.2 t s hs) h.2.1
 
+/-- The run clause refuses every negative tolerance, whatever the steps and
+certificates (the exact arm alone would not read `δβ`). -/
+theorem not_QRunPrecision_of_neg {certs : Fin (H + 1) → PrecisionCert nP} {δβ : ℚ}
+    (hneg : δβ < 0) : ¬R.QRunPrecision certs δβ :=
+  fun h => absurd h.1 (not_le.mpr hneg)
+
 end QTrialRecord
 
 namespace RationalPrecisionClauseFixtures
@@ -122,8 +128,9 @@ def rankTwoTable : ExactTable 4 2 2 :=
 theorem rankTwo_refuses : ¬rankTwo.step.certOk (.exact 2 2 rankTwoTable) 0 := by
   decide +kernel
 
-/-- A run-level precision clause refuses a negative tolerance before reading steps. -/
-theorem negative_delta_refused : ¬(0 ≤ (-1 : ℚ)) := by decide +kernel
+/-- The walk arm refuses a negative tolerance on a walk it otherwise accepts. -/
+theorem walk_negative_refuses : ¬settled.certOk (.walk passWalk) (-1) := by
+  decide +kernel
 
 end RationalPrecisionClauseFixtures
 
