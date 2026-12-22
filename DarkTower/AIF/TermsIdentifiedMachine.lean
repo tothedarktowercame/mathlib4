@@ -32,6 +32,14 @@ The literature passages checked for these identifications are:
   (`refs/dacosta2020.txt:1403-1405`) decomposes `G(π)` into `Ambiguity`, `Risk
   (states)`, and `Novelty`. Localisation to a recorded target universe is the
   machine's proved specialization, not a target-local equation in that paper.
+* **Expected information gain.** Parr, Pezzulo & Friston 2022, equation (7.11)
+  (`refs/parr2022.txt:7315`): `Parameter information gain`.
+* **Model-uncertainty bonus.** This is an engineering term, not expected
+  information gain. Parr, Pezzulo & Friston 2022, Chapter 10
+  (`refs/parr2022.txt:10539`) says epistemic objectives are sometimes added to
+  classical rewards `for example, as a “novelty bonus”`; the carrier here is a
+  sum of posterior standard deviations, and `Holes.modelUncertaintyAndEIG`
+  proves it can differ from canonical expected information gain.
 -/
 
 namespace DarkTower.AIF
@@ -159,5 +167,38 @@ theorem targetLocalDeltaG_def {V : Type*} [Fintype V] [DecidableEq V]
     (cIn cOut : V → ℝ) :
     targetLocalDeltaG t q₁ q₂ cIn cOut =
       Proof2.CostAtMission.machineLocalDelta t q₁ q₂ cIn cOut := rfl
+
+/-! ## Expected information gain and the distinct engineering bonus -/
+
+/-- Canonical expected parameter information gain, identified with its
+existing carrier. -/
+noncomputable def expectedInformationGain {PolicyIndex Parameter : Type*}
+    {Obs : Vertex → Type*}
+    (Q : PredictiveOutcomeKernel PolicyIndex Obs)
+    (prior : ParameterPriorKernel PolicyIndex Parameter)
+    (posterior : ParameterPosteriorKernel PolicyIndex Obs Parameter)
+    (positivePrior : ∀ π o θ, θ ∈ posterior.support (π, o) → 0 < prior.mass π θ)
+    (π : PolicyIndex) : ExpectedInformationGainValue :=
+  Holes.expectedInformationGain Q prior posterior positivePrior π
+
+theorem expectedInformationGain_def {PolicyIndex Parameter : Type*}
+    {Obs : Vertex → Type*} (Q : PredictiveOutcomeKernel PolicyIndex Obs)
+    (prior : ParameterPriorKernel PolicyIndex Parameter)
+    (posterior : ParameterPosteriorKernel PolicyIndex Obs Parameter)
+    (positivePrior : ∀ π o θ, θ ∈ posterior.support (π, o) → 0 < prior.mass π θ)
+    (π : PolicyIndex) :
+    expectedInformationGain Q prior posterior positivePrior π =
+      Holes.expectedInformationGain Q prior posterior positivePrior π := rfl
+
+/-- The live engineering model-uncertainty bonus: a sum of posterior standard
+deviations. It is not expected information gain; see
+`Holes.modelUncertaintyAndEIG`. -/
+def modelUncertaintyBonus (posteriorStddevs : List NonnegativeReal) :
+    NonnegativeReal :=
+  Holes.modelUncertaintyBonus posteriorStddevs
+
+theorem modelUncertaintyBonus_def (posteriorStddevs : List NonnegativeReal) :
+    modelUncertaintyBonus posteriorStddevs =
+      Holes.modelUncertaintyBonus posteriorStddevs := rfl
 
 end DarkTower.AIF
