@@ -40,7 +40,7 @@ every step received an outcome these are `beliefUnder` and `stepFreeEnergy`.
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.ExactBeliefTrajectory
 open DarkTower.WarMachine.PolicyVariationalFreeEnergy (qsupport)
 

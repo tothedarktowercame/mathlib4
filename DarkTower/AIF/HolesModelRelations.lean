@@ -51,7 +51,7 @@ namespace DarkTower.AIF.HolesModelRelations
 open DarkTower.WarMachine
 open DarkTower.WarMachine.CascadeEFE
 open DarkTower.WarMachine.Holes
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyVariationalFreeEnergy
 
 noncomputable section

@@ -209,7 +209,7 @@ end DarkTower.AIF.PreferenceRelations
 
 namespace DarkTower.AIF.PreferenceRelations
 
-open DarkTower.WarMachine.PolicyRollout DarkTower.WarMachine.TokenPreference
+open DarkTower.AIF.PolicyRollout DarkTower.WarMachine.TokenPreference
 open DarkTower.WarMachine.TokenPreferenceSchedule DarkTower.WarMachine.HorizonEFEAtTokenSchedule
 
 /-- The token-schedule evaluator is the census expected free energy at the census preference

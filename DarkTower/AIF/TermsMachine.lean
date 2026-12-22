@@ -59,7 +59,7 @@ namespace DarkTower.AIF
 
 open DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.CTauClassPreference
 open DarkTower.WarMachine.TokenPreference
 open DarkTower.WarMachine.TokenPreferenceSchedule

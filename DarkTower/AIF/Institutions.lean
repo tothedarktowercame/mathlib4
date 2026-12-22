@@ -81,7 +81,7 @@ R11 hierarchical/shared-budget layer — OPEN pointer, not claimed here.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 

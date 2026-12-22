@@ -41,7 +41,7 @@ namespace DarkTower.AIF
 open scoped BigOperators
 open DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.CascadeEFE
 
 noncomputable section

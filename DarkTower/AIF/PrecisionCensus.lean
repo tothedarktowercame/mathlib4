@@ -81,7 +81,7 @@ end DarkTower.AIF.PrecisionCensus
 namespace DarkTower.AIF.Trial
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
 open DarkTower.AIF.PrecisionCensus
 

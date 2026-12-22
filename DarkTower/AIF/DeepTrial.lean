@@ -112,7 +112,7 @@ reference's form is `DeepRun`; `SelectThenAct` stays as the simpler picture.
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 

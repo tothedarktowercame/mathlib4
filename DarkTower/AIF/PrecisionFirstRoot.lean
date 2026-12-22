@@ -198,7 +198,7 @@ end DarkTower.AIF.PrecisionExists
 
 namespace DarkTower.AIF.Trial
 
-open DarkTower.WarMachine DarkTower.WarMachine.PolicyRollout
+open DarkTower.WarMachine DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
 open DarkTower.AIF.PrecisionExists
 

@@ -42,7 +42,7 @@ open DarkTower.WarMachine.CascadeCoApplyG
 open DarkTower.WarMachine.CascadeTransition
 open DarkTower.WarMachine.CTauClassPreference
 open DarkTower.WarMachine.Holes
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 
 noncomputable section
 

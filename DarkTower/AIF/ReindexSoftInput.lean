@@ -24,7 +24,7 @@ sum of outcome kinds by `Fin`.
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision
 
 variable {S O U Ω Ω' : Type*} [Fintype S] [DecidableEq S]

@@ -35,7 +35,7 @@ namespace DarkTower.AIF
 
 open Real
 open DarkTower.WarMachine.TokenObservation
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 
 variable {V : Type*} [DecidableEq V]

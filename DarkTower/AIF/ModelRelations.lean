@@ -37,7 +37,7 @@ open DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
 open DarkTower.WarMachine.CascadeEFE
 open DarkTower.WarMachine.CascadeCoApplyG
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 
 noncomputable section
 

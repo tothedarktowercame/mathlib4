@@ -33,7 +33,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision
 open Modalities
 

@@ -20,7 +20,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Finset
-open DarkTower.WarMachine DarkTower.WarMachine.PolicyRollout
+open DarkTower.WarMachine DarkTower.AIF.PolicyRollout
 
 /-- The projection of a rational step needed by the exact precision route. -/
 structure ExactRouteRecord (nP nS nO nU H nF nG : ℕ) where

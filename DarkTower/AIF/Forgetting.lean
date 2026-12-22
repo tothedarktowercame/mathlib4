@@ -114,7 +114,7 @@ Zeidman 2018, eq. 12, `refs/friston2018bmr.txt:355–371`;
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 

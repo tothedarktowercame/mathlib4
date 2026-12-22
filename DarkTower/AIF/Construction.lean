@@ -124,7 +124,7 @@ order, applied by its enabled frontier; PROOF-2a, Clause 0).
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision
 open DarkTower.WarMachine.CascadeTransition
 open DarkTower.WarMachine.FittedSquarePattern

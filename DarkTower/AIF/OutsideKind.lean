@@ -70,7 +70,7 @@ namespace DarkTower.AIF
 open scoped BigOperators
 open Modalities
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
 
 /-- A vector supplied from outside: nonnegative, summing to one. -/

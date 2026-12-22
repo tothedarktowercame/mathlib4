@@ -101,7 +101,7 @@ make decidable; it is OPEN and owed a typed answer, not prose.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
