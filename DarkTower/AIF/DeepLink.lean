@@ -167,7 +167,6 @@ from that review.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 open DarkTower.AIF.ExactBeliefTrajectory

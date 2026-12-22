@@ -32,7 +32,6 @@ an actual stopped run at its stopping temperature and stopping step.
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 open Modalities

@@ -72,7 +72,6 @@ observations, that ends on a test `f estimate ≤ χ` or at its planned length
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection

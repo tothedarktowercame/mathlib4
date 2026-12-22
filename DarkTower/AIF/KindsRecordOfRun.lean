@@ -65,7 +65,6 @@ product of normalized per-kind preferences.
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 open Modalities

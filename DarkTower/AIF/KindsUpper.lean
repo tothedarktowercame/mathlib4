@@ -68,7 +68,6 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Modalities
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 

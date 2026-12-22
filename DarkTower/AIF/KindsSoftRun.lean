@@ -33,7 +33,6 @@ observed outcomes in a hard `TrialRun` against point vectors in a soft run.
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 open Modalities

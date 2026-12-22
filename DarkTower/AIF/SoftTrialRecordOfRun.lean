@@ -70,7 +70,6 @@ and preference counts from outcome vectors `ℓ t` given with the run.
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection

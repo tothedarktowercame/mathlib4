@@ -57,7 +57,6 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Modalities
-open DarkTower.WarMachine
 
 variable {M : Type*} {O₂ : M → Type*} [∀ m, Fintype (O₂ m)]
 variable {N : Type*} [Fintype N] [DecidableEq N] {Sf : N → Type*} [∀ f, Fintype (Sf f)]

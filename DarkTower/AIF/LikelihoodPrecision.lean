@@ -218,7 +218,6 @@ end Modal
 
 namespace KindCounts
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 open Modalities

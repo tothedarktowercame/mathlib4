@@ -17,7 +17,6 @@ first root lies.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 
 structure ExactTable (nP nF nG : ℕ) where
   fClass : Fin nP → Fin nF

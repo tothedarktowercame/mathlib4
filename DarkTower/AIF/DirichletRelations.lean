@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.DirichletLearning
+import DarkTower.AIF.DirichletLearning
 import DarkTower.WarMachine.ScanLearning
 import DarkTower.WarMachine.PatternTheta
 
@@ -35,7 +35,7 @@ its `conc` field and updates it with `DirichletLearning.accumulate`.
 namespace DarkTower.AIF.DirichletRelations
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.DirichletLearning
+open DarkTower.AIF.DirichletLearning
 
 noncomputable section
 

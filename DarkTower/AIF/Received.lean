@@ -64,7 +64,6 @@ outcome and for "could not say", and the zero vector for nothing received.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 
 set_option linter.unusedSectionVars false
 

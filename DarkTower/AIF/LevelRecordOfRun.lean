@@ -107,7 +107,6 @@ runs of a level have records, and the tie is kept by stacking.
 namespace DarkTower.AIF
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection

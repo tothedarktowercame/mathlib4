@@ -39,7 +39,6 @@ every step received an outcome these are `beliefUnder` and `stepFreeEnergy`.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.ExactBeliefTrajectory
 open DarkTower.AIF.PolicyVariationalFreeEnergy (qsupport)

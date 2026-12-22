@@ -114,7 +114,6 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 

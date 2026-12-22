@@ -100,7 +100,6 @@ where a test holds of the estimate it would pass up.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.ExactBeliefTrajectory

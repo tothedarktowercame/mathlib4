@@ -1,5 +1,5 @@
 import DarkTower.AIF.Institutions
-import DarkTower.WarMachine.DirichletLearning
+import DarkTower.AIF.DirichletLearning
 
 /-!
 # Learning — the slow loop, defined (not a hole)
@@ -99,7 +99,6 @@ architecture.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 
 /-! ## Timescales and the ruled design shape -/
 

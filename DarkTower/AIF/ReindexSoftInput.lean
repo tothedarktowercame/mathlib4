@@ -23,7 +23,6 @@ sum of outcome kinds by `Fin`.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
 
