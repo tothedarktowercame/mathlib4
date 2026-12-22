@@ -100,6 +100,25 @@ theorem postW_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
     simpa [postW, hlive] using hw
   · simp [postW, Eeff, hlive]
 
+theorem priorW_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
+    (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) (i : Fin nP) :
+    ((r.priorW c i).1 : ℝ) ≤
+        (r.Eeff i : ℝ) * Real.exp (r.Xprior β i - (c.sPrior : ℝ)) ∧
+      (r.Eeff i : ℝ) * Real.exp (r.Xprior β i - (c.sPrior : ℝ)) ≤
+        ((r.priorW c i).2 : ℝ) := by
+  obtain ⟨hβ0, hγlo, hγhi⟩ := r.reciprocal_bounds hc hβ
+  by_cases hlive : r.qLive i
+  · have hE : 0 < r.Eeff i := by simp [Eeff, hlive, hlive.2]
+    have hx : ((r.priorX c i).1 : ℝ) ≤ r.Xprior β i ∧
+        r.Xprior β i ≤ ((r.priorX c i).2 : ℝ) := by
+      have h := mem_expoBox hc.1 hc.2.1 hγlo hγhi
+        (g := r.G i) (f := 0)
+      simpa [priorX, Xprior, div_eq_mul_inv, mul_comm] using h
+    have hok := hc.2.2 i hlive
+    have hw := mem_weightBox (p := c.p) hE hx hok.2.2.1 hok.2.2.2
+    simpa [priorW, hlive] using hw
+  · simp [priorW, Eeff, hlive]
+
 end QStepRecord
 
 end DarkTower.AIF
