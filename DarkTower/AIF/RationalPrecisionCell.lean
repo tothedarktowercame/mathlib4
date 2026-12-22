@@ -119,6 +119,22 @@ theorem priorW_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
     simpa [priorW, hlive] using hw
   · simp [priorW, Eeff, hlive]
 
+theorem postW_lo_nonneg (c : PrecisionCell) (i : Fin nP) :
+    0 ≤ (r.postW c i).1 := by
+  by_cases hlive : r.qLive i
+  · simp only [postW, if_pos hlive, weightBox]
+    exact mul_nonneg (by simp [Eeff, hlive]; exact hlive.2.le)
+      (expTaylor_lo_nonneg _ _ _ _)
+  · simp [postW, hlive]
+
+theorem priorW_lo_nonneg (c : PrecisionCell) (i : Fin nP) :
+    0 ≤ (r.priorW c i).1 := by
+  by_cases hlive : r.qLive i
+  · simp only [priorW, if_pos hlive, weightBox]
+    exact mul_nonneg (by simp [Eeff, hlive]; exact hlive.2.le)
+      (expTaylor_lo_nonneg _ _ _ _)
+  · simp [priorW, hlive]
+
 end QStepRecord
 
 end DarkTower.AIF
