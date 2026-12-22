@@ -164,13 +164,15 @@ theorem continuousOn_mean (w g : P → ℝ) (hw : ∀ i, 0 ≤ w i) (hex : ∃ i
       (continuousOn_const.mul (hexp i)).mul continuousOn_const
   · exact continuousOn_finsetSum _ fun i _ => continuousOn_const.mul (hexp i)
 
-/-- **A settled precision exists.** For non-negative weights `u` (the
-posterior's) and `v` (the prior's), with `u`'s support inside `v`'s and not
-empty, and `β₀ > 0`, there is `β > 0` with
-`β₀ − β + (mean_u(1/β) − mean_v(1/β)) = 0`. -/
-theorem exists_root (u v g : P → ℝ) (hu : ∀ i, 0 ≤ u i) (hv : ∀ i, 0 ≤ v i)
+/-- **The precision equation changes sign around the prior temperature.**
+There are `0 < a ≤ β₀ ≤ b` with the left side continuous on `[a, b]`,
+positive at `a` and not positive at `b`. -/
+theorem exists_bracket (u v g : P → ℝ) (hu : ∀ i, 0 ≤ u i) (hv : ∀ i, 0 ≤ v i)
     (huv : ∀ i, u i ≠ 0 → v i ≠ 0) (hex : ∃ i, u i ≠ 0) (β₀ : ℝ) (hβ₀ : 0 < β₀) :
-    ∃ β : ℝ, 0 < β ∧ β₀ - β + (mean u g (1 / β) - mean v g (1 / β)) = 0 := by
+    ∃ a b : ℝ, 0 < a ∧ a ≤ β₀ ∧ β₀ ≤ b ∧
+      ContinuousOn (fun β => β₀ - β + (mean u g (1 / β) - mean v g (1 / β))) (Set.Icc a b) ∧
+      0 < β₀ - a + (mean u g (1 / a) - mean v g (1 / a)) ∧
+      β₀ - b + (mean u g (1 / b) - mean v g (1 / b)) ≤ 0 := by
   classical
   obtain ⟨j, hj⟩ := hex
   have hexv : ∃ i, v i ≠ 0 := ⟨j, huv j hj⟩
@@ -219,7 +221,17 @@ theorem exists_root (u v g : P → ℝ) (hu : ∀ i, 0 ≤ u i) (hv : ∀ i, 0 �
       le_mean v g _ _ hv hexv fun i _ => hm i (mem_univ _)
     simp only [hf, hb, hR]
     linarith
-  obtain ⟨β, hβmem, hβ⟩ := intermediate_value_Icc' hab hcont ⟨hfb, hfa.le⟩
+  exact ⟨a, b, hapos, hale, by linarith, hcont, hfa, hfb⟩
+
+/-- **A settled precision exists.** For non-negative weights `u` (the
+posterior's) and `v` (the prior's), with `u`'s support inside `v`'s and not
+empty, and `β₀ > 0`, there is `β > 0` with
+`β₀ − β + (mean_u(1/β) − mean_v(1/β)) = 0`. -/
+theorem exists_root (u v g : P → ℝ) (hu : ∀ i, 0 ≤ u i) (hv : ∀ i, 0 ≤ v i)
+    (huv : ∀ i, u i ≠ 0 → v i ≠ 0) (hex : ∃ i, u i ≠ 0) (β₀ : ℝ) (hβ₀ : 0 < β₀) :
+    ∃ β : ℝ, 0 < β ∧ β₀ - β + (mean u g (1 / β) - mean v g (1 / β)) = 0 := by
+  obtain ⟨a, b, hapos, hale, hβb, hcont, hfa, hfb⟩ := exists_bracket u v g hu hv huv hex β₀ hβ₀
+  obtain ⟨β, hβmem, hβ⟩ := intermediate_value_Icc' (hale.trans hβb) hcont ⟨hfb, hfa.le⟩
   exact ⟨β, lt_of_lt_of_le hapos hβmem.1, hβ⟩
 
 /-! ## The posterior of `Turn` in these terms -/
