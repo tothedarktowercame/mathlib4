@@ -1,5 +1,5 @@
 import DarkTower.AIF.SelectThenAct
-import DarkTower.WarMachine.FittedSquarePattern
+import DarkTower.AIF.Cascade.FittedSquarePattern
 import DarkTower.AIF.Cascade.CoApplicationKernel
 import DarkTower.AIF.Cascade.ContainmentOrder
 
@@ -128,8 +128,8 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision
-open DarkTower.WarMachine.CascadeTransition
-open DarkTower.WarMachine.FittedSquarePattern
+open DarkTower.AIF.Cascade.CascadeTransition
+open DarkTower.AIF.Cascade.FittedSquarePattern
 open scoped Classical
 
 variable {V : Type*} [Fintype V] [DecidableEq V]
@@ -212,14 +212,14 @@ def fitted (q : DoubleSquare V) : FittedSquare V where
 /-- Where the ground needs nothing, the applied pattern is the one
 `FittedSquarePattern` already defines. -/
 theorem applied_eq_fitted (q : DoubleSquare V) (h : q.becauseHolds = ∅) :
-    q.applied = FittedSquarePattern.applied q.fitted := by
-  simp [applied, FittedSquarePattern.applied, fitted, needs, h]
+    q.applied = Cascade.FittedSquarePattern.applied q.fitted := by
+  simp [applied, Cascade.FittedSquarePattern.applied, fitted, needs, h]
 
 /-- A square can be applied exactly when its IF, HOWEVER and ground are
 present, nothing that spoils it is present, and its THEN is not already
 achieved. -/
 theorem guard_applied_iff (q : DoubleSquare V) (s : Finset V) :
-    CascadeTransition.guard q.applied s ↔
+    Cascade.CascadeTransition.guard q.applied s ↔
       q.needs ⊆ s ∧ Disjoint q.spoiledBy s ∧ ¬ q.thenYields ⊆ s := Iff.rfl
 
 end DoubleSquare
@@ -245,8 +245,8 @@ def inert : InterpretedPattern V where
   theta_nonneg := le_rfl
   theta_le_one := zero_le_one
 
-theorem not_guard_inert (s : Finset V) : ¬ CascadeTransition.guard (inert : InterpretedPattern V) s := by
-  simp [CascadeTransition.guard, inert]
+theorem not_guard_inert (s : Finset V) : ¬ Cascade.CascadeTransition.guard (inert : InterpretedPattern V) s := by
+  simp [Cascade.CascadeTransition.guard, inert]
 
 /-- The squares of the cascade `c`, as the existing transition reads them. -/
 def memberPattern (c : Finset ι) (i : ι) : InterpretedPattern V :=
@@ -348,7 +348,7 @@ theorem actionsNow_subset (c : Finset ι) (s : Finset V) : actionsNow sq c s ⊆
 /-- Each of them can be applied: its IF, HOWEVER and ground are present,
 nothing spoils it, and its THEN is not already achieved. -/
 theorem guard_of_mem_actionsNow (c : Finset ι) (s : Finset V) {i : ι}
-    (hi : i ∈ actionsNow sq c s) : CascadeTransition.guard (sq i).applied s := by
+    (hi : i ∈ actionsNow sq c s) : Cascade.CascadeTransition.guard (sq i).applied s := by
   have hc := actionsNow_subset sq c s hi
   simp only [actionsNow, Cascade.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
     Finset.mem_univ, true_and] at hi
@@ -702,7 +702,7 @@ theorem offered_together (b : Bool) : b ∈ actionsNow squares Finset.univ (∅ 
     Finset.mem_univ, true_and]
   refine ⟨?_, fun q _ => no_reach b q⟩
   cases b <;>
-    simp [CascadeTransition.guard, memberPattern, DoubleSquare.applied, DoubleSquare.needs,
+    simp [Cascade.CascadeTransition.guard, memberPattern, DoubleSquare.applied, DoubleSquare.needs,
       squares]
 
 /-- "First square `false`, then square `true`." -/
