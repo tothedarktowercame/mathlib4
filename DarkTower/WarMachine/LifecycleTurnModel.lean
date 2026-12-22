@@ -11,7 +11,7 @@ namespace DarkTower.WarMachine.LifecycleTurnModel
 open scoped BigOperators
 open DarkTower.AIF DarkTower.WarMachine
 open DarkTower.WarMachine.LifecycleTurn
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 
 abbrev SliceState := ClaimTruth × Probe
 abbrev SliceObservation := Option ObservationValue × CostBucket

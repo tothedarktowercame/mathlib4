@@ -26,7 +26,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 open scoped Classical
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]

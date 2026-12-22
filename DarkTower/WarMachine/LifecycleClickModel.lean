@@ -24,7 +24,7 @@ belief when the transition table leaks. A complete live
 namespace DarkTower.WarMachine.LifecycleClickModel
 
 open DarkTower.AIF DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 open DarkTower.WarMachine.LifecycleTurnPerception

@@ -11,7 +11,7 @@ namespace DarkTower.WarMachine.LifecycleTurnPerception
 
 open scoped BigOperators
 open DarkTower.AIF DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.ExactBeliefTrajectory
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel

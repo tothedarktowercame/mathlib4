@@ -6,7 +6,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Finset
-open DarkTower.WarMachine
+open DarkTower.AIF
 
 namespace QStepRecord
 

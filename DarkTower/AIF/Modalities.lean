@@ -91,9 +91,9 @@ set_option linter.unusedSectionVars false
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
+open DarkTower.AIF
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 open DarkTower.AIF.PolicyVariationalFreeEnergy
 
 namespace Modalities

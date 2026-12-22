@@ -21,7 +21,7 @@ namespace DarkTower.AIF
 set_option maxHeartbeats 800000
 
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 
 variable {S O O' U : Type*} [Fintype S] [DecidableEq S]
   [Fintype O] [DecidableEq O] [Fintype O'] [DecidableEq O']

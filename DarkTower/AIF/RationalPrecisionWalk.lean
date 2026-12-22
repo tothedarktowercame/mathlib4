@@ -6,7 +6,7 @@ import DarkTower.AIF.PrecisionFirstRoot
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
+open DarkTower.AIF
 
 structure PrecisionWalk where
   up : Bool

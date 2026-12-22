@@ -1,5 +1,5 @@
 import DarkTower.WarMachine.TokenObservation
-import DarkTower.WarMachine.PolicyHorizon
+import DarkTower.AIF.PolicyHorizon
 
 /-!
 # Product factorization — the acceptance instrument for the sparse
@@ -36,7 +36,7 @@ namespace DarkTower.AIF
 open Real
 open DarkTower.WarMachine.TokenObservation
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 
 variable {V : Type*} [DecidableEq V]
 

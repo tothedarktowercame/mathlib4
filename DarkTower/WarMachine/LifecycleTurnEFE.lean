@@ -41,9 +41,9 @@ namespace DarkTower.WarMachine.LifecycleTurnEFE
 open scoped BigOperators
 open DarkTower.AIF DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.ExactBeliefTrajectory
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 

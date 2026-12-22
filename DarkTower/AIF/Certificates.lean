@@ -180,7 +180,7 @@ operator opinion. -/
 
 section IdentityReduction
 
-open DarkTower.AIF.PolicyRollout DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyRollout DarkTower.AIF.PolicyHorizon
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 

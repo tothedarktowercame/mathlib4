@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.PolicyHorizon
+import DarkTower.AIF.PolicyHorizon
 import DarkTower.AIF.BasePolicyWeight
 import DarkTower.AIF.PolicyVariationalFreeEnergy
 
@@ -102,7 +102,7 @@ make decidable; it is OPEN and owed a typed answer, not prose.
 namespace DarkTower.AIF
 
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 

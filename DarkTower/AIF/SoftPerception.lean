@@ -56,7 +56,7 @@ beliefs and `F` it is given.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
+open DarkTower.AIF
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.ExactBeliefTrajectory

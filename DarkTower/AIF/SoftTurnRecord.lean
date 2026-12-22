@@ -73,7 +73,7 @@ namespace DarkTower.AIF
 open scoped BigOperators
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.ExactBeliefTrajectory
 

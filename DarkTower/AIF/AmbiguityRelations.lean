@@ -28,7 +28,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.WarMachine.Holes
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyHorizon
+open DarkTower.AIF.PolicyHorizon
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 

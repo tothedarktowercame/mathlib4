@@ -4,7 +4,7 @@ import DarkTower.AIF.Turn
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
+open DarkTower.AIF
 
 namespace Trial
 

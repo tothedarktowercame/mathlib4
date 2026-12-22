@@ -10,7 +10,7 @@ operator-facing explanation; the obligation itself compares the model scores.
 namespace DarkTower.WarMachine.LifecycleTurnReturnGround
 
 open DarkTower.AIF DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyRollout
+open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 open DarkTower.WarMachine.LifecycleTurnEFE
