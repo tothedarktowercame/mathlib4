@@ -1,5 +1,5 @@
 import DarkTower.AIF.TermsIdentified
-import DarkTower.WarMachine.BeliefTrajectory
+import DarkTower.AIF.BeliefTrajectory
 import DarkTower.WarMachine.LaplaceBeliefUpdate
 
 /-!
