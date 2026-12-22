@@ -1,5 +1,5 @@
 import DarkTower.AIF.Selection
-import DarkTower.WarMachine.PolicyPosterior
+import DarkTower.AIF.PolicyPosterior
 import DarkTower.WarMachine.MachineAction
 
 /-!
@@ -106,14 +106,14 @@ of the same tempered posterior. -/
 theorem holes_softmax_eq_precisionWeighted
     (t : PolicyTemperature) (habit g : P → ℝ) (l : List P)
     (hhabit : ∀ p, 0 < habit p) (hnodup : l.Nodup) (hcover : ∀ p, p ∈ l) :
-    Holes.softmax Real.exp Real.log habit
-        (fun p => (⟨g p⟩ : Holes.ExpectedFreeEnergyValue)) t.beta l =
+    Carriers.softmax Real.exp Real.log habit
+        (fun p => (⟨g p⟩ : Carriers.ExpectedFreeEnergyValue)) t.beta l =
       l.map (fun p => precisionWeightedPosterior t habit g (fun _ => 0) hhabit p) := by
   rw [← PolicyPosterior.softmaxWithFPi_zero habit
-    (fun p => (⟨g p⟩ : Holes.ExpectedFreeEnergyValue)) t.beta l hhabit t.beta_pos
+    (fun p => (⟨g p⟩ : Carriers.ExpectedFreeEnergyValue)) t.beta l hhabit t.beta_pos
     (PolicyPrecision.enum_ne_nil l hcover) hnodup]
   exact PolicyPrecision.precisionWeightedPosterior_eq_softmaxWithFPi t habit
-    (fun p => (⟨g p⟩ : Holes.ExpectedFreeEnergyValue)) (fun _ => 0) g (fun _ => 0) l
+    (fun p => (⟨g p⟩ : Carriers.ExpectedFreeEnergyValue)) (fun _ => 0) g (fun _ => 0) l
     hhabit (fun _ => rfl) (fun _ => rfl) hnodup hcover
 
 /-- Each entry on that domain is the census posterior, embedded in `ENNReal`. -/
@@ -128,13 +128,13 @@ theorem precisionWeighted_eq_tempered
 `Real.log 0 = 0` makes the older `Holes.softmax` assign half the mass to the
 zero-weight policy, while the census excludes it. -/
 theorem holes_softmax_zero_habit_differs :
-    Holes.softmax Real.exp Real.log (fun b : Bool => if b then 1 else 0)
-        (fun _ => (⟨0⟩ : Holes.ExpectedFreeEnergyValue)) 1 [false, true] = [1 / 2, 1 / 2] ∧
+    Carriers.softmax Real.exp Real.log (fun b : Bool => if b then 1 else 0)
+        (fun _ => (⟨0⟩ : Carriers.ExpectedFreeEnergyValue)) 1 [false, true] = [1 / 2, 1 / 2] ∧
       temperedPolicyPosterior ⟨1, one_pos⟩
         (habitOfWeights (fun b : Bool => if b then 1 else 0) (by intro b; cases b <;> simp))
         (fun _ => 0) (fun _ => (0 : EReal)) false = 0 := by
   constructor
-  · norm_num [Holes.softmax]
+  · norm_num [Carriers.softmax]
   · simp [temperedPolicyPosterior, selectionPosterior, selectionWeight, habitOfWeights]
 
 /-! ## The historical production-score transcription -/
