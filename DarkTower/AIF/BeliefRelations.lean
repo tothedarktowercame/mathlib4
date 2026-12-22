@@ -2,6 +2,7 @@ import DarkTower.AIF.TermsRemaining
 import DarkTower.AIF.PredictedOutcomeRelations
 import DarkTower.WarMachine.TokenState
 import DarkTower.WarMachine.CascadeCoApplyG
+import DarkTower.WarMachine.R1ThreeAxes
 
 /-!
 # Relations among belief-state grains

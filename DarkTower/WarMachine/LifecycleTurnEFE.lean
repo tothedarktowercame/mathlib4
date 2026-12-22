@@ -1,4 +1,6 @@
 import DarkTower.WarMachine.LifecycleTurnPerception
+import DarkTower.WarMachine.CascadeEFE
+import DarkTower.WarMachine.PreferenceRiskSeparation
 
 /-! # Expected free energy of the first lifecycle slice
 

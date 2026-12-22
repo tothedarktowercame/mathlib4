@@ -1,8 +1,5 @@
 import DarkTower.AIF.Terms
-import DarkTower.WarMachine.R1ThreeAxes
-import DarkTower.WarMachine.SensoryPredictionError
-import DarkTower.WarMachine.CascadeEFE
-import DarkTower.WarMachine.CascadeSpec
+import DarkTower.AIF.SlowUpdate
 
 /-!
 # AIF term census, continued: the concepts that needed a decision
@@ -20,22 +17,11 @@ tables: `G5a-1-report.md`). Each entry below states the choice and its source.
   Carrier: `R1ThreeAxes.Belief`. The channel mean/variance record
   (`Holes.BeliefState`) and the token and slow beliefs are other grains and are
   not this entry.
-* **Sensory prediction error**: Buckley et al. 2017 eq. (46), order-0 reduction,
-  `ε = o − g(μ)` (`refs/buckley2017.txt:1128–1134`, as cited by the carrier's
-  own header). Carrier: `SensoryPredictionError.sensoryPredictionError`.
-* **Channel precision** `Π`: a nonnegative weight per observation channel.
-  Carrier: `Holes.PrecisionMap`. It is a different quantity from the policy
-  precision `γ` (`PolicyPrecision.policyPrecision`) and from the likelihood
-  precision `ζ` (`temperedLikelihood` in `Terms`).
 * **Policy** `π`: Da Costa et al. 2020, notation table: "π Policy. Random
   variable over Π, or element of" (`refs/dacosta2020.txt:293`). In the declared
   formalism an element of Π is a sequence of `T` actions, the type
-  `expectedFreeEnergy` already takes. The cascade-grain policy
-  (`CascadeEFE.Policy`) is identified separately; no theorem here relates the
-  two grains.
-* **Pattern** and **cascade**: the War Machine's units of action and their
-  arrangement. Carriers: `Holes.Pattern`, `CascadeSpec.Cascade`. These are the
-  machine's own structures; the literature gives the policy, not the pattern.
+  `expectedFreeEnergy` already takes.
+
 
 ## Defined here because no carrier existed
 
@@ -70,8 +56,6 @@ is described (`Proof2`), not here.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine
-open DarkTower.WarMachine.Holes
 open DarkTower.AIF.PolicyRollout
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
@@ -79,7 +63,7 @@ variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
 /-! ## Chosen among several candidates -/
 
 /-- A belief over hidden states: a distribution on the finite state space. -/
-abbrev Belief (S : Type*) [Fintype S] := R1ThreeAxes.Belief S
+abbrev Belief (S : Type*) [Fintype S] := DarkTower.AIF.SlowUpdate.Belief S
 
 /-- The initial-state prior of a forward model is a belief. -/
 def initialBeliefAsBelief (M : ForwardModel S O U) : Belief S :=
@@ -88,30 +72,8 @@ def initialBeliefAsBelief (M : ForwardModel S O U) : Belief S :=
 theorem initialBeliefAsBelief_p (M : ForwardModel S O U) :
     (initialBeliefAsBelief M).p = initialBelief M := rfl
 
-/-- Sensory prediction error (Buckley et al. 2017 eq. 46, order 0), identified. -/
-def sensoryPredictionError {M : Type*} (g : M → Channel → ℝ)
-    (o : ObservationVector) (μ : M) : Channel → ℝ :=
-  SensoryPredictionError.sensoryPredictionError g o μ
-
-theorem sensoryPredictionError_def {M : Type*} (g : M → Channel → ℝ)
-    (o : ObservationVector) (μ : M) :
-    sensoryPredictionError g o μ =
-      SensoryPredictionError.sensoryPredictionError g o μ := rfl
-
-/-- Channel precision `Π`, identified. -/
-abbrev ChannelPrecision := Holes.PrecisionMap
-
 /-- A policy in the declared formalism: a sequence of `T` actions. -/
 abbrev Policy (U : Type*) (T : ℕ) := Fin T → U
-
-/-- The cascade-grain policy, identified. -/
-abbrev CascadePolicy (P : Type*) := CascadeEFE.Policy P
-
-/-- A pattern, identified. -/
-abbrev Pattern (State Action : Type*) := Holes.Pattern State Action
-
-/-- A cascade over a pattern library, identified. -/
-abbrev Cascade (L : CascadeSpec.Library) := CascadeSpec.Cascade L
 
 /-! ## Defined here -/
 
