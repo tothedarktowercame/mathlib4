@@ -199,4 +199,63 @@ theorem cellClear_sign {c : PrecisionCell} {σ : Bool} (h : r.cellClear c σ)
 
 end QStepRecord
 
+/-! ## Fixtures on the three-root example (precision_test.clj:218) -/
+
+namespace RationalPrecisionCellFixtures
+open QStepRecord
+
+/-- Two policies, E = [1, 1], F = [3, 0], G = [0, 2], β₀ = 1/5.
+Roots of ê: about 0.20190, 0.38151, 1.46677. -/
+def threeRoot : QStepRecord 2 1 1 1 1 where
+  step := 0
+  A := ![![1]]
+  B := ![![![1]]]
+  D := ![1]
+  W := ![![0]]
+  C := ![![1], ![1]]
+  E := fun _ => ⟨1, .computed⟩
+  logE := fun _ => 0
+  beta0 := 1 / 5
+  policy := fun _ _ => 0
+  obs := 0
+  priorUnder := fun _ => some ![1]
+  FBefore := fun _ => some 0
+  logEvidence := fun _ => some 0
+  belief := fun _ => some ![1]
+  F := ![⟨some 3, .computed⟩, ⟨some 0, .computed⟩]
+  risk := fun _ => ⟨0, .computed⟩
+  ambiguity := fun _ => ⟨0, .computed⟩
+  novelty := fun _ => ⟨0, .computed⟩
+  G := ![0, 2]
+  logPosterior := fun _ => some 0
+  posterior := fun _ => 1 / 2
+  logPrior := fun _ => some 0
+  policyPrior := fun _ => 1 / 2
+  beta := 1 / 5
+  stateEstimate := ![1]
+  action := none
+  handedDown := none
+  handedFirst := none
+
+/-- First cell from β₀: ê > 0 throughout [1/5, 201/1000]. -/
+def firstCell : PrecisionCell :=
+  { a := 1 / 5, b := 201 / 1000, m := 12, k := 4, p := 40, sPost := -3, sPrior := 0 }
+
+/-- A cell containing the first root ≈ 0.20190. -/
+def rootCell : PrecisionCell :=
+  { firstCell with a := 201 / 1000, b := 203 / 1000 }
+
+/-- Taylor order 0 is not a valid enclosure. -/
+def badOrderCell : PrecisionCell := { firstCell with m := 0 }
+
+theorem clear_first : threeRoot.cellClear firstCell true := by decide +kernel
+
+theorem not_clear_root_pos : ¬ threeRoot.cellClear rootCell true := by decide +kernel
+
+theorem not_clear_root_neg : ¬ threeRoot.cellClear rootCell false := by decide +kernel
+
+theorem not_ok : ¬ threeRoot.cellOk badOrderCell := by decide +kernel
+
+end RationalPrecisionCellFixtures
+
 end DarkTower.AIF
