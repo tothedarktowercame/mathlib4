@@ -1,6 +1,7 @@
 import DarkTower.AIF.PrecisionFirstRoot
 import DarkTower.AIF.RationalCheck
 import DarkTower.AIF.StepRecordPrecision
+import DarkTower.AIF.RationalPrecisionBridge
 
 /-! # Rational certificate for the exact first-root precision route
 
@@ -324,6 +325,165 @@ theorem rankTwo_refuses : ¬rankTwo.Valid := by decide +kernel
 theorem wrongBeta_refuses : ¬wrongBeta.Valid := by decide +kernel
 theorem wrongW_refuses : ¬wrongW.Valid := by decide +kernel
 theorem topMassIgnored_accepts : topMassIgnored.Valid := by decide +kernel
+
+end RationalPrecisionExactFixtures
+
+end DarkTower.AIF
+
+namespace DarkTower.AIF
+
+open scoped BigOperators
+open Finset
+open DarkTower.WarMachine
+
+namespace ExactRouteRecord
+
+variable {nP nS nO nU H nF nG : ℕ}
+  (r : ExactRouteRecord nP nS nO nU H nF nG)
+
+/-- Each cell of a valid table is the live habit mass of its policies. -/
+private theorem realW_eq_sum (hvalid : r.Valid) (k : Fin nF) (g : Fin nG) :
+    r.realW k g = ∑ i ∈ univ.filter (fun i => (r.fClass i, r.gClass i) = (k, g)),
+      (r.step.Eeff i : ℝ) := by
+  rw [realW, hvalid.2.2.2.1, cellMass]
+  push_cast
+  rw [Finset.sum_filter, Finset.sum_filter]
+  apply sum_congr rfl
+  intro i _
+  by_cases hq : r.step.qLive i
+  · have hq' := hq
+    unfold QStepRecord.qLive at hq'
+    simp [QStepRecord.Eeff, hq, hq'.1, hq'.2, Prod.ext_iff]
+  · unfold QStepRecord.qLive at hq
+    by_cases hF : (r.step.F i).value.isSome
+    · have hE : ¬ 0 < (r.step.E i).value := fun h => hq ⟨hF, h⟩
+      simp [QStepRecord.Eeff, QStepRecord.qLive, hF, hE]
+    · simp [QStepRecord.Eeff, QStepRecord.qLive, hF]
+
+/-- Sums weighted by the live habit mass, with a summand that depends on the
+policy only through its classes, are sums over the class table. -/
+private theorem group_sum (hvalid : r.Valid) (c : Fin nF → Fin nG → ℝ) :
+    ∑ i, (r.step.Eeff i : ℝ) * c (r.fClass i) (r.gClass i) =
+      ∑ k, ∑ g, r.realW k g * c k g := by
+  rw [← Finset.sum_fiberwise_of_maps_to (s := univ) (t := univ)
+    (g := fun i => (r.fClass i, r.gClass i)) (fun _ _ => mem_univ _), Fintype.sum_prod_type]
+  apply sum_congr rfl; intro k _
+  apply sum_congr rfl; intro g _
+  rw [r.realW_eq_sum hvalid, sum_mul]
+  apply sum_congr rfl
+  intro i hi
+  have h := (mem_filter.1 hi).2
+  simp only [Prod.ext_iff] at h
+  rw [h.1, h.2]
+
+/-- On a valid record, the posterior score factors through the classes. -/
+private theorem post_factor (hvalid : r.Valid) {β : ℝ} (i : Fin nP) :
+    (r.step.Eeff i : ℝ) * Real.exp (r.step.Xpost β i) =
+      (r.step.Eeff i : ℝ) * (r.fFactor (r.fClass i) *
+        Real.exp (-((1 / β) * (r.gValue (r.gClass i) : ℝ)))) := by
+  by_cases hq : r.step.qLive i
+  · obtain ⟨f, hf⟩ := Option.isSome_iff_exists.mp hq.1
+    have hfv : r.fValue (r.fClass i) = some f := by
+      rw [← hvalid.2.1 i, hf]
+    have hG : r.step.G i = r.gValue (r.gClass i) := hvalid.2.2.1 i
+    simp only [QStepRecord.Xpost, QStepRecord.fval, hf, Option.getD_some, fFactor, hfv, hG]
+    rw [← Real.exp_add]
+    congr 2
+    ring
+  · simp [QStepRecord.Eeff, hq]
+
+/-- On a valid record, the prior score factors through the classes. -/
+private theorem prior_factor (hvalid : r.Valid) {β : ℝ} (i : Fin nP) :
+    (r.step.Eeff i : ℝ) * Real.exp (r.step.Xprior β i) =
+      (r.step.Eeff i : ℝ) * Real.exp (-((1 / β) * (r.gValue (r.gClass i) : ℝ))) := by
+  simp only [QStepRecord.Xprior, hvalid.2.2.1 i]
+
+/-- **The exact route at the record level.**  On a valid exact-route
+certificate, the record's own precision error is `β₀ - β` at every
+temperature: the posterior and prior G-means agree. -/
+theorem precisionErrorAt_eq (hvalid : r.Valid) (b : PolicyPrecision.PolicyTemperature) :
+    (r.step.toReal).precisionErrorAt b = (r.step.beta0 : ℝ) - b.beta := by
+  obtain ⟨β, hβ⟩ := b
+  rw [r.step.precisionErrorAt_toReal hβ 0 0]
+  simp only [sub_zero]
+  set φ : Fin nG → ℝ := fun g => Real.exp (-((1 / β) * (r.gValue g : ℝ))) with hφ
+  have hGi : ∀ i, (r.step.G i : ℝ) = (r.gValue (r.gClass i) : ℝ) := by
+    intro i; exact_mod_cast hvalid.2.2.1 i
+  have hZpost : ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xpost β j) =
+      r.kappa * ∑ g, φ g * ∑ k, r.realW k g := by
+    simp_rw [r.post_factor hvalid]
+    rw [r.group_sum hvalid (fun k g => r.fFactor k * φ g)]
+    rw [Finset.sum_comm, mul_sum]
+    apply sum_congr rfl; intro g _
+    have := r.proportional_class_marginals hvalid g
+    rw [mul_left_comm, ← this, mul_sum]
+    apply sum_congr rfl; intro k _
+    ring
+  have hNpost : ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xpost β j) * (r.step.G j : ℝ) =
+      r.kappa * ∑ g, φ g * (r.gValue g : ℝ) * ∑ k, r.realW k g := by
+    simp_rw [r.post_factor hvalid, hGi, mul_assoc]
+    rw [r.group_sum hvalid (fun k g => r.fFactor k * (φ g * (r.gValue g : ℝ)))]
+    rw [Finset.sum_comm, mul_sum]
+    apply sum_congr rfl; intro g _
+    have := r.proportional_class_marginals hvalid g
+    calc ∑ x, r.realW x g * (r.fFactor x * (φ g * (r.gValue g : ℝ)))
+        = (φ g * (r.gValue g : ℝ)) * ∑ x, r.fFactor x * r.realW x g := by
+          rw [mul_sum]; apply sum_congr rfl; intro k _; ring
+      _ = _ := by rw [this]; ring
+  have hZprior : ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xprior β j) =
+      ∑ g, φ g * ∑ k, r.realW k g := by
+    simp_rw [r.prior_factor hvalid]
+    rw [r.group_sum hvalid (fun _ g => φ g), Finset.sum_comm]
+    apply sum_congr rfl; intro g _
+    rw [mul_sum]
+    apply sum_congr rfl; intro k _
+    ring
+  have hNprior : ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xprior β j) * (r.step.G j : ℝ) =
+      ∑ g, φ g * (r.gValue g : ℝ) * ∑ k, r.realW k g := by
+    simp_rw [r.prior_factor hvalid, hGi, mul_assoc]
+    rw [r.group_sum hvalid (fun _ g => φ g * (r.gValue g : ℝ)), Finset.sum_comm]
+    apply sum_congr rfl; intro g _
+    simp only [mul_sum]
+    apply sum_congr rfl; intro k _
+    ring
+  have hsplit : ∑ i, ((r.step.Eeff i : ℝ) * Real.exp (r.step.Xpost β i) /
+        ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xpost β j) -
+      (r.step.Eeff i : ℝ) * Real.exp (r.step.Xprior β i) /
+        ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xprior β j)) * (r.step.G i : ℝ) =
+      (∑ i, (r.step.Eeff i : ℝ) * Real.exp (r.step.Xpost β i) * (r.step.G i : ℝ)) /
+          ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xpost β j) -
+        (∑ i, (r.step.Eeff i : ℝ) * Real.exp (r.step.Xprior β i) * (r.step.G i : ℝ)) /
+          ∑ j, (r.step.Eeff j : ℝ) * Real.exp (r.step.Xprior β j) := by
+    rw [sum_div, sum_div, ← sum_sub_distrib]
+    apply sum_congr rfl; intro i _
+    ring
+  rw [hsplit, hNpost, hZpost, hNprior, hZprior,
+    mul_div_mul_left _ _ (r.kappa_pos hvalid).ne', sub_self, add_zero]
+
+/-- On a valid exact-route certificate the recorded β is the first root of
+the record's own precision error, reached at once from β_prior. -/
+theorem isFirstRoot_beta0 (hvalid : r.Valid) (h0 : (0 : ℝ) < r.step.beta0) :
+    PrecisionExists.IsFirstRoot (r.step.toReal).precisionErrorAt
+      ⟨r.step.beta0, h0⟩ ⟨r.step.beta, by rw [r.beta_eq hvalid]; exact h0⟩ := by
+  have hz : ∀ b : PolicyPrecision.PolicyTemperature,
+      (r.step.toReal).precisionErrorAt b = (r.step.beta0 : ℝ) - b.beta :=
+    r.precisionErrorAt_eq hvalid
+  have hb : (r.step.beta : ℝ) = r.step.beta0 := by exact_mod_cast r.beta_eq hvalid
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [hz]; simp [hb]
+  · intro h; rw [hz] at h; simp at h
+  · intro h; rw [hz] at h; simp at h
+  · rintro c (⟨h1, h2⟩ | ⟨h1, h2⟩) <;> rw [hz] <;> dsimp at h1 h2 <;> linarith
+
+end ExactRouteRecord
+
+namespace RationalPrecisionExactFixtures
+
+theorem pass_firstRoot :
+    PrecisionExists.IsFirstRoot (pass.step.toReal).precisionErrorAt
+      ⟨pass.step.beta0, by norm_num [pass, baseStep]⟩
+      ⟨pass.step.beta, by norm_num [pass, baseStep]⟩ :=
+  pass.isFirstRoot_beta0 pass_accepts (by norm_num [pass, baseStep])
 
 end RationalPrecisionExactFixtures
 
