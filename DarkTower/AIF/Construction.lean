@@ -1,6 +1,7 @@
 import DarkTower.AIF.SelectThenAct
 import DarkTower.WarMachine.FittedSquarePattern
-import DarkTower.WarMachine.Proof2.CoApplicationKernel
+import DarkTower.AIF.Cascade.CoApplicationKernel
+import DarkTower.AIF.Cascade.ContainmentOrder
 
 /-!
 # Construction: the allowable policies are the cascades
@@ -254,14 +255,14 @@ def memberPattern (c : Finset ι) (i : ι) : InterpretedPattern V :=
 /-- The order among the squares of `c`: the containment order the existing
 co-application kernel uses. -/
 def cascadeOrder (c : Finset ι) : ι → ι → Prop :=
-  Proof2.ContainmentOrder.containmentOrder (memberPattern sq c)
+  Cascade.ContainmentOrder.containmentOrder (memberPattern sq c)
 
 omit [Fintype ι] in
 /-- Between two squares of the cascade, the order is exactly "meets at some
 corner". -/
 theorem cascadeOrder_iff_meets (c : Finset ι) {a b : ι} (ha : a ∈ c) (hb : b ∈ c) :
     cascadeOrder sq c a b ↔ ∃ k : Corner, Meets sq a b k := by
-  unfold cascadeOrder Proof2.ContainmentOrder.containmentOrder Meets
+  unfold cascadeOrder Cascade.ContainmentOrder.containmentOrder Meets
   simp only [memberPattern, ha, hb, if_true, DoubleSquare.applied]
   constructor
   · rintro ⟨hne, t, ht⟩
@@ -332,12 +333,12 @@ together, each yielding with its own chance: the existing `coApplyKernel`
 /-- The squares of the cascade that can be applied at `s`: several coherent
 actions, with no order among them. -/
 noncomputable def actionsNow (c : Finset ι) (s : Finset V) : Finset ι :=
-  Proof2.CoApplicationKernel.enabledFrontier (memberPattern sq c) (cascadeOrder sq c) s
+  Cascade.CoApplicationKernel.enabledFrontier (memberPattern sq c) (cascadeOrder sq c) s
 
 /-- What the cascade offers now are squares of the cascade. -/
 theorem actionsNow_subset (c : Finset ι) (s : Finset V) : actionsNow sq c s ⊆ c := by
   intro i hi
-  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+  simp only [actionsNow, Cascade.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
     Finset.mem_univ, true_and] at hi
   by_contra hc
   have := hi.1
@@ -349,7 +350,7 @@ nothing spoils it, and its THEN is not already achieved. -/
 theorem guard_of_mem_actionsNow (c : Finset ι) (s : Finset V) {i : ι}
     (hi : i ∈ actionsNow sq c s) : CascadeTransition.guard (sq i).applied s := by
   have hc := actionsNow_subset sq c s hi
-  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+  simp only [actionsNow, Cascade.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
     Finset.mem_univ, true_and] at hi
   have := hi.1
   simpa only [memberPattern, hc, if_true] using this
@@ -359,14 +360,14 @@ moment, neither is reached from the other in the cascade's order. -/
 theorem actionsNow_unordered (c : Finset ι) (s : Finset V) {i j : ι}
     (hi : i ∈ actionsNow sq c s) (hj : j ∈ actionsNow sq c s) :
     ¬ Reach (cascadeOrder sq c) i j := by
-  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+  simp only [actionsNow, Cascade.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
     Finset.mem_univ, true_and] at hi hj
   exact hi.2 j hj.1
 
 /-- One step of following a cascade: what it enables now is applied together
 (the existing co-application kernel). -/
 noncomputable def cascadeStep (c : Finset ι) : Finset V → Finset V → ℝ :=
-  Proof2.CoApplicationKernel.coApplyKernel (memberPattern sq c) (cascadeOrder sq c)
+  Cascade.CoApplicationKernel.coApplyKernel (memberPattern sq c) (cascadeOrder sq c)
 
 /-- When the cascade offers exactly one square, the step is that square's own
 transition. -/
@@ -375,14 +376,14 @@ theorem cascadeStep_of_single (c : Finset ι) {s : Finset V} {i : ι}
     cascadeStep sq c s s' = patternKernel (sq i).applied s s' := by
   have hi : i ∈ c := actionsNow_subset sq c s (by rw [h]; exact Finset.mem_singleton_self i)
   unfold cascadeStep
-  rw [Proof2.CoApplicationKernel.coApplyKernel_of_singletonFrontier h]
+  rw [Cascade.CoApplicationKernel.coApplyKernel_of_singletonFrontier h]
   simp [memberPattern, hi]
 
 /-- When the cascade offers nothing, nothing changes. -/
 theorem cascadeStep_of_none (c : Finset ι) {s : Finset V}
     (h : actionsNow sq c s = ∅) (s' : Finset V) :
     cascadeStep sq c s s' = if s' = s then 1 else 0 :=
-  Proof2.CoApplicationKernel.coApplyKernel_of_emptyFrontier h s'
+  Cascade.CoApplicationKernel.coApplyKernel_of_emptyFrontier h s'
 
 /-! ## The action sequences a cascade generates
 
@@ -509,9 +510,9 @@ noncomputable def squareModel
     ForwardModel (Finset V) O (Finset ι) where
   B := cascadeStep sq
   B_nonneg := fun _ s s' =>
-    Proof2.CoApplicationKernel.coApplyKernel_nonneg _ _ s s'
+    Cascade.CoApplicationKernel.coApplyKernel_nonneg _ _ s s'
   B_rowsum := fun _ s =>
-    Proof2.CoApplicationKernel.coApplyKernel_rowsum _ _ s
+    Cascade.CoApplicationKernel.coApplyKernel_rowsum _ _ s
   A := A
   A_nonneg := A_nonneg
   A_colsum := A_colsum
@@ -697,7 +698,7 @@ theorem no_reach (a b : Bool) : ¬ Reach (cascadeOrder squares Finset.univ) a b 
 
 /-- Both squares are offered at the empty situation. -/
 theorem offered_together (b : Bool) : b ∈ actionsNow squares Finset.univ (∅ : Finset (Fin 2)) := by
-  simp only [actionsNow, Proof2.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
+  simp only [actionsNow, Cascade.CoApplicationKernel.enabledFrontier, Finset.mem_filter,
     Finset.mem_univ, true_and]
   refine ⟨?_, fun q _ => no_reach b q⟩
   cases b <;>
