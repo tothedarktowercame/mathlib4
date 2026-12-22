@@ -27,6 +27,10 @@ numerical approximation of the flow and are not the definition.
 * `IsFirstRoot.unique`: at most one temperature satisfies it.
 * `exists_isFirstRoot`: one exists when the error is continuous and changes
   sign across a bracket around the prior.
+* `mean_eq_of_marginals`, `Trial.precisionErrorFrom_eq_of_marginals`,
+  `Trial.settledFromPrior_iff_of_marginals`: when the posterior's and the
+  prior's weights put proportional total weight on each value of `G`, the
+  error is `β_prior − β` and the prior is the settled temperature.
 * `Trial.SettledFromPrior`, `Trial.PrecisionSettledFromPrior`: the predicate
   for the soft and the exact turn; each implies `SettledFrom` /
   `PrecisionSettled`, is unique, and exists under the hypotheses of
@@ -147,6 +151,49 @@ theorem exists_isFirstRoot (e : PolicyTemperature → ℝ) (f : ℝ → ℝ)
         exact absurd (hcmin this) (not_le.mpr h2)
       · exact absurd (lt_of_lt_of_le h1 h2) (not_lt.mpr hcZ.1.1)
 
+/-! ## When the equation has only the prior as a root -/
+
+section Marginals
+
+open Finset
+
+variable {P : Type*} [Fintype P]
+
+/-- A weighted sum of a function of `g` reads only the total weight on each
+value of `g`. -/
+theorem sum_mul_comp (w g : P → ℝ) (φ : ℝ → ℝ) :
+    ∑ i, w i * φ (g i) =
+      ∑ y ∈ univ.image g, (∑ i ∈ univ.filter (fun i => g i = y), w i) * φ y := by
+  classical
+  rw [← sum_fiberwise_of_maps_to (g := g) (t := univ.image g)
+    (fun i _ => mem_image_of_mem g (mem_univ i))]
+  refine sum_congr rfl fun y _ => ?_
+  rw [sum_mul]
+  refine sum_congr rfl fun i hi => ?_
+  rw [(mem_filter.mp hi).2]
+
+/-- **If the two weightings put proportional total weight on each value of
+`g`, their means agree at every `γ`.** This holds when `F` and `G` are
+independent under the habit (the table of habit mass by `F` value and `G`
+value has rank at most one), and in particular when every policy has the same
+`F`. -/
+theorem mean_eq_of_marginals (u v g : P → ℝ) (κ : ℝ) (hκ : κ ≠ 0)
+    (h : ∀ y, ∑ i ∈ univ.filter (fun i => g i = y), u i =
+      κ * ∑ i ∈ univ.filter (fun i => g i = y), v i) (γ : ℝ) :
+    mean u g γ = mean v g γ := by
+  have key : ∀ φ : ℝ → ℝ, ∑ i, u i * φ (g i) = κ * ∑ i, v i * φ (g i) := by
+    intro φ
+    rw [sum_mul_comp u g φ, sum_mul_comp v g φ, mul_sum]
+    exact sum_congr rfl fun y _ => by rw [h y, mul_assoc]
+  have hnum : ∑ i, u i * Real.exp (-γ * g i) * g i =
+      κ * ∑ i, v i * Real.exp (-γ * g i) * g i := by
+    simpa [mul_assoc] using key fun y => Real.exp (-γ * y) * y
+  have hZ : Z u g γ = κ * Z v g γ := key fun y => Real.exp (-γ * y)
+  unfold mean
+  rw [hnum, hZ, mul_div_mul_left _ _ hκ]
+
+end Marginals
+
 end DarkTower.AIF.PrecisionExists
 
 namespace DarkTower.AIF.Trial
@@ -188,37 +235,28 @@ theorem PrecisionSettledFromPrior.unique {o : ℕ → O} {β β' : PolicyTempera
     β = β' :=
   IsFirstRoot.unique h h'
 
-/-- **A temperature settled from the prior exists**, under the hypotheses of
-`exists_settledFrom`. -/
-theorem exists_settledFromPrior (bel : Policy U T → ℕ → Option (Belief S))
-    (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥)
-    (hex : ∃ π, 0 < x.gen.E.weight π ∧ F π t ≠ ⊤ ∧ x.gFrom bel π t ≠ ⊤) :
-    ∃ β : PolicyTemperature, x.SettledFromPrior bel F β t := by
+/-- The weights of the posterior, the weights of the prior, and `G` as real
+numbers, in the terms of `PrecisionExists`. -/
+noncomputable def posteriorWeight (bel : Policy U T → ℕ → Option (Belief S))
+    (F : Policy U T → ℕ → EReal) (t : ℕ) (π : Policy U T) : ℝ :=
+  weightOf (x.gen.E.weight π) (F π t) (x.gFrom bel π t)
+
+noncomputable def priorWeight (bel : Policy U T → ℕ → Option (Belief S)) (t : ℕ)
+    (π : Policy U T) : ℝ :=
+  weightOf (x.gen.E.weight π) 0 (x.gFrom bel π t)
+
+noncomputable def gReal (bel : Policy U T → ℕ → Option (Belief S)) (t : ℕ)
+    (π : Policy U T) : ℝ :=
+  (x.gFrom bel π t).toReal
+
+/-- **The precision error as a real function of `β`.** -/
+theorem precisionErrorFrom_eq_mean (bel : Policy U T → ℕ → Option (Belief S))
+    (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥) (β : PolicyTemperature) :
+    x.precisionErrorFrom bel F β t =
+      x.betaPrior.beta - β.beta +
+        (PrecisionExists.mean (x.posteriorWeight bel F t) (x.gReal bel t) (1 / β.beta) -
+          PrecisionExists.mean (x.priorWeight bel t) (x.gReal bel t) (1 / β.beta)) := by
   have hG : ∀ π, x.gFrom bel π t ≠ ⊥ := fun π => x.gFrom_ne_bot bel π t
-  set u : Policy U T → ℝ := fun π => weightOf (x.gen.E.weight π) (F π t) (x.gFrom bel π t)
-  set v : Policy U T → ℝ := fun π => weightOf (x.gen.E.weight π) 0 (x.gFrom bel π t)
-  set g : Policy U T → ℝ := fun π => (x.gFrom bel π t).toReal
-  have hu : ∀ π, 0 ≤ u π := fun π => weightOf_nonneg _ (x.gen.E.nonneg π) _ _
-  have hv : ∀ π, 0 ≤ v π := fun π => weightOf_nonneg _ (x.gen.E.nonneg π) _ _
-  have huv : ∀ π, u π ≠ 0 → v π ≠ 0 := by
-    intro π hπ
-    simp only [u, v, weightOf] at hπ ⊢
-    split_ifs at hπ with h
-    · exact absurd rfl hπ
-    · push_neg at h
-      have he : x.gen.E.weight π ≠ 0 := fun h0 => hπ (by rw [h0, zero_mul])
-      simp [h.2, he]
-  have hexu : ∃ π, u π ≠ 0 := by
-    obtain ⟨π, hE, hFt, hGt⟩ := hex
-    refine ⟨π, ?_⟩
-    simp only [u, weightOf, hFt, hGt, or_self, if_false]
-    exact (mul_pos hE (Real.exp_pos _)).ne'
-  obtain ⟨a, b, hapos, hale, hβb, hcont, hfa, hfb⟩ :=
-    exists_bracket u v g hu hv huv hexu x.betaPrior.beta x.betaPrior.beta_pos
-  refine exists_isFirstRoot _
-    (fun β => x.betaPrior.beta - β + (PrecisionExists.mean u g (1 / β) -
-      PrecisionExists.mean v g (1 / β)))
-    (fun β => ?_) x.betaPrior a b hapos hale hβb hcont hfa.le hfb
   unfold precisionErrorFrom
   have hpost := sum_posterior_mul β x.gen.E (fun p => F p t) (fun p => x.gFrom bel p t)
     hF hG
@@ -228,6 +266,67 @@ theorem exists_settledFromPrior (bel : Policy U T → ℕ → Option (Belief S))
   unfold posteriorFrom priorFrom
   rw [hpost, hprior]
   rfl
+
+/-- **A temperature settled from the prior exists**, under the hypotheses of
+`exists_settledFrom`. -/
+theorem exists_settledFromPrior (bel : Policy U T → ℕ → Option (Belief S))
+    (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥)
+    (hex : ∃ π, 0 < x.gen.E.weight π ∧ F π t ≠ ⊤ ∧ x.gFrom bel π t ≠ ⊤) :
+    ∃ β : PolicyTemperature, x.SettledFromPrior bel F β t := by
+  have hu : ∀ π, 0 ≤ x.posteriorWeight bel F t π :=
+    fun π => weightOf_nonneg _ (x.gen.E.nonneg π) _ _
+  have hv : ∀ π, 0 ≤ x.priorWeight bel t π :=
+    fun π => weightOf_nonneg _ (x.gen.E.nonneg π) _ _
+  have huv : ∀ π, x.posteriorWeight bel F t π ≠ 0 → x.priorWeight bel t π ≠ 0 := by
+    intro π hπ
+    simp only [posteriorWeight, priorWeight, weightOf] at hπ ⊢
+    split_ifs at hπ with h
+    · exact absurd rfl hπ
+    · push_neg at h
+      have he : x.gen.E.weight π ≠ 0 := fun h0 => hπ (by rw [h0, zero_mul])
+      simp [h.2, he]
+  have hexu : ∃ π, x.posteriorWeight bel F t π ≠ 0 := by
+    obtain ⟨π, hE, hFt, hGt⟩ := hex
+    refine ⟨π, ?_⟩
+    simp only [posteriorWeight, weightOf, hFt, hGt, or_self, if_false]
+    exact (mul_pos hE (Real.exp_pos _)).ne'
+  obtain ⟨a, b, hapos, hale, hβb, hcont, hfa, hfb⟩ :=
+    exists_bracket _ _ (x.gReal bel t) hu hv huv hexu x.betaPrior.beta x.betaPrior.beta_pos
+  exact exists_isFirstRoot _ _ (fun β => x.precisionErrorFrom_eq_mean bel F t hF β)
+    x.betaPrior a b hapos hale hβb hcont hfa.le hfb
+
+/-- **With proportional weight on each value of `G`, the precision error is
+`β_prior − β` at every temperature.** -/
+theorem precisionErrorFrom_eq_of_marginals (bel : Policy U T → ℕ → Option (Belief S))
+    (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥) (κ : ℝ) (hκ : κ ≠ 0)
+    (h : ∀ y, ∑ π ∈ Finset.univ.filter (fun π => x.gReal bel t π = y),
+        x.posteriorWeight bel F t π =
+      κ * ∑ π ∈ Finset.univ.filter (fun π => x.gReal bel t π = y), x.priorWeight bel t π)
+    (β : PolicyTemperature) :
+    x.precisionErrorFrom bel F β t = x.betaPrior.beta - β.beta := by
+  rw [x.precisionErrorFrom_eq_mean bel F t hF β,
+    mean_eq_of_marginals _ _ _ κ hκ h, sub_self, add_zero]
+
+/-- **Then the prior temperature is the settled one, and the only root.** -/
+theorem settledFromPrior_iff_of_marginals (bel : Policy U T → ℕ → Option (Belief S))
+    (F : Policy U T → ℕ → EReal) (t : ℕ) (hF : ∀ π, F π t ≠ ⊥) (κ : ℝ) (hκ : κ ≠ 0)
+    (h : ∀ y, ∑ π ∈ Finset.univ.filter (fun π => x.gReal bel t π = y),
+        x.posteriorWeight bel F t π =
+      κ * ∑ π ∈ Finset.univ.filter (fun π => x.gReal bel t π = y), x.priorWeight bel t π)
+    (β : PolicyTemperature) :
+    x.SettledFromPrior bel F β t ↔ β = x.betaPrior := by
+  have he : ∀ c : PolicyTemperature,
+      x.precisionErrorFrom bel F c t = x.betaPrior.beta - c.beta :=
+    x.precisionErrorFrom_eq_of_marginals bel F t hF κ hκ h
+  have h0 : x.precisionErrorFrom bel F x.betaPrior t = 0 := by rw [he, sub_self]
+  constructor
+  · intro hs
+    exact IsFirstRoot.eq_prior hs h0
+  · rintro rfl
+    refine ⟨h0, fun _ => le_refl _, fun _ => le_refl _, ?_⟩
+    rintro d (⟨h1, h2⟩ | ⟨h1, h2⟩) _
+    · exact absurd (lt_of_le_of_lt h1 h2) (lt_irrefl _)
+    · exact absurd (lt_of_lt_of_le h1 h2) (lt_irrefl _)
 
 /-- **`Turn`'s precision equation has a solution settled from the prior.** -/
 theorem exists_precisionSettledFromPrior (o : ℕ → O) (t : ℕ)
