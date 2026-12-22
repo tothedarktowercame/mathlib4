@@ -192,7 +192,7 @@ theorem reindexObs_gFrom (bel : Policy U T → ℕ → Option (Belief S))
 variable [Fintype U] [DecidableEq U]
 
 theorem reindexObs_posteriorFrom (bel : Policy U T → ℕ → Option (Belief S))
-    (F : Policy U T → ℕ → EReal) (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (t : ℕ) (π : Policy U T) :
+    (F : Policy U T → ℕ → EReal) (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ) (π : Policy U T) :
     (x.reindexObs e).posteriorFrom bel F β t π = x.posteriorFrom bel F β t π := by
   unfold posteriorFrom
   rw [show (x.reindexObs e).gen.E = x.gen.E by rfl]
@@ -201,7 +201,7 @@ theorem reindexObs_posteriorFrom (bel : Policy U T → ℕ → Option (Belief S)
   exact reindexObs_gFrom e x bel p t
 
 theorem reindexObs_priorFrom (bel : Policy U T → ℕ → Option (Belief S))
-    (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (t : ℕ) (π : Policy U T) :
+    (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ) (π : Policy U T) :
     (x.reindexObs e).priorFrom bel β t π = x.priorFrom bel β t π := by
   unfold priorFrom
   rw [show (x.reindexObs e).gen.E = x.gen.E by rfl]
@@ -209,7 +209,7 @@ theorem reindexObs_priorFrom (bel : Policy U T → ℕ → Option (Belief S))
   funext p
   exact reindexObs_gFrom e x bel p t
 
-theorem reindexObs_softPosteriorAt (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (n : ℕ) (π : Policy U T) :
+theorem reindexObs_softPosteriorAt (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (n : ℕ) (π : Policy U T) :
     (x.reindexObs e).softPosteriorAt K hK ξ β n π = x.softPosteriorAt K hK ξ β n π := by
   unfold softPosteriorAt
   have hb : (x.reindexObs e).softBeliefUnder K hK ξ = x.softBeliefUnder K hK ξ := by
@@ -224,7 +224,7 @@ theorem reindexObs_softSmoothedMassUpTo (n : ℕ) (π : Policy U T) (τ : ℕ) (
   unfold softSmoothedMassUpTo
   rfl
 
-theorem reindexObs_softStateEstimateUpTo (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (n τ : ℕ) (s : S) :
+theorem reindexObs_softStateEstimateUpTo (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (n τ : ℕ) (s : S) :
     (x.reindexObs e).softStateEstimateUpTo K hK ξ β n τ s =
       x.softStateEstimateUpTo K hK ξ β n τ s := by
   unfold softStateEstimateUpTo
@@ -232,7 +232,7 @@ theorem reindexObs_softStateEstimateUpTo (β : DarkTower.WarMachine.PolicyPrecis
   intro π hπ
   rw [reindexObs_softPosteriorAt, reindexObs_softSmoothedMassUpTo]
 
-theorem reindexObs_softTransitionCountUpTo (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (n : ℕ)
+theorem reindexObs_softTransitionCountUpTo (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (n : ℕ)
     (u : U) (s s' : S) :
     (x.reindexObs e).softTransitionCountUpTo K hK ξ β n u s s' =
       x.softTransitionCountUpTo K hK ξ β n u s s' := by
@@ -248,7 +248,7 @@ theorem reindexObs_softTransitionCountUpTo (β : DarkTower.WarMachine.PolicyPrec
   · rfl
 
 theorem reindexObs_settledFrom (bel : Policy U T → ℕ → Option (Belief S))
-    (F : Policy U T → ℕ → EReal) (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (t : ℕ) :
+    (F : Policy U T → ℕ → EReal) (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ) :
     (x.reindexObs e).SettledFrom bel F β t ↔ x.SettledFrom bel F β t := by
   unfold SettledFrom
   have hp : (x.reindexObs e).precisionErrorFrom bel F β t =
@@ -263,7 +263,7 @@ theorem reindexObs_settledFrom (bel : Policy U T → ℕ → Option (Belief S))
 
 theorem reindexObs_selectsFrom (bel : Policy U T → ℕ → Option (Belief S))
     (F : Policy U T → ℕ → EReal)
-    (β : DarkTower.WarMachine.PolicyPrecision.PolicyTemperature) (t : ℕ) (ht : t < T) (u : U) :
+    (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ) (ht : t < T) (u : U) :
     (x.reindexObs e).SelectsFrom bel F β t ht u ↔ x.SelectsFrom bel F β t ht u := by
   unfold SelectsFrom actionMassFrom
   have hp : ∀ p, (x.reindexObs e).posteriorFrom bel F β t p =

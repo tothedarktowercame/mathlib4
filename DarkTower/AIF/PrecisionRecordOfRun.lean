@@ -31,7 +31,7 @@ open scoped BigOperators
 open Modalities
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 namespace TrialKinds

@@ -71,7 +71,7 @@ open scoped BigOperators
 open Modalities
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 
 /-- A vector supplied from outside: nonnegative, summing to one. -/
 structure Supplied (E : Type) [Fintype E] where

@@ -169,7 +169,7 @@ namespace DarkTower.AIF
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 /-! ## The link -/

@@ -25,7 +25,7 @@ namespace DarkTower.AIF
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 
 variable {S O U Ω Ω' : Type*} [Fintype S] [DecidableEq S]
   [Fintype O] [DecidableEq O] [Fintype Ω] [Fintype Ω'] {T : ℕ}

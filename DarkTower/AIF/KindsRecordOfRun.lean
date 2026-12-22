@@ -67,7 +67,7 @@ namespace DarkTower.AIF
 open scoped BigOperators
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 open Modalities
 
 namespace KindsRecordOfRun

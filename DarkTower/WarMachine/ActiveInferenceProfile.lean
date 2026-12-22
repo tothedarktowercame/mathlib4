@@ -58,7 +58,7 @@ kernel evaluation.
 namespace DarkTower.WarMachine
 
 open DarkTower.AIF
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 
 /-- The three control roles chosen for the War Machine.  This finite inventory
 is an application decision, not a generic AIF definition. -/

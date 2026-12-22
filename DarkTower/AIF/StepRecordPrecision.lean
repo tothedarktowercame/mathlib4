@@ -1,5 +1,5 @@
 import DarkTower.AIF.StepRecord
-import DarkTower.WarMachine.PolicyPrecision
+import DarkTower.AIF.PolicyPrecision
 
 /-! # Precision error recomputed from a step record
 
@@ -14,7 +14,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Finset
-open DarkTower.WarMachine
+open DarkTower.AIF
 
 namespace StepRecord
 

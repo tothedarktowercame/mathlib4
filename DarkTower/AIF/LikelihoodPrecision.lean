@@ -220,7 +220,7 @@ namespace KindCounts
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 open Modalities
 
 variable [Fintype S] [DecidableEq S] [Fintype M] [DecidableEq M] [∀ m, DecidableEq (O m)]

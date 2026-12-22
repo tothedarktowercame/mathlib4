@@ -238,7 +238,7 @@ theorem exists_root (u v g : P → ℝ) (hu : ∀ i, 0 ≤ u i) (hv : ∀ i, 0 �
 
 section Bridge
 
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 
 /-- The real weight of a policy: habit times `exp(−F)`, 0 where `F` or `G`
 is `⊤`. -/
@@ -320,7 +320,7 @@ end DarkTower.AIF.PrecisionExists
 namespace DarkTower.AIF.Trial
 
 open DarkTower.WarMachine DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.PrecisionExists
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]

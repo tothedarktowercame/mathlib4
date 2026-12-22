@@ -236,7 +236,7 @@ section Trial
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 variable [∀ m, DecidableEq (O m)] [∀ m, Nonempty (O m)]

@@ -115,7 +115,7 @@ namespace DarkTower.AIF
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 universe u

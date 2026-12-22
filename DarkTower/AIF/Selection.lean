@@ -1,5 +1,5 @@
 import DarkTower.AIF.Terms
-import DarkTower.WarMachine.PolicySelection
+import DarkTower.AIF.PolicySelection
 
 /-!
 # Tempered policy selection — census correction (T2, 2026-09-18)
@@ -36,7 +36,7 @@ designed discharge path.
 
 namespace DarkTower.AIF
 
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 
 variable {P : Type*} [Fintype P]
 

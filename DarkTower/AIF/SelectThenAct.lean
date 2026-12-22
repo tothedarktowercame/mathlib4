@@ -80,7 +80,7 @@ These hold by construction and are stated so that they can be cited:
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 
 universe w
 

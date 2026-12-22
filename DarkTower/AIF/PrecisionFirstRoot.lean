@@ -46,7 +46,7 @@ numerical approximation of the flow and are not the definition.
 
 namespace DarkTower.AIF.PrecisionExists
 
-open DarkTower.WarMachine.PolicyPrecision
+open DarkTower.AIF.PolicyPrecision
 
 /-- `β` is the zero of `e` first reached from `β₀` in the direction of the
 sign of `e β₀`: a zero, on the side that sign points to, with no zero from
@@ -199,7 +199,7 @@ end DarkTower.AIF.PrecisionExists
 namespace DarkTower.AIF.Trial
 
 open DarkTower.WarMachine DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.PrecisionExists
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]

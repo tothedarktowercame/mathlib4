@@ -40,7 +40,7 @@ So the older module's sign laws (`posterior_temperature_direction_lt`,
 namespace DarkTower.AIF.PrecisionCensus
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF DarkTower.AIF.PrecisionExists
 
 variable {P : Type*} [Fintype P] [Nonempty P]
@@ -82,7 +82,7 @@ namespace DarkTower.AIF.Trial
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF.PrecisionCensus
 
 variable {S O U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]

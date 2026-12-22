@@ -75,7 +75,7 @@ open scoped BigOperators
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 set_option linter.unusedSectionVars false

@@ -43,7 +43,7 @@ namespace DarkTower.AIF
 
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.WarMachine.ExactBeliefTrajectory
 
 variable {S O O' U : Type*} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
@@ -288,7 +288,7 @@ end ReadsThrough
 
 namespace PrecisionExists
 
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 
 variable {P : Type*} [Fintype P] (t : PolicyTemperature) (E : Habit P) (F G : P → EReal)
 

@@ -128,7 +128,7 @@ namespace DarkTower.AIF.CascadeBuild
 open scoped BigOperators
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyPrecision DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF Modalities
 open DarkTower.AIF.CascadeOfSquares
 

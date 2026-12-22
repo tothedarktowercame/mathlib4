@@ -41,8 +41,8 @@ namespace DarkTower.AIF.SoftmaxRelations
 
 open DarkTower.AIF
 open DarkTower.WarMachine
-open DarkTower.WarMachine.PolicyPrecision
-open DarkTower.WarMachine.PolicySelection
+open DarkTower.AIF.PolicyPrecision
+open DarkTower.AIF.PolicySelection
 
 noncomputable section
 
