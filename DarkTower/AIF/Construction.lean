@@ -1,5 +1,6 @@
 import DarkTower.AIF.SelectThenAct
 import DarkTower.WarMachine.FittedSquarePattern
+import DarkTower.WarMachine.Proof2.CoApplicationKernel
 
 /-!
 # Construction: the allowable policies are the cascades
