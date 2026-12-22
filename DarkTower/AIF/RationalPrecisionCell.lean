@@ -81,6 +81,25 @@ private theorem reciprocal_bounds {c : PrecisionCell} (hc : r.cellOk c)
   · push_cast
     exact one_div_le_one_div_of_le ha hβ.1
 
+theorem postW_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
+    (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) (i : Fin nP) :
+    ((r.postW c i).1 : ℝ) ≤
+        (r.Eeff i : ℝ) * Real.exp (r.Xpost β i - (c.sPost : ℝ)) ∧
+      (r.Eeff i : ℝ) * Real.exp (r.Xpost β i - (c.sPost : ℝ)) ≤
+        ((r.postW c i).2 : ℝ) := by
+  obtain ⟨hβ0, hγlo, hγhi⟩ := r.reciprocal_bounds hc hβ
+  by_cases hlive : r.qLive i
+  · have hE : 0 < r.Eeff i := by simp [Eeff, hlive, hlive.2]
+    have hx : ((r.postX c i).1 : ℝ) ≤ r.Xpost β i ∧
+        r.Xpost β i ≤ ((r.postX c i).2 : ℝ) := by
+      have h := mem_expoBox hc.1 hc.2.1 hγlo hγhi
+        (g := r.G i) (f := r.fval i)
+      simpa [postX, Xpost, div_eq_mul_inv, mul_comm] using h
+    have hok := hc.2.2 i hlive
+    have hw := mem_weightBox (p := c.p) hE hx hok.1 hok.2.1
+    simpa [postW, hlive] using hw
+  · simp [postW, Eeff, hlive]
+
 end QStepRecord
 
 end DarkTower.AIF
