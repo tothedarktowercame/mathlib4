@@ -1,5 +1,5 @@
 import DarkTower.WarMachine.PolicyHorizon
-import DarkTower.WarMachine.OutcomeRiskKL
+import DarkTower.AIF.BasePolicyWeight
 import DarkTower.WarMachine.PolicyVariationalFreeEnergy
 
 /-!
@@ -210,7 +210,7 @@ to the audited `OutcomeRiskKL.policyPosterior`. The book's base model
 (census correction 2026-09-18). -/
 noncomputable def policyPosterior {P : Type*} [Fintype P] (E : Habit P)
     (F : P → ℝ) (G : P → EReal) (π : P) : ENNReal :=
-  DarkTower.WarMachine.OutcomeRiskKL.policyPosterior E.weight F G π
+  DarkTower.AIF.BasePolicyWeight.policyPosterior E.weight F G π
 
 /-! ## F — per-policy variational free energy, identified -/
 

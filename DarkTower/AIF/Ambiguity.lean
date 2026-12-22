@@ -16,7 +16,6 @@ The census entry is `PolicyHorizon.stepAmbiguity`, the term the census's
 namespace DarkTower.AIF
 
 open DarkTower.WarMachine
-open DarkTower.WarMachine.Holes
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
 

@@ -66,8 +66,8 @@ production. -/
 theorem temperedPolicyWeight_beta_one (E : Habit P) (F : P → ℝ)
     (G : P → EReal) (π : P) :
     temperedPolicyWeight ⟨1, one_pos⟩ E F G π =
-      DarkTower.WarMachine.OutcomeRiskKL.policyWeight E.weight F G π := by
+      DarkTower.AIF.BasePolicyWeight.policyWeight E.weight F G π := by
   simp [temperedPolicyWeight, selectionWeight, policyPrecision,
-    DarkTower.WarMachine.OutcomeRiskKL.policyWeight]
+    DarkTower.AIF.BasePolicyWeight.policyWeight]
 
 end DarkTower.AIF
