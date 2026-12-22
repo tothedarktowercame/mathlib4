@@ -8,6 +8,8 @@ increase along paths and rules out cycles.
 
 universe u
 
+namespace DarkTower.AIF.Cascade.CascadeOrder
+
 inductive Reach {α : Type u} (r : α → α → Prop) : α → α → Prop where
   | single : r a b → Reach r a b
   | tail : Reach r a b → r b c → Reach r a c
@@ -38,3 +40,8 @@ theorem acyclic_of_increasing_rank {α : Type u} (r : α → α → Prop)
   intro x path
   exact (Nat.lt_irrefl (rank x))
     (reach_increases_rank r rank edge_increases path)
+
+end DarkTower.AIF.Cascade.CascadeOrder
+
+export DarkTower.AIF.Cascade.CascadeOrder (Reach acyclicDescent Below IsMeet hasMeets
+  reach_increases_rank acyclic_of_increasing_rank Reach.single Reach.tail)
