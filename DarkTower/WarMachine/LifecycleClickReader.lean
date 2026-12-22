@@ -1154,8 +1154,8 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
           else .violated "published field is incomplete"
       | published, admitted, excluded =>
           .unverifiable (missing published ++ missing admitted ++ missing excluded)
-  | .exclusionsTyped => check "an exclusion is untyped" x.excludedCandidates
-      (fun excluded => excluded.all (·.reason.isSome))
+  | .exclusionsTyped => check "an exclusion has no reason or records a processing failure"
+      x.excludedCandidates (fun excluded => excluded.all (·.reason.any (·.isDecision)))
   | .selectedPublished => check₂ "selected target is not published"
       x.publishedCandidates x.liveClick.selected (fun published selected => selected ∈ published)
   | .selectedAdmitted => check₂ "selected target is not admitted"
@@ -1689,8 +1689,10 @@ theorem run512e33df_completePublishedField_violated :
     verdictFor run512e33df .completePublishedField =
       .violated "published field is incomplete" := by decide
 
-theorem run512e33df_exclusionsTyped_holds :
-    verdictFor run512e33df .exclusionsTyped = .holds := by decide
+/-- All 140 recorded reasons of this run are processing-failure reasons. -/
+theorem run512e33df_exclusionsTyped_violated :
+    verdictFor run512e33df .exclusionsTyped =
+      .violated "an exclusion has no reason or records a processing failure" := by decide
 
 theorem run512e33df_selectedPublished_holds :
     verdictFor run512e33df .selectedPublished = .holds := by decide
@@ -1709,7 +1711,7 @@ theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).lengt
   decide
 
 theorem run512e33df_violated :
-    violatedClauses run512e33df = [.completePublishedField] := by decide
+    violatedClauses run512e33df = [.completePublishedField, .exclusionsTyped] := by decide
 
 /-! Witnesses for the violated `completePublishedField`, one per conjunct of
 `LiveField.completePublishedField`: published candidates absent from

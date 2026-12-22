@@ -26,13 +26,37 @@ structure SourcePin where
   sha256 : String
   deriving DecidableEq, Repr
 
-/-- Exclusion reasons emitted by the 2026-12-20 live outer-field producer. -/
+/-- Reasons recorded against a published item that was not admitted.
+
+An exclusion is the War Machine's own decision about an item it has read in
+full (Joe, 2026-12-22).  Only `capabilityWithoutPopulation` is one.  The other
+four are what the 2026-12-20 producer recorded when an item could not be read
+or classified; they stay here so that old records can be written down, and
+`isDecision` is false for them:
+
+* `unreadNew`: the publication had no row for the item;
+* `completionDefinitionNotFound`: no completion definition was located in the
+  item's file;
+* `relationUnrecognised`: the item had no area row, so no relation was read;
+* `noBenefitPath`: as recorded by that producer.  In run `512e33df` 57 of its
+  58 uses were "no reader row"; the remaining one was the decision now named
+  `capabilityWithoutPopulation`, which that record does not distinguish. -/
 inductive ExclusionReason where
   | completionDefinitionNotFound
   | unreadNew
   | relationUnrecognised
   | noBenefitPath
+  | capabilityWithoutPopulation
   deriving DecidableEq, Repr
+
+/-- True when the reason is a decision about a fully read item, false when it
+records a failure to read or classify the item. -/
+def ExclusionReason.isDecision : ExclusionReason → Bool
+  | .capabilityWithoutPopulation => true
+  | .completionDefinitionNotFound => false
+  | .unreadNew => false
+  | .relationUnrecognised => false
+  | .noBenefitPath => false
 
 structure ExcludedCandidate where
   target : String
@@ -82,8 +106,11 @@ def completePublishedField (p : LiveFieldPublication) (r : ClickRecord Acceptanc
   p.candidates.all (· ∈ r.admitted ++ excludedTargets r) &&
     (r.admitted ++ excludedTargets r).all (· ∈ p.candidates)
 
+/-- Every exclusion carries a reason, and the reason is a decision.  An item
+that could not be read or classified is not excluded by this clause: listing
+it as excluded makes the click non-conforming. -/
 def exclusionsTyped (r : ClickRecord Acceptance) : Bool :=
-  r.excluded.all (·.reason.isSome)
+  r.excluded.all (·.reason.any (·.isDecision))
 
 def selectedPublished (p : LiveFieldPublication) (r : ClickRecord Acceptance) : Bool :=
   r.selected ∈ p.candidates
@@ -160,7 +187,7 @@ def publication : LiveFieldPublication where
 def good : ClickRecord Unit where
   fieldRef := field
   admitted := ["A", "B", "C", "D", "E"]
-  excluded := [⟨"F", some .noBenefitPath⟩]
+  excluded := [⟨"F", some .capabilityWithoutPopulation⟩]
   selected := "A"
   selectedSource := some pinA
   readingSource := some pinA
@@ -174,7 +201,8 @@ def foreignReading := { good with readingSource := some pinB }
 def foreignObservation := { good with observationSource := some pinB }
 def wrongDemonstration := { good with demonstrationField := some otherField }
 def untypedExclusion := { good with excluded := [⟨"F", none⟩] }
-def missingCandidate := { good with admitted := ["A", "B", "C", "D"], excluded := [⟨"F", some .noBenefitPath⟩] }
+def missingCandidate := { good with admitted := ["A", "B", "C", "D"], excluded := [⟨"F", some .capabilityWithoutPopulation⟩] }
+def failureListedAsExclusion := { good with excluded := [⟨"F", some .noBenefitPath⟩] }
 
 theorem good_accepted : RunsAgainstLiveField publication good := by decide
 theorem fixed_five_refused : ¬ RunsAgainstLiveField publication fixedFive := by decide
@@ -184,6 +212,10 @@ theorem foreign_observation_refused : ¬ RunsAgainstLiveField publication foreig
 theorem wrong_demonstration_refused : ¬ RunsAgainstLiveField publication wrongDemonstration := by decide
 theorem untyped_exclusion_refused : ¬ RunsAgainstLiveField publication untypedExclusion := by decide
 theorem missing_candidate_refused : ¬ RunsAgainstLiveField publication missingCandidate := by decide
+theorem failure_listed_as_exclusion_refused :
+    ¬ RunsAgainstLiveField publication failureListedAsExclusion := by decide
+theorem failure_listed_as_exclusion_fails_only_typed :
+    failingConjuncts publication failureListedAsExclusion = ["exclusions-typed"] := by decide
 
 #eval failingConjuncts publication fixedFive
 #eval failingConjuncts publication selectedForeign
