@@ -5,10 +5,10 @@
             [generic-record-emit :as emit]))
 
 (def pins
-  {"switching.edn" "f8ad297781a6f1ba5afc576e27d5d6bfbe79184705a020a774699c6847af4a00"
-   "counts-switching.edn" "0098d1d7ad3376a8c9bbee4475a86b03a4ed1074d9ae8d0fdd73c0df71a2c032"
-   "arithmetic.edn" "063d2d9d65e1e4808be15c5d141201291994881fef7c0829c2b1a328d7045b30"
-   "switching-nothing.edn" "b9372eb5280d6d85e4186eb4970a8b0ab0502ec45577c23bbe95c84c757ee01e"})
+  {"switching.edn" "1c25240317b11e995b4098669f16453028999fc63286b143d6d88afffdc5d7bf"
+   "counts-switching.edn" "48c3d1ea8b503de61055ab7aaa922e19dd5bb42b4a3e4beeaa3d341603b04cdd"
+   "arithmetic.edn" "14a53c63df6d7c1b3f1a6f76d4dbce4d62789655182c26d82af159fe7368c301"
+   "switching-nothing.edn" "f69208f80d0b3acecade2067c1fc0f01ac799896d6257bfd862a28895e62ef0d"})
 
 (defn dimensions [r]
   (let [dims (mapv (fn [s] [(count (:E s)) (count (:D s)) (count (:W s))
@@ -45,12 +45,21 @@
 (defn valid? [r]
   (true? (:valid (precise/check-run-precise r (:delta r) (:delta-l r) (:n r) (:delta-beta r)))))
 
+(defn walk-width
+  "Width of step i's walk bracket, recomputed from the walk (never :beta-bracket).
+  M2 sets delta-beta to half of it, so the mutation narrows whatever delta-beta
+  the pinned record carries."
+  [r i]
+  (let [step (get-in r [:step i])
+        [lo hi] (:bracket (precise/check-walk step (precise/walk-from-step step)))]
+    (- hi lo)))
+
 (defn cases [rs]
   (let [a (rs "arithmetic.edn") c (rs "counts-switching.edn") s (rs "switching.edn")]
     [{:id "u1_switching" :r s} {:id "u2_counts_switching" :r c}
      {:id "u3_arithmetic" :r a} {:id "u4_switching_nothing" :r (rs "switching-nothing.edn")}
      {:id "m1_flip_up" :r (update-in a [:step 1 :up] not)}
-     {:id "m2_narrow_delta" :r (assoc a :delta-beta 1/1000)}
+     {:id "m2_narrow_delta" :r (assoc a :delta-beta (/ (walk-width a 1) 2))}
      {:id "m3_head_off_prior" :r (update-in a [:step 1 :zero-excluded-cells 0 :cell 0] + 1/10000)}
      {:id "m4_far_same_sign" :r (assoc-in a [:step 1 :far-witness]
                                            (get-in a [:step 1 :zero-excluded-cells 0]))}
