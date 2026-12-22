@@ -236,4 +236,49 @@ end QStepRecord
 
 /-! ## Fixtures on the three-root example (cells probed against `cellClear`) -/
 
+namespace RationalPrecisionWalkFixtures
+
+open QStepRecord RationalPrecisionCellFixtures
+
+/-- `threeRoot` with the recorded temperature near the first root ≈ 0.20190. -/
+def settled : QStepRecord 2 1 1 1 1 := { threeRoot with beta := 2019 / 10000 }
+
+/-- A cell with the `firstCell` enclosure parameters on `[a, b]`. -/
+def cell (a b : ℚ) : PrecisionCell := { firstCell with a := a, b := b }
+
+/-- Upward from β₀ = 1/5 to 0.20185; far witness at 0.2020 with ê < 0. -/
+def passWalk : PrecisionWalk where
+  up := true
+  cells := [cell (1 / 5) (201 / 1000), cell (201 / 1000) (2015 / 10000),
+    cell (2015 / 10000) (2018 / 10000), cell (2018 / 10000) (20185 / 100000)]
+  far := cell (2020 / 10000) (2020 / 10000)
+
+theorem pass_ok : settled.walkOk passWalk := by decide +kernel
+
+/-- Claims the third root ≈ 1.4668 by walking across the first. -/
+def thirdRootWalk : PrecisionWalk where
+  up := true
+  cells := [cell (1 / 5) (201 / 1000), cell (201 / 1000) 1]
+  far := cell (3 / 2) (3 / 2)
+
+theorem thirdRoot_refused :
+    ¬ ({ threeRoot with beta := 1467 / 1000 } : QStepRecord 2 1 1 1 1).walkOk thirdRootWalk := by
+  decide +kernel
+
+/-- A gap between 201/1000 and 2015/10000. -/
+def gapWalk : PrecisionWalk where
+  up := true
+  cells := [cell (1 / 5) (201 / 1000), cell (2015 / 10000) (2018 / 10000),
+    cell (2018 / 10000) (20185 / 100000)]
+  far := cell (2020 / 10000) (2020 / 10000)
+
+theorem gap_refused : ¬ settled.walkOk gapWalk := by decide +kernel
+
+/-- The far witness has the same sign as β₀ (ê > 0 at β = 1). -/
+def farSameSignWalk : PrecisionWalk := { passWalk with far := cell 1 1 }
+
+theorem farSameSign_refused : ¬ settled.walkOk farSameSignWalk := by decide +kernel
+
+end RationalPrecisionWalkFixtures
+
 end DarkTower.AIF
