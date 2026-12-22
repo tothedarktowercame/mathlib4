@@ -1,5 +1,6 @@
 import DarkTower.AIF.PrecisionFirstRoot
 import DarkTower.AIF.RationalCheck
+import DarkTower.AIF.StepRecordPrecision
 
 /-! # Rational certificate for the exact first-root precision route
 
@@ -77,6 +78,10 @@ def Valid : Prop :=
   r.step.beta = r.step.beta0
 
 instance : Decidable r.Valid := by unfold Valid cellMass; infer_instance
+
+/-- A valid exact-route certificate records the prior temperature itself. -/
+theorem beta_eq (hvalid : r.Valid) : r.step.beta = r.step.beta0 :=
+  hvalid.2.2.2.2.2.2
 
 end ExactRouteRecord
 
