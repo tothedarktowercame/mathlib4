@@ -42,7 +42,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.ExactBeliefTrajectory
-open DarkTower.WarMachine.PolicyVariationalFreeEnergy (qsupport)
+open DarkTower.AIF.PolicyVariationalFreeEnergy (qsupport)
 
 /-- The model outcome a receipt carries, `none` when nothing was received. -/
 def Received.outcome {O : Type*} : Received O → Option (Option O)

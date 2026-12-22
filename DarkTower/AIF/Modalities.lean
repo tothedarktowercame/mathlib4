@@ -94,7 +94,7 @@ namespace DarkTower.AIF
 open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.WarMachine.PolicyHorizon
-open DarkTower.WarMachine.PolicyVariationalFreeEnergy
+open DarkTower.AIF.PolicyVariationalFreeEnergy
 
 namespace Modalities
 

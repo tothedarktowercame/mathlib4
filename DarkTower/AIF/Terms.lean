@@ -1,6 +1,6 @@
 import DarkTower.WarMachine.PolicyHorizon
 import DarkTower.AIF.BasePolicyWeight
-import DarkTower.WarMachine.PolicyVariationalFreeEnergy
+import DarkTower.AIF.PolicyVariationalFreeEnergy
 
 /-!
 # AIF term census — declared formalism and fundamental terms
@@ -218,7 +218,7 @@ noncomputable def policyPosterior {P : Type*} [Fintype P] (E : Habit P)
 variational free energy, delegating to the audited carrier. `lik s = P(o|s)`
 for the fixed observed outcome, `prior s = P(s|π)`, `q s = Q(s|π)`. -/
 noncomputable def variationalFreeEnergy (lik prior q : S → ℝ) : EReal :=
-  DarkTower.WarMachine.PolicyVariationalFreeEnergy.variationalFreeEnergy lik prior q
+  DarkTower.AIF.PolicyVariationalFreeEnergy.variationalFreeEnergy lik prior q
 
 /-! ## ζ — likelihood precision, defined
 

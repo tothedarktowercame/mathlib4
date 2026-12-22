@@ -57,7 +57,7 @@ namespace DarkTower.AIF
 
 open scoped BigOperators
 open Modalities
-open DarkTower.WarMachine.PolicyVariationalFreeEnergy
+open DarkTower.AIF.PolicyVariationalFreeEnergy
 
 universe u
 

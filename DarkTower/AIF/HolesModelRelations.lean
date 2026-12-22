@@ -52,7 +52,7 @@ open DarkTower.WarMachine
 open DarkTower.WarMachine.CascadeEFE
 open DarkTower.WarMachine.Holes
 open DarkTower.AIF.PolicyRollout
-open DarkTower.WarMachine.PolicyVariationalFreeEnergy
+open DarkTower.AIF.PolicyVariationalFreeEnergy
 
 noncomputable section
 
