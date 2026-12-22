@@ -86,8 +86,7 @@ outcome `o`.
 
 namespace DarkTower.AIF.CascadeOfSquares
 
-open DarkTower.WarMachine
-open DarkTower.WarMachine.ThreeHalvesBlend
+open DarkTower.AIF.Cascade.ThreeHalvesBlend
 open DarkTower.AIF
 
 /-! ## The relation between two feeders -/

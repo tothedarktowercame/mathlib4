@@ -1,5 +1,5 @@
 import DarkTower.AIF.Construction
-import DarkTower.WarMachine.ThreeHalvesBlend
+import DarkTower.AIF.Cascade.ThreeHalvesBlend
 
 /-!
 # A cascade as squares joined at corners
@@ -116,8 +116,7 @@ needed; that is not stated here either.
 
 namespace DarkTower.AIF.CascadeOfSquares
 
-open DarkTower.WarMachine
-open DarkTower.WarMachine.ThreeHalvesBlend
+open DarkTower.AIF.Cascade.ThreeHalvesBlend
 open DarkTower.AIF
 
 variable {V : Type*} [DecidableEq V]

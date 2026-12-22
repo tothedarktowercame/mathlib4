@@ -126,7 +126,6 @@ module states that as a trial like any other.
 namespace DarkTower.AIF.CascadeBuild
 
 open scoped BigOperators
-open DarkTower.WarMachine
 open DarkTower.AIF.PolicyRollout
 open DarkTower.AIF.PolicyPrecision DarkTower.AIF.PolicySelection
 open DarkTower.AIF Modalities

@@ -31,7 +31,7 @@ tension of square i that comes from the situation.
 
 namespace DarkTower.AIF.CascadeOfSquares.LeanTurn
 
-open DarkTower.WarMachine DarkTower.WarMachine.ThreeHalvesBlend DarkTower.AIF
+open DarkTower.AIF.Cascade.ThreeHalvesBlend DarkTower.AIF
 
 def th (l : List Nat) : Theory := ⟨l.toFinset, ∅⟩
 

@@ -42,8 +42,7 @@ set; they differ in the order and in how many steps it takes.
 
 namespace DarkTower.AIF.CascadeOfSquares
 
-open DarkTower.WarMachine
-open DarkTower.WarMachine.ThreeHalvesBlend
+open DarkTower.AIF.Cascade.ThreeHalvesBlend
 open DarkTower.AIF
 
 variable {V : Type*} [DecidableEq V]
