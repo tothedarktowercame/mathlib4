@@ -1,5 +1,4 @@
-import DarkTower.AIF.Turn
-import DarkTower.AIF.Received
+import DarkTower.AIF.ReceivedTurn
 
 /-! # Lean fixtures for the generic finite AIF engine
 
@@ -8,11 +7,11 @@ engine. They use the generic census definitions directly. In particular,
 `ForwardModel.A s o` is `P(o|s)` and `ForwardModel.B u s s'` is
 `P(s'|s,u)`.
 
-`Trial.beliefUnder` cannot state the requested streams containing “nothing”:
-its observation argument has type `ℕ → O`, not `ℕ → Received O`. `Received`
-supplies single-step soft updates, but no Received-aware policy belief rollout.
-Accordingly the final declarations below are explicitly single-step facts, not
-claims about `beliefUnder`.
+The original single-step facts remain below. `Trial.beliefUnderReceived` and
+`Trial.stepFreeEnergyReceived` now also state rows 3 and 4 over receipt streams.
+Those trials have outcome type `Option Observation`; their likelihood assigns
+probability zero to the explicit `none` (`couldNotSay`) outcome in every state.
+Neither fixture receipt stream contains `couldNotSay`.
 -/
 
 namespace DarkTower.WarMachine.GenericFixtures
@@ -146,6 +145,125 @@ theorem row4_single_nothing_update :
   apply predictedState_sum
   · exact model.B_rowsum 0
   · norm_num [pointInitial, Fin.sum_univ_two]
+
+/-! ## Received-aware rows -/
+
+/-- Lift a two-outcome model to the explicit optional outcome required by
+`ReceivedTurn`; `none` has probability zero in every state. -/
+def liftOptionModel (m : ForwardModel State Observation Action) :
+    ForwardModel State (Option Observation) Action where
+  A s o := match o with | some o => m.A s o | none => 0
+  A_nonneg := by intro s o; cases o <;> simp [m.A_nonneg]
+  A_colsum := by intro s; simp [m.A_colsum]
+  B := m.B
+  B_nonneg := m.B_nonneg
+  B_rowsum := m.B_rowsum
+  q₀ := m.q₀
+  q₀_nonneg := m.q₀_nonneg
+  q₀_sum := m.q₀_sum
+
+def optionPreference : Preference (Option Observation) :=
+  Preference.constant (fun _ => 1 / 3) (fun _ => by norm_num)
+
+def optionTrial (m : ForwardModel State Observation Action) :
+    Trial State (Option Observation) Action 2 where
+  gen := ⟨liftOptionModel m, optionPreference, Habit.uniform _⟩
+  betaPrior := ⟨1, one_pos⟩
+  horizon_pos := by norm_num
+
+def row3Policy : Policy Action 2 := ![0, 1]
+
+def row3Receipts : ℕ → Received Observation
+  | 0 => .said 1
+  | _ => .nothing
+
+/-- Row 3: the impossible first receipt destroys the belief immediately. -/
+theorem row3_received_belief_zero :
+    (optionTrial impossibleModel).beliefUnderReceived row3Receipts row3Policy 0 = none := by
+  simp only [Trial.beliefUnderReceived, row3Receipts, Received.outcome]
+  rw [bayesUpdate_eq_none_iff]
+  norm_num [observationProbability, predictedState, row3Receipts, Received.outcome,
+    optionTrial, liftOptionModel, impossibleModel, impossibleLikelihood, model,
+    prior, initialBeliefAsBelief, initial, noTransition, Fin.sum_univ_two]
+
+/-- Row 3: once absent, the belief stays absent at the following nothing step. -/
+theorem row3_received_belief_one :
+    (optionTrial impossibleModel).beliefUnderReceived row3Receipts row3Policy 1 = none := by
+  exact (optionTrial impossibleModel).beliefUnderReceived_none_succ
+    row3Receipts row3Policy 0 row3_received_belief_zero
+
+/-- Row 3: a policy with no belief has infinite step free energy. -/
+theorem row3_received_stepFreeEnergy_one :
+    (optionTrial impossibleModel).stepFreeEnergyReceived row3Receipts row3Policy 1 = ⊤ := by
+  exact (optionTrial impossibleModel).stepFreeEnergyReceived_of_none
+    row3Receipts row3Policy 1 row3_received_belief_one
+
+def pointBelief : Belief State where
+  p := pointInitial
+  nonneg := by intro s; fin_cases s <;> norm_num [pointInitial]
+  sum_one := by norm_num [pointInitial, Fin.sum_univ_two]
+
+def pointModel : ForwardModel State Observation Action where
+  A := model.A
+  A_nonneg := model.A_nonneg
+  A_colsum := model.A_colsum
+  B := model.B
+  B_nonneg := model.B_nonneg
+  B_rowsum := model.B_rowsum
+  q₀ := pointInitial
+  q₀_nonneg := pointBelief.nonneg
+  q₀_sum := pointBelief.sum_one
+
+def row4Policy : Policy Action 2 := ![0, 0]
+def row4Receipts : ℕ → Received Observation := fun _ => .nothing
+
+def row4PredictedBelief : Belief State where
+  p s := if s = 0 then 4 / 5 else 1 / 5
+  nonneg := by intro s; fin_cases s <;> norm_num
+  sum_one := by norm_num [Fin.sum_univ_two]
+
+private theorem belief_ext_p {a b : Belief State} (h : a.p = b.p) : a = b := by
+  cases a with
+  | mk ap an ass =>
+    cases b with
+    | mk bp bn bss =>
+      dsimp at h
+      cases h
+      rfl
+
+/-- Row 4: nothing at step zero preserves the point-mass initial belief. -/
+theorem row4_received_belief_zero :
+    (optionTrial pointModel).beliefUnderReceived row4Receipts row4Policy 0 =
+      some pointBelief := by
+  rw [(optionTrial pointModel).beliefUnderReceived_nothing_zero]
+  · congr 1
+  · rfl
+
+/-- Row 4: the first action predicts `[4/5, 1/5]`; nothing then preserves it. -/
+theorem row4_received_belief_one :
+    (optionTrial pointModel).beliefUnderReceived row4Receipts row4Policy 1 =
+      some row4PredictedBelief := by
+  rw [(optionTrial pointModel).beliefUnderReceived_nothing_succ
+    row4Receipts row4Policy 0 (by rfl) row4_received_belief_zero]
+  congr 1
+  apply belief_ext_p
+  funext s
+  fin_cases s <;>
+    norm_num [predictedBelief, Trial.actionAt, policySeq, row4Policy, optionTrial,
+      liftOptionModel, pointModel, model, transition, pointBelief, pointInitial,
+      row4PredictedBelief, predictedState, Fin.sum_univ_two]
+
+/-- Row 4: nothing received at step zero contributes zero free energy. -/
+theorem row4_received_stepFreeEnergy_zero :
+    (optionTrial pointModel).stepFreeEnergyReceived row4Receipts row4Policy 0 = 0 := by
+  exact (optionTrial pointModel).stepFreeEnergyReceived_nothing_zero
+    row4Receipts row4Policy rfl
+
+/-- Row 4: nothing received at step one also contributes zero free energy. -/
+theorem row4_received_stepFreeEnergy_one :
+    (optionTrial pointModel).stepFreeEnergyReceived row4Receipts row4Policy 1 = 0 := by
+  exact (optionTrial pointModel).stepFreeEnergyReceived_nothing_succ
+    row4Receipts row4Policy 0 rfl row4_received_belief_zero
 
 end
 
