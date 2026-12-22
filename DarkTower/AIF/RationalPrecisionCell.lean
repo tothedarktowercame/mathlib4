@@ -1,0 +1,86 @@
+import DarkTower.AIF.RationalPrecisionBridge
+
+/-! # Rational precision-cell enclosures -/
+
+namespace DarkTower.AIF
+
+open scoped BigOperators
+open Finset
+open DarkTower.WarMachine
+
+structure PrecisionCell where
+  a : ℚ
+  b : ℚ
+  m : ℕ
+  k : ℕ
+  p : ℕ
+  sPost : ℚ
+  sPrior : ℚ
+
+namespace QStepRecord
+
+variable {nP nS nO nU H : ℕ} (r : QStepRecord nP nS nO nU H)
+
+def postX (c : PrecisionCell) (i : Fin nP) : QBox :=
+  expoBox c.a c.b (r.G i) (r.fval i)
+
+def priorX (c : PrecisionCell) (i : Fin nP) : QBox :=
+  expoBox c.a c.b (r.G i) 0
+
+def postW (c : PrecisionCell) (i : Fin nP) : QBox :=
+  if r.qLive i then
+    weightBox c.m c.k c.p (r.Eeff i) (r.postX c i).1 (r.postX c i).2 c.sPost
+  else (0, 0)
+
+def priorW (c : PrecisionCell) (i : Fin nP) : QBox :=
+  if r.qLive i then
+    weightBox c.m c.k c.p (r.Eeff i) (r.priorX c i).1 (r.priorX c i).2 c.sPrior
+  else (0, 0)
+
+def postN (c : PrecisionCell) (i : Fin nP) : QBox :=
+  normOne (fun j => (r.postW c j).1) (fun j => (r.postW c j).2) i
+
+def priorN (c : PrecisionCell) (i : Fin nP) : QBox :=
+  normOne (fun j => (r.priorW c j).1) (fun j => (r.priorW c j).2) i
+
+def cellTerm (c : PrecisionCell) (i : Fin nP) : QBox :=
+  scaleBox (r.G i) (subBox (r.postN c i) (r.priorN c i))
+
+def cellBox (c : PrecisionCell) : QBox :=
+  ((r.beta0 - c.b) + (sumBox (r.cellTerm c)).1,
+    (r.beta0 - c.a) + (sumBox (r.cellTerm c)).2)
+
+def cellOk (c : PrecisionCell) : Prop :=
+  0 < c.a ∧ c.a ≤ c.b ∧ ∀ i, r.qLive i →
+    expTaylorOk c.m c.k ((r.postX c i).1 - c.sPost) ∧
+    expTaylorOk c.m c.k ((r.postX c i).2 - c.sPost) ∧
+    expTaylorOk c.m c.k ((r.priorX c i).1 - c.sPrior) ∧
+    expTaylorOk c.m c.k ((r.priorX c i).2 - c.sPrior)
+
+instance (c : PrecisionCell) : Decidable (r.cellOk c) := by
+  unfold cellOk postX priorX qLive expoBox expTaylorOk
+  infer_instance
+
+def cellClear (c : PrecisionCell) (σ : Bool) : Prop :=
+  r.cellOk c ∧ if σ then 0 < (r.cellBox c).1 else (r.cellBox c).2 < 0
+
+instance (c : PrecisionCell) (σ : Bool) : Decidable (r.cellClear c σ) := by
+  unfold cellClear
+  infer_instance
+
+private theorem reciprocal_bounds {c : PrecisionCell} (hc : r.cellOk c)
+    {β : ℝ} (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) :
+    (0 : ℝ) < β ∧ ((1 / c.b : ℚ) : ℝ) ≤ 1 / β ∧
+      1 / β ≤ ((1 / c.a : ℚ) : ℝ) := by
+  have ha : (0 : ℝ) < (c.a : ℝ) := by exact_mod_cast hc.1
+  have hβpos : (0 : ℝ) < β := ha.trans_le hβ.1
+  have hb : (0 : ℝ) < (c.b : ℝ) := hβpos.trans_le hβ.2
+  refine ⟨hβpos, ?_, ?_⟩
+  · push_cast
+    exact one_div_le_one_div_of_le hβpos hβ.2
+  · push_cast
+    exact one_div_le_one_div_of_le ha hβ.1
+
+end QStepRecord
+
+end DarkTower.AIF
