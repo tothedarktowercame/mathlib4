@@ -155,6 +155,48 @@ theorem priorN_mem {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
   exact mem_normOne _ _ _ i (r.priorW_lo_nonneg c)
     (fun j => (r.priorW_mem hc hβ j).1) (fun j => (r.priorW_mem hc hβ j).2)
 
+theorem mem_cellBox {c : PrecisionCell} (hc : r.cellOk c) {β : ℝ}
+    (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) :
+    let h0 := (r.reciprocal_bounds hc hβ).1
+    ((r.cellBox c).1 : ℝ) ≤ (r.toReal).precisionErrorAt ⟨β, h0⟩ ∧
+      (r.toReal).precisionErrorAt ⟨β, h0⟩ ≤ ((r.cellBox c).2 : ℝ) := by
+  dsimp only
+  set h0 := (r.reciprocal_bounds hc hβ).1
+  have hterm : ∀ i, ((r.cellTerm c i).1 : ℝ) ≤
+      ((r.toReal).postAt ⟨β, h0⟩ i - (r.toReal).priorAt ⟨β, h0⟩ i) * (r.G i : ℝ) ∧
+      ((r.toReal).postAt ⟨β, h0⟩ i - (r.toReal).priorAt ⟨β, h0⟩ i) * (r.G i : ℝ) ≤
+        ((r.cellTerm c i).2 : ℝ) := by
+    intro i
+    have h := mem_scaleBox (g := r.G i)
+      (mem_subBox (r.postN_mem hc hβ i) (r.priorN_mem hc hβ i))
+    rw [mul_comm] at h
+    exact h
+  have hs := mem_sumBox (r.cellTerm c) _ hterm
+  have ha := mem_affineEnd (β₀ := r.beta0) hβ
+  unfold StepRecord.precisionErrorAt
+  have hG : ∀ p, (r.toReal).G p = (r.G p : ℝ) := fun _ => rfl
+  simp only [cellBox, hG]
+  push_cast at ha ⊢
+  change _ ≤ (r.beta0 : ℝ) - β + _ ∧ (r.beta0 : ℝ) - β + _ ≤ _
+  constructor <;> linarith [hs.1, hs.2, ha.1, ha.2]
+
+theorem cellClear_sign {c : PrecisionCell} {σ : Bool} (h : r.cellClear c σ)
+    {β : ℝ} (hβ : (c.a : ℝ) ≤ β ∧ β ≤ (c.b : ℝ)) :
+    let h0 := (r.reciprocal_bounds h.1 hβ).1
+    (σ = true → 0 < (r.toReal).precisionErrorAt ⟨β, h0⟩) ∧
+      (σ = false → (r.toReal).precisionErrorAt ⟨β, h0⟩ < 0) := by
+  dsimp only
+  have hm := r.mem_cellBox h.1 hβ
+  dsimp only at hm
+  obtain ⟨_, hs⟩ := h
+  cases σ
+  · simp only [Bool.false_eq_true, if_false] at hs
+    refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    exact lt_of_le_of_lt hm.2 (by exact_mod_cast hs)
+  · simp only [if_true] at hs
+    refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+    exact lt_of_lt_of_le (by exact_mod_cast hs) hm.1
+
 end QStepRecord
 
 end DarkTower.AIF
