@@ -38,7 +38,7 @@ export DarkTower.AIF.Cascade.ThreeHalvesBlend
    rv_strictly_better_than_houseboat houseboat_strictly_better_than_waterDropping
    onePoint_below_named_witnesses houseboat_landHouseboat_incomparable
    houseboat_rv_not_isomorphic houseboat_self_isomorphic renamed_houseboat_isomorphic
-   land_houseboat_not_isomorphic placeholderSquare diamondPolicy
+   land_houseboat_not_isomorphic tokenTheory diamondPolicy
    diamondPolicyDisconnectedMinimise diamondPolicy_is_cascade diamondPolicy_constructionOrder
    disconnectedMinimise_is_bag diamond_application_order_witness
    ordered_diamond_certificate_valid reordered_same_population_but_invalid
@@ -190,6 +190,10 @@ namespace Verdict
 export DarkTower.AIF.Cascade.ThreeHalvesBlend.Verdict
   (bag cascade)
 end Verdict
+
+private def placeholderSquare (code : Nat) : Square :=
+  let T := tokenTheory {code}
+  ⟨T, T, T, T, PMap.empty, PMap.empty, PMap.empty, PMap.empty, false, false⟩
 
 def clickPolicy : Policy :=
   ⟨[placeholderSquare 1000, placeholderSquare 1001,

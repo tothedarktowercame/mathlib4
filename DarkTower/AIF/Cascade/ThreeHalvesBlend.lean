@@ -2710,10 +2710,7 @@ The diamond witness follows `NOTE-outer-cascade-as-pasted-blends` §3 and
 `ConstructionReceipt.diamondSemantics`. Singleton objects not named by a
 gluing are placeholders: the run did not record their G/I₁/I₂/B readings. -/
 
-private def tokenTheory (xs : Finset Nat) : Theory := ⟨xs, ∅⟩
-def placeholderSquare (code : Nat) : Square :=
-  let T := tokenTheory {code}
-  ⟨T, T, T, T, PMap.empty, PMap.empty, PMap.empty, PMap.empty, false, false⟩
+def tokenTheory (xs : Finset Nat) : Theory := ⟨xs, ∅⟩
 
 
 private def observeOut : Theory := tokenTheory {0, 1}
