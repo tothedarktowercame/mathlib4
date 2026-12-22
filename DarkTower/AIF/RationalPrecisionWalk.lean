@@ -232,6 +232,23 @@ theorem walk_sound_dist {w : PrecisionWalk} (hw : r.walkOk w) :
   have hhi' : (r.beta : ℝ) ≤ r.bracketHi w := by exact_mod_cast hb.2
   exact ⟨β', hroot, abs_sub_le_iff.mpr ⟨by linarith, by linarith⟩⟩
 
+/-- A valid walk whose final bracket is no wider than `δ`. -/
+def walkWithin (w : PrecisionWalk) (δ : ℚ) : Prop :=
+  r.walkOk w ∧ r.bracketHi w - r.bracketLo w ≤ δ
+
+instance (w : PrecisionWalk) (δ : ℚ) : Decidable (r.walkWithin w δ) := by
+  unfold walkWithin
+  infer_instance
+
+theorem walkWithin_sound {w : PrecisionWalk} {δ : ℚ} (hw : r.walkWithin w δ) :
+    ∃ β' : PolicyPrecision.PolicyTemperature,
+      PrecisionExists.IsFirstRoot (r.toReal).precisionErrorAt
+        ⟨r.beta0, by exact_mod_cast r.walkOk_beta0_pos hw.1⟩ β' ∧
+      |(r.beta : ℝ) - β'.beta| ≤ (δ : ℝ) := by
+  obtain ⟨β', hroot, hd⟩ := r.walk_sound_dist hw.1
+  refine ⟨β', hroot, hd.trans ?_⟩
+  exact_mod_cast hw.2
+
 end QStepRecord
 
 /-! ## Fixtures on the three-root example (cells probed against `cellClear`) -/
@@ -278,6 +295,20 @@ theorem gap_refused : ¬ settled.walkOk gapWalk := by decide +kernel
 def farSameSignWalk : PrecisionWalk := { passWalk with far := cell 1 1 }
 
 theorem farSameSign_refused : ¬ settled.walkOk farSameSignWalk := by decide +kernel
+
+/-- A wide bracket which still satisfies the original walk rule. -/
+def wideWalk : PrecisionWalk where
+  up := true
+  cells := [cell (1 / 5) (201 / 1000)]
+  far := cell (3 / 10) (3 / 10)
+
+def wideRecord : QStepRecord 2 1 1 1 1 := { threeRoot with beta := 29 / 100 }
+
+theorem wide_walkOk : wideRecord.walkOk wideWalk := by decide +kernel
+
+theorem wide_refused : ¬ wideRecord.walkWithin wideWalk (1 / 100) := by decide +kernel
+
+theorem pass_within : settled.walkWithin passWalk (1 / 1000) := by decide +kernel
 
 end RationalPrecisionWalkFixtures
 
