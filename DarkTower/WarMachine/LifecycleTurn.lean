@@ -103,9 +103,6 @@ noncomputable def bayesClaim (i : Instrument) (v : ObservationValue) (prior : �
 inductive EvidenceProvenance where
   | independentReplay (receipt : String) | externalJudgment (receipt : String) | authorAssertion
   deriving DecidableEq, Repr
-def EvidenceProvenance.isExternalJudgment : EvidenceProvenance → Bool
-  | .externalJudgment _ => true
-  | _ => false
 
 structure ResidualObservation where
   residual : ResidualId
@@ -243,11 +240,8 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   match c.received with
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
       o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-      c.selectedAction.residual = o.residual ∧
-      ∃ r ∈ c.before.residuals, r.id = o.residual ∧
-        match c.selectedAction with
-        | .attemptFill _ => r.resolver ≠ .operator
-        | .returnToOperator _ _ => o.evidence.isExternalJudgment = true
+      c.selectedAction = .attemptFill o.residual ∧
+      ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
   | .nothing _ => c.enactmentEvidence.artifactRevision = none
 
 def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
@@ -268,7 +262,8 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       (∃ residual ∈ c.before.residuals, residual.id = id ∧
         OperatorReturnValid c.reading residual request) ∧
       c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals ∧
-      c.after.fuel.tokens = c.before.fuel.tokens
+      c.after.fuel.tokens = c.before.fuel.tokens ∧
+      (∃ cost, c.received = .nothing cost)
   | .fuelExhausted state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
       c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
@@ -420,8 +415,7 @@ theorem example_bad_observed : ¬OutcomeObligations badObserved := by
   intros
   norm_num
 theorem example_bad_operator : ¬BoundaryValid badOperator := by
-  simp [BoundaryValid, badOperator, operatorClick, base, obs, state, operatorResidual,
-    JudgeIndependent, LifecycleAction.residual, EvidenceProvenance.isExternalJudgment]
+  simp [BoundaryValid, badOperator, operatorClick, base]
 theorem example_bad_exhausted : ¬OutcomeObligations badExhausted := by
   simp [OutcomeObligations,badExhausted,exhaustedClick,base,BeliefsUnchanged,state]
 

@@ -91,7 +91,7 @@ theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
       exact Nat.sub_le _ _
   | operatorReturn id request state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.1.2.2.2.2.2
+      exact le_of_eq ho.1.2.2.2.2.2.1
   | fuelExhausted state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
       exact le_of_eq ho.2.2.2.2
@@ -280,9 +280,7 @@ theorem no_observation_of_operator_residual_of_unique_ids
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
   rw [hreceived] at hb
-  have hobs := hb.2.2.2.2.2.2.2.2.2.2
-  rw [hattempt] at hobs
-  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hobs
+  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
   have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
   subst r'
   exact hr'nonop hresolver
@@ -392,7 +390,7 @@ private theorem goodResolvedClick_adapter_components :
     by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid] <;> norm_num
   · norm_num [StepCostValid, goodResolvedClick, resolvedClick, base]
   · simp [BoundaryValid, goodResolvedClick, resolvedClick, base, goodBefore, goodAfter,
-      agentResidual, goodObservation, obs, LifecycleAction.residual]
+      agentResidual, goodObservation, obs]
     exact ⟨LegalPhaseMove.stay _, by simp [JudgeIndependent]⟩
   · simp [OutcomeObligations, goodResolvedClick, goodBreadcrumb, goodBefore, goodAfter,
       goodObservation, resolvedClick, base, ObservedObligations, Breadcrumb.Valid,

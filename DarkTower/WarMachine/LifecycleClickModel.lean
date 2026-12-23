@@ -336,13 +336,7 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
     have hsel : c.selectedAction = .attemptFill o.residual := by
       have h4 := hbv.2.2.2.2.2.2
       rw [hrec] at h4
-      have hid := h4.2.2.2.1
-      cases hs : c.selectedAction with
-      | attemptFill rid =>
-          exact congrArg LifecycleAction.attemptFill (by simpa [hs, LifecycleAction.residual] using hid)
-      | returnToOperator rid request =>
-          obtain ⟨ending, hend⟩ := hrules.2.2.2.2.2 rid request hs
-          exact (hreturn _ _ _ hend).elim
+      exact h4.2.2.2.1
     have hi := hinst o hrec
     subst hi
     exact exact_modelTransition_of_legacy c o hrec hsel ht hb attemptCostMass returnCostMass

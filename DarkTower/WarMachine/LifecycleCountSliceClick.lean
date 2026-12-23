@@ -447,32 +447,6 @@ theorem exists_tables_attempt_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
   simpa only [hselected, selectedSliceAction, hreceived, ClickReceived.payload] using
     exists_tables_instance c β facts hb0 hb1 hadapter hafter hothers ρ η hη hE
 
-/-- The successful answered-return boundary itself certifies external judgment. -/
-theorem answered_return_externalJudgment {facts : LifecycleClickFacts}
-    {id : ResidualId} {request : OperatorReturnRequest} {o : ResidualObservation}
-    (hselected : facts.selectedAction = .returnToOperator id request)
-    (hreceived : facts.received = .observed o) (h : BoundaryValid facts) :
-    o.evidence.isExternalJudgment = true := by
-  have hb := h.2.2.2.2.2.2
-  rw [hreceived] at hb
-  obtain ⟨_, _, _, _, r, _, _, hr⟩ := hb
-  simpa only [hselected] using hr
-
-/-- For an answered return we expose the boundary's external-judgment proof
-alongside the instance. The pause and boundary are exactly the L3a predicates. -/
-theorem exists_tables_answered_return_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
-    (id : ResidualId) (request : OperatorReturnRequest) (o : ResidualObservation)
-    (hreceived : facts.received = .observed o)
-    (hselected : facts.selectedAction = .returnToOperator id request)
-    (hreturn : ReturnChecks facts id request) (hafter : TablesAfter c β facts hb0 hb1)
-    (hothers : ∀ id, id ≠ rid → facts.after.claimBelief id = facts.before.claimBelief id)
-    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) (hE : ∃ π, 0 < c.e.weight π) :
-    o.evidence.isExternalJudgment = true ∧
-      TablesClickFor c β facts hb0 hb1 .returnToOperator (some o.value, o.cost) ρ η hη := by
-  refine ⟨answered_return_externalJudgment hselected hreceived hreturn.boundary, ?_⟩
-  simpa only [hselected, selectedSliceAction, hreceived, ClickReceived.payload] using
-    exists_tables_instance c β facts hb0 hb1 (hreturn.adapter _) hafter hothers ρ η hη hE
-
 /-- An unanswered return still uses a real cell and retains its posterior. -/
 theorem exists_tables_unanswered_return_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
     (id : ResidualId) (request : OperatorReturnRequest) (cost : CostBucket)
