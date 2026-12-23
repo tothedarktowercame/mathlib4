@@ -71,6 +71,9 @@ theorem absent_vec (t : Fin 2) (h : R.outside t = none) (o : Fin nE) :
 theorem absent_aTerm (t : Fin 2) (h : R.outside t = none) (s : Fin nS) (o : Fin nE) :
     R.aTerm t false s o = 0 := by rw [aTerm, R.absent_vec t h, zero_mul]
 
+/-- Check the rates declared by the caller, separately from generic validity. -/
+def DeclaredRates (ρ : KindForgetRates Bool) : Prop := R.rhoAC = ρ
+
 variable [NeZero nL] [NeZero nE]
 
 noncomputable def rawKernel (s : Fin nS) (w : Tagged nL nE) : ℝ :=
@@ -105,8 +108,6 @@ structure BValid : Prop where
 structure UpperValid : Prop where
   run : R.core.RunValid 0
   no_whole_counts : R.core.wholeCounts = none
-  rate_a : ∀ m, (R.rhoAC.a m).val = if m then (9 / 10 : ℝ) else 1
-  rate_c : ∀ m, (R.rhoAC.c m).val = 1
   eta_nonneg : 0 ≤ R.etaAC
   d_nonneg : ∀ s, 0 ≤ R.core.dBefore s
   d_mass : 0 < ∑ s, R.core.dBefore s
@@ -213,6 +214,9 @@ private def fixtureLink : Link (Fin 1) (Fin 1) :=
   ⟨fun _ _ => 1, fun _ _ => zero_le_one, fun _ => by simp⟩
 
 private noncomputable def linkedRate : ForgetRate := ⟨9 / 10, by norm_num, by norm_num⟩
+private noncomputable def declared : KindForgetRates Bool :=
+  ⟨fun m => if m then linkedRate else .one, fun _ => .one⟩
+
 private noncomputable def halfRate : ForgetRate := ⟨1 / 2, by norm_num, by norm_num⟩
 
 private def ac (a c : Bool → ℝ) (ha : ∀ m, 0 < a m) (hc : ∀ m, 0 < c m) :
@@ -422,7 +426,7 @@ private noncomputable def good : Record baseBelow 1 1 1 1 1 1 where
   after := ac (fun m => if m then 19 / 10 else 1) (fun m => if m then 2 else 1)
     (fun m => by cases m <;> norm_num) (fun m => by cases m <;> norm_num)
   etaAC := 1
-  rhoAC := ⟨fun m => if m then linkedRate else .one, fun _ => .one⟩
+  rhoAC := declared
   bBefore := raw 2 (by norm_num)
   bAfter := raw 1 one_pos
   etaB := 1
@@ -466,8 +470,6 @@ theorem reference_valid : good.Valid := by
   · refine {
       run := fixtureCore_valid
       no_whole_counts := rfl
-      rate_a := fun m => by cases m <;> rfl
-      rate_c := fun _ => rfl
       eta_nonneg := zero_le_one
       d_nonneg := fun _ => zero_le_one
       d_mass := by change 0 < ∑ _ : Fin 1, (1 : ℝ); simp
@@ -524,23 +526,23 @@ theorem reference_valid : good.Valid := by
       cases m
       · have hz (t : Fin 2) : good.aTerm t false s o = 0 := good.absent_aTerm t rfl s o
         simp only [hz, Finset.sum_const_zero, mul_zero, add_zero]
-        simp [good, ac, ForgetRate.one]
+        simp [good, ac, declared, ForgetRate.one]
       · have h0 : good.aTerm 0 true s o = 1 := by
           rw [Record.aTerm, hv]
           simp [TrialRecord.smoothedAt, good, early, fixtureCore]
         have h1 : good.aTerm 1 true s o = 0 := by
           simp [Record.aTerm, Record.vec, TrialRecord.smoothedAt, good, early, fixtureCore]
         rw [Fin.sum_univ_two, h0, h1]
-        norm_num [good, linkedRate, ac]
+        norm_num [good, declared, linkedRate, ac]
     · intro m o
       cases m
       · have hz (t : Fin 2) : good.vec t false o = 0 := good.absent_vec t rfl o
         simp only [hz, Finset.sum_const_zero, mul_zero, add_zero]
-        simp [good, ac, ForgetRate.one]
+        simp [good, ac, declared, ForgetRate.one]
       · have h0 := congrFun hv o
         have h1 : good.vec 1 true o = 0 := by simp [Record.vec, good, early]
         rw [Fin.sum_univ_two, h0, h1]
-        norm_num [good, ac, ForgetRate.one]
+        norm_num [good, ac, declared, ForgetRate.one]
   · intro t ht
     have hzero : t = 0 := le_zero_iff.mp ht
     subst t
@@ -559,10 +561,12 @@ private noncomputable def shared : Record baseBelow 1 1 1 1 1 1 :=
     after := ac (fun m => if m then 19 / 10 else 9 / 10) (fun m => if m then 2 else 1)
       (fun m => by cases m <;> norm_num) (fun m => by cases m <;> norm_num) }
 
-theorem shared_outside_rate_refused : ¬ shared.Valid := by
+theorem reference_declared_rates : good.DeclaredRates declared := rfl
+
+theorem shared_outside_rate_refused : ¬ shared.DeclaredRates declared := by
   intro h
-  have hh := h.upper.rate_a false
-  norm_num [shared, linkedRate] at hh
+  have hh := congrArg (fun ρ : KindForgetRates Bool => (ρ.a false).val) h
+  norm_num [shared, declared, linkedRate, ForgetRate.one] at hh
 
 private noncomputable def changedD : Record baseBelow 1 1 1 1 1 1 :=
   { good with core := { good.core with dAfter := fun _ => 2 } }
@@ -591,7 +595,7 @@ theorem absent_outside_a_refused : ¬ phantom.Valid := by
   have hz (t : Fin 2) : phantom.aTerm t false 0 (0 : Fin 1) = 0 :=
     phantom.absent_aTerm t rfl 0 0
   simp only [hz, Finset.sum_const_zero, mul_zero, add_zero] at hh
-  norm_num [phantom, good, ac, ForgetRate.one] at hh
+  norm_num [phantom, good, ac, declared, ForgetRate.one] at hh
 
 /-- The next node starts from the old B while all other carry payloads agree.
 The next B sidecar also faithfully reports the old raw before it was given. -/
@@ -631,24 +635,24 @@ theorem reset_valid : resetB.Valid := by
     cases m
     · have hz (t : Fin 2) : good.aTerm t false s o = 0 := good.absent_aTerm t rfl s o
       simp only [hz, Finset.sum_const_zero, mul_zero, add_zero]
-      simp [resetB, good, ac, ForgetRate.one]
+      simp [resetB, good, ac, declared, ForgetRate.one]
     · have h0 : good.aTerm 0 true s o = 1 := by
         simp [Record.aTerm, Record.vec, TrialRecord.smoothedAt, good, early, fixtureCore,
           Link.ascend, fixtureLink]
       have h1 : good.aTerm 1 true s o = 0 := by simp [Record.aTerm, Record.vec, good, early]
       rw [Fin.sum_univ_two, h0, h1]
-      norm_num [resetB, good, ac, linkedRate]
+      norm_num [resetB, good, ac, declared, linkedRate]
   · intro m o
     have hv (t : Fin 2) : resetB.vec t m o = good.vec t m o := rfl
     simp only [hv]
     cases m
     · have hz (t : Fin 2) : good.vec t false o = 0 := good.absent_vec t rfl o
       simp only [hz, Finset.sum_const_zero, mul_zero, add_zero]
-      simp [resetB, good, ac, ForgetRate.one]
+      simp [resetB, good, ac, declared, ForgetRate.one]
     · have h0 : good.vec 0 true o = 1 := by simp [Record.vec, good, early, Link.ascend, fixtureLink]
       have h1 : good.vec 1 true o = 0 := by simp [Record.vec, good, early]
       rw [Fin.sum_univ_two, h0, h1]
-      norm_num [resetB, good, ac, ForgetRate.one]
+      norm_num [resetB, good, ac, declared, ForgetRate.one]
 
 /-- A normalized-row check cannot distinguish the stale raw row in this seam. -/
 theorem reset_normalized_b_unchanged : resetB.bBefore.norm = good.bAfter.norm := by
