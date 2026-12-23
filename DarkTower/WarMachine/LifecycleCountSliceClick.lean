@@ -507,18 +507,15 @@ local notation "sP" => stateEquiv (ClaimTruth.holds, Probe.probed)
 local notation "half₀" => (show (0 : ℚ) ≤ 1/2 by norm_num)
 local notation "half₁" => (show (1/2 : ℚ) ≤ 1 by norm_num)
 
-private theorem likelihood_low (base : SliceTables) (s : Fin StateN) (value : Option ObservationValue) :
-    (numericTables base).model.A s (observationEquiv (value, .low)) =
-      if s = sH then (if value = none then (2/13 : ℝ) else 1/13) else 1/12 := by
+private theorem likelihood_none_low (base : SliceTables) (s : Fin StateN) :
+    (numericTables base).model.A s (observationEquiv (none, .low)) =
+      if s = sH then (2/13 : ℝ) else 1/12 := by
   rw [Concentrations.model_A]
   have hV : Fintype.card ObservationValue = 2 := by decide
   have hC : Fintype.card CostBucket = 4 := by decide
-  have ho : observationEquiv (value, CostBucket.low) = observationEquiv (none, CostBucket.low) ↔
-      value = none := by simp
   by_cases h : s = sH
   · subst s
-    by_cases hv : value = none <;>
-      norm_num [numericTables, plantTables, Finset.sum_add_distrib, hV, hC, ho, hv]
+    norm_num [numericTables, plantTables, Finset.sum_add_distrib, hV, hC]
   · norm_num [numericTables, plantTables, Finset.sum_add_distrib, hV, hC, h]
 
 private theorem numeric_prediction (base : SliceTables) :
@@ -534,39 +531,36 @@ private theorem numeric_prediction (base : SliceTables) :
   simp_rw [predictedState, hB]
   rw [← Finset.mul_sum, (handedPrior (1/2) half₀ half₁).first.sum_one, mul_one]
 
-/-- With D = 1/2 and uniform prediction, the low-cost no-answer cell gives
-37/63; either low-cost answered cell gives 25/51. -/
+/-- With D = 1/2 and uniform prediction, the low-cost no-reading cell gives
+37/63. -/
 theorem low_return_marginal (base : SliceTables) (β : PolicyTemperature)
-    (value : Option ObservationValue) (q : Belief (Fin StateN))
-    (hq : tablesBayes (numericTables base) β (1/2) half₀ half₁ .returnToOperator (value, .low) = some q) :
-    q.p sP + q.p sH = if value = none then (37/63 : ℝ) else 25/51 := by
+    (q : Belief (Fin StateN))
+    (hq : tablesBayes (numericTables base) β (1/2) half₀ half₁ .returnToOperator (none, .low) = some q) :
+    q.p sP + q.p sH = (37/63 : ℝ) := by
   have ht : (Finset.univ : Finset ClaimTruth) = {.holds, .fails} := by decide
   have hp : (Finset.univ : Finset Probe) = {.probed, .notProbed} := by decide
   let B := (numericTables base).model.B (actionEquiv .returnToOperator)
   let D := (handedPrior (1/2) half₀ half₁).first.p
-  have hZ : observationProbability (numericTables base).model.A B (observationEquiv (value, .low)) D =
-      if value = none then (63/624 : ℝ) else 51/624 := by
+  have hZ : observationProbability (numericTables base).model.A B (observationEquiv (none, .low)) D =
+      (63/624 : ℝ) := by
     unfold observationProbability
     rw [show predictedState B D = fun _ => (1/4 : ℝ) from numeric_prediction base,
       ← stateEquiv.sum_comp]
-    simp only [likelihood_low, Fintype.sum_prod_type, ht, hp]
+    simp only [likelihood_none_low, Fintype.sum_prod_type, ht, hp]
     have htf : ClaimTruth.holds ∉ ({.fails} : Finset ClaimTruth) := by decide
     have hpf : Probe.probed ∉ ({.notProbed} : Finset Probe) := by decide
     simp only [Finset.sum_insert htf, Finset.sum_insert hpf, Finset.sum_singleton]
     have hnp : Probe.probed ≠ Probe.notProbed := by decide
     have hnf : ClaimTruth.fails ≠ ClaimTruth.holds := by decide
-    by_cases h : value = none <;> norm_num [h, hnp, hnf]
+    norm_num [hnp, hnf]
   have hex := bayesUpdate_eq_some _ _ _ _ _ _ hq
   rw [exactBeliefUpdate_def] at hex
-  change exactUpdate (numericTables base).model.A B (observationEquiv (value, .low)) D = some q.p at hex
+  change exactUpdate (numericTables base).model.A B (observationEquiv (none, .low)) D = some q.p at hex
   rw [exactUpdate, hZ, show predictedState B D = fun _ => (1/4 : ℝ) from numeric_prediction base] at hex
   have hN : sP ≠ sH := fun h => by cases stateEquiv.injective h
-  by_cases hv : value = none <;>
-    simp only [hv, if_true, if_false] at hex ⊢ <;> norm_num at hex ⊢
-  · rw [← congrFun hex sP, ← congrFun hex sH]
-    norm_num [likelihood_low, hv, hN]
-  · rw [← congrFun hex sP, ← congrFun hex sH]
-    norm_num [likelihood_low, hv, hN]
+  norm_num at hex
+  rw [← congrFun hex sP, ← congrFun hex sH]
+  norm_num [likelihood_none_low, hN]
 
 /-- No seed adapter can represent these tables, even for an attempt. The
 seed ties the two not-probed likelihoods; the actual model separates them. -/
@@ -586,14 +580,14 @@ theorem seed_adapter_refused (base : SliceTables) (counts : SliceCounts)
     (observationEquiv (none, .low))
   rw [hf, hh] at hg
   have hn : sF ≠ sH := fun h => by cases stateEquiv.injective h
-  norm_num [likelihood_low, hn] at hg
+  norm_num [likelihood_none_low, hn] at hg
 
-/-- An answered return whose after-belief was left at the handed 1/2 cannot
+/-- An unanswered return whose after-belief was left at the handed 1/2 cannot
 have the model outcome of an operator return (and hence no full instance). -/
-theorem unchanged_answered_return_refused (base : SliceTables) (β : PolicyTemperature)
+theorem unchanged_unanswered_return_refused (base : SliceTables) (β : PolicyTemperature)
     (facts : LifecycleClickFacts) (id : ResidualId) (request : OperatorReturnRequest)
-    (o : ResidualObservation) (hselected : facts.selectedAction = .returnToOperator id request)
-    (hreceived : facts.received = .observed o) (hcost : o.cost = .low)
+    (hselected : facts.selectedAction = .returnToOperator id request)
+    (hreceived : facts.received = .nothing .low)
     (hout : facts.outcome = .operatorReturn id request facts.after)
     (hbefore : facts.before.claimBelief facts.selectedAction.residual = 1/2)
     (hunchanged : facts.after.claimBelief facts.selectedAction.residual =
@@ -611,14 +605,13 @@ theorem unchanged_answered_return_refused (base : SliceTables) (β : PolicyTempe
     (tablesBayes_isSome (numericTables base) β (facts.before.claimBelief facts.selectedAction.residual)
       hb0 hb1 (selectedSliceAction facts.selectedAction) facts.received.payload)
   have hmarg := ha q hq
-  have hx : tablesBayes (numericTables base) β (1/2) half₀ half₁ .returnToOperator (some o.value, .low) = some q := by
+  have hx : tablesBayes (numericTables base) β (1/2) half₀ half₁ .returnToOperator (none, .low) = some q := by
     have hh : facts.before.claimBelief id = 1/2 := by
       simpa only [hselected, LifecycleAction.residual] using hbefore
     simpa only [hselected, LifecycleAction.residual, hh, selectedSliceAction, hreceived,
-      ClickReceived.payload, hcost] using hq
-  rw [low_return_marginal base β _ _ hx, hunchanged, hbefore] at hmarg
-  have hn : some o.value ≠ (none : Option ObservationValue) := by simp
-  norm_num [hn] at hmarg
+      ClickReceived.payload] using hq
+  rw [low_return_marginal base β _ hx, hunchanged, hbefore] at hmarg
+  norm_num at hmarg
 
 private theorem numeric_habit (base : SliceTables) : ∃ π, 0 < (numericTables base).e.weight π :=
   ⟨returnPolicy, by simp [numericTables, returnPolicy]⟩
@@ -702,7 +695,7 @@ private theorem numericReturn_checks : ReturnChecks numericUnansweredClick "r" g
 theorem numeric_unanswered_retains_bayes (base : SliceTables) (β : PolicyTemperature) :
     TablesAfter (numericTables base) β numericUnansweredClick half₀ half₁ := by
   intro q hq
-  exact (low_return_marginal base β none q hq).trans (by
+  exact (low_return_marginal base β q hq).trans (by
     norm_num [numericUnansweredClick, goodReturnClick, goodReturnAction, LifecycleAction.residual, state])
 
 /-- A full unanswered-return instance on the off-seed example tables. Its
