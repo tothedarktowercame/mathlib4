@@ -1,12 +1,12 @@
+import Mathlib.Data.Fintype.Pi
+import DarkTower.AIF.LevelRecordOfRun
 import DarkTower.AIF.Levels
 import DarkTower.WarMachine.LifecycleCountSlice
 
 /-! # The upper lifecycle level: which residual the next click works on
 
-**Statements only, for review (2026-12-23).** This file defines the upper
-level's types and count tables and states, as `Prop`-valued definitions, what
-is to be proved. It builds no `Concentrations`, `Trial`, `Upper` or record,
-and proves only the two things that are immediate from the definitions.
+This file defines the upper level's types and count tables, proves U1–U3,
+and proves U8 for a supplied stacked run. It does not construct the run.
 
 Joe, 2026-12-22: the choice of residual or mission is the upper level of a
 two-level model with its own expected free energy; the old outer choice is
@@ -77,7 +77,7 @@ delivered by missions", read from the existing mission to benefit links.
 namespace DarkTower.WarMachine.LifecycleUpper
 
 open scoped BigOperators
-open DarkTower.AIF DarkTower.WarMachine
+open DarkTower.AIF DarkTower.AIF.PolicyPrecision DarkTower.WarMachine
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 
@@ -318,13 +318,120 @@ def CandidatesAreLive (F : UpperField ι M Bn) (admitted : M → Prop)
   ∀ m, admitted m → ∀ r ∈ (stateOf m).residuals, NeedsWork (stateOf m) r →
     ∃ c, F.mission c = m ∧ F.residual c = r.id
 
+/-! ## U8: a valid record of a supplied stacked run -/
+
+section StackRecord
+
+abbrev UpperStateN (ι : Type) [Fintype ι] [DecidableEq ι] := Fintype.card (UpperState ι)
+abbrev UpperObservationN (ι : Type) [Fintype ι] := Fintype.card (UpperObservation ι)
+abbrev UpperActionN (ι : Type) [Fintype ι] := Fintype.card (UpperAction ι)
+abbrev UpperPolicyN (ι : Type) [Fintype ι] := Fintype.card (Policy (Fin (UpperActionN ι)) 1)
+
+variable [Nonempty ι]
+
+local instance : Nonempty (UpperState ι) :=
+  ⟨(Classical.choice ‹Nonempty ι›, fun _ => .holds)⟩
+local instance : Nonempty (UpperObservation ι) :=
+  ⟨(Classical.choice ‹Nonempty ι›, .holds, false)⟩
+local instance : NeZero (UpperStateN ι) := ⟨Fintype.card_ne_zero⟩
+local instance : NeZero (UpperObservationN ι) := ⟨Fintype.card_ne_zero⟩
+
+/-- Index the upper count tables. The first-state counts and policy habit are
+supplied by the caller, not chosen by the lifecycle model here. -/
+noncomputable def upperTables (counts : UpperCounts) (F : UpperField ι M Bn)
+    (d : Fin (UpperStateN ι) → ℝ) (d_pos : ∀ s, 0 < d s)
+    (e : Habit (Policy (Fin (UpperActionN ι)) 1)) :
+    Concentrations (Fin (UpperStateN ι)) (Fin (UpperObservationN ι)) (Fin (UpperActionN ι)) 1 where
+  a := ⟨fun o s => aCount counts F ((Fintype.equivFin _).symm o) ((Fintype.equivFin _).symm s),
+    fun _ _ => (countsPositive counts F).2 _ _⟩
+  b := fun u s s' => bCount counts ((Fintype.equivFin _).symm u) ((Fintype.equivFin _).symm s)
+    ((Fintype.equivFin _).symm s')
+  b_pos := fun _ _ _ => (countsPositive counts F).1 _ _ _
+  c := fun o => cCount counts ((Fintype.equivFin _).symm o : UpperObservation ι)
+  c_pos := fun _ => cCount_pos counts _
+  d := d
+  d_pos := d_pos
+  e := e
+
+noncomputable def upperPol (ι : Type) [Fintype ι] :
+    Fin (UpperPolicyN ι) ≃ Policy (Fin (UpperActionN ι)) 1 :=
+  (Fintype.equivFin _).symm
+
+/-- The one-kind descent, from indexed upper outcomes to indexed slice states. -/
+noncomputable def upperLink (ι : Type) [Fintype ι] (counts : UpperCounts) :
+    Link (Fin (UpperObservationN ι)) (Fin LifecycleCountSlice.StateN) where
+  toState := fun o s => toLowerState counts ((Fintype.equivFin (UpperObservation ι)).symm o)
+    (LifecycleCountSlice.stateEquiv.symm s)
+  nonneg := fun _ _ => (toLowerState_pos counts _ _).le
+  sum_one := fun o => by
+    rw [LifecycleCountSlice.stateEquiv.symm.sum_comp]
+    exact linkRowsSum counts ((Fintype.equivFin (UpperObservation ι)).symm o)
+
+omit [DecidableEq ι] in
+theorem upperLink_hL (counts : UpperCounts) : ∀ s, ∃ o, 0 < (upperLink ι counts).toState o s :=
+  fun _ => ⟨0, toLowerState_pos counts _ _⟩
+
+variable (counts : UpperCounts) (F : UpperField ι M Bn)
+  (d : Fin (UpperStateN ι) → ℝ) (d_pos : ∀ s, 0 < d s)
+  (e : Habit (Policy (Fin (UpperActionN ι)) 1)) (hE : ∃ π, 0 < e.weight π)
+  (β : PolicyTemperature) (η : ℝ) (hη : 0 ≤ η) (ρ : ForgetRates)
+  (f : (Fin (UpperStateN ι) → ℝ) → ℝ) (χ : ℝ) (h : HandedDown (Fin (UpperStateN ι)))
+
+include hE in
+/-- U8: a given stopped run over any recorded lower level on the slice state
+space has an exact valid stacked record if its lower runs meet `W.Ok`.
+This theorem records the supplied run; it does not construct one. -/
+theorem u8_record_of_run {lower : Level (Fin LifecycleCountSlice.StateN)}
+    {rl : RecLevel LifecycleCountSlice.StateN} (W : LevelRecorded lower rl) {c₁ : lower.State}
+    (R : StoppedDeepRunOver lower ((upperLink ι counts).join (S₂ := Fin (UpperStateN ι)))
+      ((upperTables counts F d d_pos e).trialOf β (by decide) (some h)) c₁ (fun p => f p ≤ χ))
+    (hlow : ∀ t (ht : t ≤ R.halt.stop), W.Ok (R.run t ht)) :
+    ∃ S, (upperTables counts F d d_pos e).StackRecords W (upperPol ι) (upperLink ι counts)
+      β (by decide) η hη ρ f χ h R S ∧ S.Valid 0 := by
+  have hOk : (upperTables counts F d d_pos e).StackOk W (upperPol ι) (upperLink ι counts)
+      β (by decide) f χ h R :=
+    Concentrations.stackOk_of_link (upperLink_hL counts) hE hlow
+  obtain ⟨S, hS⟩ := Concentrations.stackRecords_exists (η := η) (hη := hη) (ρ := ρ) hOk
+  exact ⟨S, hS, Concentrations.StackRecords.valid hS hOk⟩
+
+abbrev SlicePolicyN := Fintype.card (Policy (Fin LifecycleCountSlice.ActionN) 1)
+
+/-- The hard-observation base with the slice's one-step horizon. -/
+noncomputable def sliceBase (β₁ : PolicyTemperature) (η₁ : ℝ) (hη₁ : 0 ≤ η₁) (ρ₁ : ForgetRates) :=
+  Level.ofForgettingTrial (S := Fin LifecycleCountSlice.StateN)
+    (O := Fin LifecycleCountSlice.ObservationN) (U := Fin LifecycleCountSlice.ActionN)
+    (T := 1) β₁ (by decide) η₁ hη₁ ρ₁ (fun _ => (1 : ℝ) ≤ 0)
+
+noncomputable def sliceRecorded (β₁ : PolicyTemperature) (η₁ : ℝ) (hη₁ : 0 ≤ η₁)
+    (ρ₁ : ForgetRates) :
+    LevelRecorded (sliceBase β₁ η₁ hη₁ ρ₁)
+      (RecLevel.ofTrial SlicePolicyN LifecycleCountSlice.StateN LifecycleCountSlice.ObservationN
+        LifecycleCountSlice.ActionN 1) :=
+  LevelRecorded.ofForgettingTrial (Fintype.equivFin (Policy (Fin LifecycleCountSlice.ActionN) 1)).symm
+    β₁ (by decide) η₁ hη₁ ρ₁ (fun _ => 1) 0
+
+include hE in
+/-- For the hard slice base, positive initial lower habit supplies `W.Ok` at
+all lower runs, by preservation under carry. The stacked run is still supplied. -/
+theorem u8_record_of_slice_run (β₁ : PolicyTemperature) (η₁ : ℝ) (hη₁ : 0 ≤ η₁) (ρ₁ : ForgetRates)
+    (c₁ : (sliceBase β₁ η₁ hη₁ ρ₁).State) (h₁ : ∃ π, 0 < c₁.e.weight π)
+    (R : StoppedDeepRunOver (sliceBase β₁ η₁ hη₁ ρ₁) ((upperLink ι counts).join (S₂ := Fin (UpperStateN ι)))
+      ((upperTables counts F d d_pos e).trialOf β (by decide) (some h)) c₁ (fun p => f p ≤ χ)) :
+    ∃ S, (upperTables counts F d d_pos e).StackRecords (sliceRecorded β₁ η₁ hη₁ ρ₁)
+      (upperPol ι) (upperLink ι counts) β (by decide) η hη ρ f χ h R S ∧ S.Valid 0 := by
+  let G : (sliceRecorded β₁ η₁ hη₁ ρ₁).Kept :=
+    LevelRecorded.ofForgettingTrial_kept (Fintype.equivFin (Policy (Fin LifecycleCountSlice.ActionN) 1)).symm
+      β₁ (by decide) η₁ hη₁ ρ₁ (fun _ => 1) 0
+  exact u8_record_of_run counts F d d_pos e hE β η hη ρ f χ h _ R fun t ht =>
+    G.ok_of_good _ (StoppedDeepRunOver.lowerState_good (upperLink ι counts) G R h₁ t
+      (Nat.le_succ_of_le ht))
+
+end StackRecord
+
 /-!
 ## Owed after review, not yet stated formally
 
-* U8. The tables give a `Concentrations`, and with `toLowerState` as a
-  one-kind `Link` an `Upper` over `Level.ofTrial` of the count slice; a
-  valid `StackRecord` exists (`LevelRecordOfRun.stackRecords_exists`,
-  `StackRecords.valid`).
+* U8 is `u8_record_of_run`; see `u8_record_of_slice_run` for the hard slice base.
 * U9. Closed form of the upper expected free energy for a one-step policy:
   risk in the predicted delivered flag, plus information gain about the
   focused claim; and the comparison of two candidates in the same mission
