@@ -32,8 +32,9 @@ delivered by missions", read from the existing mission to benefit links.
 * **Preference**: two counts, one for a delivered outcome and one for an
   undelivered one. It does not depend on which mission or which benefit.
 * **Link to the lower slice**: the predicted truth of the focused claim
-  becomes the lower level's first-state belief on `(truth, notProbed)`. What
-  the lower click passes up is read by the upper level as in `Levels`.
+  is handed down with weight 1 on `(truth, notProbed)` and weight `leak`
+  on every other lower state, then normalised. What the lower click passes
+  up is read by the upper level as in `Levels`.
 
 ## Declared
 
@@ -153,10 +154,10 @@ def aCount (counts : UpperCounts) (F : UpperField ι M Bn)
 def cCount (counts : UpperCounts) (o : UpperObservation ι) : ℝ :=
   if o.2.2 then counts.deliveredPreference else counts.undeliveredPreference
 
-/-- The link down to the lower slice, as a table: an upper outcome with
-truth `t` goes to the lower state `(t, notProbed)`. -/
-def toLowerState (o : UpperObservation ι) (s : SliceState) : ℝ :=
-  if s = (o.2.1, Probe.notProbed) then 1 else 0
+/-- The outcome's truth `t` goes to `(t, notProbed)` with weight 1; every
+other lower state has weight `leak`. The weights are normalised. -/
+noncomputable def toLowerState (counts : UpperCounts) (o : UpperObservation ι) (s : SliceState) : ℝ :=
+  (if s = (o.2.1, Probe.notProbed) then 1 else counts.leak) / (1 + 3 * counts.leak)
 
 /-- The belief that the focused claim holds, read from a predicted outcome. -/
 def predictedHolds (P : UpperObservation ι → ℝ) : ℝ :=
@@ -183,7 +184,7 @@ theorem cCount_pos (counts : UpperCounts) (o : UpperObservation ι) :
   · exact counts.deliveredPreference_pos
   · exact counts.undeliveredPreference_pos
 
-/-! ## To be proved (statements) -/
+/-! ## Proved here: U1–U3 -/
 
 /-- U1. Every transition and likelihood count is positive, so the tables are
 `Concentrations` and the stock record theorems apply. -/
@@ -192,18 +193,87 @@ def CountsPositive (counts : UpperCounts) (F : UpperField ι M Bn) : Prop :=
     ∀ (o : UpperObservation ι) (s : UpperState ι), 0 < aCount counts F o s
 
 /-- U2. `toLowerState` is a `Link`: each row is a distribution. -/
-def LinkRowsSum : Prop :=
-  ∀ o : UpperObservation ι, ∑ s, toLowerState o s = 1
+def LinkRowsSum (counts : UpperCounts) : Prop :=
+  ∀ o : UpperObservation ι, ∑ s, toLowerState counts o s = 1
 
-/-- U3. What is handed down is the lower slice's own first-state belief: for a
-predicted outcome `P` that is a distribution, the descent through
-`toLowerState` is `LifecycleTurnModel.initial b` with `b` the predicted
-belief that the focused claim holds. `b` is rational in the lower slice, so
-the statement takes it with the equation that fixes it. -/
-def HandsDownClaimBelief : Prop :=
+/-- U3. For a predicted outcome distribution `P`, the descent through
+`toLowerState` is the lower slice's first-state belief `initial b` mixed with
+leak, equal to `initial b` when leak is 0. The rational `b` is fixed by the
+predicted belief that the focused claim holds. -/
+def HandsDownClaimBelief (counts : UpperCounts) : Prop :=
   ∀ (P : UpperObservation ι → ℝ) (b : ℚ), (∀ o, 0 ≤ P o) → ∑ o, P o = 1 →
     (b : ℝ) = predictedHolds P →
-    ∀ s : SliceState, ∑ o, toLowerState o s * P o = LifecycleTurnModel.initial b s
+    ∀ s : SliceState, ∑ o, toLowerState counts o s * P o =
+      (counts.leak + (1 - counts.leak) * LifecycleTurnModel.initial b s) /
+        (1 + 3 * counts.leak)
+
+theorem countsPositive (counts : UpperCounts) (F : UpperField ι M Bn) :
+    CountsPositive counts F := by
+  constructor
+  · intro c s next
+    unfold bCount
+    split
+    · cases s.2 c <;> cases next.2 c <;>
+        first | exact zero_lt_one | exact counts.leak_pos | exact counts.work_pos |
+          exact counts.stay_pos
+    · exact counts.leak_pos
+  · intro o s
+    unfold aCount
+    split
+    · exact zero_lt_one
+    · exact counts.leak_pos
+
+omit [Fintype ι] [DecidableEq ι] in
+theorem linkRowsSum (counts : UpperCounts) : LinkRowsSum (ι := ι) counts := by
+  intro o
+  have hs : (Finset.univ : Finset SliceState) =
+      {(.holds, .probed), (.holds, .notProbed), (.fails, .probed), (.fails, .notProbed)} :=
+    by decide
+  have hden : 1 + 3 * counts.leak ≠ 0 := by linarith [counts.leak_pos]
+  unfold toLowerState
+  rw [← Finset.sum_div, hs]
+  rcases o with ⟨c, t, d⟩
+  cases t <;> simp <;> rw [div_eq_iff hden] <;> ring
+
+omit [Fintype ι] [DecidableEq ι] in
+theorem toLowerState_pos (counts : UpperCounts) (o : UpperObservation ι) (s : SliceState) :
+    0 < toLowerState counts o s := by
+  unfold toLowerState
+  apply div_pos _ (by linarith [counts.leak_pos])
+  split
+  · exact zero_lt_one
+  · exact counts.leak_pos
+
+omit [DecidableEq ι] in
+theorem handsDownClaimBelief (counts : UpperCounts) : HandsDownClaimBelief (ι := ι) counts := by
+  intro P b _ hsum hb s
+  have hpartition : predictedHolds P + (∑ o, if o.2.1 = ClaimTruth.fails then P o else 0) = 1 := by
+    rw [predictedHolds, ← Finset.sum_add_distrib, ← hsum]
+    apply Finset.sum_congr rfl
+    intro o _
+    cases o.2.1 <;> simp
+  have hinitial : (∑ o, if s = (o.2.1, Probe.notProbed) then P o else 0) =
+      LifecycleTurnModel.initial b s := by
+    rcases s with ⟨t, p⟩
+    cases t <;> cases p <;> simp [LifecycleTurnModel.initial, eq_comm (a := ClaimTruth.holds),
+      eq_comm (a := ClaimTruth.fails)]
+    · exact hb.symm
+    · linarith
+  calc
+    (∑ o, toLowerState counts o s * P o) =
+        (∑ o, (counts.leak * P o + (1 - counts.leak) *
+          (if s = (o.2.1, Probe.notProbed) then P o else 0))) / (1 + 3 * counts.leak) := by
+      rw [Finset.sum_div]
+      apply Finset.sum_congr rfl
+      intro o _
+      unfold toLowerState
+      split <;> simp only [div_mul_eq_mul_div, one_mul, mul_zero, add_zero]
+      · congr 1
+        ring
+    _ = _ := by rw [Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.mul_sum,
+                    hsum, mul_one, hinitial]
+
+/-! ## Remaining statements: U4–U7 -/
 
 /-- U4. Work on `c` does not move belief about any other candidate, up to
 leak: for a state distribution `q` and `j ≠ c`, the share on `j` holding
