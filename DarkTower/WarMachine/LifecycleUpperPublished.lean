@@ -357,9 +357,10 @@ private theorem answer_renormalises (s : UpperState (Fin 2)) :
 /-- A two-candidate prepared renormalisation fixture. The answer likelihood
 reads only candidate 0's truth: the two old masses 1/2, 1/2 become 3/4, 1/4.
 Candidate 1 therefore changes from 1/2 to 3/4 without an answer for it.
-The fixture lifts to acceptance for a supplied typed record matching the
-estimates and receipt; this does not construct such a run or a ledger. -/
-theorem unanswered_candidate_renormalisation_accepted
+This is only a prepared projection: its step-one state estimate has zeros,
+so the premise is unattainable on an exact run with the positive raw B and
+positive soft kernel of the outside record. -/
+theorem unanswered_candidate_renormalisation_two_point_projection
     {G : UpperField (Fin 2) M Bn} {U : LifecycleRecord (Fin 2)} {tr : Trials U}
     (r : RetainedRunRec G ε U tr) {run : Nat} (ok : AnswerRuleOkRec r run)
     (inj : Function.Injective G.residual) (ht : Active U 1)
@@ -380,6 +381,115 @@ theorem unanswered_candidate_renormalisation_accepted
     simp [hx, answered]
   · exact (h.read (Nat.zero_le _) h₀ 1).trans (twoCells_share _ _ _)
   · exact (h.read ht he 1).trans (twoCells_share _ _ _)
+
+/-- A mixed-truth state has zero mass in the old two-point estimate,
+regardless of the mass assigned to its two supported cells. -/
+theorem two_point_not_full_support (a b : ℝ) : ∃ s, twoCells a b s = 0 := by
+  let mixed : UpperState (Fin 2) := (0, fun i => if i = 0 then .holds else .fails)
+  have hh : mixed ≠ bothHold := by decide +kernel
+  have hf : mixed ≠ bothFail := by decide +kernel
+  exact ⟨mixed, by simp [twoCells, hh, hf]⟩
+
+-- Each focus gets the same weights. Agreeing truths get three times the
+-- mass of disagreeing truths; correlation lets candidate 1 move when the
+-- likelihood reads only candidate 0. All eight state cells are positive.
+private def correlatedPriorQ (s : UpperState (Fin 2)) : ℚ :=
+  if s.2 0 = s.2 1 then 3/16 else 1/16
+
+noncomputable def correlatedPrior (s : UpperState (Fin 2)) : ℝ := correlatedPriorQ s
+
+private def answerFactorQ (s : UpperState (Fin 2)) : ℚ :=
+  if s.2 0 = ClaimTruth.holds then 3/4 else 1/4
+
+private theorem answerFactor_cast (s : UpperState (Fin 2)) : (answerFactorQ s : ℝ) = answerFactor s := by
+  unfold answerFactorQ answerFactor
+  split_ifs <;> norm_num
+
+/-- Use precisely the old fixture's likelihood, and divide by its evidence
+against the correlated full-support prior. -/
+noncomputable def correlatedPosterior (s : UpperState (Fin 2)) : ℝ :=
+  correlatedPrior s * answerFactor s / (∑ z, correlatedPrior z * answerFactor z)
+
+theorem correlatedPrior_positive (s : UpperState (Fin 2)) : 0 < correlatedPrior s := by
+  unfold correlatedPrior correlatedPriorQ
+  split_ifs <;> norm_num
+
+theorem correlatedPrior_sum : ∑ s, correlatedPrior s = 1 := by
+  have h : ∑ s, correlatedPriorQ s = 1 := by decide +kernel
+  unfold correlatedPrior
+  exact_mod_cast h
+
+theorem correlatedEvidence : ∑ s, correlatedPrior s * answerFactor s = 1/2 := by
+  have h : ∑ s, correlatedPriorQ s * answerFactorQ s = 1/2 := by decide +kernel
+  simp only [correlatedPrior, ← answerFactor_cast, ← Rat.cast_mul, ← Rat.cast_sum, h]
+  norm_num
+
+theorem correlatedPosterior_positive (s : UpperState (Fin 2)) : 0 < correlatedPosterior s := by
+  have ha : 0 < answerFactor s := by unfold answerFactor; split_ifs <;> norm_num
+  unfold correlatedPosterior
+  rw [correlatedEvidence]
+  exact div_pos (mul_pos (correlatedPrior_positive s) ha) (by norm_num)
+
+theorem correlatedPosterior_sum : ∑ s, correlatedPosterior s = 1 := by
+  unfold correlatedPosterior
+  rw [← Finset.sum_div, correlatedEvidence]
+  norm_num
+
+theorem correlatedPrior_share_one : holdsShare correlatedPrior (1 : Fin 2) = 1/2 := by
+  have h : (∑ s : UpperState (Fin 2), if s.2 1 = ClaimTruth.holds then correlatedPriorQ s else 0) =
+      (1/2 : ℚ) := by decide +kernel
+  unfold holdsShare correlatedPrior
+  have he (s : UpperState (Fin 2)) :
+      (if s.2 1 = ClaimTruth.holds then (correlatedPriorQ s : ℝ) else 0) =
+      ((if s.2 1 = ClaimTruth.holds then correlatedPriorQ s else 0 : ℚ) : ℝ) := by
+    split_ifs <;> simp
+  simp only [he, ← Rat.cast_sum, h]
+  norm_num
+
+theorem correlatedPosterior_share_one : holdsShare correlatedPosterior (1 : Fin 2) = 5/8 := by
+  have h : (∑ s : UpperState (Fin 2), if s.2 1 = ClaimTruth.holds then
+      correlatedPriorQ s * answerFactorQ s / (1/2 : ℚ) else 0) = (5/8 : ℚ) := by decide +kernel
+  unfold holdsShare correlatedPosterior
+  rw [correlatedEvidence]
+  unfold correlatedPrior
+  have he (s : UpperState (Fin 2)) :
+      (if s.2 1 = ClaimTruth.holds then (correlatedPriorQ s : ℝ) * answerFactor s / (1/2 : ℝ) else 0) =
+      ((if s.2 1 = ClaimTruth.holds then correlatedPriorQ s * answerFactorQ s / (1/2 : ℚ) else 0 : ℚ) : ℝ) := by
+    split_ifs <;> simp [answerFactor_cast]
+  simp only [he, ← Rat.cast_sum, h]
+  norm_num
+
+/-- Full-support prepared renormalisation. The likelihood reads only the
+truth of candidate 0. Correlation in the prior changes the unanswered
+candidate 1's share from 1/2 to 5/8. Acceptance is conditional on a supplied
+matching typed record and checked ledger, not a constructed run. -/
+theorem unanswered_candidate_renormalisation_accepted
+    {G : UpperField (Fin 2) M Bn} {U : LifecycleRecord (Fin 2)} {tr : Trials U}
+    (r : RetainedRunRec G ε U tr) {run : Nat} (ok : AnswerRuleOkRec r run)
+    (inj : Function.Injective G.residual) (ht : Active U 1)
+    (x : AnswerReceipt (Fin 2)) (hx : r.receipt 1 ht = some x) (answered : x.answer.1 = 0)
+    (h₀ : filtered U 0 = some correlatedPrior)
+    (h₁ : filtered U 1 = some correlatedPosterior) :
+    ∃ p : PublishedRec G ε U tr, p.retained = r ∧ PublishedOkRec p run ∧
+      (p.retained.receipt 1 ht).map (fun y => y.answer.1) = some 0 ∧
+      p.published 0 (G.residual 1) = 1/2 ∧ p.published 1 (G.residual 1) = 5/8 := by
+  let p : PublishedRec G ε U tr := ⟨r, fixturePublication G U⟩
+  have h : PublishedOkRec p run := ⟨ok, fixture_reads r inj⟩
+  refine ⟨p, rfl, h, ?_, ?_, ?_⟩
+  · change (r.receipt 1 ht).map (fun y => y.answer.1) = some 0
+    simp [hx, answered]
+  · exact (h.read (Nat.zero_le _) h₀ 1).trans correlatedPrior_share_one
+  · exact (h.read ht h₁ 1).trans correlatedPosterior_share_one
+
+#print axioms unanswered_candidate_renormalisation_two_point_projection
+#print axioms two_point_not_full_support
+#print axioms correlatedPrior_positive
+#print axioms correlatedPrior_sum
+#print axioms correlatedEvidence
+#print axioms correlatedPosterior_positive
+#print axioms correlatedPosterior_sum
+#print axioms correlatedPrior_share_one
+#print axioms correlatedPosterior_share_one
 
 end Plants
 
