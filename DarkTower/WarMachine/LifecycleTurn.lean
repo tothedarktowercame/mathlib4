@@ -103,6 +103,10 @@ noncomputable def bayesClaim (i : Instrument) (v : ObservationValue) (prior : �
 inductive EvidenceProvenance where
   | independentReplay (receipt : String) | externalJudgment (receipt : String) | authorAssertion
   deriving DecidableEq, Repr
+def EvidenceProvenance.isExternalJudgment : EvidenceProvenance → Bool
+  | .externalJudgment _ => true
+  | _ => false
+
 structure ResidualObservation where
   residual : ResidualId
   instrument : Instrument
@@ -117,6 +121,10 @@ def JudgeIndependent (o : ResidualObservation) : Prop :=
 inductive ClickReceived where
   | observed (observation : ResidualObservation)
   | nothing (cost : CostBucket)
+
+def ClickReceived.payload : ClickReceived → Option ObservationValue × CostBucket
+  | .observed o => (some o.value, o.cost)
+  | .nothing cost => (none, cost)
 
 structure Breadcrumb where
   prior : LifecycleState
@@ -235,10 +243,11 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   match c.received with
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
       o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-      -- an observation is only ever of the residual the click set out to fill,
-      -- and that residual is not one reserved to the operator
-      c.selectedAction = .attemptFill o.residual ∧
-      ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+      c.selectedAction.residual = o.residual ∧
+      ∃ r ∈ c.before.residuals, r.id = o.residual ∧
+        match c.selectedAction with
+        | .attemptFill _ => r.resolver ≠ .operator
+        | .returnToOperator _ _ => o.evidence.isExternalJudgment = true
   | .nothing _ => c.enactmentEvidence.artifactRevision = none
 
 def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
@@ -254,11 +263,12 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       Resolved c.after.threshold.value (c.after.claimBelief id)
   | .residualObserved id b => ObservedObligations c id b ∧
       ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
-  | .operatorReturn id request state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
+  | .operatorReturn id request state => c.after = state ∧
       c.selectedAction = .returnToOperator id request ∧
       (∃ residual ∈ c.before.residuals, residual.id = id ∧
         OperatorReturnValid c.reading residual request) ∧
-      BeliefsUnchanged c.before c.after ∧ c.after.fuel.tokens = c.before.fuel.tokens
+      c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals ∧
+      c.after.fuel.tokens = c.before.fuel.tokens
   | .fuelExhausted state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
       c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
       c.after.fuel.tokens = c.before.fuel.tokens
@@ -312,12 +322,15 @@ inductive ClickRun (conforms : LifecycleClickFacts → Prop) :
 
 def IsObserved (c : LifecycleClickFacts) : Prop := ∃ o, c.received = .observed o
 
-/-- Fuel bounds the work: a run cannot contain more observing clicks than the tokens
+def IsObservedAttempt (c : LifecycleClickFacts) : Prop :=
+  IsObserved c ∧ ∃ id, c.selectedAction = .attemptFill id
+
+/-- Fuel bounds the work: a run cannot contain more observed attempts than the tokens
 it started with, and an exhausted click leaves every belief as it was. -/
 def FuelBoundsTheRun (conforms : LifecycleClickFacts → Prop) : Prop :=
   (∀ s run, ClickRun conforms s run →
     ∀ observing : List LifecycleClickFacts, observing.Sublist run →
-      (∀ c ∈ observing, IsObserved c) → observing.length ≤ s.fuel.tokens) ∧
+      (∀ c ∈ observing, IsObservedAttempt c) → observing.length ≤ s.fuel.tokens) ∧
   (∀ c state, conforms c → c.outcome = .fuelExhausted state → BeliefsUnchanged c.before c.after)
 
 namespace Examples
@@ -384,7 +397,7 @@ theorem example_observed : OutcomeObligations observedClick := by
           · intro id h; simp [h]
   · norm_num
 theorem example_operator : OutcomeObligations operatorClick := by
-  simp [OutcomeObligations, operatorClick, base, BeliefsUnchanged, state,
+  simp [OutcomeObligations, operatorClick, base, state,
     operatorResidual, reservedRequest, OperatorReturnValid, reading]
 theorem example_exhausted : OutcomeObligations exhaustedClick := by simp [OutcomeObligations,exhaustedClick,base,BeliefsUnchanged,state]
 
@@ -393,7 +406,9 @@ def badObserved : LifecycleClickFacts := by
   let o := obs (3/5) (by norm_num) (by norm_num)
   exact { observedClick with outcome :=
     (LifecycleOutcome.residualResolved "r" (crumb (state (1/2) 10) (state (3/5) 7) o)) }
-def badOperator := { operatorClick with received := .observed (obs (9/10) (by norm_num) (by norm_num)) }
+def badOperator := base operatorClick.before operatorClick.after
+  (.observed (obs (9/10) (by norm_num) (by norm_num)))
+  operatorClick.outcome operatorClick.selectedAction operatorClick.stepTokenCost
 def badExhausted :=
   { exhaustedClick with stepTokenCost := 2 }
 theorem example_bad_resolved : ¬OutcomeObligations badResolved := by
@@ -404,7 +419,9 @@ theorem example_bad_observed : ¬OutcomeObligations badObserved := by
     ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
   intros
   norm_num
-theorem example_bad_operator : ¬OutcomeObligations badOperator := by simp [OutcomeObligations,badOperator,operatorClick,base]
+theorem example_bad_operator : ¬BoundaryValid badOperator := by
+  simp [BoundaryValid, badOperator, operatorClick, base, obs, state, operatorResidual,
+    JudgeIndependent, LifecycleAction.residual, EvidenceProvenance.isExternalJudgment]
 theorem example_bad_exhausted : ¬OutcomeObligations badExhausted := by
   simp [OutcomeObligations,badExhausted,exhaustedClick,base,BeliefsUnchanged,state]
 

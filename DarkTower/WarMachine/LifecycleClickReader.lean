@@ -1102,11 +1102,17 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
       let provenanceAgreement := checkObservedProjection
         "retained provenance disagrees with observed provenance"
         x.received.provenance receivedObservation.evidence
-      let actionAgreement := check "selected action does not attempt the observed residual"
-        x.selectedAction (fun action => action == .attemptFill receivedObservation.residual)
+      let actionAgreement := check "selected action or provenance disagrees with observation"
+        x.selectedAction (fun action => action.residual == receivedObservation.residual &&
+          match action with
+          | .attemptFill _ => true
+          | .returnToOperator _ _ => receivedObservation.evidence.isExternalJudgment)
       let residualAgreement := check "observed residual is absent or operator-reserved"
         x.before.residuals (fun residuals => residuals.any fun residual =>
-          residual.id == receivedObservation.residual && residual.resolver != .operator)
+          residual.id == receivedObservation.residual &&
+          match x.selectedAction with
+          | .known (.attemptFill _) => residual.resolver != .operator
+          | _ => true)
       combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
         independence, authorAgreement, judgeAgreement, provenanceAgreement,
         actionAgreement, residualAgreement]
@@ -1325,7 +1331,7 @@ def wrongObservedActionClick : LifecycleClickFacts :=
 
 theorem boundaryObservation_wrong_action_violated :
     verdictFor (.total wrongObservedActionClick loopModel) .boundaryObservation =
-      .violated "selected action does not attempt the observed residual" := by decide
+      .violated "selected action or provenance disagrees with observation" := by decide
 
 def missingObservedResidualClick : LifecycleClickFacts :=
   { goodResolvedClick with before := { goodResolvedClick.before with residuals := [] } }
@@ -1346,19 +1352,30 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
       match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.residual ∧
-          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+          c.selectedAction.residual = o.residual ∧
+          ∃ r ∈ c.before.residuals, r.id = o.residual ∧
+            match c.selectedAction with
+            | .attemptFill _ => r.resolver ≠ .operator
+            | .returnToOperator _ _ => o.evidence.isExternalJudgment = true
       | .nothing _ => c.enactmentEvidence.artifactRevision = none := by
   cases hrec : c.received with
   | nothing cost =>
       simpa [verdictFor, PartialLifecycleClickFacts.total, boundaryObservationVerdict,
         hrec, check] using h
   | observed o =>
-      simp [verdictFor, PartialLifecycleClickFacts.total,
-        boundaryObservationVerdict, boundaryObservationIndependence, hrec,
-        checkObservedProjection, combineVerdicts_eq_holds, check,
-        JudgeIndependent, List.any_eq_true] at h
-      exact h
+      cases hact : c.selectedAction with
+      | attemptFill id =>
+          simpa [verdictFor, PartialLifecycleClickFacts.total,
+            boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+            checkObservedProjection, combineVerdicts_eq_holds, check,
+            JudgeIndependent, LifecycleAction.residual, List.any_eq_true] using h
+      | returnToOperator id request =>
+          simp [verdictFor, PartialLifecycleClickFacts.total,
+            boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+            checkObservedProjection, combineVerdicts_eq_holds, check,
+            JudgeIndependent, LifecycleAction.residual, List.any_eq_true] at h
+          rcases h with ⟨hart, hground, hind, ⟨hid, hsource⟩, r, hmem, hr⟩
+          exact ⟨hart, hground, hind, hid, r, hmem, hr, hsource⟩
 
 /-- Soundness on genuinely partial evidence: when the retained receipt itself
 contains `o`, a `holds` verdict entails the rule's own independence predicate
@@ -1377,8 +1394,11 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
     (h : match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.residual ∧
-          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+          c.selectedAction.residual = o.residual ∧
+          ∃ r ∈ c.before.residuals, r.id = o.residual ∧
+            match c.selectedAction with
+            | .attemptFill _ => r.resolver ≠ .operator
+            | .returnToOperator _ _ => o.evidence.isExternalJudgment = true
       | .nothing _ => c.enactmentEvidence.artifactRevision = none) :
     verdictFor (.total c model) .boundaryObservation = .holds := by
   cases hrec : c.received with
@@ -1386,12 +1406,20 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
       simp_all [verdictFor, PartialLifecycleClickFacts.total,
         boundaryObservationVerdict, check]
   | observed o =>
-      simp only [hrec] at h
-      rcases h with ⟨h₁, h₂, h₃, h₄, h₅⟩
-      simp only [JudgeIndependent] at h₃
-      simp_all [verdictFor, PartialLifecycleClickFacts.total,
-        boundaryObservationVerdict, boundaryObservationIndependence,
-        checkObservedProjection, combineVerdicts, check, List.any_eq_true]
+      cases hact : c.selectedAction with
+      | attemptFill id =>
+          simpa [verdictFor, PartialLifecycleClickFacts.total,
+            boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+            checkObservedProjection, combineVerdicts_eq_holds, check,
+            JudgeIndependent, LifecycleAction.residual, List.any_eq_true] using h
+      | returnToOperator id request =>
+          simp only [hrec, hact] at h
+          rcases h with ⟨hart, hground, hind, hid, r, hmem, hr, hsource⟩
+          simp [verdictFor, PartialLifecycleClickFacts.total,
+            boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+            checkObservedProjection, combineVerdicts_eq_holds, check,
+            JudgeIndependent, LifecycleAction.residual, List.any_eq_true]
+          exact ⟨hart, hground, hind, ⟨hid, hsource⟩, r, hmem, hr⟩
 
 /-- The five computed boundary verdicts together recover exactly
 `BoundaryValid`: reading equality, legal phase, selected/enacted evidence,
@@ -1417,6 +1445,91 @@ theorem boundary_holds_sound (c : LifecycleClickFacts) (model : ClickModel)
     simpa [verdictFor, PartialLifecycleClickFacts.total, check₂] using hcommit
   exact ⟨hr, hp, ha.1, ha.2.1, ha.2.2, hc,
     boundaryObservation_holds_sound c model hobservation⟩
+
+/-! G3 boundary and outcome plants. These are prepared clicks, not evidence of
+an answered return in the live field or of a posterior under the exact tables. -/
+
+private def externalAnswer : ResidualObservation :=
+  { obs (9/10) (by norm_num) (by norm_num) with evidence := .externalJudgment "answer" }
+
+private def answeredReturn (before after : LifecycleState) (request : OperatorReturnRequest)
+    (answer : ResidualObservation) : LifecycleClickFacts :=
+  base before after (.observed answer) (.operatorReturn "r" request after)
+    (.returnToOperator "r" request) 3
+
+private def reservedAnswered : LifecycleClickFacts :=
+  answeredReturn operatorClick.before operatorClick.after reservedRequest externalAnswer
+
+private def localAnswered : LifecycleClickFacts :=
+  let s : LifecycleState := { operatorClick.before with residuals := [agentResidual] }
+  answeredReturn s s localRequest externalAnswer
+
+private theorem boundary_refused_by_observation_verdict (c : LifecycleClickFacts) (detail : String)
+    (h : verdictFor (.total c loopModel) .boundaryObservation = .violated detail) :
+    ¬ BoundaryValid c := by
+  intro hb
+  have hh := boundaryObservation_complete c loopModel hb.2.2.2.2.2.2
+  rw [h] at hh
+  cases hh
+
+theorem reserved_answered_return_admitted :
+    BoundaryValid reservedAnswered ∧ OutcomeObligations reservedAnswered := by
+  refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
+    (by decide), ?_⟩
+  exact LifecycleTurn.Examples.example_operator
+
+theorem local_answered_return_admitted :
+    BoundaryValid localAnswered ∧ OutcomeObligations localAnswered := by
+  refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
+    (by decide), ?_⟩
+  exact ⟨rfl, rfl, ⟨agentResidual, by simp [localAnswered, answeredReturn, base], rfl,
+    local_insufficiency_return_valid⟩, rfl, rfl, rfl⟩
+
+theorem replay_answered_return_refused :
+    OutcomeObligations badOperator ∧ ¬ BoundaryValid badOperator :=
+  ⟨LifecycleTurn.Examples.example_operator, boundary_refused_by_observation_verdict _
+    "selected action or provenance disagrees with observation" (by decide)⟩
+
+private def wrongResidualAnswer : LifecycleClickFacts :=
+  let s : LifecycleState := { operatorClick.before with residuals :=
+    [operatorResidual, { operatorResidual with id := "other" }] }
+  answeredReturn s s reservedRequest { externalAnswer with residual := "other" }
+
+theorem mismatched_answered_return_refused :
+    OutcomeObligations wrongResidualAnswer ∧ ¬ BoundaryValid wrongResidualAnswer := by
+  refine ⟨?_, boundary_refused_by_observation_verdict _
+    "selected action or provenance disagrees with observation" (by decide)⟩
+  exact ⟨rfl, rfl, ⟨operatorResidual, by simp [wrongResidualAnswer, answeredReturn, base], rfl,
+    reserved_return_valid⟩, rfl, rfl, rfl⟩
+
+private def sameJudgeAnswer : LifecycleClickFacts :=
+  { reservedAnswered with received := .observed { externalAnswer with judge := externalAnswer.author } }
+
+theorem same_judge_answered_return_refused :
+    OutcomeObligations sameJudgeAnswer ∧ ¬ BoundaryValid sameJudgeAnswer :=
+  ⟨LifecycleTurn.Examples.example_operator, boundary_refused_by_observation_verdict _
+    "observation lacks independent judgment" (by decide)⟩
+
+private def wrongGroundedAnswer : LifecycleClickFacts :=
+  { reservedAnswered with groundedCommit := "other-commit", enactmentEvidence :=
+    { reservedAnswered.enactmentEvidence with groundedCommit := "other-commit" } }
+
+theorem wrong_grounded_answered_return_refused :
+    OutcomeObligations wrongGroundedAnswer ∧ ¬ BoundaryValid wrongGroundedAnswer :=
+  ⟨LifecycleTurn.Examples.example_operator, boundary_refused_by_observation_verdict _
+    "observation revision differs from grounded commit" (by decide)⟩
+
+private def advancingAnswered : LifecycleClickFacts :=
+  answeredReturn operatorClick.before { operatorClick.after with phase := .instantiate }
+    reservedRequest externalAnswer
+
+theorem advancing_answered_return_refused :
+    BoundaryValid advancingAnswered ∧ ¬ OutcomeObligations advancingAnswered := by
+  refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
+    (by decide), ?_⟩
+  intro h
+  have hp : LifecyclePhase.instantiate = .verify := h.2.2.2.1
+  cases hp
 
 theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔

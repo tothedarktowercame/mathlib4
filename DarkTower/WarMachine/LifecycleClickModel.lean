@@ -16,9 +16,8 @@ model reuses the original slice likelihood and transition definitions.
 
 ## Not yet proved
 
-That the generic belief after a return agrees with the adapter's unchanged
-belief when the transition table leaks. A complete live
-`ModelLifecycleTurnInstance` remains data work rather than a missing rule.
+A complete live `ModelLifecycleTurnInstance` remains data work rather than
+a missing rule.
 -/
 
 namespace DarkTower.WarMachine.LifecycleClickModel
@@ -68,18 +67,18 @@ def selectedSliceAction : LifecycleAction → SliceAction
 /-- The scalar breadcrumb is the truth marginal of the generic update under
 the tables carried by this click. -/
 def ModelClaimBeliefTransition (c : ModelledClickFacts) : Prop :=
-  ∃ o, c.facts.received = .observed o ∧
-    ∃ hb0 : 0 ≤ c.facts.before.claimBelief o.residual,
-    ∃ hb1 : c.facts.before.claimBelief o.residual ≤ 1,
+  let residual := c.facts.selectedAction.residual
+    ∃ hb0 : 0 ≤ c.facts.before.claimBelief residual,
+    ∃ hb1 : c.facts.before.claimBelief residual ≤ 1,
     ∃ q, bayesUpdate
-      (c.model.forwardModel (c.facts.before.claimBelief o.residual) hb0 hb1)
+      (c.model.forwardModel (c.facts.before.claimBelief residual) hb0 hb1)
       (c.model.B (selectedSliceAction c.facts.selectedAction))
-      (c.model.B_nonneg _) (some o.value, o.cost)
+      (c.model.B_nonneg _) c.facts.received.payload
       (initialBeliefAsBelief
-        (c.model.forwardModel (c.facts.before.claimBelief o.residual) hb0 hb1)) = some q ∧
+        (c.model.forwardModel (c.facts.before.claimBelief residual) hb0 hb1)) = some q ∧
       q.p (.holds, .probed) + q.p (.holds, .notProbed) =
-        c.facts.after.claimBelief o.residual ∧
-      ∀ id, id ≠ o.residual →
+        c.facts.after.claimBelief residual ∧
+      ∀ id, id ≠ residual →
         c.facts.after.claimBelief id = c.facts.before.claimBelief id
 
 /-- `ObservedObligations` with the reliability-number belief rule replaced by
@@ -93,15 +92,18 @@ def ModelObservedObligations (m : ModelledClickFacts) (id : ResidualId)
     0 < m.facts.stepTokenCost ∧ m.facts.stepTokenCost ≤ m.facts.before.fuel.tokens ∧
     m.facts.after.fuel.tokens = m.facts.before.fuel.tokens-m.facts.stepTokenCost
 
-/-- `OutcomeObligations` with the two observed branches using the model rule.
-The operator-return and fuel-exhausted branches are the original predicate. -/
+/-- Observed attempts and returns use the generic-model belief rule.
+Fuel exhaustion retains the structural outcome rule. -/
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
   | .residualResolved id b => ModelObservedObligations m id b ∧
       Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
   | .residualObserved id b => ModelObservedObligations m id b ∧
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
-  | _ => OutcomeObligations m.facts
+  | .operatorReturn .. => OutcomeObligations m.facts ∧
+      ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
+      ModelClaimBeliefTransition m
+  | .fuelExhausted _ => OutcomeObligations m.facts
 
 /-- Joe's 2026-12-21 lifecycle rulings.  Clause (d), and hence clause (e)'s
 exclusion of exhausted returns, is the adapter consequence of returns costing
@@ -127,21 +129,24 @@ def ModelAdapterConsistent (m : ModelledClickFacts) : Prop :=
   StepCostValid m.facts ∧ BoundaryValid m.facts ∧
   ModelOutcomeObligations m ∧ RuledClauses m.facts
 
-/-- Nothing but the belief clause changed: for an outcome with no observation
-the model rule is the original rule, whatever tables the click carries. -/
+/-- With both observed outcomes and operator return excluded, the model rule
+is the original rule, whatever tables the click carries. -/
 theorem modelOutcome_iff_of_not_observed (m : ModelledClickFacts)
     (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
+    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
+    (hreturn : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
     ModelOutcomeObligations m ↔ OutcomeObligations m.facts := by
   unfold ModelOutcomeObligations
   split
   · exact absurd ‹_› (h1 _ _)
   · exact absurd ‹_› (h2 _ _)
+  · exact absurd ‹_› (hreturn _ _ _)
   · exact Iff.rfl
 
 theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
     (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b) :
+    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
+    (hreturn : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
     ModelAdapterConsistent m ↔
       ((∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
       LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
@@ -149,7 +154,7 @@ theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
       StepCostValid m.facts ∧ BoundaryValid m.facts ∧ OutcomeObligations m.facts) ∧
       RuledClauses m.facts := by
   unfold ModelAdapterConsistent
-  rw [modelOutcome_iff_of_not_observed m h1 h2]
+  rw [modelOutcome_iff_of_not_observed m h1 h2 hreturn]
   tauto
 
 /-- Both carried tables are the tables of the represented generic trial. The
@@ -173,8 +178,8 @@ that records the selected action, and the next step, which records the reading
 and the belief after it. The original `RecordRepresentsTrial` asked for both in
 one step and for the after-belief to be the mass of one state; this predicate
 asks for the two steps and for the claim-truth share of the recorded belief.
-After a return only the prior clause is asked: the adapter keeps the belief
-unchanged, and that the generic belief agrees is not claimed here. -/
+An unanswered return also retains the generic posterior marginal; an
+unobserved attempt need only match the received observation index. -/
 def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
     {H nP nS nO nU} (trial : Trial S O U H) (truthState : ClaimTruth → Probe → S)
@@ -203,8 +208,13 @@ def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
         ∃ posterior, r₁.belief c.policy = some posterior ∧
           posterior (c.stateIndex (truthState .holds .probed)) +
             posterior (c.stateIndex (truthState .holds .notProbed)) =
-          c.facts.after.claimBelief o.residual
-    | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost)
+          c.facts.after.claimBelief c.facts.selectedAction.residual
+    | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost) ∧
+        (selectedSliceAction c.facts.selectedAction = .returnToOperator →
+          ∃ posterior, r₁.belief c.policy = some posterior ∧
+            posterior (c.stateIndex (truthState .holds .probed)) +
+              posterior (c.stateIndex (truthState .holds .notProbed)) =
+              c.facts.after.claimBelief c.facts.selectedAction.residual)
 
 structure ModelLifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
@@ -254,11 +264,10 @@ theorem exact_modelTransition_of_legacy (c : LifecycleClickFacts)
       ⟨c, .exact o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1⟩ := by
   obtain ⟨q, hq, hm⟩ := click_transition_agrees attemptCostMass returnCostMass
     ha0 ha1 hr0 hr1 c o hreceived hlegacy hbounded hk
-  refine ⟨o, hreceived, (hbounded o.residual).1, (hbounded o.residual).2, q, ?_⟩
-  refine ⟨?_, hm, hlegacy.2.2⟩
-  have hs : selectedSliceAction c.selectedAction = .attempt := by
-    simp [hselected, selectedSliceAction]
-  simp only [hs]
+  unfold ModelClaimBeliefTransition
+  simp only [hselected, LifecycleAction.residual, hreceived, ClickReceived.payload,
+    selectedSliceAction]
+  refine ⟨(hbounded o.residual).1, (hbounded o.residual).2, q, ?_, hm, hlegacy.2.2⟩
   simpa [ClickModel.forwardModel, ClickModel.exact, M, forwardModel, prior] using hq
 
 /-- A named mismatching A entry mechanically refuses correspondence. -/
@@ -278,6 +287,7 @@ theorem correspondence_refuses_A_mismatch {S U O : Type*} [Fintype S] [Decidable
 mechanically refuses the model transition. -/
 theorem transition_refuses_wrong_marginal (c : ModelledClickFacts)
     (o : ResidualObservation) (hreceived : c.facts.received = .observed o)
+    (hid : c.facts.selectedAction.residual = o.residual)
     (hwrong : ∀ (hb0 : 0 ≤ c.facts.before.claimBelief o.residual)
       (hb1 : c.facts.before.claimBelief o.residual ≤ 1) q,
       bayesUpdate
@@ -289,9 +299,9 @@ theorem transition_refuses_wrong_marginal (c : ModelledClickFacts)
       q.p (.holds, .probed) + q.p (.holds, .notProbed) ≠
         c.facts.after.claimBelief o.residual) :
     ¬ ModelClaimBeliefTransition c := by
-  rintro ⟨o', ho', hb0, hb1, q, hq, hm, _⟩
-  rw [hreceived] at ho'
-  cases ho'
+  unfold ModelClaimBeliefTransition
+  simp only [hid, hreceived, ClickReceived.payload]
+  rintro ⟨hb0, hb1, q, hq, hm, _⟩
   exact hwrong hb0 hb1 q hq hm
 
 /-- The original adapter rule implies the model rule at the exact tables. The
@@ -303,6 +313,7 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
       LiveField.RunsAgainstLiveField c.publication c.liveClick ∧ ClaimBeliefsBounded c.before ∧
       ClaimBeliefsBounded c.after ∧ StepCostValid c ∧ BoundaryValid c ∧ OutcomeObligations c)
     (hrules : RuledClauses c)
+    (hreturn : ∀ id request state, c.outcome ≠ .operatorReturn id request state)
     (attemptCostMass returnCostMass : CostBucket → ℚ)
     (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
     (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
@@ -323,7 +334,13 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
     have hsel : c.selectedAction = .attemptFill o.residual := by
       have h4 := hbv.2.2.2.2.2.2
       rw [hrec] at h4
-      exact h4.2.2.2.1
+      have hid := h4.2.2.2.1
+      cases hs : c.selectedAction with
+      | attemptFill rid =>
+          exact congrArg LifecycleAction.attemptFill (by simpa [hs, LifecycleAction.residual] using hid)
+      | returnToOperator rid request =>
+          obtain ⟨ending, hend⟩ := hrules.2.2.2.2.2 rid request hs
+          exact (hreturn _ _ _ hend).elim
     have hi := hinst o hrec
     subst hi
     exact exact_modelTransition_of_legacy c o hrec hsel ht hb attemptCostMass returnCostMass
@@ -339,6 +356,7 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
     unfold OutcomeObligations at ho
     rw [show c.outcome = _ from heq] at ho
     exact ⟨key _ _ ho.1, ho.2⟩
+  · exact (hreturn _ _ _ ‹_›).elim
   · exact ho
 
 /-- Re-encoding states and observations along a bijection commutes with the

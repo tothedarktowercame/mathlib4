@@ -110,6 +110,7 @@ it always exists because every count is positive. -/
 theorem count_modelTransition (counts : SliceCounts)
     (β : PolicyPrecision.PolicyTemperature) (c : LifecycleClickFacts)
     (o : ResidualObservation) (hreceived : c.received = .observed o)
+    (hselected : c.selectedAction = .attemptFill o.residual)
     (hb0 : 0 ≤ c.before.claimBelief o.residual) (hb1 : c.before.claimBelief o.residual ≤ 1)
     (hafter : ∀ q, bayesUpdate (trial counts β _ hb0 hb1).gen.model
         ((trial counts β _ hb0 hb1).gen.model.B
@@ -127,7 +128,9 @@ theorem count_modelTransition (counts : SliceCounts)
     (observationEquiv (some o.value, o.cost))
   have hp := bayesUpdate_eq_some _ _ _ _ _ q hq
   rw [exactBeliefUpdate_def] at hp
-  refine ⟨o, hreceived, hb0, hb1, ?_⟩
+  unfold ModelClaimBeliefTransition
+  simp only [hselected, LifecycleAction.residual, hreceived, ClickReceived.payload]
+  refine ⟨hb0, hb1, ?_⟩
   set cm := countClickModel counts β (c.before.claimBelief o.residual) hb0 hb1 with hcm
   set fm := cm.forwardModel (c.before.claimBelief o.residual) hb0 hb1 with hfm
   have hpull := exactUpdate_pullback stateEquiv observationEquiv
@@ -148,9 +151,10 @@ theorem count_modelTransition (counts : SliceCounts)
     rw [bayesUpdate_p, exactBeliefUpdate_def]
     exact hpull
   obtain ⟨q', hq', hqp⟩ := Option.map_eq_some_iff.mp hmap
-  refine ⟨q', hq', ?_, hothers⟩
-  rw [hqp]
-  exact hafter q hq
+  refine ⟨q', ?_, ?_, hothers⟩
+  · simpa only [hselected] using hq'
+  · rw [hqp]
+    exact hafter q hq
 
 /-- Full-support A and C make F and G finite, so `exists_yields` supplies the
 one turn. The resulting stopped run is passed to the stock `runRecord`; its
@@ -243,6 +247,7 @@ step 1 under the attempt policy. -/
 theorem exists_count_instance (counts : SliceCounts)
     (β : PolicyPrecision.PolicyTemperature) (c : LifecycleClickFacts)
     (o : ResidualObservation) (hreceived : c.received = .observed o)
+    (hselected : c.selectedAction = .attemptFill o.residual)
     (hb0 : 0 ≤ c.before.claimBelief o.residual) (hb1 : c.before.claimBelief o.residual ≤ 1)
     (initialCost : CostBucket)
     (hadapter : ModelAdapterConsistent
@@ -295,11 +300,6 @@ theorem exists_count_instance (counts : SliceCounts)
     refine ⟨attemptPolicy, ?_⟩
     norm_num [concentrations, Habit.uniform]
   refine ⟨stopped, out, rfl, fun hact => ?_⟩
-  have hsel : c.selectedAction = .attemptFill o.residual := by
-    have h4 := hadapter.2.2.2.2.2.1.2.2.2.2.2.2
-    dsimp only at h4
-    rw [hreceived] at h4
-    exact h4.2.2.2.1
   let R := (concentrations counts).runStep (hd := some (handedPrior _ hb0 hb1))
     β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) stopped out
   refine
@@ -317,7 +317,7 @@ theorem exists_count_instance (counts : SliceCounts)
   · exact (if_pos (Nat.le_refl 1) :
       (if (1 : ℕ) ≤ 1 then some (Rcv.said (R 1).obs) else none) = some (Rcv.said (R 1).obs))
   · show _ = some (actionEquiv (selectedSliceAction c.selectedAction))
-    rw [hsel]
+    rw [hselected]
     exact congrArg some hact
   · intro r hr
     rcases hr with rfl | rfl <;>
@@ -326,18 +326,21 @@ theorem exists_count_instance (counts : SliceCounts)
   · refine ⟨x.gen.model.q₀, rfl, ?_⟩
     show x.gen.model.q₀ (stateEquiv (.holds, .notProbed)) =
       ((c.before.claimBelief c.selectedAction.residual : ℚ) : ℝ)
-    rw [trial_q₀, hsel]
+    rw [trial_q₀, hselected]
     rfl
   · simp only [show (countClickRecord counts β _ hb0 hb1 c stopped out ρ η hη).facts.received =
       ClickReceived.observed o from hreceived]
     refine ⟨rfl, ?_⟩
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp
       (x.beliefUnder_isSome_of_pos obs (trial_A_pos counts β _ hb0 hb1) attemptPolicy 1)
-    refine ⟨q.p, ?_, hrecord q hq⟩
-    show (x.beliefUnder obs (policyEquiv (policyEquiv.symm attemptPolicy)) 1).map (·.p) =
-      some q.p
-    rw [Equiv.apply_symm_apply, hq]
-    rfl
+    refine ⟨q.p, ?_, ?_⟩
+    · show (x.beliefUnder obs (policyEquiv (policyEquiv.symm attemptPolicy)) 1).map (·.p) =
+        some q.p
+      rw [Equiv.apply_symm_apply, hq]
+      rfl
+    · change q.p (stateEquiv (.holds, .probed)) + q.p (stateEquiv (.holds, .notProbed)) =
+        (c.after.claimBelief c.selectedAction.residual : ℝ)
+      simpa only [hselected, LifecycleAction.residual] using hrecord q hq
 
 /-- The two not-probed states have the same normalized likelihood row. -/
 theorem trial_A_notProbed_shared (counts : SliceCounts)

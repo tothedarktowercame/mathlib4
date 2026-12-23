@@ -9,9 +9,9 @@ operator-reserved residual. The no-fuel-cost ruling for returns implies that
 only an attempted fill may exhaust fuel and that selecting a return ends with
 an operator-return outcome.
 
-Ruling 2 is a property of a run: `RespectsTerminalOutcome` permits a
-non-observing click only at the end and yields the `fuel + 1` length bound. Raw
-`ClickRun` intentionally remains unbounded because it does not encode that
+Ruling 2 is a property of a run: `RespectsTerminalOutcome` requires every
+click before the last to be an observed attempt and yields the `fuel + 1`
+length bound. Raw `ClickRun` remains unbounded because it does not encode that
 terminal condition. The old counterexamples are now explicit refusals, while
 the observed and return witnesses remain conforming. This module is
 theorem-only: no live click or runtime data is read.
@@ -91,16 +91,16 @@ theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
       exact Nat.sub_le _ _
   | operatorReturn id request state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.2.2.2.2.2
+      exact le_of_eq ho.1.2.2.2.2.2
   | fuelExhausted state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
       exact le_of_eq ho.2.2.2.2
 
 theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
-    (hc : ModelConforms c) (hobs : IsObserved c) :
+    (hc : ModelConforms c) (hobs : IsObservedAttempt c) :
     c.after.fuel.tokens + 1 ≤ c.before.fuel.tokens := by
   obtain ⟨model, h⟩ := hc
-  obtain ⟨o, hr⟩ := hobs
+  obtain ⟨⟨o, hr⟩, id, hattempt⟩ := hobs
   have ho := h.2.2.2.2.2.2.1
   cases hout : c.outcome with
   | residualResolved id crumb =>
@@ -117,9 +117,9 @@ theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
       exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
   | operatorReturn id request state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      obtain ⟨k, hk⟩ := ho.1
-      rw [hr] at hk
-      cases hk
+      have hreturn := ho.1.2.1
+      rw [hattempt] at hreturn
+      cases hreturn
   | fuelExhausted state =>
       simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
       obtain ⟨k, hk⟩ := ho.1
@@ -144,7 +144,7 @@ theorem clickRun_fuel_nonincrease {s : LifecycleState} {run : List LifecycleClic
 theorem clickRun_observed_sublist_bound {s : LifecycleState} {run : List LifecycleClickFacts}
     (h : ClickRun ModelConforms s run) :
     ∀ (observing : List LifecycleClickFacts), observing.Sublist run →
-      (∀ c ∈ observing, IsObserved c) → observing.length ≤ s.fuel.tokens := by
+      (∀ c ∈ observing, IsObservedAttempt c) → observing.length ≤ s.fuel.tokens := by
   induction h with
   | nil =>
       intro observing hs _
@@ -157,7 +157,7 @@ theorem clickRun_observed_sublist_bound {s : LifecycleState} {run : List Lifecyc
           exact le_trans (ih observing hs' hall)
             (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
       | cons_cons _ hs' =>
-          have hcobs : IsObserved c := hall c (by simp)
+          have hcobs : IsObservedAttempt c := hall c (by simp)
           have hlen := ih _ hs' (by
             intro d hd
             exact hall d (by simp [hd]))
@@ -268,19 +268,21 @@ def ResidualIdsUnique (s : LifecycleState) : Prop :=
   ∀ r₁, r₁ ∈ s.residuals → ∀ r₂, r₂ ∈ s.residuals →
     r₁.id = r₂.id → r₁ = r₂
 
-/-- With unique residual ids, a conforming observed click cannot observe an
-operator-reserved residual. Without uniqueness, BoundaryValid's existential
-agent residual may be a distinct record with the same id. -/
+/-- With unique residual ids, an observed attempt cannot observe an
+operator-reserved residual. Use the witness in the attempt boundary. -/
 theorem no_observation_of_operator_residual_of_unique_ids
     (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
     (hc : ModelConforms c) (hreceived : c.received = .observed o)
+    (hattempt : c.selectedAction = .attemptFill o.residual)
     (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
     (hresolver : r.resolver = .operator) (hunique : ResidualIdsUnique c.before) : False := by
   obtain ⟨model, h⟩ := hc
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
   rw [hreceived] at hb
-  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
+  have hobs := hb.2.2.2.2.2.2.2.2.2.2
+  rw [hattempt] at hobs
+  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hobs
   have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
   subst r'
   exact hr'nonop hresolver
@@ -289,18 +291,13 @@ theorem no_observation_of_operator_residual_of_unique_ids
 residual itself proves every matching residual is not operator-reserved. -/
 theorem no_observation_of_operator_residual
     (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
-    (hc : ModelConforms c) (hreceived : c.received = .observed o)
+    (hc : ModelConforms c) (_hreceived : c.received = .observed o)
+    (hattempt : c.selectedAction = .attemptFill o.residual)
     (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
     (hresolver : r.resolver = .operator) : False := by
   obtain ⟨model, h⟩ := hc
-  have hb := h.2.2.2.2.2.1
-  unfold BoundaryValid at hb
-  have hboundary := hb.2.2.2.2.2.2
-  rw [hreceived] at hboundary
-  have hselected : c.selectedAction = .attemptFill o.residual :=
-    hboundary.2.2.2.1
   have hrules := h.2.2.2.2.2.2.2
-  exact hrules.2.2.2.1 o.residual hselected r hmem hid hresolver
+  exact hrules.2.2.2.1 o.residual hattempt r hmem hid hresolver
 
 /-- Ruling 3: a click receiving nothing changes neither phase nor residuals. -/
 theorem no_observation_click_preserves_phase_and_residuals
@@ -395,7 +392,7 @@ private theorem goodResolvedClick_adapter_components :
     by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid] <;> norm_num
   · norm_num [StepCostValid, goodResolvedClick, resolvedClick, base]
   · simp [BoundaryValid, goodResolvedClick, resolvedClick, base, goodBefore, goodAfter,
-      agentResidual, goodObservation, obs]
+      agentResidual, goodObservation, obs, LifecycleAction.residual]
     exact ⟨LegalPhaseMove.stay _, by simp [JudgeIndependent]⟩
   · simp [OutcomeObligations, goodResolvedClick, goodBreadcrumb, goodBefore, goodAfter,
       goodObservation, resolvedClick, base, ObservedObligations, Breadcrumb.Valid,
@@ -420,6 +417,7 @@ theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
     (instrument (9/10) (by norm_num) (by norm_num)) h
     (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentResidual,
       goodObservation, resolvedClick, base])
+    (by intro id req st h; cases h)
     quarterMass quarterMass quarterMass_nonneg quarterMass_sum
     quarterMass_nonneg quarterMass_sum
     (by intro o h; rw [show o = goodObservation by simpa [goodResolvedClick] using h.symm]; rfl)
@@ -449,29 +447,39 @@ def goodReturnClick : LifecycleClickFacts :=
           artifactRevision := none } }
 
 theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
-  refine ⟨loopModel, ?_⟩
-  rw [modelAdapter_iff_of_not_observed]
-  · constructor
-    · refine ⟨?_, LiveField.Examples.good_accepted, ?_, ?_, ?_, ?_, ?_⟩
-      · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
-          goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
-      · intro id
-        by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
-      · intro id
-        by_cases hid : id = "r" <;> simp [goodReturnClick, goodReturnState, state, hid] <;> norm_num
-      · norm_num [StepCostValid, goodReturnClick, operatorClick, base]
-      · simp [BoundaryValid, goodReturnClick, goodReturnAction, operatorClick, base,
-          goodReturnState]
-        exact LegalPhaseMove.stay _
-      · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
-          goodReturnState, operatorClick, base, BeliefsUnchanged, OperatorReturnValid,
-          loopReading, state, operatorResidual]
-    · simp [RuledClauses, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
-        base, state, operatorResidual]
-  · intro id crumb h
-    simp [goodReturnClick] at h
-  · intro id crumb h
-    simp [goodReturnClick] at h
+  have hbound : ClaimBeliefsBounded goodReturnState := by
+    intro id
+    by_cases hid : id = "r" <;> simp [goodReturnState, state, hid] <;> norm_num
+  refine ⟨loopModel, ?_, LiveField.Examples.good_accepted, hbound, hbound, ?_, ?_, ?_, ?_⟩
+  · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
+      goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
+  · norm_num [StepCostValid, goodReturnClick, operatorClick, base]
+  · simp [BoundaryValid, goodReturnClick, goodReturnAction, operatorClick, base, goodReturnState]
+    exact LegalPhaseMove.stay _
+  · show OutcomeObligations goodReturnClick ∧ ClaimBeliefsBounded goodReturnState ∧
+      ClaimBeliefsBounded goodReturnState ∧ ModelClaimBeliefTransition ⟨goodReturnClick, loopModel⟩
+    refine ⟨?_, hbound, hbound, ?_⟩
+    · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
+        goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state,
+        operatorResidual]
+    · have hb0 : (0 : ℚ) ≤ 1/2 := by norm_num
+      have hb1 : (1/2 : ℚ) ≤ 1 := by norm_num
+      obtain ⟨q, hq, hm⟩ := LifecycleTurnPerception.return_posterior_claim
+        (instrument (9/10) (by norm_num) (by norm_num)) quarterMass quarterMass
+        quarterMass_nonneg quarterMass_sum quarterMass_nonneg quarterMass_sum
+        (1/2) hb0 hb1 .low (by norm_num [quarterMass])
+      unfold ModelClaimBeliefTransition
+      refine ⟨(hbound "r").1, (hbound "r").2, q, ?_, ?_, ?_⟩
+      · simpa [goodReturnClick, goodReturnAction, goodReturnState, state, operatorClick, base,
+          ClickReceived.payload, LifecycleAction.residual, selectedSliceAction, loopModel,
+          ClickModel.forwardModel, ClickModel.exact, LifecycleTurnPerception.M,
+          LifecycleTurnModel.forwardModel, prior] using hq
+      · simpa [goodReturnClick, goodReturnAction, goodReturnState, state,
+          LifecycleAction.residual, add_comm] using hm
+      · intro id _
+        rfl
+  · simp [RuledClauses, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
+      base, state, operatorResidual]
 
 /-! Each refusal below changes exactly one top-level field of the conforming
 `goodResolvedClick`. -/
@@ -543,15 +551,14 @@ theorem goodResolvedClick_run_fuel_bound :
       intro c hc
       simp only [List.mem_singleton] at hc
       subst c
-      exact goodResolvedClick_isObserved)
+      exact ⟨goodResolvedClick_isObserved, "r", rfl⟩)
 
 /-! ## Ruling 2: termination belongs to runs -/
 
-/-- A ruled run may have one final non-observing click; every earlier click is
-observing. Thus an exhausted click or operator return ends this run, even though
+/-- Every click before the last in a ruled run is an observed attempt. Thus an exhausted click or operator return ends this run, even though
 the single-click rule remains composable. -/
 def RespectsTerminalOutcome (run : List LifecycleClickFacts) : Prop :=
-  ∀ c ∈ run.dropLast, IsObserved c
+  ∀ c ∈ run.dropLast, IsObservedAttempt c
 
 private theorem dropLast_sublist (run : List LifecycleClickFacts) :
     run.dropLast.Sublist run := by
@@ -577,8 +584,8 @@ theorem terminalRun_length_le_fuel_add_one {s : LifecycleState}
 theorem two_returns_refused_by_terminal_run :
     ¬ RespectsTerminalOutcome [goodReturnClick, goodReturnClick] := by
   intro h
-  obtain ⟨o, ho⟩ := h goodReturnClick (by simp [RespectsTerminalOutcome])
-  simp [goodReturnClick, operatorClick, base] at ho
+  obtain ⟨_, id, hact⟩ := h goodReturnClick (by simp)
+  cases hact
 
 def returnRun : Nat → List LifecycleClickFacts
   | 0 => []
