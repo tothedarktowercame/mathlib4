@@ -2,9 +2,9 @@ import DarkTower.AIF.OutsideKindRecord
 import DarkTower.AIF.ReindexSoftInput
 import DarkTower.AIF.ReindexObservations
 
-/-! The raw upper record of a supplied optional-outside run. No lower records
-are constructed here; the upper producer retains only their actual estimates
-and outside receipts, so the lower assembly can use the same runs. -/
+/-! Record a supplied optional-outside run. `upper` records the upper data
+and active estimates and receipts; `assemble` fills just the lower slots,
+retaining the original step-one enactment witness when present. -/
 
 namespace DarkTower.AIF.OutsideKindRecordOfRun
 
@@ -441,6 +441,168 @@ theorem upper_producer (hE : HasHabit (K := K)) (hn : SuppliedNormalizes R) :
   ⟨URec hE, upper_valid R whole pol hE hn, upper_records R whole pol hE⟩
 
 
+/-- The recording interface supplies a record only for a lower run that is
+`Ok`. Ask for this on the actual active runs, including the enacted run. -/
+def ActiveLowerOk : Prop :=
+  ∀ t (ht : t ≤ R.stock.halt.stop), K.recording.Ok (R.stock.run t ht).1
+
+private noncomputable def activeLower (hOk : ActiveLowerOk R) (t : Fin 2)
+    (ht : t.val ≤ R.stock.halt.stop) :
+    {L : K.lowerRecords.Rec // K.recording.Records (R.stock.run t.val ht).1 L} := by
+  classical
+  by_cases h1 : t = 1
+  · subst t
+    exact ⟨(R.stepOneRecord ht).val, (R.stepOneRecord ht).property.1⟩
+  · let hex := K.recording.exists_records _ (hOk t.val ht)
+    exact ⟨Classical.choose hex, Classical.choose_spec hex⟩
+
+/-- The complete record: exactly the active lower runs, with the original
+step-one enactment witness retained verbatim. -/
+noncomputable def assemble (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R) :
+    Record K.lowerRecords nL nE nP nS nO nU :=
+  { URec hE with lower := fun t =>
+      if ht : t.val ≤ R.stock.halt.stop then some (activeLower R hOk t ht).val else none }
+
+local notation "ARec" => assemble R whole pol
+
+private theorem lower_eq (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    (t : Fin 2) (ht : t.val ≤ R.stock.halt.stop) :
+    (ARec hE hOk).lower t = some (activeLower R hOk t ht).val := dif_pos ht
+
+theorem lower_one (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    (ht : 0 < R.stock.halt.stop) : (ARec hE hOk).lower 1 = some (R.stepOneRecord ht).val := by
+  rw [lower_eq R whole pol hE hOk 1 ht]
+  simp [activeLower]
+
+private theorem lower_of_some (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    {t : Fin 2} {L : K.lowerRecords.Rec} (he : (ARec hE hOk).lower t = some L) :
+    ∃ ht : t.val ≤ R.stock.halt.stop, K.recording.Records (R.stock.run t.val ht).1 L := by
+  change (if ht : t.val ≤ R.stock.halt.stop then some (activeLower R hOk t ht).val
+    else none) = some L at he
+  split at he
+  · obtain rfl := Option.some.inj he
+    exact ⟨_, (activeLower R hOk _ _).property⟩
+  · contradiction
+
+/-- Summing out the private outside tag removes the normalized lower prior;
+then the linked marginal can be written as a sum over numbered joint outcomes. -/
+private theorem dropOutside_eq (t : ℕ) (s : Fin n₁) :
+    ((Join.hand J (R.stock.predicted t) (R.stock.predicted_nonneg t) (R.stock.predicted_sum t)
+      (K.wrapped.prior (R.stock.lowerState t))).dropOutside).first.p s =
+      ∑ o, K.link.toState (whole o true) s * R.stock.predicted t (whole o) := by
+  classical
+  let q := K.wrapped.prior (R.stock.lowerState t)
+  change (∑ x : Option (Fin nE), K.link.descend (fun o => marginal
+    (R.stock.predicted t) true o) s * ∑ z, q.p (z, x)) = _
+  rw [← Finset.mul_sum, Finset.sum_comm (s := Finset.univ), ← Fintype.sum_prod_type,
+    q.sum_one, mul_one]
+  rw [Equiv.sum_comp whole (fun o => K.link.toState (o true) s * R.stock.predicted t o)]
+  unfold Link.descend marginal
+  simp only [Finset.mul_sum]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro o _
+  simp only [mul_ite, mul_zero]
+  let a : Fin nL := o true
+  let f : Fin nL → ℝ := fun x => K.link.toState x s * R.stock.predicted t o
+  change (∑ x : Fin nL, if a = x then f x else 0) = f a
+  exact (Finset.sum_ite_eq Finset.univ a f).trans (if_pos (Finset.mem_univ a))
+
+theorem assemble_valid (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    (hn : SuppliedNormalizes R) : (ARec hE hOk).Valid := by
+  let u := upper_records R whole pol hE
+  have hu := upper_valid R whole pol hE hn
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact ⟨hu.run, hu.no_whole_counts, hu.eta_nonneg, hu.d_nonneg, hu.d_mass,
+      hu.fixed_d, hu.fixed_e, ⟨hu.b.table, hu.b.before_eq, hu.b.after_eq,
+        hu.b.rates, hu.b.action, hu.b.active, hu.b.pair⟩,
+      hu.model, hu.passed_iff, hu.outside_active, hu.receipt, hu.terminal, hu.learn_a, hu.learn_c⟩
+  · intro t
+    change (if ht : t.val ≤ R.stock.halt.stop then some (activeLower R hOk t ht).val
+      else none).isSome ↔ t.val ≤ R.stock.halt.stop
+    split_ifs <;> simp_all
+  · intro t L hl
+    obtain ⟨ht, hr⟩ := lower_of_some R whole pol hE hOk hl
+    exact K.recording.valid _ L hr (hOk t.val ht)
+  · intro t ht
+    change (URec hE).handedFor t |>.isSome
+    rw [(u.observed t ht).2.2.2]
+    rfl
+  · intro t L d hl hd
+    obtain ⟨ht, hr⟩ := lower_of_some R whole pol hE hOk hl
+    change (URec hE).handedFor t = some d at hd
+    rw [(u.observed t ht).2.2.2] at hd
+    obtain rfl := Option.some.inj hd
+    exact ⟨_, K.recording.handed _ L hr, dropOutside_eq R whole t.val⟩
+  · intro t L hl
+    obtain ⟨ht, hr⟩ := lower_of_some R whole pol hE hOk hl
+    exact (u.observed t ht).2.1.trans (K.recording.passed _ L hr).symm
+  · intro L L' hl hl'
+    obtain ⟨ht, hr⟩ := lower_of_some R whole pol hE hOk hl
+    obtain ⟨ht', hr'⟩ := lower_of_some R whole pol hE hOk hl'
+    exact K.recording.carries _ _ L L' (R.stock.carried 0 ht) hr hr'
+
+theorem assemble_records (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R) :
+    (ARec hE hOk).Records R := by
+  let u := upper_records R whole pol hE
+  refine ⟨u.b, u.stop, u.handed, u.before, u.after, u.bBefore, u.bAfter,
+    u.settings.1, u.settings.2.1, u.settings.2.2, u.fixedD, u.fixedE,
+    lower_one R whole pol hE hOk, ?_, ?_⟩
+  · intro t ht
+    obtain ⟨hs, hp, ho, hh⟩ := u.observed t ht
+    exact ⟨hs, hp, ho, hh, _, lower_eq R whole pol hE hOk t ht,
+      (activeLower R hOk t ht).property⟩
+  · intro t ht
+    exact dif_neg (Nat.not_le_of_lt ht)
+
+include whole pol in
+theorem producer (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R) (hn : SuppliedNormalizes R) :
+    ∃ rec : Record K.lowerRecords nL nE nP nS nO nU, rec.Valid ∧ rec.Records R :=
+  ⟨ARec hE hOk, assemble_valid R whole pol hE hOk hn, assemble_records R whole pol hE hOk⟩
+
+/-- At stop zero the upper record has no enacted action, and its raw B
+contains forgetting only. This does not remove the active lower run at zero. -/
+theorem assemble_b_stop_zero (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    (ht : R.stock.halt.stop = 0) :
+    (ARec hE hOk).enacted = none ∧ ∀ u s s', (ARec hE hOk).bAfter.b u s s' =
+      (ARec hE hOk).omegaB.val * (ARec hE hOk).bBefore.b u s s' := by
+  constructor
+  · change action R.stock = none
+    simp [action, ht]
+  · exact next_b_stop_zero R ht
+
+/-- Two runs of the same setup and numbering, meeting at the real level-next
+state. The lower seam starts at the first run's terminal lower index. -/
+theorem assemble_carries (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    {c' : State lower (Fin nS) (Fin nU) (Fin nL) (Fin nE)} {h' : HandedDown (Fin nS)}
+    (R' : Run K c' h') (hOk' : ActiveLowerOk R') (hc : c' = K.level.next R) :
+    (ARec hE hOk).Carries (assemble R' whole pol hE hOk') := by
+  have ha : c'.1.1 = afterAC R := congrArg (fun c => c.1.1) hc
+  refine ⟨next_raw_carry R hc, congrArg KindCounts.a ha, congrArg KindCounts.c ha,
+    rfl, rfl, rfl, rfl, ?_⟩
+  intro L L' hl hl'
+  obtain ⟨ht, hr⟩ := lower_of_some R whole pol hE hOk hl
+  obtain ⟨ht', hr'⟩ := lower_of_some R' whole pol hE hOk' hl'
+  refine K.recording.carries _ _ L L' ?_ hr hr'
+  change R'.stock.lowerState 0 = lower.next (R.stock.run R.stock.halt.stop ht).1
+  rw [R'.stock.lowerState_zero, hc, next_lower]
+  exact R.stock.carried _ ht
+
+theorem assemble_validStack (hE : HasHabit (K := K)) (hOk : ActiveLowerOk R)
+    (hn : SuppliedNormalizes R)
+    {c' : State lower (Fin nS) (Fin nU) (Fin nL) (Fin nE)} {h' : HandedDown (Fin nS)}
+    (R' : Run K c' h') (hOk' : ActiveLowerOk R') (hn' : SuppliedNormalizes R')
+    (hc : c' = K.level.next R) :
+    ValidStack [ARec hE hOk, assemble R' whole pol hE hOk'] := by
+  refine ⟨?_, ?_⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false]
+    rintro r (rfl | rfl)
+    · exact assemble_valid R whole pol hE hOk hn
+    · exact assemble_valid R' whole pol hE hOk' hn'
+  · exact List.IsChain.cons_cons (assemble_carries R whole pol hE hOk R' hOk' hc)
+      (List.IsChain.singleton _)
+
+
 namespace Examples
 open PolicyHorizon
 
@@ -451,34 +613,39 @@ private instance : ∀ m, Unique (Outcomes 1 1 m)
 private def beliefOne : Belief (Fin 1) := ⟨fun _ => 1, fun _ => zero_le_one, by simp⟩
 
 private def baseLevel : Level (Fin 1) where
-  State := Unit
+  State := ℕ
   prior := fun _ => beliefOne
   Run := fun _ _ => Unit
   estimate := fun _ _ => 1
   estimate_nonneg := fun _ _ => zero_le_one
   steps := fun _ => 1
   totalSteps := fun _ => 1
-  next := fun _ => ()
+  next := fun {c} _ => c + 1
+
+private structure LowerRecord where
+  start : ℕ
+  handed : HandedDown (Fin 1)
+  audit : Bool
 
 private def below : RecLevel 1 where
-  Rec := HandedDown (Fin 1)
+  Rec := LowerRecord
   Valid := fun _ _ => True
-  handed := fun h => some h.first.p
+  handed := fun r => some r.handed.first.p
   passed := fun _ => some fun _ => 1
   dCounts := fun _ _ => 1
-  Carries := fun _ _ => True
+  Carries := fun r r' => r'.start = r.start + 1
 
 private def belowRecorded : LevelRecorded baseLevel below where
   Ok := fun _ => True
-  Records := fun {_ h} _ d => d = h
-  exists_records := fun {_ h} _ _ => ⟨h, rfl⟩
+  Records := fun {c h} _ d => d.start = c ∧ d.handed = h
+  exists_records := fun {c h} _ _ => ⟨⟨c, h, false⟩, rfl, rfl⟩
   valid := fun _ _ _ _ => True.intro
-  handed := fun _ _ hd => by cases hd; rfl
+  handed := fun _ _ hd => congrArg (fun (h : HandedDown (Fin 1)) => some h.first.p) hd.2
   passed := fun _ _ _ => rfl
   prior_counts := fun _ _ _ _ => by simp [baseLevel, beliefOne, below]
-  carries := fun _ _ _ _ _ _ _ => True.intro
+  carries := fun _ _ _ _ hc hr hr' => hr'.1.trans (hc.trans (congrArg (· + 1) hr.1.symm))
 
-private def cfg : Setup baseLevel (Fin 1) (Fin 1) (Fin 1) (Fin 1) (Fin 1) where
+private noncomputable def cfg : Setup baseLevel (Fin 1) (Fin 1) (Fin 1) (Fin 1) (Fin 1) where
   link := ⟨fun _ _ => 1, fun _ _ => zero_le_one, fun _ => by simp⟩
   outsidePrior := beliefOne
   fixed := {
@@ -498,21 +665,21 @@ private def cfg : Setup baseLevel (Fin 1) (Fin 1) (Fin 1) (Fin 1) (Fin 1) where
   ρAC := .one Bool
   ηB := 1
   hηB := zero_le_one
-  ωB := .one
+  ωB := ⟨1 / 2, by norm_num, by norm_num⟩
   test := fun _ => True
   lowerRecords := below
   recording := belowRecorded
-  ground := fun _ _ _ => True
+  ground := fun _ q u => q.start = 1 ∧ u = 0
 
 private def start : State baseLevel (Fin 1) (Fin 1) (Fin 1) (Fin 1) :=
   ((⟨fun _ _ _ => 1, fun _ _ _ => one_pos, fun _ _ => 1, fun _ _ => one_pos⟩,
-    ⟨fun _ _ _ => 1, fun _ _ _ => one_pos⟩), ())
+    ⟨fun _ _ _ => 1, fun _ _ _ => one_pos⟩), (0 : ℕ))
 
 private def handed : HandedDown (Fin 1) := ⟨beliefOne⟩
 private noncomputable abbrev demoX := (cfg.upper start.1).trialFrom start.1.1 handed
 private noncomputable abbrev demoJ := outsideJoinOptional (S₂ := Fin 1) (Oe := Fin 1) cfg.link
 private noncomputable def passed (_ : ℕ) : Fin 1 × Option (Fin 1) → ℝ :=
-  cfg.wrapped.estimate (c := ()) (h := ⟨cfg.wrapped.prior ()⟩) ((), none)
+  cfg.wrapped.estimate (c := (0 : ℕ)) (h := ⟨cfg.wrapped.prior (0 : ℕ)⟩) ((), none)
 
 local notation "demoK" => Join.kernel demoJ (ForwardModel.A (GenerativeModel.model (Trial.gen demoX)))
 local notation "demoHK" => Join.kernel_nonneg demoJ _ (ForwardModel.A_nonneg (GenerativeModel.model (Trial.gen demoX)))
@@ -525,14 +692,14 @@ private theorem demo_raw_one (s : Fin 1) (w : Tagged 1 1) : demoK s w = 1 := by
   rcases w with ⟨m, o⟩
   cases m <;> simp [KindCounts.likelihood, KindCounts.aTotal, start]
 
-private theorem demo_settled : ∃ β, demoX.SettledFrom (demoX.softBeliefUnder demoK demoHK demoV)
-    (demoX.softFreeEnergy demoK demoHK demoV) β 0 := by
-  apply demoX.exists_settledFrom _ _ _ (fun π => demoX.softFreeEnergy_ne_bot demoK demoHK demoV π 0)
-  let π : Policy (Fin 1) 1 := fun _ => 0
-  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp
-    (demoX.softBeliefUnder_isSome_of_pos demoK demoHK demoV
-      (fun s w => (demo_raw_one s w).symm ▸ one_pos) π 0)
-  refine ⟨π, one_pos, demoX.softFreeEnergy_ne_top_of_some demoK demoHK demoV π 0 hb, ?_⟩
+private theorem demo_live (π : Policy (Fin 1) 1) (t : ℕ) :
+    (demoX.softBeliefUnder demoK demoHK demoV π t).isSome :=
+  demoX.softBeliefUnder_isSome_of_pos demoK demoHK demoV
+    (fun s w => (demo_raw_one s w).symm ▸ one_pos) π t
+
+private theorem demo_g_finite (π : Policy (Fin 1) 1) :
+    ∃ g : ℝ, demoX.gFrom (demoX.softBeliefUnder demoK demoHK demoV) π 0 = (g : EReal) := by
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (demo_live π 0)
   have hC (t : ℕ) (o : Joint 1 1) : demoX.gen.C.mass t o = 1 := by
     change (∏ m, start.1.1.preference m (o m)) = 1
     have hm (m : Bool) : start.1.1.preference m (o m) = 1 := by
@@ -543,7 +710,16 @@ private theorem demo_settled : ∃ β, demoX.SettledFrom (demoX.softBeliefUnder 
   unfold stepTerm stepRisk
   rw [if_neg (fun ⟨o, _, ho⟩ => by simp [Preference.shift, hC] at ho)]
   simp only [← EReal.coe_add, ← EReal.coe_sub]
-  exact EReal.coe_ne_top _
+  exact ⟨_, rfl⟩
+
+private theorem demo_settled : ∃ β, demoX.SettledFrom (demoX.softBeliefUnder demoK demoHK demoV)
+    (demoX.softFreeEnergy demoK demoHK demoV) β 0 := by
+  apply demoX.exists_settledFrom _ _ _ (fun π => demoX.softFreeEnergy_ne_bot demoK demoHK demoV π 0)
+  let π : Policy (Fin 1) 1 := fun _ => 0
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (demo_live π 0)
+  obtain ⟨g, hg⟩ := demo_g_finite π
+  exact ⟨π, one_pos, demoX.softFreeEnergy_ne_top_of_some demoK demoHK demoV π 0 hb,
+    hg ▸ EReal.coe_ne_top g⟩
 
 private noncomputable def demoStock : StockRun cfg start handed where
   passedState := passed
@@ -568,7 +744,7 @@ private noncomputable def demoStock : StockRun cfg start handed where
       simpa only [Unique.eq_default o] using hh
     simp only [ha, one_mul, Trial.predictedStateAt]
     exact demoX.gen.model.q₀_sum.symm
-  lowerState := fun _ => ()
+  lowerState := id
   lowerState_zero := rfl
   run := fun _ _ => ((), none)
   ascended := fun _ _ => rfl
@@ -644,9 +820,177 @@ theorem none_adds_no_outside_counts : prepared.aTerm 0 false 0 (0 : Fin 1) = 0 �
     rw [show (prepared.rhoAC.c false).val = 1 from rfl] at hh
     simpa only [hz, Finset.sum_const_zero, one_mul, mul_zero, add_zero] using hh
 
+private theorem demoOk : ActiveLowerOk demo := fun _ _ => True.intro
+private noncomputable abbrev zeroRecord := assemble demo wholeOne polOne habitPositive demoOk
+
+/-- A genuine stop-zero run has one lower record and forgets (here by 1/2)
+without adding enacted transition mass. -/
+theorem stop_zero_case : zeroRecord.Valid ∧ zeroRecord.Records demo ∧
+    (zeroRecord.lower 0).isSome ∧ zeroRecord.lower 1 = none ∧
+    zeroRecord.bAfter.b 0 0 0 = 1 / 2 := by
+  refine ⟨assemble_valid demo wholeOne polOne habitPositive demoOk suppliedNorm,
+    assemble_records demo wholeOne polOne habitPositive demoOk, ?_, rfl, ?_⟩
+  · rw [lower_eq demo wholeOne polOne habitPositive demoOk 0 (Nat.zero_le _)]
+    rfl
+  · calc
+      zeroRecord.bAfter.b 0 0 0 = (1 / 2 : ℝ) * 1 :=
+        (assemble_b_stop_zero demo wholeOne polOne habitPositive demoOk rfl).2 0 0 0
+      _ = 1 / 2 := mul_one _
+
+private noncomputable def replaceLower (r : Record below 1 1 1 1 1 1)
+    (t : Fin 2) (L : below.Rec) : Record below 1 1 1 1 1 1 :=
+  { r with lower := fun i => if i = t then some L else r.lower i }
+
+/-- Even storing a genuine lower record in the inactive slot is refused. -/
+theorem post_stop_refused :
+    let r := replaceLower zeroRecord 1 (activeLower demo demoOk 0 (Nat.zero_le _)).val
+    ¬ r.Valid ∧ ¬ r.Records demo := by
+  dsimp only
+  constructor
+  · intro hv
+    have ht := (hv.lower_iff 1).mp (by simp [replaceLower])
+    exact (by decide : ¬ (1 : Fin 2) ≤ 0) ht
+  · intro hr
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, past⟩ := hr
+    have hf := past 1 (by decide)
+    simp [replaceLower] at hf
+
+private noncomputable def cfgOne : Setup baseLevel (Fin 1) (Fin 1) (Fin 1) (Fin 1) (Fin 1) :=
+  { cfg with test := fun _ => False }
+
+private theorem choose_turn : ∃ r : TurnOutput (Fin 1),
+    demoX.SoftYields demoK demoHK demoV 0 Nat.one_pos r := by
+  apply demoX.exists_softYields _ _ _ _ _ (fun π => demoX.softFreeEnergy_ne_bot demoK demoHK demoV π 0)
+  let π : Policy (Fin 1) 1 := fun _ => 0
+  obtain ⟨g, hg⟩ := demo_g_finite π
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (demo_live π 0)
+  exact ⟨π, one_pos, demoX.softFreeEnergy_ne_top_of_some demoK demoHK demoV π 0 hb,
+    hg ▸ EReal.coe_ne_top g⟩
+
+private noncomputable def output : TurnOutput (Fin 1) := Classical.choose choose_turn
+
+private theorem predict_one (out : Fin 1 → TurnOutput (Fin 1)) (t : ℕ) (ht : t ≤ 1)
+    (o : Joint 1 1) : demoX.predictedOutcomeAt demoK demoHK demoV out t o = 1 := by
+  have ha (s : Fin 1) : demoX.gen.model.A s o = 1 := by
+    have hh := demoX.gen.model.A_colsum s
+    rw [Fintype.sum_unique] at hh
+    simpa only [Unique.eq_default o] using hh
+  interval_cases t
+  · simp only [Trial.predictedOutcomeAt, ha, one_mul, Trial.predictedStateAt]
+    exact demoX.gen.model.q₀_sum
+  · simp only [Trial.predictedOutcomeAt, ha, one_mul, Trial.predictedStateAt, dif_pos Nat.one_pos]
+    rw [Finset.sum_comm]
+    trans ∑ π, demoX.softPosteriorAt demoK demoHK demoV (out 0).temperature 0 π
+    · apply Finset.sum_congr rfl
+      intro π _
+      rw [← Finset.mul_sum, Finset.sum_comm]
+      simp only [← Finset.sum_mul, demoX.gen.model.B_rowsum, one_mul]
+      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (demo_live π 0)
+      simp only [Trial.softMass, hb, b.sum_one, mul_one, Trial.softPosteriorAt]
+      rfl
+    · unfold Trial.softPosteriorAt Trial.posteriorFrom
+      have hg (π : Policy (Fin 1) 1) : demoX.gFrom (demoX.softBeliefUnder demoK demoHK demoV) π 0 ≠ ⊥ := by
+        obtain ⟨g, h⟩ := demo_g_finite π
+        exact h ▸ EReal.coe_ne_bot g
+      apply PrecisionExists.sum_toReal_posterior _ _ _ _
+        (fun π => demoX.softFreeEnergy_ne_bot demoK demoHK demoV π 0) hg
+      let π : Policy (Fin 1) 1 := fun _ => 0
+      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (demo_live π 0)
+      obtain ⟨g, h⟩ := demo_g_finite π
+      exact ⟨π, (PrecisionExists.weightOf_ne_zero_iff _ _ _).2
+        ⟨one_ne_zero, demoX.softFreeEnergy_ne_top_of_some demoK demoHK demoV π 0 hb,
+          h ▸ EReal.coe_ne_top g⟩⟩
+
+private noncomputable def stockOne : StockRun cfgOne start handed :=
+  { demoStock with
+    halt := {
+      stop := 1
+      stop_le := le_rfl
+      turn := fun _ _ => output
+      stopTemperature := cfgOne.β
+      yields := fun t ht => by
+        obtain rfl : t = 0 := by omega
+        exact Classical.choose_spec choose_turn
+      settled := (demoX.settledFrom_last_iff _ _ _).2 rfl
+      not_before := fun _ _ h => h
+      met := fun ht => (Nat.lt_irrefl _ ht).elim }
+    predicted_eq := fun t ht out _ o => (predict_one out t ht o).symm
+    run := fun _ _ => ((), none)
+    ascended := fun _ _ => rfl
+    carried := fun _ _ => rfl }
+
+private noncomputable def demoOne : Run cfgOne start handed where
+  stock := stockOne
+  stepOneRecord := fun _ => ⟨⟨1, _, false⟩, ⟨rfl, rfl⟩, rfl, Subsingleton.elim _ _⟩
+  stat := expectedStat stockOne
+  stat_eq := rfl
+
+private theorem oneHabit : HasHabit (K := cfgOne) := habitPositive
+private theorem oneOk : ActiveLowerOk demoOne := fun _ _ => True.intro
+private theorem oneNorm : SuppliedNormalizes demoOne := fun _ _ h => by cases h
+private noncomputable abbrev oneRecord := assemble demoOne wholeOne polOne oneHabit oneOk
+private noncomputable abbrev stepOne := (demoOne.stepOneRecord Nat.one_pos).val
+
+/-- A genuine stop-one run has both active slots, and the second is the
+original record that witnesses the enacted action. -/
+theorem stop_one_case : oneRecord.Valid ∧ oneRecord.Records demoOne ∧
+    (oneRecord.lower 0).isSome ∧ oneRecord.lower 1 = some stepOne :=
+  ⟨assemble_valid demoOne wholeOne polOne oneHabit oneOk oneNorm,
+    assemble_records demoOne wholeOne polOne oneHabit oneOk,
+    by rw [lower_eq demoOne wholeOne polOne oneHabit oneOk 0 (Nat.zero_le _)]; rfl,
+    lower_one demoOne wholeOne polOne oneHabit oneOk Nat.one_pos⟩
+
+/-- A real record of step one cannot be substituted for the real step-zero
+record, even though both runs produce exactly the same lower estimate. -/
+theorem swapped_run_refused : ¬ (replaceLower oneRecord 0 stepOne).Records demoOne := by
+  intro hr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, observed, _⟩ := hr
+  obtain ⟨_, _, _, _, L, hl, hL⟩ := observed 0 (Nat.zero_le _)
+  change some stepOne = some L at hl
+  have he := Option.some.inj hl
+  subst L
+  exact (by decide : ¬ 1 = 0) hL.1
+
+private noncomputable def badStart : below.Rec := { stepOne with start := 2 }
+
+/-- Overwriting the lower count-state stamp leaves the individual lower
+payload valid but breaks the adjacent lower carry. -/
+theorem broken_adjacent_refused : below.Valid badStart 0 ∧
+    ¬ (replaceLower oneRecord 0 badStart).Valid := by
+  refine ⟨True.intro, fun hv => ?_⟩
+  have h := hv.adjacent badStart stepOne rfl
+    (show oneRecord.lower 1 = some stepOne from stop_one_case.2.2.2)
+  exact (by decide : ¬ 1 = 2 + 1) h
+
+private noncomputable def alternate : below.Rec := { stepOne with audit := true }
+
+/-- Changing just a recording annotation can leave `LevelRecorded.Records`
+true for the actual step-one run. The stronger enactment identity still fails. -/
+theorem alternate_step_one_refused :
+    cfgOne.recording.Records (demoOne.stock.run 1 Nat.one_pos).1 alternate ∧
+    cfgOne.ground (demoOne.stock.run 1 Nat.one_pos).1 alternate output.action ∧
+    ¬ (replaceLower oneRecord 1 alternate).Records demoOne := by
+  refine ⟨⟨rfl, rfl⟩, ⟨rfl, Subsingleton.elim _ _⟩, fun hr => ?_⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, exactStepOne, _, _⟩ := hr
+  have he := exactStepOne Nat.one_pos
+  change some alternate = some stepOne at he
+  have ha := Option.some.inj he
+  have hb : true = false := congrArg LowerRecord.audit ha
+  cases hb
+
 end Examples
 
 #print axioms upper_producer
+#print axioms producer
+#print axioms assemble_b_stop_zero
+#print axioms assemble_carries
+#print axioms assemble_validStack
+#print axioms Examples.stop_zero_case
+#print axioms Examples.stop_one_case
+#print axioms Examples.post_stop_refused
+#print axioms Examples.swapped_run_refused
+#print axioms Examples.broken_adjacent_refused
+#print axioms Examples.alternate_step_one_refused
 #print axioms Examples.none_keeps_linked
 #print axioms Examples.actual_fixed_de_and_refuses_changed_d
 #print axioms Examples.none_adds_no_outside_counts
