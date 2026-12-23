@@ -90,14 +90,14 @@ theorem enactedPairMass_off {S O U Ω : Type*} [Fintype S] [DecidableEq S]
 
 section Upper
 
-variable {S₁ O₂ Oe S₂ U₂ : Type} [Fintype S₁] [Fintype O₂] [Fintype Oe]
+variable {nS₁ : ℕ} {O₂ Oe S₂ U₂ : Type} [Fintype O₂] [Fintype Oe]
   [DecidableEq O₂] [DecidableEq Oe] [Nonempty O₂] [Nonempty Oe] [Fintype S₂] [DecidableEq S₂]
   [Fintype U₂] [DecidableEq U₂] {O₀ : Type*} [Fintype O₀] [DecidableEq O₀]
-  {lower : Level S₁}
+  {lower : Level (Fin nS₁)}
 
-structure Setup (lower : Level S₁) (O₂ Oe S₂ U₂ : Type) (O₀ : Type*)
+structure Setup (lower : Level (Fin nS₁)) (O₂ Oe S₂ U₂ : Type) (O₀ : Type*)
     [Fintype Oe] [Fintype S₂] [DecidableEq S₂] [Fintype O₀] [DecidableEq O₀] where
-  link : Link O₂ S₁
+  link : Link O₂ (Fin nS₁)
   outsidePrior : Belief Oe
   fixed : ForwardModel S₂ O₀ U₂
   habit : Habit (Policy U₂ 1)
@@ -109,18 +109,20 @@ structure Setup (lower : Level S₁) (O₂ Oe S₂ U₂ : Type) (O₀ : Type*)
   hηB : 0 ≤ ηB
   ωB : ForgetRate
   test : (S₂ → ℝ) → Prop
-  /-- Given the actual underlying lower run, what witnesses that the upper
-  action was enacted there. The caller supplies an execution relation, not a
-  second copy of the upper selector. -/
-  ground : ∀ {c : lower.State} {h : HandedDown S₁}, lower.Run c h → U₂ → Prop
+  lowerRecords : RecLevel nS₁
+  recording : LevelRecorded lower lowerRecords
+  /-- How a lower record establishes enactment of an upper action. This is
+  used only with a proof that the record belongs to the actual lower run. -/
+  ground : ∀ {c : lower.State} {h : HandedDown (Fin nS₁)},
+    lower.Run c h → lowerRecords.Rec → U₂ → Prop
 
 abbrev UpperTables (S₂ U₂ O₂ Oe : Type) := KindCounts S₂ (Two O₂ Oe) × RawB S₂ U₂
-abbrev State (lower : Level S₁) (S₂ U₂ O₂ Oe : Type) := UpperTables S₂ U₂ O₂ Oe × lower.State
+abbrev State (lower : Level (Fin nS₁)) (S₂ U₂ O₂ Oe : Type) := UpperTables S₂ U₂ O₂ Oe × lower.State
 
 variable (K : Setup lower O₂ Oe S₂ U₂ O₀)
 
 noncomputable abbrev Setup.upper (c : UpperTables S₂ U₂ O₂ Oe) :
-    StoppingUpper S₂ (∀ m, Two O₂ Oe m) U₂ (S₁ × Option Oe) (Σ m, Two O₂ Oe m) 1 :=
+    StoppingUpper S₂ (∀ m, Two O₂ Oe m) U₂ (Fin nS₁ × Option Oe) (Σ m, Two O₂ Oe m) 1 :=
   StoppingUpper.ofKindCountsOutsideOptional K.link (c.2.install K.fixed) K.habit K.β
     Nat.one_pos K.ηAC K.hηAC K.ρAC
 
@@ -142,13 +144,22 @@ local notation "J" => outsideJoinOptional (S₂ := S₂) K.link
 noncomputable def expectedStat (R : StockRun K c h) : U₂ → S₂ → S₂ → ℝ :=
   enactedPairMass X ((J).kernel (X).gen.model.A) (fun t => (J).up (R.passedTo t)) (action R)
 
-/-- A supplied statistic and enactment witness, indexed by the same actual
-optional-outside stopped run that the continuation consumes. -/
+/-- The statistic and the record supporting enactment are indexed by the same
+actual optional-outside stopped run that the continuation consumes. -/
 structure Run (K : Setup lower O₂ Oe S₂ U₂ O₀) (c : State lower S₂ U₂ O₂ Oe) (h : HandedDown S₂) where
   stock : StockRun K c h
-  enacted : ∀ ht : 0 < stock.halt.stop, K.ground (stock.run 1 ht).1 (stock.halt.turn 0 ht).action
+  stepOneRecord : ∀ ht : 0 < stock.halt.stop,
+    {q : K.lowerRecords.Rec // K.recording.Records (stock.run 1 ht).1 q ∧
+      K.ground (stock.run 1 ht).1 q (stock.halt.turn 0 ht).action}
   stat : U₂ → S₂ → S₂ → ℝ
   stat_eq : stat = expectedStat stock
+
+/-- The witness for the actual turn is extracted from its actual lower record;
+there is no separately supplied action or run-only witness. -/
+theorem Run.enacted (R : Run K c h) (ht : 0 < R.stock.halt.stop) :
+    ∃ q, K.recording.Records (R.stock.run 1 ht).1 q ∧
+      K.ground (R.stock.run 1 ht).1 q (R.stock.halt.turn 0 ht).action :=
+  ⟨(R.stepOneRecord ht).val, (R.stepOneRecord ht).property⟩
 
 theorem stat_nonneg (R : Run K c h) (u : U₂) (s' s : S₂) : 0 ≤ R.stat u s' s := by
   rw [R.stat_eq]
@@ -181,7 +192,8 @@ theorem next_b (R : Run K c h) (u s s') :
 lower run at step 1, not just by the selected label in the upper turn. -/
 theorem next_b_enacted (R : Run K c h) (ht : 0 < R.stock.halt.stop) (s s' : S₂) :
     let u := (R.stock.halt.turn 0 ht).action
-    K.ground (R.stock.run 1 ht).1 u ∧ action R.stock = some u ∧
+    (∃ q, K.recording.Records (R.stock.run 1 ht).1 q ∧ K.ground (R.stock.run 1 ht).1 q u) ∧
+      action R.stock = some u ∧
       (K.level.next R).1.2.b u s s' = K.ωB.val * c.1.2.b u s s' + K.ηB * R.stat u s' s :=
   ⟨R.enacted ht, dif_pos ht, next_b R _ s s'⟩
 
@@ -286,7 +298,7 @@ private instance : ∀ m, Unique (Two Unit Unit m)
   | false => inferInstanceAs (Unique Unit)
   | true => inferInstanceAs (Unique Unit)
 
-private abbrev lower : Level Unit where
+private abbrev lower : Level (Fin 1) where
   State := ℕ
   prior := fun _ => ⟨fun _ => 1, fun _ => zero_le_one, by simp⟩
   Run := fun _ _ => Bool
@@ -296,7 +308,46 @@ private abbrev lower : Level Unit where
   totalSteps := fun _ => 1
   next := fun {n} _ => n + 1
 
-private def link : Link Unit Unit := ⟨fun _ _ => 1, fun _ _ => zero_le_one, fun _ => by simp⟩
+/-- Include the input position and handed belief so this is a record of the
+particular lower run, not just a second action label. -/
+private structure LowerRecord where
+  position : ℕ
+  first : Fin 1 → ℝ
+  enacted : Bool
+
+private def lowerRecords : RecLevel 1 where
+  Rec := LowerRecord
+  Valid := fun q _ => q.first 0 = 1
+  handed := fun q => some q.first
+  passed := fun _ => some (fun _ => 1)
+  dCounts := fun _ _ => 1
+  Carries := fun q q' => q'.position = q.position + 1
+
+private def lowerRecording : LevelRecorded lower lowerRecords where
+  Ok := fun _ => True
+  Records := fun {n} {h} r q => q = LowerRecord.mk n h.first.p r
+  exists_records := fun {n} {h} r _ => ⟨⟨n, h.first.p, r⟩, rfl⟩
+  valid := by
+    intro n h r q hq _
+    change q = LowerRecord.mk n h.first.p r at hq
+    subst q
+    change h.first.p 0 = 1
+    simpa using h.first.sum_one
+  handed := by
+    intro n h r q hq
+    change q = LowerRecord.mk n h.first.p r at hq
+    subst q
+    rfl
+  passed := fun _ _ _ => rfl
+  prior_counts := fun _ _ _ _ => by change (1 : ℝ) = 1 / ∑ _ : Fin 1, 1; simp
+  carries := by
+    intro n h n' h' r r' q q' hn hq hq'
+    change q = LowerRecord.mk n h.first.p r at hq
+    change q' = LowerRecord.mk n' h'.first.p r' at hq'
+    subst q q'
+    exact hn
+
+private def link : Link Unit (Fin 1) := ⟨fun _ _ => 1, fun _ _ => zero_le_one, fun _ => by simp⟩
 private noncomputable def uniformQ : Belief (Fin 2) := ⟨fun _ => 1 / 2, fun _ => by norm_num, by simp⟩
 
 private noncomputable def seedB : RawB (Fin 2) Bool :=
@@ -307,7 +358,7 @@ private def ac : KindCounts (Fin 2) (Two Unit Unit) :=
 
 private noncomputable def config : Setup lower Unit Unit (Fin 2) Bool Unit where
   link := link
-  outsidePrior := lower.prior 0
+  outsidePrior := ⟨fun _ => 1, fun _ => zero_le_one, by simp⟩
   fixed := {
     B := fun _ _ _ => 1 / 2
     B_nonneg := fun _ _ _ => by norm_num
@@ -327,7 +378,9 @@ private noncomputable def config : Setup lower Unit Unit (Fin 2) Bool Unit where
   hηB := by norm_num
   ωB := ⟨3 / 4, by norm_num, by norm_num⟩
   test := fun _ => False
-  ground := fun r u => r = u
+  lowerRecords := lowerRecords
+  recording := lowerRecording
+  ground := fun _ q u => q.enacted = u
 
 private noncomputable def initial : State lower (Fin 2) Bool Unit Unit := ((ac, seedB), 0)
 private noncomputable def handed : HandedDown (Fin 2) := ⟨uniformQ⟩
@@ -353,7 +406,7 @@ private theorem kernel_one (s : Fin 2) (w : Σ m, Two Unit Unit m) :
   rw [marginal, Fintype.sum_unique, likelihood_one]
   simp [Unique.eq_default w.2]
 
-private noncomputable def passed (_ : ℕ) : Unit × Option Unit → ℝ :=
+private noncomputable def passed (_ : ℕ) : Fin 1 × Option Unit → ℝ :=
   config.wrapped.estimate (c := (0 : ℕ)) (h := ⟨config.wrapped.prior (0 : ℕ)⟩) (false, none)
 
 local notation "κ" => join.kernel trial.gen.model.A
@@ -447,9 +500,21 @@ private noncomputable def stock : StockRun config initial handed where
 
 private noncomputable def actual : Run config initial handed where
   stock := stock
-  enacted := fun _ => rfl
+  stepOneRecord := fun _ => ⟨⟨1, _, output.action⟩, rfl, rfl⟩
   stat := expectedStat stock
   stat_eq := rfl
+
+/-- A record naming the opposite action would satisfy the readback for that
+label, but cannot be a record of the actual step-1 execution. -/
+theorem wrong_enactment_refused :
+    ¬ ∃ q, config.recording.Records (stock.run 1 Nat.one_pos).1 q ∧
+      config.ground (stock.run 1 Nat.one_pos).1 q (!output.action) := by
+  rintro ⟨q, hq, hwrong⟩
+  have hactual : q.enacted = output.action := congrArg LowerRecord.enacted hq
+  change q.enacted = !output.action at hwrong
+  rw [hactual] at hwrong
+  have impossible (a : Bool) : a ≠ !a := by cases a <;> decide
+  exact impossible _ hwrong
 
 private theorem actual_action : action stock = some output.action := rfl
 
@@ -595,5 +660,6 @@ end Examples
 #print axioms payload_carries
 #print axioms next_lower
 #print axioms Examples.positive_stop_changes_next_trial
+#print axioms Examples.wrong_enactment_refused
 
 end DarkTower.AIF.OutsideKindEnactedB
