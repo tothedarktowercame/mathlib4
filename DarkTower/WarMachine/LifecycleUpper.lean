@@ -294,11 +294,20 @@ def AgreesWithLifecycle (F : UpperField ι M Bn) (q : UpperState ι → ℝ)
     (st : LifecycleState) : Prop :=
   ∀ c, holdsShare q c = (st.claimBelief (F.residual c) : ℝ)
 
-/-- U6. The click works on what the upper level chose: the residual observed
-by the lower click is the residual of the chosen candidate. -/
+/-- U6. The lower click works on what the upper level chose: its selected
+residual is the chosen candidate's residual, whether or not anything was received. -/
 def ClickWorksOnChosen (F : UpperField ι M Bn) (chosen : UpperAction ι)
-    (o : ResidualObservation) : Prop :=
-  o.residual = F.residual chosen
+    (facts : LifecycleClickFacts) : Prop :=
+  facts.selectedAction.residual = F.residual chosen
+
+omit [Fintype ι] [DecidableEq ι] [DecidableEq M] in
+/-- When an observation agrees with the click's selected residual, U6 also
+identifies the observed residual with the chosen candidate's residual. -/
+theorem clickWorksOnChosen_observation (F : UpperField ι M Bn) (chosen : UpperAction ι)
+    (facts : LifecycleClickFacts) (o : ResidualObservation)
+    (h : ClickWorksOnChosen F chosen facts)
+    (hobs : facts.selectedAction.residual = o.residual) : o.residual = F.residual chosen :=
+  hobs.symm.trans h
 
 /-- A residual still needs work: its claim is not yet believed to hold at the
 state's threshold. A residual resolved as failing still needs work. -/
