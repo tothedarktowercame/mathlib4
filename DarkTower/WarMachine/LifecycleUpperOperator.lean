@@ -97,11 +97,22 @@ War Machine:
 * O5. the published upper belief for the answered residual is the candidate's
   share of the upper level's belief after the answer is read (U5 restated;
   not the lower lifecycle state).
-* O6. An answer moves the belief the right way: with a seed that separates
-  the two truths (`reply holds holds * reply fails fails >
-  reply holds fails * reply fails holds`), reading "holds" for `c` does not
-  lower `holdsShare · c`, and raises it when the prior share is strictly
-  between 0 and 1.
+* O6. At one upper step, hold the predicted prior, linked input and
+  temperature fixed. Reading "holds" for `c` rather than no outside answer does not lower
+  `holdsShare · c` if every holds-state entry of the in-use answer column
+  is at least every fails-state entry. Strict separation raises an interior
+  share. This is a Bayes comparison for the same prior, not a claim about
+  a mixture of different policy priors with changing policy weights.
+  The record check uses a supplied rational column with exact casts to the
+  actual soft receipt kernel; without that witness it returns `none`.
+  The declared 9/1/1/9 seed separates before learning. Learning can remove
+  separation: with unit credits and outside forgetting 1, the earliest
+  adverse strict reversal takes 17 credits for one candidate, 15 for two,
+  and `⌊80n/(10n−9)⌋ + 1` for `n ≥ 3`. With two or more candidates, even
+  correct credits for another candidate can reverse it after `80n+1` credits.
+  `LifecycleUpperAnswerMonotone` keeps the counterexamples as tests: the
+  old seed condition can lower the asked share, and full-kind normalization
+  can move another candidate's share even when the two truths are independent.
 -/
 
 set_option linter.unusedSectionVars false
