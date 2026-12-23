@@ -155,16 +155,17 @@ theorem count_modelTransition (counts : SliceCounts)
 /-- Full-support A and C make F and G finite, so `exists_yields` supplies the
 one turn. The resulting stopped run is passed to the stock `runRecord`; its
 validity hypotheses are: output agreement (definitionally the same output),
-positive habit (`Habit.uniform`), nonnegative learning rate (`0`), and valid
-forgetting rates (`ForgetRates.one`). -/
+positive habit (`Habit.uniform`), a nonnegative learning rate `η`, and
+forgetting rates `ρ` whose validity is carried by `ForgetRates`. -/
 theorem exists_valid_runRecord (counts : SliceCounts)
     (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
-    (initialCost : CostBucket) (value : ObservationValue) (cost : CostBucket) :
+    (initialCost : CostBucket) (value : ObservationValue) (cost : CostBucket)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     ∃ (r : StoppedRun (trial counts β b hb0 hb1) (fun _ => (1 : ℝ) ≤ 0))
       (out : Fin 1 → TurnOutput (Fin ActionN)),
       ((concentrations counts).runRecord (hd := some (handedPrior b hb0 hb1))
         β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) r out
-        ForgetRates.one 0 (by norm_num)).Valid 0 := by
+        ρ η hη).Valid 0 := by
   let x := trial counts β b hb0 hb1
   let obs := observations initialCost value cost
   have hbelief := initial_belief_exists counts β b hb0 hb1 initialCost attemptPolicy
@@ -203,15 +204,17 @@ theorem exists_valid_runRecord (counts : SliceCounts)
   refine ⟨stopped, out, ?_⟩
   exact (concentrations counts).runRecord_valid (hd := some (handedPrior b hb0 hb1))
     β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) stopped out
-    ForgetRates.one 0 (by norm_num) hagree hE
+    ρ η hη hagree hE
 
 /-- The click record of the count slice: the stock run record with identity
-indices, the reading at step 1, and the attempt policy. -/
+indices, the reading at step 1, the attempt policy, and the supplied learning
+and forgetting rates. -/
 noncomputable def countClickRecord (counts : SliceCounts)
     (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
     (c : LifecycleClickFacts)
     (r : StoppedRun (trial counts β b hb0 hb1) (fun _ => (1 : ℝ) ≤ 0))
-    (out : Fin 1 → TurnOutput (Fin ActionN)) :
+    (out : Fin 1 → TurnOutput (Fin ActionN))
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     LifecycleClickRecord (Fin StateN) (Fin ActionN) (Fin ObservationN)
       PolicyN StateN ObservationN ActionN 1 where
   facts := c
@@ -223,13 +226,14 @@ noncomputable def countClickRecord (counts : SliceCounts)
   policyOf := policyEquiv
   trialRecord := (concentrations counts).runRecord (hd := some (handedPrior b hb0 hb1))
     β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) r out
-    ForgetRates.one 0 (by norm_num)
+    ρ η hη
 
 /-- **A count-derived click is an instance of the generic turn.** For an
 observed attempt there is a stopped run of the count trial, with the click's
-reading as its step-1 observation, whose stock run record is valid at
-tolerance 0 and, when the generic turn's action is the attempt, makes the
-click a `ModelLifecycleTurnInstance`.
+reading as its step-1 observation, whose stock run record with forgetting
+rates `ρ` and nonnegative learning rate `η` is valid at tolerance 0 and,
+when the generic turn's action is the attempt, makes the click a
+`ModelLifecycleTurnInstance`.
 
 Hypotheses on the click that no table determines: `hadapter` (live field,
 boundary, step cost, fuel, threshold, and the table-level belief rule, which
@@ -246,7 +250,8 @@ theorem exists_count_instance (counts : SliceCounts)
     (hrecord : ∀ q, (trial counts β _ hb0 hb1).beliefUnder
         (observations initialCost o.value o.cost) attemptPolicy 1 = some q →
       q.p (stateEquiv (.holds, .probed)) + q.p (stateEquiv (.holds, .notProbed)) =
-        c.after.claimBelief o.residual) :
+        c.after.claimBelief o.residual)
+    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η) :
     ∃ (r : StoppedRun (trial counts β _ hb0 hb1) (fun _ => (1 : ℝ) ≤ 0))
       (out : Fin 1 → TurnOutput (Fin ActionN)),
       r.obs = observations initialCost o.value o.cost ∧
@@ -254,7 +259,7 @@ theorem exists_count_instance (counts : SliceCounts)
         ModelLifecycleTurnInstance (trial counts β _ hb0 hb1)
           (fun t p => stateEquiv (t, p)) (fun v k => observationEquiv (v, k)) actionEquiv
           ⟨c, countClickModel counts β (c.before.claimBelief o.residual) hb0 hb1⟩
-          (countClickRecord counts β _ hb0 hb1 c r out) 0) := by
+          (countClickRecord counts β _ hb0 hb1 c r out ρ η hη) 0) := by
   let x := trial counts β (c.before.claimBelief o.residual) hb0 hb1
   let obs := observations initialCost o.value o.cost
   obtain ⟨q0, hq0⟩ := initial_belief_exists counts β _ hb0 hb1 initialCost attemptPolicy
@@ -304,7 +309,7 @@ theorem exists_count_instance (counts : SliceCounts)
       represents := ?_
       genericValid := (concentrations counts).runRecord_valid
         (hd := some (handedPrior _ hb0 hb1)) β (by norm_num) policyEquiv
-        (f := fun _ => 1) (χ := 0) stopped out ForgetRates.one 0 (by norm_num) hagree hE }
+        (f := fun _ => 1) (χ := 0) stopped out ρ η hη hagree hE }
   refine ⟨0, R 0, R 1, rfl, Function.bijective_id, Function.bijective_id,
     Function.bijective_id, policyEquiv.bijective, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact (if_pos (Nat.zero_le 1) : (if (0 : ℕ) ≤ 1 then some (R 0) else none) = some (R 0))
@@ -323,7 +328,7 @@ theorem exists_count_instance (counts : SliceCounts)
       ((c.before.claimBelief c.selectedAction.residual : ℚ) : ℝ)
     rw [trial_q₀, hsel]
     rfl
-  · simp only [show (countClickRecord counts β _ hb0 hb1 c stopped out).facts.received =
+  · simp only [show (countClickRecord counts β _ hb0 hb1 c stopped out ρ η hη).facts.received =
       ClickReceived.observed o from hreceived]
     refine ⟨rfl, ?_⟩
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp
