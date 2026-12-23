@@ -15,7 +15,7 @@ open DarkTower.AIF
 open LifecycleTurn LifecycleTurnModel LifecycleCountSlice LifecycleCountSliceGeneral
 open LifecycleCountSliceStart LifecycleClickModel PolicyPrecision
 open _root_.DarkTower.WarMachine.LifecycleCountSliceInstance
-  (PolicyN policyEquiv countClickModel countClickModel_correspondence count_modelTransition)
+  (PolicyN policyEquiv countClickModel)
 
 /-- A witnessed result of the first turn, before any cell is received. -/
 structure StartTurn (c : SliceTables) (β : PolicyTemperature)
@@ -194,80 +194,17 @@ theorem startClickRecord_represents (facts : LifecycleClickFacts)
 
 end StartRun
 
-section Attempt
+/-- G1 on the real start stream: for any real step-1 cell, the ordinary
+receipt-aware stopped record is valid when some policy has positive habit. -/
+def GeneralStartInstance : Prop :=
+  ∀ (c : SliceTables) (β : PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (cell : Fin ObservationN) (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η),
+    (∃ π, 0 < c.e.weight π) →
+    ∃ turn : StartTurn c β b hb0 hb1 cell, (startRunRecord turn ρ η hη).Valid 0
 
-variable (counts : SliceCounts) (β : PolicyTemperature) (facts : LifecycleClickFacts)
-variable (o : ResidualObservation)
-variable (hb0 : 0 ≤ facts.before.claimBelief o.residual)
-variable (hb1 : facts.before.claimBelief o.residual ≤ 1)
-
-local notation "b₀" => LifecycleState.claimBelief (LifecycleClickFacts.before facts)
-  (ResidualObservation.residual o)
-local notation "cell₁" => observationEquiv (some (ResidualObservation.value o), ResidualObservation.cost o)
-local notation "X" => trial counts β b₀ hb0 hb1
-local notation "M" => ModelledClickFacts.mk facts (countClickModel counts β b₀ hb0 hb1)
-
-/-- The retained claim belief is the marginal of the attempt's generic Bayes update. -/
-def AttemptAfter : Prop :=
-  ∀ q, bayesUpdate (X).gen.model ((X).gen.model.B (actionEquiv .attempt))
-      ((X).gen.model.B_nonneg _) cell₁ (initialBeliefAsBelief (X).gen.model) = some q →
-    q.p (stateEquiv (.holds, .probed)) + q.p (stateEquiv (.holds, .notProbed)) =
-      facts.after.claimBelief o.residual
-
-/-- A witnessed attempt, not merely a requested attempt, supplies the
-instance. The retained after-belief premise is shared by the adapter rule
-and the record, because both use the Bayes update from the handed D. -/
-theorem start_attempt_instance_of_selected
-    (hreceived : facts.received = .observed o)
-    (hselected : facts.selectedAction = .attemptFill o.residual)
-    (hadapter : ModelClaimBeliefTransition M → ModelAdapterConsistent M)
-    (hafter : AttemptAfter counts β facts o hb0 hb1)
-    (hothers : ∀ id, id ≠ o.residual → facts.after.claimBelief id = facts.before.claimBelief id)
-    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
-    (hE : ∃ π, 0 < (concentrations counts).e.weight π)
-    (turn : StartTurn (concentrations counts) β b₀ hb0 hb1 cell₁)
-    (hact : turn.output.action = actionEquiv .attempt) :
-    ModelLifecycleTurnInstance (X) (fun t p => stateEquiv (t, p))
-      (fun v k => observationEquiv (v, k)) actionEquiv M
-      (startClickRecord turn ρ η hη facts) 0 := by
-  have htransition := count_modelTransition counts β facts o hreceived hselected hb0 hb1
-    (by simpa only [hselected, selectedSliceAction, AttemptAfter] using hafter) hothers
-  refine ⟨rfl, hadapter htransition, countClickModel_correspondence counts β b₀ hb0 hb1,
-    ?_, startRunRecord_valid turn ρ η hη hE⟩
-  rw [trial_eq_generalTrial]
-  exact startClickRecord_represents turn ρ η hη facts
-    (by simpa only [hselected, selectedSliceAction] using hact)
-    (by rw [hreceived]; rfl) (by rw [hselected]; rfl) (by
-      intro q hq
-      rw [step_one_belief_eq_update] at hq
-      have hu := hafter q (by
-        rw [hact] at hq
-        exact hq)
-      simpa only [hselected, LifecycleAction.residual] using hu)
-
-/-- There is a valid stopped record. As in the hard-stream predecessor, the
-observed-attempt instance is conditional on the turn actually selecting the
-attempt; no assumption on the habits forces that action. -/
-theorem exists_start_attempt_instance
-    (hreceived : facts.received = .observed o)
-    (hselected : facts.selectedAction = .attemptFill o.residual)
-    (hadapter : ModelClaimBeliefTransition M → ModelAdapterConsistent M)
-    (hafter : AttemptAfter counts β facts o hb0 hb1)
-    (hothers : ∀ id, id ≠ o.residual → facts.after.claimBelief id = facts.before.claimBelief id)
-    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η)
-    (hE : ∃ π, 0 < (concentrations counts).e.weight π) :
-    ∃ turn : StartTurn (concentrations counts) β b₀ hb0 hb1 cell₁,
-      (startRunRecord turn ρ η hη).Valid 0 ∧
-      (turn.output.action = actionEquiv .attempt →
-        ModelLifecycleTurnInstance (X) (fun t p => stateEquiv (t, p))
-          (fun v k => observationEquiv (v, k)) actionEquiv M
-          (startClickRecord turn ρ η hη facts) 0) := by
-  obtain ⟨turn, hv⟩ := exists_valid_startRunRecord (β := β) (hb0 := hb0) (hb1 := hb1)
-    (cell := cell₁) ρ η hη hE
-  exact ⟨turn, hv, start_attempt_instance_of_selected counts β facts o hb0 hb1
-    hreceived hselected hadapter hafter hothers ρ η hη hE turn⟩
-
-end Attempt
+theorem generalStartInstance : GeneralStartInstance := by
+  intro c β b hb0 hb1 cell ρ η hη hE
+  exact exists_valid_startRunRecord ρ η hη hE
 
 section Plants
 

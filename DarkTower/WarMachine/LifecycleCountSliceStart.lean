@@ -1,5 +1,8 @@
 import DarkTower.AIF.SoftTrialRecordNothing
 import DarkTower.WarMachine.LifecycleCountSliceGeneral
+import DarkTower.WarMachine.LifecycleCountSliceEFE
+import DarkTower.WarMachine.LifecycleCountSliceInstance
+import DarkTower.WarMachine.LifecycleTurnReturnGround
 
 /-! # Starting a count-slice click with nothing received
 
@@ -285,13 +288,16 @@ private theorem plant_likelihoods (base : SliceTables) (β : PolicyTemperature) 
   have htruth : ClaimTruth.fails ≠ ClaimTruth.holds := by decide
   norm_num [plantTables, Finset.sum_add_distrib, hV, hC, htruth]
 
+/-- The removed hard step-0 stream, used only by the regression theorem below. -/
+private noncomputable def dummyHardStream : ℕ → Fin ObservationN := fun _ => dummy
+
 /-- Feeding the old dummy through hard Bayes changes the handed half/half
 belief; receiving nothing leaves it unchanged, on the very same tables. -/
 theorem dummy_changes_prior (base : SliceTables) (β : PolicyTemperature)
     (cell : Fin ObservationN) (π : Policy (Fin ActionN) 1) :
     let t := generalTrial (plantTables base) β (1/2) (by norm_num) (by norm_num)
     let d := (handedPrior (1/2) (by norm_num) (by norm_num)).first
-    t.beliefUnder (LifecycleCountSliceEFE.initialObservations .low) π 0 ≠ some d ∧
+    t.beliefUnder dummyHardStream π 0 ≠ some d ∧
       startBelief (plantTables base) β (1/2) (by norm_num) (by norm_num) cell π 0 = some d := by
   dsimp only
   refine ⟨?_, startBelief_zero_eq_handed _ _ _ _ _ _ _⟩

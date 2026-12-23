@@ -1,13 +1,10 @@
-import DarkTower.WarMachine.LifecycleCountSliceInstance
+import DarkTower.WarMachine.LifecycleCountSlice
 
 /-! # The count slice with learned tables, and the operator as a second instrument
 
-**Statements only, for review (2026-12-23; packet LR-c).** Joe, 2026-12-23:
-the first clicks run with learning on (every learning rate 1), and the slice
-is to match the literature on evidence from more than one source (Da Costa
-et al. 2020, eq. (21) and appendix A.3). This file defines the general input
-and the new seed, proves what is immediate, and states the rest as
-`Prop`-valued definitions or as prose under "Owed".
+The first clicks run with learning on. This file defines the table type and
+trial used for both seed and learned inputs, and the operator-instrument seed.
+The receipt-aware run and click instances are in `LifecycleCountSliceClick`.
 
 ## 1. Learned tables as input
 
@@ -20,14 +17,10 @@ slice's input is any `Concentrations` on the slice's numbered types
 
 * `generalTrial`: the count trial of any `SliceTables`, first-state belief
   handed down. `trial_eq_generalTrial`: the seed's trial is this trial.
-* G1 `GeneralInstance`: the stock run record of a general trial is valid, for
-  any forgetting rates and learning rate, whenever some policy has positive
-  habit weight. Proved by `generalInstance`, which generalises
-  `exists_valid_runRecord` without assuming any seed table.
-* Seed-only results stay seed-only. `aCount_notProbed_shared`, the step-1
-  formula that reads the handed prior, and the closed forms in
-  `LifecycleCountSliceEFE` hold for `concentrations counts`. They are not
-  claimed for learned tables (LR-b flags 1 and 2).
+* G1 `GeneralStartInstance` is proved downstream by `generalStartInstance`:
+  a valid receipt-aware record exists for any real step-1 cell and one positive
+  habit weight, with the supplied learning and forgetting rates.
+* The seed's shared not-probed likelihood is not a fact about learned tables.
 
 ## 2. The operator as the instrument of a return
 
@@ -68,6 +61,13 @@ same step.
 * **B and D are learned by the generic step** like A and E; the slice does
   not hold them fixed. The record's learning clause covers a, c, d and e.
 
+## Operator returns
+
+`LifecycleClickModel` admits external judgment at an answered return and
+requires the generic posterior marginal on both answered and unanswered
+returns. `LifecycleCountSliceClick` proves the corresponding instances (G3/G4)
+for any positive `SliceTables`, conditional on the trial selecting the action.
+
 ## Owed, not yet stated formally
 
 * G2. **The next click reads what this click learned.** For a valid record of
@@ -75,18 +75,6 @@ same step.
   `c.learnFrom η hη r` after forgetting at `ρ`, and its `aBefore`, `cBefore`,
   `dBefore`, `eBefore` equal the previous record's `aAfter`, `cAfter`,
   `dAfter`, `eAfter` (`TrialRecord.Carries`).
-* G3. **Rule change in `LifecycleClickModel`.** Today the rule has no place
-  for a reading on a return: `RuledClauses` (`LifecycleClickModel.lean:109-119`)
-  speaks of a return only through `.nothing` and `.operatorReturn`, and the
-  adapter keeps the claim belief unchanged on a return. With the operator as an instrument: a
-  return click may receive `.observed o` with
-  `o.evidence = .externalJudgment _`, and in every case the retained
-  after-belief is the claim-truth share of the trial's own generic update, as
-  `count_modelTransition` already says for an attempt. This also settles the
-  unproved return instance: the adapter no longer says "unchanged" where the
-  generic belief moves.
-* G4. **The return instance.** `exists_count_instance` for a return click,
-  answered and unanswered.
 * G5. **A return is informative under the operator seed**: with
   `answered > 0` and an operator table that separates the two truths, the
   information gain of `returnToOperator` is strictly positive for a prior
@@ -100,7 +88,6 @@ open DarkTower.AIF DarkTower.WarMachine
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 open DarkTower.WarMachine.LifecycleCountSlice
-open DarkTower.WarMachine.LifecycleCountSliceInstance
 
 /-- The slice's input: any count tables on the slice's numbered types. -/
 abbrev SliceTables := Concentrations (Fin StateN) (Fin ObservationN) (Fin ActionN) 1
@@ -115,79 +102,6 @@ noncomputable def generalTrial (c : SliceTables) (β : PolicyPrecision.PolicyTem
 theorem trial_eq_generalTrial (counts : SliceCounts)
     (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
     trial counts β b hb0 hb1 = generalTrial (concentrations counts) β b hb0 hb1 := rfl
-
-/-- G1. A general slice trial has a valid stock run record, for any
-forgetting and learning rates, given one policy of positive habit weight. -/
-def GeneralInstance : Prop :=
-  ∀ (c : SliceTables) (β : PolicyPrecision.PolicyTemperature)
-    (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
-    (ρ : ForgetRates) (η : ℝ) (hη : 0 ≤ η),
-    (∃ π, 0 < c.e.weight π) →
-    ∃ (r : StoppedRun (generalTrial c β b hb0 hb1) (fun _ => (1 : ℝ) ≤ 0))
-      (out : Fin 1 → TurnOutput (Fin ActionN)),
-      (c.runRecord (hd := some (handedPrior b hb0 hb1))
-        β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) r out
-        ρ η hη).Valid 0
-
-/-- Positive A counts give an initial posterior for any observation stream
-and either policy, without identifying that posterior with the handed prior. -/
-theorem general_initial_belief_exists (c : SliceTables)
-    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
-    (obs : ℕ → Fin ObservationN) (π : Policy (Fin ActionN) 1) :
-    ∃ q, (generalTrial c β b hb0 hb1).beliefUnder obs π 0 = some q := by
-  exact Option.isSome_iff_exists.mp
-    ((generalTrial c β b hb0 hb1).beliefUnder_isSome_of_pos obs
-      (c.trial_A_pos (hd := some (handedPrior b hb0 hb1)) β (by norm_num)) π 0)
-
-/-- Positive A and C counts make the stock step-zero G finite. -/
-theorem general_expectedFreeEnergy_ne_top (c : SliceTables)
-    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
-    (obs : ℕ → Fin ObservationN) (π : Policy (Fin ActionN) 1) :
-    (generalTrial c β b hb0 hb1).expectedFreeEnergy obs π 0 ≠ ⊤ := by
-  let x := generalTrial c β b hb0 hb1
-  have hC : ∀ τ, τ ≤ 1 → ∀ o, 0 < x.gen.C.mass τ o := by
-    intro τ hτ
-    exact (c.trial_C (hd := some (handedPrior b hb0 hb1)) β (by norm_num) τ hτ).1
-  change x.expectedFreeEnergy obs π (0 : Fin 2).val ≠ ⊤
-  exact (x.expectedFreeEnergy_ne_top_iff policyEquiv obs (0 : Fin 2) hC π).mpr
-    (Option.isSome_iff_exists.mpr (general_initial_belief_exists c β b hb0 hb1 obs π))
-
-/-- The stock stopped-run record of a general slice trial is valid. -/
-theorem generalInstance : GeneralInstance := by
-  intro c β b hb0 hb1 ρ η hη hE
-  let x := generalTrial c β b hb0 hb1
-  let obs := observations .low .passingWitness .low
-  have hlive := hE
-  obtain ⟨π, hπ⟩ := hlive
-  obtain ⟨q, hq⟩ := general_initial_belief_exists c β b hb0 hb1 obs π
-  have hF : x.freeEnergy obs π 0 ≠ ⊤ :=
-    x.freeEnergy_ne_top_of_beliefUnder_some obs π 0 hq
-  have hG : x.expectedFreeEnergy obs π 0 ≠ ⊤ :=
-    general_expectedFreeEnergy_ne_top c β b hb0 hb1 obs π
-  have hhabit : 0 < x.gen.E.weight π := hπ
-  obtain ⟨turn, hturn⟩ := x.exists_yields obs 0 (by norm_num) ⟨π, hhabit, hF, hG⟩
-  let stopped : StoppedRun x (fun _ => (1 : ℝ) ≤ 0) :=
-    { obs := obs
-      halt :=
-        { stop := 1
-          stop_le := le_rfl
-          turn := fun _ _ => turn
-          stopTemperature := x.betaPrior
-          yields := by
-            intro t ht
-            have ht0 : t = 0 := by omega
-            subst t
-            exact (x.softYields_point obs 0 (by norm_num) turn).mpr hturn
-          settled := (x.settledFrom_last_iff _ _ _).mpr rfl
-          not_before := by intros; norm_num
-          met := by intros; omega } }
-  let out : Fin 1 → TurnOutput (Fin ActionN) := fun _ => turn
-  have hagree : stopped.halt.Agrees out := by
-    intro t ht
-    rfl
-  exact ⟨stopped, out, c.runRecord_valid (hd := some (handedPrior b hb0 hb1))
-    β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) stopped out
-    ρ η hη hagree hE⟩
 
 /-! ## The operator seed -/
 
