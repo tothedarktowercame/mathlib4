@@ -32,8 +32,31 @@ counts is needed.
 * The first-state belief of the next trial is not rounded separately. Each
   trial's own check ties its belief to its own "before" counts normalised, so
   rounding the counts is enough.
-* The carry between stacked records (`QStackRecord.QCarries`) and the carry
-  field of `QRecLevel` are unchanged and stay exact.
+* `QStackRecord.QCarries` and `QRecLevel.ofTrial` are unchanged and stay
+  exact. The rounded levels below are separate values beside them.
+
+## Stacked levels
+
+The stacked check (`QStackRecord.QValid`, `QRecLevel.stack`, `check`,
+`checkTop` and their soundness theorems) is written over any `QRecLevel`, and
+reads the carry between lower records from the level's `QCarries` field. So
+no stacked statement is restated here. Instead:
+
+* `RecLevel.withCarry rl C`: the level `rl` with its carry relation replaced
+  by `C`; records, validity, handed and passed are the same.
+* `QRecLevel.withCarry q QC`: the rational level `q` with its carry replaced
+  by a decidable `QC`. On the real side the carry is `q.imageCarry QC`: two
+  real records carry when they are the readings of two rational records that
+  `QC` relates. Nothing more is claimed of the real side.
+* `QRecLevel.ofTrialRounded p`: a trial level whose carry is
+  `QCarriesRounded p`. Stacking on it with the existing `QRecLevel.stack`
+  gives a stacked check whose lower records carry by rounding.
+* `QStackRecord.QCarriesRounded p`, `QRecLevel.stackRounded q p`: a stacked
+  level whose own carry to the next stacked record rounds the upper counts.
+
+Not covered: the stack of several outside kinds (`RecLevel.stackKinds`), and
+the theorems that every run has a valid record (`LevelRecordOfRun`), which
+are about runs that carry exactly.
 -/
 
 namespace DarkTower.AIF
@@ -136,6 +159,98 @@ theorem roundUp_of_grid (p : ℕ) (z : ℤ) : roundUp p ((z : ℚ) / (2 : ℚ) ^
 
 end QTrialRecord
 
+/-! ## Levels whose carry is replaced -/
+
+/-- The level `rl` with its carry relation replaced by `C`. -/
+def RecLevel.withCarry {nS : ℕ} (rl : RecLevel nS) (C : rl.Rec → rl.Rec → Prop) :
+    RecLevel nS where
+  Rec := rl.Rec
+  Valid := rl.Valid
+  handed := rl.handed
+  passed := rl.passed
+  dCounts := rl.dCounts
+  Carries := C
+
+namespace QRecLevel
+
+variable {nS : ℕ} {rl : RecLevel nS} (q : QRecLevel rl)
+
+/-- Two real records carry when they are the readings of two rational
+records that `QC` relates. -/
+def imageCarry (QC : q.QRec → q.QRec → Prop) : rl.Rec → rl.Rec → Prop :=
+  fun R R' => ∃ L L', q.toReal L = R ∧ q.toReal L' = R' ∧ QC L L'
+
+/-- With the level's own rational carry, the image carry is the level's
+carry. -/
+theorem imageCarry_exact {R R' : rl.Rec} (h : q.imageCarry q.QCarries R R') :
+    rl.Carries R R' := by
+  obtain ⟨L, L', rfl, rfl, h⟩ := h
+  exact q.carries_sound L L' h
+
+/-- **The rational level `q` with its carry replaced by `QC`.** The check of
+a record is unchanged; only the carry between records differs. -/
+def withCarry (QC : q.QRec → q.QRec → Prop) (d : ∀ L L', Decidable (QC L L')) :
+    QRecLevel (rl.withCarry (q.imageCarry QC)) where
+  QRec := q.QRec
+  toReal := q.toReal
+  QValid := q.QValid
+  dec := q.dec
+  sound := q.sound
+  nonneg := q.nonneg
+  handed := q.handed
+  handed_cast := q.handed_cast
+  passed := q.passed
+  passed_cast := q.passed_cast
+  dCounts := q.dCounts
+  dCounts_cast := q.dCounts_cast
+  QCarries := QC
+  decCarries := d
+  carries_sound := fun L L' h => ⟨L, L', rfl, rfl, h⟩
+
+/-- **A trial level whose carry rounds the learned counts up to a multiple
+of `2⁻ᵖ`.** -/
+def ofTrialRounded (p nP nS nO nU H : ℕ) :=
+  (QRecLevel.ofTrial nP nS nO nU H).withCarry
+    (fun L L' : QTrialRecord nP nS nO nU H => L.QCarriesRounded p L')
+    (fun _ _ => inferInstance)
+
+end QRecLevel
+
+namespace QStackRecord
+
+variable {nS₁ : ℕ} {below : RecLevel nS₁} {q : QRecLevel below} {nP nS nO nU H : ℕ}
+
+/-- The carry between two stacked records, rounding the upper counts. The
+lower record at the upper stop carries to the next first lower record by the
+level's own carry. -/
+def QCarriesRounded (p : ℕ) (S S' : QStackRecord q nP nS nO nU H) : Prop :=
+  S.upper.QCarriesRounded p S'.upper ∧ S'.link = S.link ∧
+    ∀ L ∈ S.lower S.upper.stop, ∀ L' ∈ S'.lower 0, q.QCarries L L'
+
+instance (p : ℕ) (S S' : QStackRecord q nP nS nO nU H) :
+    Decidable (S.QCarriesRounded p S') := by
+  unfold QCarriesRounded; infer_instance
+
+end QStackRecord
+
+/-- **A stacked level whose carry to the next stacked record rounds the
+upper counts.** -/
+def QRecLevel.stackRounded {nS₁ : ℕ} {below : RecLevel nS₁} (q : QRecLevel below)
+    (p nP nS nO nU H : ℕ) :=
+  (q.stack nP nS nO nU H).withCarry
+    (fun S S' : QStackRecord q nP nS nO nU H => S.QCarriesRounded p S')
+    (fun _ _ => inferInstance)
+
+/-- The stacked check over a rounded trial level asks the rounded carry
+between consecutive lower records. -/
+theorem QStackRecord.QValid.lower_rounded {p nP₁ nS₁ nO₁ nU₁ H₁ nP nS nO nU H : ℕ}
+    {S : QStackRecord (QRecLevel.ofTrialRounded p nP₁ nS₁ nO₁ nU₁ H₁) nP nS nO nU H}
+    {δ δl : ℚ} {n : ℕ} (h : S.QValid δ δl n)
+    (t : Fin (H + 1)) (ht : t.val < H) (L L' : QTrialRecord nP₁ nS₁ nO₁ nU₁ H₁)
+    (hL : S.lower t = some L) (hL' : S.lower ⟨t.val + 1, by omega⟩ = some L') :
+    L.QCarriesRounded p L' :=
+  h.2.2.2.2.2.2.2.2.2 t ht L hL L' hL'
+
 end DarkTower.AIF
 
 #print axioms DarkTower.AIF.roundUp_sub_lt
@@ -143,3 +258,7 @@ end DarkTower.AIF
 #print axioms DarkTower.AIF.QTrialRecord.QCarriesRounded.close
 #print axioms DarkTower.AIF.QTrialRecord.QCarriesRounded.pos
 #print axioms DarkTower.AIF.QTrialRecord.QCarriesRounded.e_zero
+#print axioms DarkTower.AIF.QRecLevel.imageCarry_exact
+#print axioms DarkTower.AIF.QRecLevel.ofTrialRounded
+#print axioms DarkTower.AIF.QRecLevel.stackRounded
+#print axioms DarkTower.AIF.QStackRecord.QValid.lower_rounded
