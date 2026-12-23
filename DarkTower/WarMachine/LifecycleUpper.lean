@@ -420,8 +420,13 @@ noncomputable def sliceRecorded (β₁ : PolicyTemperature) (η₁ : ℝ) (hη�
     β₁ (by decide) η₁ hη₁ ρ₁ (fun _ => 1) 0
 
 include hE in
-/-- For the hard slice base, positive initial lower habit supplies `W.Ok` at
-all lower runs, by preservation under carry. The stacked run is still supplied. -/
+/-- For the hard-stream slice base (`Level.ofForgettingTrial`, hard observations
+at every step), positive initial lower habit supplies `W.Ok` at all lower runs, by
+preservation under carry. The stacked run is still supplied.
+
+This base is **not** the click the machine runs: since L3b the click is the
+receipt-aware start (`LifecycleCountSliceClick.StartTurn`, `startRunRecord`), with
+nothing received at step 0. That level's `LevelRecorded` is not given here. -/
 theorem u8_record_of_slice_run (β₁ : PolicyTemperature) (η₁ : ℝ) (hη₁ : 0 ≤ η₁) (ρ₁ : ForgetRates)
     (c₁ : (sliceBase β₁ η₁ hη₁ ρ₁).State) (h₁ : ∃ π, 0 < c₁.e.weight π)
     (R : StoppedDeepRunOver (sliceBase β₁ η₁ hη₁ ρ₁) ((upperLink ι counts).join (S₂ := Fin (UpperStateN ι)))
