@@ -89,11 +89,9 @@ Generic (`DarkTower/AIF`, new modules only; no locked statement changes):
 
 War Machine:
 
-* O3. The upper level is `StoppingUpper.ofKindCountsOutside` at
-  `upperKindCounts`, the link of `LifecycleUpper` (with its leak), the
-  transition counts `bCount`, and the click level
-  `LifecycleClickLevel.clickLevel` wrapped by `Level.withOutside`. U1-U3
-  carry over unchanged for the linked kind; U8 is restated at O2's theorem.
+* O3. See `DarkTower/WarMachine/LifecycleUpperOutside.lean`: the lifecycle
+  instance of the optional-outside enacted-B continuation and raw record.
+  U1–U3 use the unchanged linked kind; U8 uses O2's record theorems.
 * O4. `AnswerIsForARequest`, `AnswerSupplied` (below) become clauses of the
   adapter rule, and the retained record carries the answer's receipt.
 * O5. `AgreesWithLifecycle` is required after an answer as after a click:
