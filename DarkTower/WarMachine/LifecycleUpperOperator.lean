@@ -94,9 +94,9 @@ War Machine:
   U1–U3 use the unchanged linked kind; U8 uses O2's record theorems.
 * O4. `AnswerIsForARequest`, `AnswerSupplied` (below) become clauses of the
   adapter rule, and the retained record carries the answer's receipt.
-* O5. `AgreesWithLifecycle` is required after an answer as after a click:
-  the lifecycle state's claim belief for the answered residual is the
-  candidate's share of the upper level's belief after the answer is read.
+* O5. the published upper belief for the answered residual is the candidate's
+  share of the upper level's belief after the answer is read (U5 restated;
+  not the lower lifecycle state).
 * O6. An answer moves the belief the right way: with a seed that separates
   the two truths (`reply holds holds * reply fails fails >
   reply holds fails * reply fails holds`), reading "holds" for `c` does not
