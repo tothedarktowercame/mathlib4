@@ -174,10 +174,11 @@ def ModelCorrespondence {S U O : Type*} [Fintype S] [DecidableEq S]
         (truthState truth probe) (truthState truth' probe')
 
 /-- The generic record lays a click out over two consecutive steps: the step
-that records the selected action, and the next step, which records the reading
-and the belief after it. The original `RecordRepresentsTrial` asked for both in
-one step and for the after-belief to be the mass of one state; this predicate
-asks for the two steps and for the claim-truth share of the recorded belief.
+that receives nothing and records the selected action, and the next step,
+which records the reading and the belief after it. The original
+`RecordRepresentsTrial` asked for both in one step and for the after-belief to
+be the mass of one state; this predicate asks for two steps and for the
+claim-truth share of the recorded belief.
 An unanswered return also retains the generic posterior marginal; an
 unobserved attempt need only match the received observation index. -/
 def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
@@ -190,6 +191,7 @@ def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
     Function.Bijective c.stateIndex ∧ Function.Bijective c.actionIndex ∧
     Function.Bijective c.observationIndex ∧ Function.Bijective c.policyOf ∧
     c.trialRecord.step t₀ = some r₀ ∧ c.trialRecord.step c.step = some r₁ ∧
+    c.trialRecord.rcv t₀ = some .nothing ∧
     c.trialRecord.rcv c.step = some (.said r₁.obs) ∧
     r₀.action = some (c.actionIndex (actionOf (selectedSliceAction c.facts.selectedAction))) ∧
     (∀ r, (r = r₀ ∨ r = r₁) →
