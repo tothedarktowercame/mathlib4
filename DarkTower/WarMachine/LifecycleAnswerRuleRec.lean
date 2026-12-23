@@ -11,7 +11,7 @@ namespace DarkTower.WarMachine.LifecycleAnswerRuleRec
 
 open DarkTower.AIF DarkTower.AIF.PolicyPrecision
 open LifecycleUpper LifecycleUpperOperator LifecycleUpperOutside LifecycleAnswerRule
-open LifecycleClickRecordTol LifecycleClickModel LifecycleClickLevel LifecycleTurn
+open LifecycleClickRecordTol LifecycleClickModelD LifecycleClickModel LifecycleClickLevel LifecycleTurn LifecycleTurnModel
 open LifecycleCountSlice LifecycleCountSliceGeneral OutsideKindEnactedB OutsideKindRecord
 
 set_option autoImplicit false
@@ -71,6 +71,33 @@ theorem TypedStepsRec.handed_descent (T : TypedStepsRec F ε upper trial)
   have hq : d₁ = (trial t ht).gen.model.q₀ := Option.some.inj (h₁.symm.trans (T.handed t ht))
   exact ⟨d, hd, hq ▸ he⟩
 
+/-- The adapter's input is exactly the lower record's handed prior, which is
+also the reference trial's q₀ under the recorded state encoding. -/
+theorem TypedStepsRec.incoming_matches_trial (T : TypedStepsRec F ε upper trial)
+    (t : Fin 2) (ht : Active upper t) (s : SliceState) :
+    (T.click t ht).incoming.p s =
+      (trial t ht).gen.model.q₀ ((T.click t ht).record.stateIndex (stateEquiv s)) := by
+  obtain ⟨d, hd, he⟩ := (T.click t ht).handedModel
+  rw [he, Option.some.inj (hd.symm.trans (T.handed t ht))]
+
+/-- The exact link statement for a stack. `hRows` identifies the linked outcome
+projection of the stored upper `handedFor` row with the one-kind lifecycle
+link applied to `P`. `hExact` is exact descent, not the positive-ε bound
+provided by `handed_descent`. -/
+theorem TypedStepsRec.before_of_exact_descent (T : TypedStepsRec F ε upper trial)
+    (t : Fin 2) (ht : Active upper t) (counts : UpperCounts) (P : UpperObservation ι → ℝ)
+    (b : ℚ) (hP : ∀ o, 0 ≤ P o) (hSum : ∑ o, P o = 1) (hb : (b : ℝ) = predictedHolds P)
+    {d : Fin (WholeN ι) → ℝ} (hd : upper.handedFor t = some d)
+    (hExact : ∀ i, (trial t ht).gen.model.q₀ i = ∑ o, upper.link.toState (upper.whole o true) i * d o)
+    (hRows : ∀ s : SliceState,
+      (∑ o, upper.link.toState (upper.whole o true) ((T.click t ht).record.stateIndex (stateEquiv s)) * d o) =
+        ∑ o, toLowerState counts o s * P o) :
+    ((T.click t ht).record.facts.before.claimBelief (T.click t ht).record.facts.selectedAction.residual : ℝ) =
+      (2 * counts.leak + (1 - counts.leak) * (b : ℝ)) / (1 + 3 * counts.leak) := by
+  apply (T.click t ht).before_of_exact_descent counts P b hP hSum hb
+  intro s
+  rw [T.incoming_matches_trial t ht s, hExact, hRows]
+
 /-- A record-side `ExecutionRec` is available exactly at the active step one.
 No ideal stock run is constructed. -/
 theorem TypedStepsRec.toExecutionRec (P : LifecycleUpperTransitions.Setup ι M Bn)
@@ -87,7 +114,7 @@ def TypedStepsRec.event (T : TypedStepsRec F ε upper trial)
   let click := T.click t ht
   ⟨click.record.facts, fun _ _ _ hout => by
     have hm := click.adapter.2.2.2.2.2.2.1
-    unfold ModelOutcomeObligations at hm
+    unfold LifecycleClickModelD.ModelOutcomeObligationsD at hm
     rw [hout] at hm
     exact hm.1, receipt t ht⟩
 
@@ -307,6 +334,7 @@ structure StockAttachment (T : TypedSteps R) (upper : LifecycleRecord ι) where
   rational : ∀ t ht, RationalDecisionTables (T.click t ht).record
   lowerBoxes : ∀ t : Fin 2, t.val ≤ R.stock.halt.stop → ActionBoxes ActionN
   lowerCertified : ∀ t ht, CertifiedClick (T.click t ht).record (lowerBoxes t ht)
+  scalarPrior : ∀ t ht, ScalarPriorRecord (T.click t ht).record
   upperCertified : ∀ ht : 0 < R.stock.halt.stop, ∃ B : ActionBoxes (UpperActionN ι),
     B.Certified (some (R.stock.halt.turn 0 ht).action) ∧
       EnclosesUpperChoice upper.core B (R.stock.halt.turn 0 ht).action
@@ -323,7 +351,7 @@ noncomputable def typedSteps_to_rec (T : TypedSteps R) {upper : LifecycleRecord 
   cap := declaredTol_zero
   click := fun t ht => typedClick_to_rec P (T.click t (A.active t ht))
     (A.habits t (A.active t ht)) (A.rational t (A.active t ht))
-    (A.lowerBoxes t (A.active t ht)) (A.lowerCertified t (A.active t ht))
+    (A.lowerBoxes t (A.active t ht)) (A.lowerCertified t (A.active t ht)) (A.scalarPrior t (A.active t ht))
   stored_lower := fun t ht => T.stored_lower A.records t (A.active t ht)
   handed := fun t ht => by
     change (T.click t (A.active t ht)).record.trialRecord.dHanded = _

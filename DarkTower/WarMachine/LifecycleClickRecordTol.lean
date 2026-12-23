@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.LifecycleClickModelD
 import DarkTower.WarMachine.LifecycleAnswerRule
 import DarkTower.AIF.OutsideKindRecordTol
 import DarkTower.AIF.RationalCheckTrial
@@ -16,8 +17,9 @@ positive generic counts; `no_full_cast_click_at_zero` records that scope. -/
 namespace DarkTower.WarMachine.LifecycleClickRecordTol
 
 open DarkTower.AIF DarkTower.AIF.PolicyPrecision
-open LifecycleTurn LifecycleTurnModel LifecycleClickModel LifecycleClickTransitions
+open LifecycleTurn LifecycleTurnModel LifecycleClickModel LifecycleClickModelD LifecycleClickTransitions
 open LifecycleCountSlice LifecycleCountSliceGeneral LifecycleClickLevel
+open LifecycleCountSliceInstance (PolicyN)
 open LifecycleUpper LifecycleUpperOutside OutsideKindRecord OutsideKindEnactedB
 
 set_option autoImplicit false
@@ -181,19 +183,150 @@ theorem declaredTol_zero : DeclaredTol epsilonMax 0 := by
 theorem gap_over_cap : ¬ DeclaredTol epsilonMax (1/50) := by
   norm_num [DeclaredTol, epsilonMax, deltaMax]
 
+private noncomputable def scalarIncoming (record : ClickRecord)
+    (hb : ClaimBeliefsBounded record.facts.before) : Belief SliceState :=
+  let b := record.facts.before.claimBelief record.facts.selectedAction.residual
+  ⟨prior b, prior_nonneg b (hb _).1 (hb _).2, prior_sum b⟩
+
+/-- At the first step the selected prior is exactly the handed vector, even
+at positive ε. Only the record-to-trial model comparison is approximate. -/
+theorem priorUnder_eq_handed {record : ClickRecord} {ε : ℝ}
+    (hv : record.trialRecord.RunValid ε) {d : Fin StateN → ℝ}
+    (hd : record.trialRecord.dHanded = some d)
+    {t₀ : Fin 2} {r₀ r₁ : StepRecord PolicyN StateN ObservationN ActionN 1}
+    (ht : t₀.val + 1 = record.step.val) (h₀ : record.trialRecord.step t₀ = some r₀)
+    (h₁ : record.trialRecord.step record.step = some r₁)
+    (hc : record.trialRecord.rcv t₀ = some .nothing) : r₀.priorUnder record.policy = some d := by
+  have hlt₀ : t₀ < record.step := by change t₀.val < record.step.val; omega
+  have hactive : (record.trialRecord.step record.step).isSome := h₁.symm ▸ rfl
+  have hlt := lt_of_lt_of_le hlt₀ ((hv.step_iff _).mp hactive)
+  have hz : t₀.val = 0 := by have := record.step.isLt; omega
+  have hi : r₀.step.val = 0 := by rw [hv.index _ _ h₀, hz]
+  have he := (hv.before _ _ _ hlt h₀ hc).belief
+  change r₀.BeliefValidNothing ε at he
+  rw [(he.first hi record.policy).1, (hv.handed_D _ hd).2 _ _ h₀]
+
+theorem representsD_iff_of_prior {trial : ClickTrial} {ε : ℝ} {record : ClickRecord}
+    (hv : record.trialRecord.RunValid ε) (hd : ScalarPriorRecord record) :
+    ModelRecordRepresentsTrialWithinD ε trial StateOf ObservationOf actionEquiv record ↔
+      ModelRecordRepresentsTrialWithin ε trial StateOf ObservationOf actionEquiv record := by
+  obtain ⟨d, hd, hs⟩ := hd
+  constructor <;>
+    rintro ⟨t₀, r₀, r₁, ht, hS, hU, hO, hP, h₀, h₁, hc₀, hc₁, ha, htab, ⟨q, hq, hb⟩, hobs⟩ <;>
+    refine ⟨t₀, r₀, r₁, ht, hS, hU, hO, hP, h₀, h₁, hc₀, hc₁, ha, htab, ⟨q, hq, ?_⟩, hobs⟩
+  all_goals
+    have hqd := Option.some.inj (hq.symm.trans (priorUnder_eq_handed hv hd ht h₀ h₁ hc₀))
+    subst q
+    have hz : d (record.stateIndex (StateOf .holds .probed)) = 0 := by
+      exact (hs (.holds, .probed)).symm.trans (by simp [prior, LifecycleTurnModel.initial])
+    simpa only [hz, zero_add] using hb
+
 structure TypedClickRec (trial : ClickTrial) (ε : ℝ) where
   record : ClickRecord
   rational : RationalDecisionTables record
   step : record.step = 1
   index : record.actionIndex = id
   model : ClickModel
-  adapter : ModelAdapterConsistent ⟨record.facts, model⟩
+  incoming : Belief SliceState
+  handedModel : HandedPriorFor record incoming
+  adapter : ModelAdapterConsistentD ⟨record.facts, model⟩ incoming
   correspondence : ModelCorrespondenceRec StateOf ObservationOf actionEquiv record model
-  represents : ModelRecordRepresentsTrialWithin ε trial StateOf ObservationOf actionEquiv record
+  represents : ModelRecordRepresentsTrialWithinD ε trial StateOf ObservationOf actionEquiv record
   valid : record.trialRecord.Valid ε
   cap : DeclaredTol epsilonMax ε
   boxes : ActionBoxes ActionN
   certified : CertifiedClick record boxes
+
+/-- `ModelCorrespondenceRec` already identifies the in-use B on both steps.
+Specialize it to the step from which the forward update runs. -/
+theorem TypedClickRec.stepZero_modelB {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε)
+    {r : StepRecord PolicyN StateN ObservationN ActionN 1} (hr : T.record.trialRecord.step 0 = some r)
+    (u : SliceAction) (s s' : SliceState) :
+    T.model.B u s s' = r.B (actionEquiv u) (T.record.stateIndex (stateEquiv s))
+      (T.record.stateIndex (stateEquiv s')) := by
+  have h := (T.correspondence 0 r (Or.inr (by rw [T.step]; rfl)) hr).2 u s.1 s.2 s'.1 s'.2
+  simpa only [T.index, id_eq, Prod.eta] using h
+
+theorem HandedPriorFor.unique {R : ClickRecord} {d e : Belief SliceState}
+    (hd : HandedPriorFor R d) (he : HandedPriorFor R e) : d.p = e.p := by
+  obtain ⟨x, hx, hdx⟩ := hd
+  obtain ⟨y, hy, hey⟩ := he
+  obtain rfl := Option.some.inj (hx.symm.trans hy)
+  exact funext fun s => (hdx s).trans (hey s).symm
+
+/-- This projection reads the retained prior, so it also covers an exhausted
+click with no Bayes update in its adapter outcome. -/
+theorem TypedClickRec.before_holdsMass {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε) :
+    holdsMass T.incoming.p = T.record.facts.before.claimBelief T.record.facts.selectedAction.residual := by
+  obtain ⟨d, hd, hs⟩ := T.handedModel
+  obtain ⟨t₀, r₀, r₁, ht, _, _, _, _, h₀, h₁, hc₀, _, _, _, ⟨q, hq, hb⟩, _⟩ := T.represents
+  have he := Option.some.inj (hq.symm.trans (priorUnder_eq_handed T.valid.runValid hd ht h₀ h₁ hc₀))
+  subst q
+  simpa only [holdsMass, hs, StateOf] using hb
+
+/-- Exact descent is an explicit premise here. A positive-ε stack bound alone
+is not an equality between the handed cells and the upper prediction. -/
+theorem TypedClickRec.before_of_exact_descent {ι : Type} [Fintype ι] {trial : ClickTrial} {ε : ℝ}
+    (T : TypedClickRec trial ε) (counts : UpperCounts) (P : UpperObservation ι → ℝ) (b : ℚ)
+    (hP : ∀ o, 0 ≤ P o) (hSum : ∑ o, P o = 1) (hb : (b : ℝ) = predictedHolds P)
+    (hD : ∀ s, T.incoming.p s = ∑ o, toLowerState counts o s * P o) :
+    (T.record.facts.before.claimBelief T.record.facts.selectedAction.residual : ℝ) =
+      (2 * counts.leak + (1 - counts.leak) * (b : ℝ)) / (1 + 3 * counts.leak) := by
+  rw [← T.before_holdsMass, funext hD]
+  exact holdsMass_of_descent counts P b hP hSum hb
+
+/-- At any ε, the legacy representation rejects a supplied handed record if
+its old selected cell is not the exact scalar kept in `before`. -/
+theorem legacy_representation_refused {trial : ClickTrial} {ε : ℝ} {R : ClickRecord}
+    (hv : R.trialRecord.RunValid ε) {D : Belief SliceState} (hD : HandedPriorFor R D)
+    (hne : D.p (.holds, .notProbed) ≠ (R.facts.before.claimBelief R.facts.selectedAction.residual : ℝ)) :
+    ¬ ModelRecordRepresentsTrialWithin ε trial StateOf ObservationOf actionEquiv R := by
+  obtain ⟨d, hd, hs⟩ := hD
+  rintro ⟨t₀, r₀, r₁, ht, _, _, _, _, h₀, h₁, hc₀, _, _, _, ⟨q, hq, hb⟩, _⟩
+  have he := Option.some.inj (hq.symm.trans (priorUnder_eq_handed hv hd ht h₀ h₁ hc₀))
+  subst q
+  exact hne ((hs (.holds, .notProbed)).trans hb)
+
+open Witnesses in
+/-- The symmetric lower return is accepted at the adapter; a retained record
+with those facts and D cannot satisfy the old cell representation. The latter
+claim is conditional on the supplied record, not a constructed stack. -/
+theorem symmetric_return_and_legacy_refusal :
+    ModelAdapterConsistentD ⟨LifecycleProperties.goodReturnClick, LifecycleProperties.loopModel⟩ leakyD ∧
+    ∀ {R : ClickRecord} {X : ClickTrial} {ε : ℝ},
+      R.facts = LifecycleProperties.goodReturnClick → R.trialRecord.RunValid ε →
+      HandedPriorFor R leakyD →
+      ¬ ModelRecordRepresentsTrialWithin ε X StateOf ObservationOf actionEquiv R := by
+  refine ⟨symmetric_return_accepted, fun hf hvalid hD => legacy_representation_refused hvalid hD ?_⟩
+  rw [hf]
+  -- The selected scalar is 1/2; the actual holds/not-probed cell is 257/518.
+  change (257/518 : ℝ) ≠ ((1/2 : ℚ) : ℝ)
+  norm_num
+
+open Witnesses in
+/-- The asymmetric return is accepted by the probe-sensitive model. The old
+representation refuses its selected prior cell (769/1036), not the marginal
+(773/1036). -/
+theorem asymmetric_return_and_legacy_refusal :
+    ModelAdapterConsistentD ⟨asymmetricReturn, leakSensitiveModel⟩ asymmetricD ∧
+    ∀ {R : ClickRecord} {X : ClickTrial} {ε : ℝ},
+      R.facts = asymmetricReturn → R.trialRecord.RunValid ε → HandedPriorFor R asymmetricD →
+      ¬ ModelRecordRepresentsTrialWithin ε X StateOf ObservationOf actionEquiv R := by
+  refine ⟨asymmetric_return_accepted, fun hf hvalid hD => legacy_representation_refused hvalid hD ?_⟩
+  rw [hf]
+  change (769/1036 : ℝ) ≠ ((773/1036 : ℚ) : ℝ)
+  norm_num
+
+open Witnesses in
+/-- Matching the lower scalar is not enough: the unprobed one-half prior is
+refused for the symmetric leaky record despite its identical holds marginal. -/
+theorem same_marginal_wrong_cells_refused {R : ClickRecord} (hD : HandedPriorFor R leakyD) :
+    ∀ d : Belief SliceState, d.p = prior (1/2) →
+      holdsMass d.p = holdsMass leakyD.p ∧ ¬ HandedPriorFor R d := by
+  intro d hd
+  refine ⟨by rw [hd, leaky_marginal]; norm_num [holdsMass, prior, LifecycleTurnModel.initial], ?_⟩
+  intro h
+  exact leaky_not_scalar_prior ((HandedPriorFor.unique hD h).trans hd)
 
 theorem TypedClickRec.not_indeterminate {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε) :
     ¬ T.boxes.Certified none := by
@@ -259,10 +392,11 @@ theorem execution_tie_rec {trial : ClickTrial} {ε : ℝ} {upper : LifecycleReco
 
 /-- The stock type guarantees equality with real A/B, not rational A/B, and
 its selection proof gives no rational interval boxes. Supply both witnesses. -/
-def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
+noncomputable def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
     {r : ClickRun c P.lowerβ h} (T : LifecycleAnswerRule.TypedClick P r)
     (hE : ∃ π, 0 < c.e.weight π) (hQ : RationalDecisionTables T.record)
     (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+    (hd : ScalarPriorRecord T.record)
     (hcap : DeclaredTol epsilonMax 0 := declaredTol_zero) :
     TypedClickRec (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 where
   record := T.record
@@ -270,9 +404,12 @@ def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
   step := T.step
   index := T.index
   model := T.model
-  adapter := T.adapter
+  incoming := scalarIncoming T.record T.adapter.2.2.1
+  handedModel := hd
+  adapter := (modelAdapterD_iff_of_prior _ _ rfl).mpr T.adapter
   correspondence := (correspondence_rec_iff_of_exact _ _ _ _ _ _ T.represents).mpr T.correspondence
-  represents := (represents_iff_within_zero _ _ _ _ _).mp T.represents
+  represents := (representsD_iff_of_prior (by rw [T.stored]; exact (r.record_valid _ _ _ hE).runValid) hd).mpr
+    ((represents_iff_within_zero _ _ _ _ _).mp T.represents)
   valid := by rw [T.stored]; exact r.record_valid _ _ _ hE
   cap := hcap
   boxes := boxes
@@ -280,7 +417,7 @@ def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
 
 /-- O3 has no model adapter or rational/box witnesses. Add them explicitly,
 along with the connection to the supplied upper record, not an ideal output. -/
-def execution_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
+noncomputable def execution_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
     {r : ClickRun c P.lowerβ h} {q : ClickRecLevel.Rec} {u : Fin (UpperActionN ι)}
     (E : Execution P r q u) {upper : LifecycleRecord ι} (hu : upper.Valid)
     (hl : upper.lower 1 = some q) (he : upper.enacted = some u)
@@ -289,11 +426,13 @@ def execution_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
     (model : ClickModel) (ha : ModelAdapterConsistent ⟨E.record.facts, model⟩)
     (hm : ModelCorrespondence (c.trialOf P.lowerβ Nat.one_pos (some h)) StateOf ObservationOf actionEquiv model)
     (hQ : RationalDecisionTables E.record) (boxes : ActionBoxes ActionN)
-    (hb : CertifiedClick E.record boxes) : ExecutionRec P (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 upper q u :=
+    (hb : CertifiedClick E.record boxes) (hd : ScalarPriorRecord E.record) : ExecutionRec P (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 upper q u :=
   ⟨(upper.valid_iff_validWithin_zero).mp hu, hl, upperBoxes, huc, hue, he,
-    ⟨E.record, hQ, E.step, E.index, model, ha,
+    ⟨E.record, hQ, E.step, E.index, model, scalarIncoming E.record ha.2.2.1, hd,
+      (modelAdapterD_iff_of_prior _ _ rfl).mpr ha,
       (correspondence_rec_iff_of_exact _ _ _ _ _ _ E.represents).mpr hm,
-      (represents_iff_within_zero _ _ _ _ _).mp E.represents,
+      (representsD_iff_of_prior (by rw [E.stored]; exact (hu.lower_valid 1 q hl).runValid) hd).mpr
+        ((represents_iff_within_zero _ _ _ _ _).mp E.represents),
       (by rw [E.stored]; exact hu.lower_valid 1 q hl), declaredTol_zero, boxes, hb⟩, E.stored, E.boundary, E.worked⟩
 
 end Stack
@@ -467,7 +606,7 @@ private theorem rational_tables :
     simp [numericTables]
 
 private theorem exact_fixture : ∃ T : TypedClickRec X 0,
-    T.record.facts = numericUnansweredClick ∧ EnclosesStepZero T.record T.boxes := by
+    T.record.facts = numericUnansweredClick ∧ EnclosesStepZero T.record T.boxes ∧ ScalarPriorRecord T.record := by
   obtain ⟨turn, _hturn, I, _⟩ := numeric_unanswered_instance base β
   let R := startClickRecord turn ForgetRates.one 1 zero_le_one numericUnansweredClick
   have hRep : ModelRecordRepresentsTrial X StateOf ObservationOf actionEquiv R := I.represents
@@ -536,14 +675,22 @@ private theorem exact_fixture : ∃ T : TypedClickRec X 0,
     have h₀ : R.trialRecord.step 0 = some r₀ := hz ▸ hs
     have hi := I.genericValid.index 0 r₀ h₀
     exact ⟨⟨r₀, a, h₀, ha, by rw [hi]; decide, boxes_certified⟩, hpoint⟩
-  exact ⟨⟨R, hQ, rfl, rfl, _, I.adapter,
+  have hd : ScalarPriorRecord R := by
+    refine ⟨_, rfl, ?_⟩
+    intro s
+    change _ = LifecycleTurnModel.initial (1/2) (stateEquiv.symm (stateEquiv s))
+    rw [Equiv.symm_apply_apply]
+    rfl
+  exact ⟨⟨R, hQ, rfl, rfl, _, scalarIncoming R I.adapter.2.2.1, hd,
+    (modelAdapterD_iff_of_prior _ _ rfl).mpr I.adapter,
     (correspondence_rec_iff_of_exact _ _ _ _ _ _ hRep).mpr I.correspondence,
-    (represents_iff_within_zero _ _ _ _ _).mp hRep, I.genericValid, declaredTol_zero, boxes, hcert⟩, rfl, hpoint⟩
+    (representsD_iff_of_prior I.genericValid.runValid hd).mpr
+      ((represents_iff_within_zero _ _ _ _ _).mp hRep), I.genericValid, declaredTol_zero, boxes, hcert⟩, rfl, hpoint, hd⟩
 
 /-- Existing exact real no-answer click: exact rational A/B and claim cells,
 without casting its other inference fields. -/
 theorem exact_click_accepted : ∃ T : TypedClickRec X 0, EnclosesStepZero T.record T.boxes := by
-  obtain ⟨T, _, h⟩ := exact_fixture
+  obtain ⟨T, _, h, _⟩ := exact_fixture
   exact ⟨T, h⟩
 
 private def clearBeforeBelief (R : ClickRecord) : ClickRecord :=
@@ -574,8 +721,8 @@ private theorem cleared_prior_refused {R : ClickRecord} (hfacts : R.facts = nume
 prior belief fact makes representation fail for every ε. -/
 theorem prior_mismatch_refused : ∃ T : TypedClickRec X 0, ∀ ε : ℝ,
     ¬ ModelRecordRepresentsTrialWithin ε X StateOf ObservationOf actionEquiv (clearBeforeBelief T.record) := by
-  obtain ⟨T, hfacts, _⟩ := exact_fixture
-  exact ⟨T, cleared_prior_refused hfacts T.represents⟩
+  obtain ⟨T, hfacts, _, hd⟩ := exact_fixture
+  exact ⟨T, cleared_prior_refused hfacts ((representsD_iff_of_prior T.valid.runValid hd).mp T.represents)⟩
 
 private noncomputable def bumpA (r : StepRecord PolicyN StateN ObservationN ActionN 1) :
     StepRecord PolicyN StateN ObservationN ActionN 1 :=
@@ -643,8 +790,9 @@ private theorem bump_below_gap_refused {R : ClickRecord}
 theorem table_gap_plant : ∃ T : TypedClickRec X 0,
     ModelRecordRepresentsTrialWithin (1/50) X StateOf ObservationOf actionEquiv (bumpRecord T.record) ∧
     ¬ ModelRecordRepresentsTrialWithin (19/1000) X StateOf ObservationOf actionEquiv (bumpRecord T.record) := by
-  obtain ⟨T, _⟩ := exact_fixture
-  have h := (represents_iff_within_zero _ _ _ _ _).mpr T.represents
+  obtain ⟨T, _, _, hd⟩ := exact_fixture
+  have h := (represents_iff_within_zero _ _ _ _ _).mpr
+    ((representsD_iff_of_prior T.valid.runValid hd).mp T.represents)
   exact ⟨T, bump_at_gap h, bump_below_gap_refused h⟩
 
 private def overlap : ActionBoxes ActionN := ⟨fun _ => 2/5, fun _ => 3/5, by norm_num, false, by simp⟩

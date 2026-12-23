@@ -206,10 +206,10 @@ private theorem return_frame {X : LifecycleClickRecordTol.ClickTrial}
     ∀ j, j ≠ C.record.facts.selectedAction.residual →
       C.record.facts.after.claimBelief j = C.record.facts.before.claimBelief j := by
   have hm := C.adapter.2.2.2.2.2.2.1
-  change ModelOutcomeObligations ⟨C.record.facts, C.model⟩ at hm
-  unfold ModelOutcomeObligations at hm
+  change LifecycleClickModelD.ModelOutcomeObligationsD ⟨C.record.facts, C.model⟩ C.incoming at hm
+  unfold LifecycleClickModelD.ModelOutcomeObligationsD at hm
   simp only [hout] at hm
-  obtain ⟨_, _, _, _, _, frame⟩ := hm.2.2.2
+  obtain ⟨_, _, _, _, frame⟩ := hm.2.2.2
   exact frame
 
 /-- Even if the lower after deliberately contains the right moved value and

@@ -10,9 +10,9 @@ Nothing here encloses an ideal run. -/
 namespace DarkTower.WarMachine.LifecycleClickTransitionRec
 
 open DarkTower.AIF DarkTower.AIF.PolicyPrecision OutsideKindRecord
-open LifecycleTurn LifecycleClickModel LifecycleClickLevel LifecycleCountSlice
+open LifecycleTurn LifecycleTurnModel LifecycleClickModel LifecycleClickLevel LifecycleCountSlice
 open LifecycleCountSliceGeneral LifecycleCountSliceStart LifecycleUpper
-open LifecycleClickRecordTol LifecycleTransitionCheck
+open LifecycleClickRecordTol LifecycleClickModelD LifecycleTransitionCheck
 open LifecycleCountSliceInstance (PolicyN)
 
 set_option autoImplicit false
@@ -131,6 +131,16 @@ theorem TransitionSidecarRec.ValidFor.raw_norm {trial : ClickTrial} {ε : ℝ}
     {t : Fin 2} {r : StepRecord PolicyN StateN ObservationN ActionN 1}
     (hr : T.record.trialRecord.step t = some r) : r.B = (S.rawBefore h.numeric).norm := h.row t r hr
 
+/-- A supplied sidecar certifies the same learned B used by the D-aware
+adapter, in the record's source/successor order. -/
+theorem TransitionSidecarRec.ValidFor.modelB_raw_norm {trial : ClickTrial} {ε : ℝ}
+    {T : TypedClickRec trial ε} {A : RawSettings} {S : TransitionSidecarRec} (h : S.ValidFor T A)
+    {r : StepRecord PolicyN StateN ObservationN ActionN 1} (hr : T.record.trialRecord.step 0 = some r)
+    (u : SliceAction) (s s' : SliceState) :
+    T.model.B u s s' = (S.rawBefore h.numeric).norm (actionEquiv u)
+      (T.record.stateIndex (stateEquiv s)) (T.record.stateIndex (stateEquiv s')) := by
+  rw [T.stepZero_modelB hr, h.raw_norm hr]
+
 theorem TransitionSidecarRec.ValidFor.enacted_recorded {trial : ClickTrial} {ε : ℝ}
     {T : TypedClickRec trial ε} {A : RawSettings} {S : TransitionSidecarRec} (h : S.ValidFor T A) :
     (T.record.trialRecord.step 0).bind StepRecord.action = some S.enacted := by
@@ -247,18 +257,18 @@ raw attachment. Positive evidence is needed for the stock/checker comparison;
 no rational casts of logs or F/G are required. -/
 theorem sidecar_valid_to_rec (T : LifecycleAnswerRule.TypedClick P r)
     (hE : ∃ π, 0 < c.e.weight π) (hQ : RationalDecisionTables T.record)
-    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes) (hd : ScalarPriorRecord T.record)
     (S : TransitionSidecar) (hS : S.ValidFor r T.record.facts ρ η hη)
     (A : RawSettings) (hA : (ofStock S).Attached A)
     (C : ClickCells) (hC : C.Represents r)
     (he : (C.inputs ⟨S.enacted, T.record.facts.enactmentEvidence⟩).PositiveEvidence) :
-    (ofStock S).ValidFor (typedClick_to_rec P T hE hQ boxes hb) A := by
+    (ofStock S).ValidFor (typedClick_to_rec P T hE hQ boxes hb hd) A := by
   let E : Enactment ActionN := ⟨S.enacted, T.record.facts.enactmentEvidence⟩
   let I := C.inputs E
   have ha : I.action = some S.enacted := rfl
   have hout : S.enacted = r.output.action := hS.2.2.2.2.2.2.2
   have hread := stock_read_pair P T C E hC hout
-  refine ⟨hA, hS.1, certified_of_read (typedClick_to_rec P T hE hQ boxes hb) hread,
+  refine ⟨hA, hS.1, certified_of_read (typedClick_to_rec P T hE hQ boxes hb hd) hread,
     ?_, ?_, ⟨_, hread, Or.inl ⟨pairInputs I, rfl, ?_⟩⟩⟩
   · obtain ⟨r₀, _, hr₀, _, _, _, hB₀, _⟩ := stock_cells P (r := r)
     obtain ⟨_, B, hB⟩ := hQ
@@ -287,14 +297,14 @@ The record endpoint additionally requires retention, rational decision tables,
 boxes, and independently prescribed raw starting counts and rates. -/
 theorem checkB_click_stock_to_rec (T : LifecycleAnswerRule.TypedClick P r)
     (hE : ∃ π, 0 < c.e.weight π) (hQ : RationalDecisionTables T.record)
-    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes) (hd : ScalarPriorRecord T.record)
     (C : ClickCells) (E : Enactment ActionN) (Q : BRecord StateN ActionN)
     (hprov : E.provenance = T.record.facts.enactmentEvidence)
     (hact : E.action = actionEquiv (selectedSliceAction E.provenance.enacted))
     (hC : C.Represents r) (hraw : Q.RepresentsSettings (stockSettings c ρ η).before (ρ).b.val η)
     (hc : checkB (C.inputs E) Q = true) :
     Q.enactment = some E ∧
-      (⟨E.action, Q.toReal⟩ : TransitionSidecarRec).ValidFor (typedClick_to_rec P T hE hQ boxes hb)
+      (⟨E.action, Q.toReal⟩ : TransitionSidecarRec).ValidFor (typedClick_to_rec P T hE hQ boxes hb hd)
         (stockSettings c ρ η) := by
   obtain ⟨he, hs⟩ := checkB_click_sound r C E Q ρ η hη T.record T.stored T.step T.index
     T.adapter.2.2.2.2.2.1 T.represents hprov hact hC hraw hc
@@ -303,7 +313,7 @@ theorem checkB_click_stock_to_rec (T : LifecycleAnswerRule.TypedClick P r)
   have hin : (C.inputs E).enactment = some ⟨E.action, T.record.facts.enactmentEvidence⟩ := by
     cases E
     simp_all [ClickCells.inputs]
-  exact ⟨he, (checkB_click_sound_rec (typedClick_to_rec P T hE hQ boxes hb)
+  exact ⟨he, (checkB_click_sound_rec (typedClick_to_rec P T hE hQ boxes hb hd)
     (stockSettings c ρ η) (C.inputs E) Q E.action hread hin hraw hc).2⟩
 
 /-- Exact positive for the BL-1E start path, conditional on the typed record
@@ -313,17 +323,17 @@ theorem start_sidecar_valid_rec {b : ℚ} {hb0 : 0 ≤ b} {hb1 : b ≤ 1} {cell 
     (T : LifecycleAnswerRule.TypedClick P (ofStartTurn turn))
     (hT : T.record = LifecycleCountSliceClick.startClickRecord turn ρ η hη facts)
     (hE : ∃ π, 0 < c.e.weight π) (hQ : RationalDecisionTables T.record)
-    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes) (hd : ScalarPriorRecord T.record)
     (C : ClickCells) (hC : C.Represents (ofStartTurn turn))
     (he : (C.inputs ⟨turn.output.action, T.record.facts.enactmentEvidence⟩).PositiveEvidence) :
     (ofStock (LifecycleClickTransitions.sidecar (ofStartTurn turn) ρ η hη)).ValidFor
-      (typedClick_to_rec P T hE hQ boxes hb) (stockSettings c ρ η) := by
+      (typedClick_to_rec P T hE hQ boxes hb hd) (stockSettings c ρ η) := by
   have hbnd := T.adapter.2.2.2.2.2.1
   have hrep := T.represents
   rw [hT] at hbnd hrep
   have hs := LifecycleClickTransitions.start_sidecar_valid turn ρ η hη facts hbnd hrep
   have hf : T.record.facts = facts := congrArg (fun R => R.facts) hT
-  exact sidecar_valid_to_rec P T hE hQ boxes hb _ (hf.symm ▸ hs) _ ⟨rfl, rfl, rfl⟩ C hC he
+  exact sidecar_valid_to_rec P T hE hQ boxes hb hd _ (hf.symm ▸ hs) _ ⟨rfl, rfl, rfl⟩ C hC he
 
 /-- The named existing fixture is the off-seed unanswered return at prior
 `1/2`, on `(none, .low)`. We recover its existing turn, not a manufactured
@@ -338,16 +348,16 @@ theorem numeric_unanswered_positive (base : SliceTables) :
       ∀ (T : LifecycleAnswerRule.TypedClick P (ofStartTurn turn)),
         T.record = LifecycleCountSliceClick.startClickRecord turn ρ η hη facts →
         ∀ (hE : ∃ π, 0 < counts.e.weight π) (hQ : RationalDecisionTables T.record)
-          (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+          (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes) (hd : ScalarPriorRecord T.record)
           (C : ClickCells),
           C.Represents (ofStartTurn turn) →
           (C.inputs ⟨turn.output.action, T.record.facts.enactmentEvidence⟩).PositiveEvidence →
           (ofStock (LifecycleClickTransitions.sidecar (ofStartTurn turn) ρ η hη)).ValidFor
-            (typedClick_to_rec P T hE hQ boxes hb) (stockSettings counts ρ η) := by
+            (typedClick_to_rec P T hE hQ boxes hb hd) (stockSettings counts ρ η) := by
   dsimp only
   obtain ⟨turn, haction, _, _, _⟩ := LifecycleCountSliceClick.TablesExample.numeric_unanswered_instance base P.lowerβ
-  exact ⟨turn, haction, fun T ht hE hQ boxes hb C hC he =>
-    start_sidecar_valid_rec P turn _ T ht hE hQ boxes hb C hC he⟩
+  exact ⟨turn, haction, fun T ht hE hQ boxes hb hd C hC he =>
+    start_sidecar_valid_rec P turn _ T ht hE hQ boxes hb hd C hC he⟩
 
 end Stock
 
