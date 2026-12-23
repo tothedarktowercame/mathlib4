@@ -107,10 +107,10 @@ def RetainedRunRec.ledgerRec (r : RetainedRunRec F ε upper trial) : RunLedger �
   ⟨r.steps.events r.receipt, r.incoming, r.final⟩
 
 /-- Consecutiveness is the exact numeric record carry and the checked request
-carry, with the first ledger starting empty. -/
+carry at the actual pair index. Only the head pair starts empty. -/
 def ValidConsecutiveRec (first : RetainedRunRec F ε upper trial)
-    (second : RetainedRunRec F ε upper' trial') : Prop :=
-  ValidStackWithin ε [upper, upper'] ∧ LifecycleAnswerRule.ValidStack [first.ledgerRec, second.ledgerRec]
+    (second : RetainedRunRec F ε upper' trial') (run : Nat := 0) : Prop :=
+  ValidStackWithin ε [upper, upper'] ∧ ValidPairAt run first.ledgerRec second.ledgerRec
 
 theorem ValidConsecutiveRec.carry {first : RetainedRunRec F ε upper trial}
     {second : RetainedRunRec F ε upper' trial'} (h : ValidConsecutiveRec first second) :
@@ -118,12 +118,24 @@ theorem ValidConsecutiveRec.carry {first : RetainedRunRec F ε upper trial}
   let hp := stack_pair.mp h.2
   ⟨hp.1, hp.2.2.1⟩
 
-/-- As in O4, certify the first or second position of the checked ledger. -/
-inductive LedgerHistoryRec (r : RetainedRunRec F ε upper trial) : Nat → List (LedgerStep ι) → Prop where
-  | first : LifecycleAnswerRule.ValidStack [r.ledgerRec] → LedgerHistoryRec r 0 []
-  | second {prev : LifecycleRecord ι} {prevTrial : Trials prev}
-      (before : RetainedRunRec F ε prev prevTrial) : ValidConsecutiveRec before r →
-      LedgerHistoryRec r 1 (before.ledgerRec.events.history 0 [])
+/-- The head starts empty. A successor inherits its predecessor's checked
+history and extends its reverse-chronological trace at the actual run index. -/
+inductive LedgerHistoryRec :
+    {record : LifecycleRecord ι} → {tr : Trials record} →
+    RetainedRunRec F ε record tr → Nat → List (LedgerStep ι) → Prop where
+  | first {record : LifecycleRecord ι} {tr : Trials record} {r : RetainedRunRec F ε record tr} :
+      LifecycleAnswerRule.ValidStack [r.ledgerRec] → LedgerHistoryRec r 0 []
+  | next {record : LifecycleRecord ι} {tr : Trials record} {r : RetainedRunRec F ε record tr}
+      {prev : LifecycleRecord ι} {prevTrial : Trials prev}
+      (before : RetainedRunRec F ε prev prevTrial) {run : Nat} {past : List (LedgerStep ι)} :
+      LedgerHistoryRec before run past → ValidConsecutiveRec before r run →
+      LedgerHistoryRec r (run + 1) (before.ledgerRec.events.history run past)
+
+theorem LedgerHistoryRec.second {r : RetainedRunRec F ε upper trial}
+    (before : RetainedRunRec F ε upper' trial') (h : ValidConsecutiveRec before r) :
+    LedgerHistoryRec r 1 (before.ledgerRec.events.history 0 []) := by
+  have hs := stack_pair.mp h.2
+  exact .next before (.first ⟨hs.1, hs.2.1, trivial⟩) h
 
 def LedgerOriginRec (r : RetainedRunRec F ε upper trial) (run : Nat) : Prop :=
   ∃ priorSteps, LedgerHistoryRec r run priorSteps
@@ -131,16 +143,37 @@ def LedgerOriginRec (r : RetainedRunRec F ε upper trial) (run : Nat) : Prop :=
 theorem LedgerHistoryRec.trace {r : RetainedRunRec F ε upper trial} {run : Nat}
     {priorSteps : List (LedgerStep ι)} (hh : LedgerHistoryRec r run priorSteps) :
     LedgerTrace priorSteps r.incoming := by
-  cases hh with
-  | first h =>
-    have he : r.incoming = [] := h.1
-    rw [he]
+  induction hh with
+  | @first _ _ currentRun h =>
+    change LedgerTrace [] currentRun.ledgerRec.incoming
+    rw [h.1]
     exact .empty
-  | second before h =>
-    have hp := stack_pair.mp h.2
-    change LedgerTrace (before.ledgerRec.events.history 0 []) r.ledgerRec.incoming
-    rw [hp.2.2.1]
-    exact before.ledgerRec.events.fold_trace 0 LedgerTrace.empty hp.2.1
+  | @next _ _ current _ _ before run past history seam ih =>
+    obtain ⟨hf, hc, _⟩ := seam.2.fold_carry
+    change LedgerTrace (before.ledgerRec.events.history run past) current.ledgerRec.incoming
+    rw [hc]
+    exact before.ledgerRec.events.fold_trace run ih hf
+
+/-- Supplied triples can reach run two without renumbering either predecessor.
+This establishes an origin only; answer validity still checks the current receipts. -/
+theorem run_two_history_rec {last : LifecycleRecord ι} {lastTrial : Trials last}
+    (before₀ : RetainedRunRec F ε upper trial) (before₁ : RetainedRunRec F ε upper' trial')
+    (r : RetainedRunRec F ε last lastTrial) (h₀ : ValidConsecutiveRec before₀ before₁)
+    (h₁ : ValidConsecutiveRec before₁ r 1) :
+    LedgerHistoryRec r 2 (before₁.ledgerRec.events.history 1 (before₀.ledgerRec.events.history 0 [])) :=
+  .next before₁ (.second before₀ h₀) h₁
+
+/-- The old pair-only history, retained privately just as a regression witness. -/
+private inductive PairOnlyHistoryRec (r : RetainedRunRec F ε upper trial) : Nat → List (LedgerStep ι) → Prop where
+  | first : LifecycleAnswerRule.ValidStack [r.ledgerRec] → PairOnlyHistoryRec r 0 []
+  | second {prev : LifecycleRecord ι} {prevTrial : Trials prev}
+      (before : RetainedRunRec F ε prev prevTrial) : ValidConsecutiveRec before r →
+      PairOnlyHistoryRec r 1 (before.ledgerRec.events.history 0 [])
+
+private theorem pair_only_refuses_run_two (r : RetainedRunRec F ε upper trial) :
+    ¬ ∃ past, PairOnlyHistoryRec r 2 past := by
+  rintro ⟨_, h⟩
+  cases h
 
 theorem RetainedRunRec.active_event (r : RetainedRunRec F ε upper trial) (t : Fin 2)
     (ht : Active upper t) : ∃ e : Event ι,
@@ -480,6 +513,10 @@ theorem exact_positive_record_projection {first second : LifecycleRecord Unit}
 
 end ProjectionExample
 
+#print axioms LedgerHistoryRec.second
+#print axioms LedgerHistoryRec.trace
+#print axioms run_two_history_rec
+#print axioms pair_only_refuses_run_two
 #print axioms TypedStepsRec.capped
 #print axioms existing_descent_gap_refused
 #print axioms typed_steps_gap_refused

@@ -157,8 +157,8 @@ structure RunLedger (ι : Type) where
   incoming : Ledger
   final : Ledger
 
-/-- The only entry point for ledger claims is `ValidStack`. A next run must
-use its actual predecessor's final ledger, and cannot survive a failed fold. -/
+/-- A next run must use its actual predecessor's final ledger and cannot
+survive a failed fold. A whole stack starts at zero with an empty ledger. -/
 private def validFrom : Nat → Ledger → List (RunLedger ι) → Prop
   | _, _, [] => True
   | n, prior, run :: rest =>
@@ -171,6 +171,19 @@ theorem stack_pair {first second : RunLedger ι} : ValidStack [first, second] �
     first.incoming = [] ∧ first.events.fold 0 [] = some first.final ∧
     second.incoming = first.final ∧ second.events.fold 1 first.final = some second.final := by
   simp [ValidStack, validFrom]
+
+/-- Check a seam at its actual run index. At the head this is exactly the
+old `ValidStack [first, second]`; otherwise the predecessor's incoming ledger
+is anchored by the history witnessing that position. -/
+def ValidPairAt (run : Nat) (first second : RunLedger ι) : Prop :=
+  validFrom run (if run = 0 then [] else first.incoming) [first, second]
+
+theorem ValidPairAt.fold_carry {run : Nat} {first second : RunLedger ι}
+    (h : ValidPairAt run first second) :
+    first.events.fold run first.incoming = some first.final ∧ second.incoming = first.final ∧
+    second.events.fold (run + 1) second.incoming = some second.final := by
+  obtain ⟨hi, hf, hc, hf', _⟩ := h
+  exact ⟨hi.symm ▸ hf, hc, hc.symm ▸ hf'⟩
 
 section RetainedEvents
 
@@ -213,14 +226,15 @@ def RetainedRun.ledger (r : RetainedRun R) : RunLedger ι :=
   ⟨r.steps.events r.receipt, r.incoming, r.final⟩
 
 /-- Retained evidence on two actual consecutive upper runs, with the same
-`next` seam as `u8_stack`. Begin the stack empty and carry first to second.
+`next` seam as `u8_stack`. At zero begin empty; at later indices the
+predecessor history supplies the incoming anchor.
 O4-2 separately relates the receipts to the outside inputs used in these runs. -/
 def ValidConsecutive {c' : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
     (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {h' : HandedDown (Fin (UpperStateN ι))}
     {R' : Run (setup P d d_pos habit replyPrior) c' h'}
-    (first : RetainedRun R) (second : RetainedRun R') : Prop :=
+    (first : RetainedRun R) (second : RetainedRun R') (run : Nat := 0) : Prop :=
   c' = (setup P d d_pos habit replyPrior).level.next R ∧
-    ValidStack [first.ledger, second.ledger]
+    ValidPairAt run first.ledger second.ledger
 
 theorem ValidConsecutive.carry {c' : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
     (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {h' : HandedDown (Fin (UpperStateN ι))}
@@ -316,6 +330,7 @@ end Plants
 #print axioms TypedSteps.stored_lower
 #print axioms TypedSteps.events
 #print axioms ValidConsecutive.carry
+#print axioms ValidPairAt.fold_carry
 #print axioms issued_after_return
 #print axioms consume_absent
 #print axioms advance_absent
@@ -525,31 +540,61 @@ variable {P : LifecycleUpperTransitions.Setup ι M Bn}
   {R : Run (setup P d d_pos habit replyPrior) c h}
   {R' : Run (setup P d d_pos habit replyPrior) c' h'}
 
-/-- A position is justified by a checked start, or by an actual predecessor
-with the O3 state carry and the O4 ledger carry. -/
-inductive LedgerHistory (r : RetainedRun R) : Nat → List (LedgerStep ι) → Prop where
-  | first : ValidStack [r.ledger] → LedgerHistory r 0 []
-  | second {prevState : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
+/-- A position is justified by a checked start, or by extending the earlier
+history at its actual run index across the O3 state and O4 ledger seam.
+`events.history` prepends this run's steps to the reverse-chronological trace. -/
+inductive LedgerHistory :
+    {state : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
+      (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} → {hand : HandedDown (Fin (UpperStateN ι))} →
+    {current : Run (setup P d d_pos habit replyPrior) state hand} →
+    RetainedRun current → Nat → List (LedgerStep ι) → Prop where
+  | first {state : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
+      (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {hand : HandedDown (Fin (UpperStateN ι))}
+      {current : Run (setup P d d_pos habit replyPrior) state hand} {r : RetainedRun current} :
+      ValidStack [r.ledger] → LedgerHistory r 0 []
+  | next {state : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
+      (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {hand : HandedDown (Fin (UpperStateN ι))}
+      {current : Run (setup P d d_pos habit replyPrior) state hand} {r : RetainedRun current} {prevState : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
       (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {prevHand : HandedDown (Fin (UpperStateN ι))}
       {prev : Run (setup P d d_pos habit replyPrior) prevState prevHand}
-      (before : RetainedRun prev) : ValidConsecutive before r →
-      LedgerHistory r 1 (before.ledger.events.history 0 [])
+      (before : RetainedRun prev) {run : Nat} {past : List (LedgerStep ι)} :
+      LedgerHistory before run past → ValidConsecutive before r run →
+      LedgerHistory r (run + 1) (before.ledger.events.history run past)
+
+theorem LedgerHistory.second {r : RetainedRun R} (before : RetainedRun R')
+    (h : ValidConsecutive before r) : LedgerHistory r 1 (before.ledger.events.history 0 []) := by
+  have hs := stack_pair.mp h.2
+  exact .next before (.first ⟨hs.1, hs.2.1, trivial⟩) h
 
 def LedgerOrigin (r : RetainedRun R) (run : Nat) : Prop := ∃ priorSteps, LedgerHistory r run priorSteps
+
+/-- A third supplied actual run has a history at run two. Both seams check
+their own state carry and ledger folds; the second seam folds at runs 1/2. -/
+theorem run_two_history {lastState : State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι))
+    (Fin (UpperObservationN ι)) (Fin (ReplyN ι))} {lastHand : HandedDown (Fin (UpperStateN ι))}
+    {last : Run (setup P d d_pos habit replyPrior) lastState lastHand}
+    (before₀ : RetainedRun R) (before₁ : RetainedRun R') (r : RetainedRun last)
+    (h₀ : ValidConsecutive before₀ before₁) (h₁ : ValidConsecutive before₁ r 1) :
+    LedgerHistory r 2 (before₁.ledger.events.history 1 (before₀.ledger.events.history 0 [])) :=
+  .next before₁ (.second before₀ h₀) h₁
 
 private theorem LedgerHistory.trace {r : RetainedRun R} {run : Nat}
     {priorSteps : List (LedgerStep ι)} (hh : LedgerHistory r run priorSteps) :
     LedgerTrace priorSteps r.incoming := by
-  cases hh with
-  | first h =>
-    have he : r.incoming = [] := h.1
-    rw [he]
+  induction hh with
+  | @first _ _ _ currentRun h =>
+    change LedgerTrace [] currentRun.ledger.incoming
+    rw [h.1]
     exact .empty
-  | second before h =>
-    have hp := stack_pair.mp h.2
-    change LedgerTrace (before.ledger.events.history 0 []) r.ledger.incoming
-    rw [hp.2.2.1]
-    exact before.ledger.events.fold_trace 0 LedgerTrace.empty hp.2.1
+  | @next _ _ _ currentRun _ _ _ before run past history seam ih =>
+    obtain ⟨hf, hc, _⟩ := seam.2.fold_carry
+    change LedgerTrace (before.ledger.events.history run past) currentRun.ledger.incoming
+    rw [hc]
+    exact before.ledger.events.fold_trace run ih hf
+
+#print axioms LedgerHistory.second
+#print axioms run_two_history
+#print axioms LedgerHistory.trace
 
 /-- The precise outside input used by the actual run (never an input chosen
 by the record producer). Inactive slots do not contribute to `RunAnswerOk`. -/
