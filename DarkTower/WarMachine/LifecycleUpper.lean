@@ -230,15 +230,22 @@ def ClickWorksOnChosen (F : UpperField ι M Bn) (chosen : UpperAction ι)
     (o : ResidualObservation) : Prop :=
   o.residual = F.residual chosen
 
-/-- U7. The candidates are the live field's: every candidate's residual is in
-the lifecycle state of an admitted mission, and every open residual of an
-admitted mission is a candidate. `admitted` and `stateOf` come from the
-intake record of the click. -/
+/-- A residual still needs work: its claim is not yet believed to hold at the
+state's threshold. A residual resolved as failing still needs work. -/
+def NeedsWork (st : LifecycleState) (r : Residual) : Prop :=
+  ¬ st.threshold.value ≤ st.claimBelief r.id
+
+/-- U7. The candidates are the live field's: every candidate's residual is a
+residual of an admitted mission that still needs work, and every such
+residual is a candidate. The lifecycle state keeps a residual in its list
+after it is resolved, so the list alone would admit finished work.
+`admitted` and `stateOf` come from the intake record of the click. -/
 def CandidatesAreLive (F : UpperField ι M Bn) (admitted : M → Prop)
     (stateOf : M → LifecycleState) : Prop :=
   (∀ c, admitted (F.mission c) ∧
-    ∃ r ∈ (stateOf (F.mission c)).residuals, r.id = F.residual c) ∧
-  ∀ m, admitted m → ∀ r ∈ (stateOf m).residuals,
+    ∃ r ∈ (stateOf (F.mission c)).residuals,
+      r.id = F.residual c ∧ NeedsWork (stateOf (F.mission c)) r) ∧
+  ∀ m, admitted m → ∀ r ∈ (stateOf m).residuals, NeedsWork (stateOf m) r →
     ∃ c, F.mission c = m ∧ F.residual c = r.id
 
 /-!
