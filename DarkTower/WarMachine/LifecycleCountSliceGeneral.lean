@@ -22,7 +22,8 @@ slice's input is any `Concentrations` on the slice's numbered types
   handed down. `trial_eq_generalTrial`: the seed's trial is this trial.
 * G1 `GeneralInstance`: the stock run record of a general trial is valid, for
   any forgetting rates and learning rate, whenever some policy has positive
-  habit weight. This is `exists_valid_runRecord` with the counts generalised.
+  habit weight. Proved by `generalInstance`, which generalises
+  `exists_valid_runRecord` without assuming any seed table.
 * Seed-only results stay seed-only. `aCount_notProbed_shared`, the step-1
   formula that reads the handed prior, and the closed forms in
   `LifecycleCountSliceEFE` hold for `concentrations counts`. They are not
@@ -127,6 +128,66 @@ def GeneralInstance : Prop :=
       (c.runRecord (hd := some (handedPrior b hb0 hb1))
         β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) r out
         ρ η hη).Valid 0
+
+/-- Positive A counts give an initial posterior for any observation stream
+and either policy, without identifying that posterior with the handed prior. -/
+theorem general_initial_belief_exists (c : SliceTables)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (obs : ℕ → Fin ObservationN) (π : Policy (Fin ActionN) 1) :
+    ∃ q, (generalTrial c β b hb0 hb1).beliefUnder obs π 0 = some q := by
+  exact Option.isSome_iff_exists.mp
+    ((generalTrial c β b hb0 hb1).beliefUnder_isSome_of_pos obs
+      (c.trial_A_pos (hd := some (handedPrior b hb0 hb1)) β (by norm_num)) π 0)
+
+/-- Positive A and C counts make the stock step-zero G finite. -/
+theorem general_expectedFreeEnergy_ne_top (c : SliceTables)
+    (β : PolicyPrecision.PolicyTemperature) (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (obs : ℕ → Fin ObservationN) (π : Policy (Fin ActionN) 1) :
+    (generalTrial c β b hb0 hb1).expectedFreeEnergy obs π 0 ≠ ⊤ := by
+  let x := generalTrial c β b hb0 hb1
+  have hC : ∀ τ, τ ≤ 1 → ∀ o, 0 < x.gen.C.mass τ o := by
+    intro τ hτ
+    exact (c.trial_C (hd := some (handedPrior b hb0 hb1)) β (by norm_num) τ hτ).1
+  change x.expectedFreeEnergy obs π (0 : Fin 2).val ≠ ⊤
+  exact (x.expectedFreeEnergy_ne_top_iff policyEquiv obs (0 : Fin 2) hC π).mpr
+    (Option.isSome_iff_exists.mpr (general_initial_belief_exists c β b hb0 hb1 obs π))
+
+/-- The stock stopped-run record of a general slice trial is valid. -/
+theorem generalInstance : GeneralInstance := by
+  intro c β b hb0 hb1 ρ η hη hE
+  let x := generalTrial c β b hb0 hb1
+  let obs := observations .low .passingWitness .low
+  have hlive := hE
+  obtain ⟨π, hπ⟩ := hlive
+  obtain ⟨q, hq⟩ := general_initial_belief_exists c β b hb0 hb1 obs π
+  have hF : x.freeEnergy obs π 0 ≠ ⊤ :=
+    x.freeEnergy_ne_top_of_beliefUnder_some obs π 0 hq
+  have hG : x.expectedFreeEnergy obs π 0 ≠ ⊤ :=
+    general_expectedFreeEnergy_ne_top c β b hb0 hb1 obs π
+  have hhabit : 0 < x.gen.E.weight π := hπ
+  obtain ⟨turn, hturn⟩ := x.exists_yields obs 0 (by norm_num) ⟨π, hhabit, hF, hG⟩
+  let stopped : StoppedRun x (fun _ => (1 : ℝ) ≤ 0) :=
+    { obs := obs
+      halt :=
+        { stop := 1
+          stop_le := le_rfl
+          turn := fun _ _ => turn
+          stopTemperature := x.betaPrior
+          yields := by
+            intro t ht
+            have ht0 : t = 0 := by omega
+            subst t
+            exact (x.softYields_point obs 0 (by norm_num) turn).mpr hturn
+          settled := (x.settledFrom_last_iff _ _ _).mpr rfl
+          not_before := by intros; norm_num
+          met := by intros; omega } }
+  let out : Fin 1 → TurnOutput (Fin ActionN) := fun _ => turn
+  have hagree : stopped.halt.Agrees out := by
+    intro t ht
+    rfl
+  exact ⟨stopped, out, c.runRecord_valid (hd := some (handedPrior b hb0 hb1))
+    β (by norm_num) policyEquiv (f := fun _ => 1) (χ := 0) stopped out
+    ρ η hη hagree hE⟩
 
 /-! ## The operator seed -/
 
