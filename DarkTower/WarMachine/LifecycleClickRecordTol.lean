@@ -146,9 +146,40 @@ def RationalDecisionTables (record : ClickRecord) : Prop :=
       ∀ t r, record.trialRecord.step t = some r →
         (∀ s o, (A s o : ℝ) = r.A s o) ∧ (∀ u s s', (B u s s' : ℝ) = r.B u s s')
 
-/-- Independent, indexed boxes for the selection before the receipt. -/
+/-- The boxes bound the recorded policy mass of each action at the step
+before the receipt. This is not an enclosure against an ideal run. -/
+def EnclosesStepZero (R : ClickRecord) (B : ActionBoxes ActionN) : Prop :=
+  ∀ r, R.trialRecord.step 0 = some r → ∀ (ht : r.step.val < 1) u,
+    (B.lo u : ℝ) ≤ r.actionMass ht u ∧ r.actionMass ht u ≤ (B.hi u : ℝ)
+
+/-- Indexed boxes for the recorded selection before the receipt. -/
 def CertifiedClick (record : ClickRecord) (boxes : ActionBoxes ActionN) : Prop :=
-  ∃ r a, record.trialRecord.step 0 = some r ∧ r.action = some a ∧ boxes.Certified (some a)
+  (∃ r a, record.trialRecord.step 0 = some r ∧ r.action = some a ∧
+    r.step.val < 1 ∧ boxes.Certified (some a)) ∧ EnclosesStepZero record boxes
+
+/-- Exact `Selects` on a stored step-zero mass vector, not a trial's masses. -/
+def SelectsRecordedZero {nP nS nO nU : ℕ} (R : TrialRecord nP nS nO nU 1) (a : Fin nU) : Prop :=
+  ∃ r, R.step 0 = some r ∧ r.action = some a ∧
+    ∃ ht : r.step.val < 1, ∀ u, r.actionMass ht u ≤ r.actionMass ht a
+
+/-- The upper action occurs at step zero, before the following lower click
+at slot one. Require the stored action and the bounds on that same row. -/
+def EnclosesUpperChoice {nP nS nO nU : ℕ} (R : TrialRecord nP nS nO nU 1)
+    (B : ActionBoxes nU) (a : Fin nU) : Prop :=
+  ∃ r, R.step 0 = some r ∧ r.action = some a ∧ ∃ ht : r.step.val < 1,
+    ∀ u, (B.lo u : ℝ) ≤ r.actionMass ht u ∧ r.actionMass ht u ≤ (B.hi u : ℝ)
+
+theorem EnclosesUpperChoice.selects {nP nS nO nU : ℕ} {R : TrialRecord nP nS nO nU 1}
+    {B : ActionBoxes nU} {a : Fin nU} (h : EnclosesUpperChoice R B a) (hc : B.Certified (some a)) :
+    SelectsRecordedZero R a := by
+  obtain ⟨r, hr, ha, ht, hm⟩ := h
+  exact ⟨r, hr, ha, ht, B.certified_max hc hm⟩
+
+theorem declaredTol_zero : DeclaredTol epsilonMax 0 := by
+  norm_num [DeclaredTol, epsilonMax, deltaMax]
+
+theorem gap_over_cap : ¬ DeclaredTol epsilonMax (1/50) := by
+  norm_num [DeclaredTol, epsilonMax, deltaMax]
 
 structure TypedClickRec (trial : ClickTrial) (ε : ℝ) where
   record : ClickRecord
@@ -160,14 +191,25 @@ structure TypedClickRec (trial : ClickTrial) (ε : ℝ) where
   correspondence : ModelCorrespondenceRec StateOf ObservationOf actionEquiv record model
   represents : ModelRecordRepresentsTrialWithin ε trial StateOf ObservationOf actionEquiv record
   valid : record.trialRecord.Valid ε
+  cap : DeclaredTol epsilonMax ε
   boxes : ActionBoxes ActionN
   certified : CertifiedClick record boxes
 
 theorem TypedClickRec.not_indeterminate {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε) :
     ¬ T.boxes.Certified none := by
   intro h
-  obtain ⟨_, a, _, _, ha⟩ := T.certified
+  obtain ⟨_, a, _, _, _, ha⟩ := T.certified.1
   exact T.boxes.indeterminate_no_index h a ha
+
+/-- The recorded action is an exact maximizer, not merely ε-most. -/
+theorem TypedClickRec.selects {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε) :
+    ∃ a, SelectsRecordedZero T.record.trialRecord a := by
+  obtain ⟨⟨r, a, hr, ha, ht, hc⟩, hm⟩ := T.certified
+  exact ⟨a, r, hr, ha, ht, T.boxes.certified_max hc (hm r hr ht)⟩
+
+theorem typed_click_gap_refused (trial : ClickTrial) : ¬ Nonempty (TypedClickRec trial (1/50)) := by
+  rintro ⟨T⟩
+  exact gap_over_cap T.cap
 
 section Stack
 
@@ -188,6 +230,7 @@ structure ExecutionRec (trial : ClickTrial) (ε : ℝ) (upper : LifecycleRecord 
   lower : upper.lower 1 = some q
   upperBoxes : ActionBoxes (UpperActionN ι)
   upperCertified : upperBoxes.Certified (some u)
+  upperEncloses : EnclosesUpperChoice upper.core upperBoxes u
   upperEnacted : upper.enacted = some u
   click : TypedClickRec trial ε
   stored : click.record.trialRecord = q
@@ -219,7 +262,8 @@ its selection proof gives no rational interval boxes. Supply both witnesses. -/
 def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
     {r : ClickRun c P.lowerβ h} (T : LifecycleAnswerRule.TypedClick P r)
     (hE : ∃ π, 0 < c.e.weight π) (hQ : RationalDecisionTables T.record)
-    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes) :
+    (boxes : ActionBoxes ActionN) (hb : CertifiedClick T.record boxes)
+    (hcap : DeclaredTol epsilonMax 0 := declaredTol_zero) :
     TypedClickRec (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 where
   record := T.record
   rational := hQ
@@ -230,6 +274,7 @@ def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
   correspondence := (correspondence_rec_iff_of_exact _ _ _ _ _ _ T.represents).mpr T.correspondence
   represents := (represents_iff_within_zero _ _ _ _ _).mp T.represents
   valid := by rw [T.stored]; exact r.record_valid _ _ _ hE
+  cap := hcap
   boxes := boxes
   certified := hb
 
@@ -240,15 +285,16 @@ def execution_to_rec {c : SliceTables} {h : HandedDown (Fin StateN)}
     (E : Execution P r q u) {upper : LifecycleRecord ι} (hu : upper.Valid)
     (hl : upper.lower 1 = some q) (he : upper.enacted = some u)
     (upperBoxes : ActionBoxes (UpperActionN ι)) (huc : upperBoxes.Certified (some u))
+    (hue : EnclosesUpperChoice upper.core upperBoxes u)
     (model : ClickModel) (ha : ModelAdapterConsistent ⟨E.record.facts, model⟩)
     (hm : ModelCorrespondence (c.trialOf P.lowerβ Nat.one_pos (some h)) StateOf ObservationOf actionEquiv model)
     (hQ : RationalDecisionTables E.record) (boxes : ActionBoxes ActionN)
     (hb : CertifiedClick E.record boxes) : ExecutionRec P (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 upper q u :=
-  ⟨(upper.valid_iff_validWithin_zero).mp hu, hl, upperBoxes, huc, he,
+  ⟨(upper.valid_iff_validWithin_zero).mp hu, hl, upperBoxes, huc, hue, he,
     ⟨E.record, hQ, E.step, E.index, model, ha,
       (correspondence_rec_iff_of_exact _ _ _ _ _ _ E.represents).mpr hm,
       (represents_iff_within_zero _ _ _ _ _).mp E.represents,
-      (by rw [E.stored]; exact hu.lower_valid 1 q hl), boxes, hb⟩, E.stored, E.boundary, E.worked⟩
+      (by rw [E.stored]; exact hu.lower_valid 1 q hl), declaredTol_zero, boxes, hb⟩, E.stored, E.boundary, E.worked⟩
 
 end Stack
 
@@ -420,10 +466,6 @@ private theorem rational_tables :
     rw [Concentrations.model_B]
     simp [numericTables]
 
-private def EnclosesStepZero (R : ClickRecord) (B : ActionBoxes ActionN) : Prop :=
-  ∀ r, R.trialRecord.step 0 = some r → ∀ (ht : r.step.val < 1) u,
-    (B.lo u : ℝ) ≤ r.actionMass ht u ∧ r.actionMass ht u ≤ (B.hi u : ℝ)
-
 private theorem exact_fixture : ∃ T : TypedClickRec X 0,
     T.record.facts = numericUnansweredClick ∧ EnclosesStepZero T.record T.boxes := by
   obtain ⟨turn, _hturn, I, _⟩ := numeric_unanswered_instance base β
@@ -438,10 +480,6 @@ private theorem exact_fixture : ∃ T : TypedClickRec X 0,
     obtain ⟨ha, hb, _⟩ := htab r₁ (Or.inr rfl)
     exact ⟨fun s o => by rw [← hs.1]; exact (hA s o).trans (ha s o).symm,
       fun u s s' => by rw [← hs.2.1]; exact (hB u s s').trans (hb u s s').symm⟩
-  have hcert : CertifiedClick R boxes := by
-    obtain ⟨t₀, r₀, _, ht, _, _, _, _, hs, _, _, _, ha, _⟩ := hRep
-    have hz : t₀ = 0 := Fin.ext (Nat.add_right_cancel ht)
-    exact ⟨r₀, a, hz ▸ hs, ha, boxes_certified⟩
   have hpoint : EnclosesStepZero R boxes := by
     classical
     intro r hr ht u
@@ -492,9 +530,15 @@ private theorem exact_fixture : ∃ T : TypedClickRec X 0,
         · rfl
     rw [hm]
     by_cases hu : u = a <;> simp [boxes, hu]
+  have hcert : CertifiedClick R boxes := by
+    obtain ⟨t₀, r₀, _, ht, _, _, _, _, hs, _, _, _, ha, _⟩ := hRep
+    have hz : t₀ = 0 := Fin.ext (Nat.add_right_cancel ht)
+    have h₀ : R.trialRecord.step 0 = some r₀ := hz ▸ hs
+    have hi := I.genericValid.index 0 r₀ h₀
+    exact ⟨⟨r₀, a, h₀, ha, by rw [hi]; decide, boxes_certified⟩, hpoint⟩
   exact ⟨⟨R, hQ, rfl, rfl, _, I.adapter,
     (correspondence_rec_iff_of_exact _ _ _ _ _ _ hRep).mpr I.correspondence,
-    (represents_iff_within_zero _ _ _ _ _).mp hRep, I.genericValid, boxes, hcert⟩, rfl, hpoint⟩
+    (represents_iff_within_zero _ _ _ _ _).mp hRep, I.genericValid, declaredTol_zero, boxes, hcert⟩, rfl, hpoint⟩
 
 /-- Existing exact real no-answer click: exact rational A/B and claim cells,
 without casting its other inference fields. -/
@@ -622,6 +666,58 @@ theorem overlap_click_refused (ε : ℝ) : ¬ ∃ T : TypedClickRec X ε, T.boxe
   rintro ⟨T, h⟩
   exact T.not_indeterminate (h.symm ▸ overlap_indeterminate)
 
+/-- The adversarial point boxes used by the closing pass. -/
+private def arbitraryBox (a : Fin ActionN) : ActionBoxes ActionN :=
+  ⟨fun u => if u = a then -1 else -2, fun u => if u = a then -1 else -2,
+    fun _ => le_rfl, false, by simp⟩
+
+private theorem arbitraryBox_certified (a : Fin ActionN) : (arbitraryBox a).Certified (some a) := by
+  refine .selected rfl ⟨?_, ?_⟩
+  · intro u hu
+    norm_num [arbitraryBox, hu]
+  · intro u hu
+    by_contra hne
+    have bad := hu a (Ne.symm hne)
+    norm_num [arbitraryBox, hne] at bad
+
+/-- At the real step of the existing exact fixture, a box can certify the
+correct index in isolation yet fail by bounding the actual mass below zero. -/
+theorem arbitrary_box_click_refused : ∃ T : TypedClickRec X 0, ∃ a,
+    (arbitraryBox a).Certified (some a) ∧
+      ((T.record.trialRecord.step 0).bind StepRecord.action = some a) ∧
+      ¬ CertifiedClick T.record (arbitraryBox a) := by
+  obtain ⟨T, _, _⟩ := exact_fixture
+  obtain ⟨r, a, hr, ha, ht, _⟩ := T.certified.1
+  refine ⟨T, a, arbitraryBox_certified a, by simp [hr, ha], ?_⟩
+  intro hbad
+  have hlt : (0 : Fin 2) < T.record.trialRecord.stop := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, h₁, _⟩ := T.represents
+    have hle := (T.valid.step_iff T.record.step).mp (by rw [h₁]; rfl)
+    rw [T.step] at hle
+    exact lt_of_lt_of_le (by decide) hle
+  obtain ⟨rc, hrc⟩ := Option.isSome_iff_exists.mp ((T.valid.rcv_iff 0).mpr hlt.le)
+  have hp := (T.valid.before 0 r rc hlt hr hrc).posterior.posterior_dist
+  have hm : 0 ≤ r.actionMass ht a := by
+    unfold StepRecord.actionMass
+    exact Finset.sum_nonneg fun p _ => by split; exacts [hp.1 p, le_rfl]
+  have hneg := (hbad.2 r hr ht a).2
+  norm_num [arbitraryBox] at hneg
+  linarith
+
+#print axioms exact_fixture
+#print axioms arbitraryBox_certified
+
 end Examples
+
+#print axioms declaredTol_zero
+#print axioms gap_over_cap
+#print axioms EnclosesUpperChoice.selects
+#print axioms TypedClickRec.selects
+#print axioms TypedClickRec.not_indeterminate
+#print axioms typedClick_to_rec
+#print axioms execution_to_rec
+#print axioms Examples.exact_click_accepted
+#print axioms Examples.arbitrary_box_click_refused
+#print axioms typed_click_gap_refused
 
 end DarkTower.WarMachine.LifecycleClickRecordTol

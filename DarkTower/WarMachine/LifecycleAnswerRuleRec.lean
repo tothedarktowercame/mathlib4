@@ -34,15 +34,33 @@ independent trial/table and descent residuals. -/
 structure TypedStepsRec (F : UpperField ι M Bn) (ε : ℝ) (upper : LifecycleRecord ι)
     (trial : Trials upper) where
   valid : upper.ValidWithin ε
+  cap : DeclaredTol epsilonMax ε
   click : ∀ t ht, TypedClickRec (trial t ht) ε
   stored_lower : ∀ t ht, upper.lower t = some (click t ht).record.trialRecord
   handed : ∀ t ht, (click t ht).record.trialRecord.dHanded = some (trial t ht).gen.model.q₀
   chosen : ∀ ht : Active upper 1, ∃ (u : Fin (UpperActionN ι)) (boxes : ActionBoxes (UpperActionN ι)),
-    upper.enacted = some u ∧ boxes.Certified (some u) ∧
+    upper.enacted = some u ∧ boxes.Certified (some u) ∧ EnclosesUpperChoice upper.core boxes u ∧
       ClickWorksOnChosen F ((Fintype.equivFin ι).symm u) (click 1 ht).record.facts
 
 variable {F : UpperField ι M Bn} {ε : ℝ} {upper upper' : LifecycleRecord ι}
   {trial : Trials upper} {trial' : Trials upper'}
+
+theorem TypedStepsRec.capped (T : TypedStepsRec F ε upper trial) : upper.ValidCapped epsilonMax ε :=
+  ⟨T.cap, T.valid⟩
+
+/-- The existing generic descent fixture passes numeric validity at the gap,
+but the same record fails the cap. This is not a typed lifecycle stack. -/
+theorem existing_descent_gap_refused :
+    ∃ (below : RecLevel 1) (R : Record below 1 1 1 1 1 1),
+      R.ValidWithin (1/50) ∧ ¬ R.ValidCapped epsilonMax (1/50) :=
+  ⟨_, _, ToleranceExamples.descent_at_gap, fun h => gap_over_cap h.1⟩
+
+/-- The cap rejects this tolerance even when `ValidWithin` is supplied. -/
+theorem typed_steps_gap_refused {tr : Trials upper} (h : upper.ValidWithin (1/50)) :
+    upper.ValidWithin (1/50) ∧ ¬ Nonempty (TypedStepsRec F (1/50) upper tr) := by
+  refine ⟨h, ?_⟩
+  rintro ⟨T⟩
+  exact gap_over_cap T.cap
 
 theorem TypedStepsRec.handed_descent (T : TypedStepsRec F ε upper trial)
     (t : Fin 2) (ht : Active upper t) :
@@ -58,8 +76,8 @@ No ideal stock run is constructed. -/
 theorem TypedStepsRec.toExecutionRec (P : LifecycleUpperTransitions.Setup ι M Bn)
     (T : TypedStepsRec P.field ε upper trial) (ht : Active upper 1) :
     ∃ u, Nonempty (ExecutionRec P (trial 1 ht) ε upper (T.click 1 ht).record.trialRecord u) := by
-  obtain ⟨u, boxes, hu, hc, hw⟩ := T.chosen ht
-  exact ⟨u, ⟨⟨T.valid, T.stored_lower 1 ht, boxes, hc, hu, T.click 1 ht, rfl,
+  obtain ⟨u, boxes, hu, hc, he, hw⟩ := T.chosen ht
+  exact ⟨u, ⟨⟨T.valid, T.stored_lower 1 ht, boxes, hc, he, hu, T.click 1 ht, rfl,
     (T.click 1 ht).adapter.2.2.2.2.2.1, hw⟩⟩⟩
 
 /-- The issued request is obtained from this click's checked return, not from
@@ -257,7 +275,8 @@ structure StockAttachment (T : TypedSteps R) (upper : LifecycleRecord ι) where
   lowerBoxes : ∀ t : Fin 2, t.val ≤ R.stock.halt.stop → ActionBoxes ActionN
   lowerCertified : ∀ t ht, CertifiedClick (T.click t ht).record (lowerBoxes t ht)
   upperCertified : ∀ ht : 0 < R.stock.halt.stop, ∃ B : ActionBoxes (UpperActionN ι),
-    B.Certified (some (R.stock.halt.turn 0 ht).action)
+    B.Certified (some (R.stock.halt.turn 0 ht).action) ∧
+      EnclosesUpperChoice upper.core B (R.stock.halt.turn 0 ht).action
 
 def StockAttachment.active {T : TypedSteps R} (A : StockAttachment T upper)
     (t : Fin 2) (ht : Active upper t) : t.val ≤ R.stock.halt.stop := A.records.2.1 ▸ ht
@@ -268,6 +287,7 @@ noncomputable def StockAttachment.trials {T : TypedSteps R} (A : StockAttachment
 noncomputable def typedSteps_to_rec (T : TypedSteps R) {upper : LifecycleRecord ι}
     (A : StockAttachment T upper) : TypedStepsRec P.field 0 upper A.trials where
   valid := upper.valid_iff_validWithin_zero.mp A.valid
+  cap := declaredTol_zero
   click := fun t ht => typedClick_to_rec P (T.click t (A.active t ht))
     (A.habits t (A.active t ht)) (A.rational t (A.active t ht))
     (A.lowerBoxes t (A.active t ht)) (A.lowerCertified t (A.active t ht))
@@ -278,8 +298,8 @@ noncomputable def typedSteps_to_rec (T : TypedSteps R) {upper : LifecycleRecord 
     rfl
   chosen := fun ht => by
     have h₁ : 0 < R.stock.halt.stop := A.active 1 ht
-    obtain ⟨boxes, hb⟩ := A.upperCertified h₁
-    refine ⟨(R.stock.halt.turn 0 h₁).action, boxes, ?_, hb, T.chosen h₁⟩
+    obtain ⟨boxes, hb, he⟩ := A.upperCertified h₁
+    refine ⟨(R.stock.halt.turn 0 h₁).action, boxes, ?_, hb, he, T.chosen h₁⟩
     rw [A.records.1.2, OutsideKindEnactedB.action, dif_pos h₁]
 
 noncomputable def retainedRun_to_rec (r : RetainedRun R) (A : StockAttachment r.steps upper) :
@@ -459,5 +479,12 @@ theorem exact_positive_record_projection {first second : LifecycleRecord Unit}
   exact (answer_producer_stack_rec r r' hd hd' ⟨hstack, hledger⟩ hanswer hanswer').2
 
 end ProjectionExample
+
+#print axioms TypedStepsRec.capped
+#print axioms existing_descent_gap_refused
+#print axioms typed_steps_gap_refused
+#print axioms TypedStepsRec.toExecutionRec
+#print axioms typedSteps_to_rec
+#print axioms retainedRun_to_rec
 
 end DarkTower.WarMachine.LifecycleAnswerRuleRec

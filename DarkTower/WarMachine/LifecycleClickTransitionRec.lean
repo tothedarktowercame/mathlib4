@@ -157,7 +157,7 @@ private theorem certified_of_read {trial : ClickTrial} {ε : ℝ} (T : TypedClic
     {a : Fin ActionN} {I : PairInputs StateN ActionN ℝ}
     (h : readPair T.record.trialRecord = some (a, I)) : T.boxes.Certified (some a) := by
   obtain ⟨r, hr, ha, _⟩ := readPair_step h
-  obtain ⟨r', u, hr', hu, hc⟩ := T.certified
+  obtain ⟨r', u, hr', hu, _, hc⟩ := T.certified.1
   have e := Option.some.inj (hr.symm.trans hr')
   subst r'
   rw [Option.some.inj (hu.symm.trans ha)] at hc
@@ -452,6 +452,7 @@ end Plants
 #print axioms TransitionSidecarRec.ValidFor.enacted_recorded
 #print axioms checkB_pair_exact
 #print axioms checkB_off_action
+#print axioms certified_of_read
 #print axioms checkB_click_sound_rec
 #print axioms checkCarryB_sound_rec
 #print axioms stock_enacted_recorded

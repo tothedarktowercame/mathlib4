@@ -111,8 +111,14 @@ private theorem stop_zero_of_inactive (ht : ¬ Active U 1) : U.core.stop.val = 0
 This does not require another copy of the B payload. -/
 def CertifiedEnactment (U : LifecycleRecord ι) : Prop :=
   (∀ _ : Active U 1, ∃ (a : Fin (UpperActionN ι)) (boxes : ActionBoxes (UpperActionN ι)),
-    U.enacted = some a ∧ boxes.Certified (some a)) ∧
+    U.enacted = some a ∧ boxes.Certified (some a) ∧ EnclosesUpperChoice U.core boxes a) ∧
   (¬ Active U 1 → U.enacted = none)
+
+omit [Nonempty ι] in
+theorem CertifiedEnactment.selects (h : CertifiedEnactment U) (ht : Active U 1) :
+    ∃ a, U.enacted = some a ∧ SelectsRecordedZero U.core a := by
+  obtain ⟨a, boxes, ha, hc, he⟩ := h.1 ht
+  exact ⟨a, ha, he.selects hc⟩
 
 /-- The sidecar already resides in `U.B`. Bind its validity to the certified
 index rather than supplying a second statistic or deciding on a trial's output. -/
@@ -121,8 +127,8 @@ def UpperSidecarOkRec (U : LifecycleRecord ι) (ε : ℝ) : Prop :=
 
 theorem upper_sidecar_rec (T : TypedStepsRec F ε U tr) : UpperSidecarOkRec U ε := by
   refine ⟨T.valid.upper.b, fun ht => ?_, fun ht => ?_⟩
-  · obtain ⟨a, boxes, ha, hb, _⟩ := T.chosen ht
-    exact ⟨a, boxes, ha, hb⟩
+  · obtain ⟨a, boxes, ha, hb, he, _⟩ := T.chosen ht
+    exact ⟨a, boxes, ha, hb, he⟩
   · exact (stop_zero_forgets_rec T.valid.upper.b (stop_zero_of_inactive ht)).1
 
 /-- The rational checker preserves the enactment metadata from the same
@@ -151,7 +157,7 @@ theorem enacted_candidate_rec (P : LifecycleUpperTransitions.Setup ι M Bn)
         U.enacted = some (Fintype.equivFin ι i)) := by
   obtain ⟨u, ⟨E⟩⟩ := T.toExecutionRec P ht
   obtain ⟨hl, hr, hi⟩ := execution_tie_rec P E identifies
-  obtain ⟨u', _, haction, _, hwork⟩ := T.chosen ht
+  obtain ⟨u', _, haction, _, _, hwork⟩ := T.chosen ht
   have ee := Option.some.inj (haction.symm.trans E.upperEnacted)
   have hb := (T.click 1 ht).adapter.2.2.2.2.2.1
   have hactual := (congrArg LifecycleAction.residual hb.2.2.1.symm).trans hwork
@@ -584,5 +590,9 @@ end Fixtures
 #print axioms reseed_upper_carry_refused
 #print axioms upper_positive_fixture_rec
 #print axioms upper_stop_zero_fixture_rec
+
+#print axioms CertifiedEnactment.selects
+#print axioms upper_sidecar_rec
+#print axioms enacted_candidate_rec
 
 end DarkTower.WarMachine.LifecycleUpperTransitionRec
