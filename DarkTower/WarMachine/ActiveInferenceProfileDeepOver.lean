@@ -73,4 +73,166 @@ theorem cascadeHabitLinkOver_id (squares : I → DoubleSquare V)
     cascadeHabitLinkOver squares E (fun h : HandedOver V I => h) =
       cascadeHabitLink squares E := rfl
 
+/-! ## Generalized richer-outcome profile -/
+
+/-- Three-level profile whose construction outcome may be richer than the
+hand-over value it exposes to action. The projection is data; both links are
+fixed definitions below, not overridable record fields. -/
+structure ActiveInferenceProfileDeepOver
+    (S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I : Type*) (T₃ T₂ T₁ : ℕ)
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype O₂] [DecidableEq O₂] [Fintype U₂] [DecidableEq U₂]
+    [Fintype O₁] [DecidableEq O₁] [Fintype V] [DecidableEq V]
+    [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty O₂] [Nonempty (HandedOver V I)]
+    [Nonempty (Finset V)] [Nonempty O₁] where
+  handed : O₂ → HandedOver V I
+  squares : I → DoubleSquare V
+  baseHabit : Habit (Policy (Finset I) T₁)
+  baseHabit_positive : ∀ π, 0 < baseHabit.weight π
+  taskTrial : Trial S₃ O₃ U₃ T₃
+  constructionCounts : Concentrations S₂ O₂ U₂ T₂
+  constructionBeta : DarkTower.AIF.PolicyPrecision.PolicyTemperature
+  constructionLengthPositive : 0 < T₂
+  taskConstructionLink : Link O₃ S₂
+  actionCounts : Concentrations (Finset V) O₁ (Finset I) T₁
+  actionBeta : DarkTower.AIF.PolicyPrecision.PolicyTemperature
+  actionLengthPositive : 0 < T₁
+  actionTransition : (actionCounts.trial actionBeta actionLengthPositive).gen.model.B =
+    cascadeStep squares
+
+namespace ActiveInferenceProfileDeepOver
+
+variable {S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+  [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+  [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+  [Fintype O₂] [DecidableEq O₂] [Fintype U₂] [DecidableEq U₂]
+  [Fintype O₁] [DecidableEq O₁] [Fintype V] [DecidableEq V]
+  [Fintype I] [DecidableEq I]
+  [Nonempty S₂] [Nonempty O₂] [Nonempty (HandedOver V I)]
+  [Nonempty (Finset V)] [Nonempty O₁]
+
+private theorem habit_ext {P : Type*} (a b : Habit P) (h : a.weight = b.weight) : a = b := by
+  cases a; cases b; simp only at h ⊢; subst h; rfl
+
+private theorem habit_pos_of_posterior
+    {S O U : Type*} {T : ℕ} [Fintype S] [DecidableEq S]
+    [Fintype O] [DecidableEq O] [Fintype U] [DecidableEq U]
+    (x : Trial S O U T) (obs : ℕ → O)
+    (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ)
+    (π : Policy U T) (hpos : 0 < x.policyPosterior obs β t π) :
+    0 < x.gen.E.weight π := by
+  by_contra hn
+  have hz : ENNReal.ofReal (x.gen.E.weight π) = 0 :=
+    ENNReal.ofReal_eq_zero.mpr (le_of_not_gt hn)
+  unfold Trial.policyPosterior extendedPolicyPosterior extendedPolicyWeight at hpos
+  simp [hz] at hpos
+
+def constructionActionLink
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁) :
+    Link O₂ (Finset V) := situationLinkOver p.handed
+
+noncomputable def constructionActionHabit
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁) :
+    HabitLink O₂ (Policy (Finset I) T₁) :=
+  cascadeHabitLinkOver p.squares p.baseHabit p.handed
+
+noncomputable def actionTrialAt
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
+    (Ou : O₂ → ℝ) (hOu : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1) :
+    Trial (Finset V) O₁ (Finset I) T₁ :=
+  ((p.constructionActionLink).lowerTrial
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive) Ou hOu hsum).withHabit
+      ((p.constructionActionHabit).descend Ou hOu)
+
+theorem selectedOccurrenceSupported
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
+    (Ou : O₂ → ℝ) (hOu : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1)
+    (obs : ℕ → O₁) (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (t : ℕ) (ht : t < T₁)
+    (unit : Finset I) (i : I) :
+    (p.actionTrialAt Ou hOu hsum).Selects obs β t ht unit →
+    0 < (p.actionTrialAt Ou hOu hsum).actionMass obs β t ht unit → i ∈ unit →
+      ∃ o, 0 < Ou o ∧ i ∈ (p.handed o).cascade := by
+  classical
+  intro _ hmass hi
+  unfold Trial.actionMass at hmass
+  rw [Finset.sum_pos_iff_of_nonneg] at hmass
+  · simp only [Finset.mem_univ, true_and] at hmass
+    rcases hmass with ⟨π, hπ⟩
+    split_ifs at hπ with haction
+    · have hh := habit_pos_of_posterior
+        (p.actionTrialAt Ou hOu hsum) obs β t π hπ
+      change 0 < (p.constructionActionHabit.descend Ou hOu).weight π at hh
+      rcases (cascadeHabitLinkOver_positiveSupport p.squares p.baseHabit p.handed Ou hOu
+        p.baseHabit_positive π).mp hh with ⟨o, ho, hg⟩
+      exact ⟨o, ho, hg.member ⟨t, ht⟩ (haction ▸ hi)⟩
+    · simp at hπ
+  · intro π _; split_ifs <;> exact bot_le
+
+theorem certain_recovers_unitEnactment
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
+    (o : O₂) :
+    IsUnitEnactmentOf p.squares
+      (((p.constructionActionLink.lowerTrial
+        (p.actionCounts.trial p.actionBeta p.actionLengthPositive)
+        (fun o' => if o' = o then 1 else 0)
+        (fun o' => by split_ifs <;> norm_num) (by simp)).withHabit
+          (p.constructionActionHabit.descend
+            (fun o' => if o' = o then 1 else 0)
+            (fun o' => by split_ifs <;> norm_num))))
+      (p.handed o).situation (p.handed o).cascade := by
+  constructor
+  · simpa [constructionActionLink, situationLinkOver, Trial.withHabit, Link.lowerTrial,
+      Link.lowerTrialFrom, Trial.withInitial] using p.actionTransition
+  · refine ⟨p.baseHabit, ?_⟩
+    rw [Trial.withHabit_E]
+    apply habit_ext
+    funext π
+    rw [HabitLink.descend_point]
+    rfl
+
+/-- Existing profile embedded by identity projection. -/
+def ofDeep
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁) :
+    ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ (HandedOver V I) U₂ O₁ V I T₃ T₂ T₁ where
+  handed := id
+  squares := p.squares
+  baseHabit := p.baseHabit
+  baseHabit_positive := p.baseHabit_positive
+  taskTrial := p.taskTrial
+  constructionCounts := p.constructionCounts
+  constructionBeta := p.constructionBeta
+  constructionLengthPositive := p.constructionLengthPositive
+  taskConstructionLink := p.taskConstructionLink
+  actionCounts := p.actionCounts
+  actionBeta := p.actionBeta
+  actionLengthPositive := p.actionLengthPositive
+  actionTransition := p.actionTransition
+
+/-- Identity-projection profile converted back to the existing profile. -/
+def toDeepId
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ (HandedOver V I) U₂ O₁ V I T₃ T₂ T₁)
+    (h : p.handed = id) :
+    ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁ where
+  squares := p.squares
+  baseHabit := p.baseHabit
+  baseHabit_positive := p.baseHabit_positive
+  taskTrial := p.taskTrial
+  constructionCounts := p.constructionCounts
+  constructionBeta := p.constructionBeta
+  constructionLengthPositive := p.constructionLengthPositive
+  taskConstructionLink := p.taskConstructionLink
+  actionCounts := p.actionCounts
+  actionBeta := p.actionBeta
+  actionLengthPositive := p.actionLengthPositive
+  actionTransition := p.actionTransition
+
+theorem actionTrialAt_ofDeep
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (Ou : HandedOver V I → ℝ) (hOu : ∀ o, 0 ≤ Ou o) (hsum : ∑ o, Ou o = 1) :
+    (ofDeep p).actionTrialAt Ou hOu hsum = p.actionTrialAt Ou hOu hsum := rfl
+
+end ActiveInferenceProfileDeepOver
+
 end DarkTower.WarMachine
