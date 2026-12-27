@@ -126,6 +126,28 @@ theorem openBuildTrial_A {I J E X : Type} [Fintype E]
     (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (hT₂ : 0 < T₂) :
     (openBuildTrial Rd d d_nonneg d_sum C E₀ β hT₂).gen.model.A = Rd.openA := rfl
 
+/-- The stopped open build run specialized to `Readers.openModel`.
+Deep nesting follows `dacosta2020.txt:1289-1301`; sequential action/outcome
+updating follows `friston2023ssl.txt:186-190`. The snapshot projection is the
+War Machine's specialization. -/
+abbrev OpenModelBuildRun {V I J E X O₁ : Type} {T₂ T₁ : ℕ}
+    [Fintype E] [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Fintype J] [DecidableEq J] [Fintype X] [DecidableEq X]
+    [Fintype O₁] [DecidableEq O₁] [Nonempty (Finset V)] [Nonempty O₁]
+    (situation : Finset V) (squares : I → DoubleSquare V)
+    (actionHabit : Habit (Policy (Finset I) T₁))
+    (Rd : Readers I J E X) (d : Hidden I X → ℝ)
+    (d_nonneg : ∀ h, 0 ≤ d h) (d_sum : ∑ h, d h = 1)
+    (C : Preference (OpenOutcome I J)) (buildHabit : Habit (Policy (Move I J) T₂))
+    (β₂ : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (hT₂ : 0 < T₂)
+    (c₁ : Concentrations (Finset V) O₁ (Finset I) T₁)
+    (β₁ : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (hT₁ : 0 < T₁)
+    (lowerTest : (Finset V → ℝ) → Prop)
+    (upperTest : (BuildState I J X → ℝ) → Prop) (η : ℝ) (hη : 0 ≤ η) :=
+  OpenBuildRunOver situation squares actionHabit
+    (openBuildTrial Rd d d_nonneg d_sum C buildHabit β₂ hT₂)
+    c₁ β₁ hT₁ lowerTest upperTest η hη
+
 /-! ## Not stated here
 
 The build model of `CascadeBuild` (`Readers.model`) observes four kinds (fit,
