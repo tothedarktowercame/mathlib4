@@ -1,10 +1,11 @@
 import DarkTower.WarMachine.ActiveInferenceProfileDeepStopping
+import DarkTower.WarMachine.ReturnStopping
 import DarkTower.AIF.OutsideKindOptional
 
 /-!
 # Operator hand-back inside the deep profile
 
-Joe's 2026-12-28 decision makes hand-back an action inside the model, with a
+Joe's 2026-12-27 decision makes hand-back an action inside the model, with a
 transition, observation, cost, and preference—not a boundary outside it.
 The operator's later answer is a separate, optional outside kind of the
 construction level.  This follows the multiple-outcome-kind presentation in
@@ -26,6 +27,11 @@ Three encodings were considered.
   transition and yield determine its consequences and its outcome can carry
   its own cost/preference.  It is supported only when a positive-mass
   handed-over cascade generates it.  No proved action-support theorem changes.
+
+The sources' stopping rule is the uncertainty test
+(`holes/labs/wm-contract/refs/friston2018deep.pdf.txt:318-324`).  Ending a run
+on the enacted return is the War Machine's addition, following Joe's ruling
+of 2026-12-23.
 
 The generic outside-kind machinery supplies `Two`, `withOutsideOptional`,
 and `outsideJoinOptional`.  The War Machine additions are the operator as the
@@ -103,14 +109,13 @@ structure ReturnOccurrenceSemantics
 
 /-! ## A third, action-caused ending -/
 
-/-- A stopped action run returned exactly when its last enacted action before
-the stop is the distinguished return unit. -/
-def Returned {S O U : Type u} {T : ℕ} [Fintype S] [DecidableEq S]
+/-- A return-aware stopped action run returned exactly when its last enacted
+action before the stop is the distinguished return unit. -/
+abbrev Returned {S O U : Type u} {T : ℕ} [Fintype S] [DecidableEq S]
     [Fintype O] [DecidableEq O] [Fintype U] [DecidableEq U]
     {x : Trial S O U T} {test : (S → ℝ) → Prop}
-    (isReturn : U → Prop) (r : StoppedRun x test) : Prop :=
-  ∃ t : Fin r.halt.stop, t.val + 1 = r.halt.stop ∧
-    isReturn (r.halt.turn t.val t.isLt).action
+    (isReturn : U → Prop) (r : ReturnStoppedRun x test isReturn) : Prop :=
+  r.halt.Returned
 
 inductive DeepActionEnding where
   | returned
@@ -122,7 +127,7 @@ noncomputable def deepActionEnding {S O U : Type u} {T : ℕ}
     [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
     [Fintype U] [DecidableEq U] {x : Trial S O U T}
     {test : (S → ℝ) → Prop} (isReturn : U → Prop) [DecidablePred isReturn]
-    (r : StoppedRun x test) : DeepActionEnding := by
+    (r : ReturnStoppedRun x test isReturn) : DeepActionEnding := by
   classical
   exact if Returned isReturn r then .returned
     else if r.halt.stop < T then .settled else .lengthReached
@@ -131,7 +136,7 @@ theorem deepActionEnding_returned_iff {S O U : Type u} {T : ℕ}
     [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
     [Fintype U] [DecidableEq U] {x : Trial S O U T}
     {test : (S → ℝ) → Prop} (isReturn : U → Prop) [DecidablePred isReturn]
-    (r : StoppedRun x test) :
+    (r : ReturnStoppedRun x test isReturn) :
     deepActionEnding isReturn r = .returned ↔ Returned isReturn r := by
   classical
   by_cases h : Returned isReturn r
@@ -142,7 +147,7 @@ theorem deepActionEnding_settled_iff {S O U : Type u} {T : ℕ}
     [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
     [Fintype U] [DecidableEq U] {x : Trial S O U T}
     {test : (S → ℝ) → Prop} (isReturn : U → Prop) [DecidablePred isReturn]
-    (r : StoppedRun x test) :
+    (r : ReturnStoppedRun x test isReturn) :
     deepActionEnding isReturn r = .settled ↔
       ¬ Returned isReturn r ∧ r.halt.stop < T := by
   classical
@@ -154,7 +159,7 @@ theorem deepActionEnding_lengthReached_iff {S O U : Type u} {T : ℕ}
     [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
     [Fintype U] [DecidableEq U] {x : Trial S O U T}
     {test : (S → ℝ) → Prop} (isReturn : U → Prop) [DecidablePred isReturn]
-    (r : StoppedRun x test) :
+    (r : ReturnStoppedRun x test isReturn) :
     deepActionEnding isReturn r = .lengthReached ↔
       ¬ Returned isReturn r ∧ r.halt.stop = T := by
   classical
@@ -176,23 +181,13 @@ theorem deepActionEnding_exhaustive {S O U : Type u} {T : ℕ}
     [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
     [Fintype U] [DecidableEq U] {x : Trial S O U T}
     {test : (S → ℝ) → Prop} (isReturn : U → Prop) [DecidablePred isReturn]
-    (r : StoppedRun x test) :
+    (r : ReturnStoppedRun x test isReturn) :
     deepActionEnding isReturn r = .returned ∨
     deepActionEnding isReturn r = .settled ∨
     deepActionEnding isReturn r = .lengthReached := by
   classical
   unfold deepActionEnding
   split_ifs <;> simp
-
-/-- A returned run is classified by its enacted action, not by the stopping
-test.  Models may therefore contain a returned run whose estimate does not
-meet the test. -/
-def ReturnedWithoutSettlementPossibleStatement {S O U : Type u} {T : ℕ}
-    [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
-    [Fintype U] [DecidableEq U] (x : Trial S O U T)
-    (test : (S → ℝ) → Prop) (isReturn : U → Prop)
-    (r : StoppedRun x test) : Prop :=
-  Returned isReturn r ∧ ¬ test r.halt.estimate
 
 /-! ## The operator answer above -/
 
@@ -223,14 +218,55 @@ noncomputable def operatorAnswerUpdate {S₁ linked answer S₂ : Type}
   softUpdate ((operatorAnswerJoin (S₂ := S₂) L).kernel A)
     ((operatorAnswerJoin (S₂ := S₂) L).up X) prior
 
-/-- An answer can arrive at any construction step at or after the return;
-the outside arm supplies it directly to the upper likelihood, while the
-action level is not re-entered merely to wait. -/
-def OperatorAnswerContinuationStatement : Prop :=
-  ∀ (answer : Type) (_ : Fintype answer) (_ : Nonempty answer) (returnStep : ℕ),
-    ∃ receipt : ℕ → Option (Supplied answer),
-      (∀ t < returnStep, receipt t = none) ∧
-      ∃ answerStep ≥ returnStep, ∃ z, receipt answerStep = some z
+/-- With no operator receipt, the outside kind contributes no likelihood
+factor: the joint likelihood is exactly the linked-kind likelihood. -/
+theorem operatorAnswerLikelihood_none {S₁ linked answer S₂ : Type}
+    [Fintype S₁] [Fintype linked] [Fintype answer]
+    [DecidableEq linked] [DecidableEq answer]
+    (L : Link linked S₁)
+    (A : S₂ → (∀ m, ConstructionKinds linked answer m) → ℝ)
+    (X : S₁ × Option answer → ℝ)
+    (h : ∀ o : answer, outsideUpOptional L X false o = 0) (s : S₂) :
+    softLikelihood ((operatorAnswerJoin (S₂ := S₂) L).kernel A)
+        ((operatorAnswerJoin (S₂ := S₂) L).up X) s =
+      softLikelihood (fun z (o : linked) =>
+        marginal (Sf := ConstructionKinds linked answer) (A z) true o)
+        (outsideUpOptional L X true) s :=
+  softLikelihood_outsideOptional_none L A X h s
+
+/-- With a supplied answer vector, the answer kind appears as its own
+multiplicative likelihood factor beside the linked kind. -/
+theorem operatorAnswerLikelihood_some {S₁ linked answer S₂ : Type}
+    [Fintype S₁] [Fintype linked] [Fintype answer]
+    [DecidableEq linked] [DecidableEq answer]
+    (L : Link linked S₁)
+    (A : S₂ → (∀ m, ConstructionKinds linked answer m) → ℝ)
+    (X : S₁ × Option answer → ℝ) (z : Supplied answer)
+    (hz : ∀ o, outsideUpOptional L X false o = z.vec o) (s : S₂) :
+    softLikelihood ((operatorAnswerJoin (S₂ := S₂) L).kernel A)
+        ((operatorAnswerJoin (S₂ := S₂) L).up X) s =
+      softLikelihood (fun q (o : linked) =>
+        marginal (Sf := ConstructionKinds linked answer) (A q) true o)
+        (outsideUpOptional L X true) s *
+      ∏ o : answer,
+        (marginal (Sf := ConstructionKinds linked answer) (A s) false o) ^ z.vec o := by
+  unfold softLikelihood
+  rw [Fintype.prod_sigma, Fintype.prod_bool]
+  change (∏ o : linked, marginal (A s) true o ^ outsideUpOptional L X true o) *
+      (∏ o : answer, marginal (A s) false o ^ outsideUpOptional L X false o) = _
+  congr 1
+  apply Finset.prod_congr rfl
+  intro o _
+  rw [hz o]
+
+/-- Optional receipts change no lower run and add no lower steps. -/
+theorem operatorAnswerReceipt_totalSteps {S₁ answer : Type}
+    [Fintype S₁] [Fintype answer] (lower : Level S₁) (e₀ : Belief answer)
+    {c : (lower.withOutsideOptional e₀).State}
+    {h : HandedDown (S₁ × Option answer)}
+    (r : (lower.withOutsideOptional e₀).Run c h) :
+    (lower.withOutsideOptional e₀).totalSteps r = lower.totalSteps r.1 :=
+  Level.withOutsideOptional_totalSteps lower e₀ r
 
 /-! ## Fuel and request evidence -/
 
@@ -242,6 +278,14 @@ theorem returnedActionStepCount_le
     (R : StoppedThreeLevelRun p actionTest constructionTest η₁ η₂ hη₁ hη₂) :
     stoppedActionStepCount R ≤ (T₃ + 1) * (T₂ + 1) * T₁ :=
   stoppedActionStepCount_le R
+
+/-- A single return-aware action run consumes no more than its planned
+horizon; early return can only reduce the consumed steps. -/
+theorem returnStoppedRun_stop_le {S O U : Type u} {T : ℕ}
+    [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
+    [Fintype U] [DecidableEq U] {x : Trial S O U T}
+    {test : (S → ℝ) → Prop} {isReturn : U → Prop}
+    (r : ReturnStoppedRun x test isReturn) : r.halt.stop ≤ T := r.halt.stop_le
 
 /-- Profile-native evidence carried by a return.  The lifecycle adapter maps
 `hole` and `consideredUnits` to its `OperatorReturnValid` request; importing
@@ -256,20 +300,19 @@ The profile keeps the request type abstract, but requires that the adapter
 preserve both the concerned hole and the nonempty list of considered units,
 and establish the lifecycle validity predicate. -/
 structure DeepReturnAdapter (Hole Request : Type) where
-  toRequest : DeepReturnRecord (I := I) Hole → Request
-  requestHole : Request → Hole
+  toEnvelope : DeepReturnRecord (I := I) Hole → Hole × Request
   requestUnits : Request → List (Finset I)
   valid : Hole → Request → Prop
-  maps_hole : ∀ r, requestHole (toRequest r) = r.hole
-  maps_considered : ∀ r, requestUnits (toRequest r) = r.consideredUnits
-  request_valid : ∀ r, valid r.hole (toRequest r)
+  maps_hole : ∀ r, (toEnvelope r).1 = r.hole
+  maps_considered : ∀ r, requestUnits (toEnvelope r).2 = r.consideredUnits
+  request_valid : ∀ r, valid r.hole (toEnvelope r).2
 
 def DeepReturnConnectsToLifecycleStatement : Prop :=
   ∀ (Hole Request : Type) (a : DeepReturnAdapter (I := I) Hole Request)
     (r : DeepReturnRecord (I := I) Hole),
-    a.requestHole (a.toRequest r) = r.hole ∧
-      a.requestUnits (a.toRequest r) = r.consideredUnits ∧
-      a.valid r.hole (a.toRequest r)
+    (a.toEnvelope r).1 = r.hole ∧
+      a.requestUnits (a.toEnvelope r).2 = r.consideredUnits ∧
+      a.valid r.hole (a.toEnvelope r).2
 
 theorem deepReturnConnectsToLifecycle :
     DeepReturnConnectsToLifecycleStatement (I := I) := by
