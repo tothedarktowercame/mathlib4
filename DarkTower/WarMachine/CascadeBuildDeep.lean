@@ -308,6 +308,33 @@ theorem openModelBuildRun_habit_support_state
   obtain ⟨s, hs, hpos⟩ := openModelBuildRun_predicted_snapshot r t ht out hout o ho
   exact ⟨s, hs ▸ hgen, hpos⟩
 
+/-- The number of action steps taken in an open-model run: the sum, over the
+build steps reached before the plan level stopped, of the step at which
+that step's action run stopped. This is the two-level form of
+`stoppedCarriedActionStepCount`
+(`ActiveInferenceProfileDeepStopping.lean:276`), stated without a profile
+record. -/
+noncomputable def openModelBuildRun_actionStepCount
+    (r : OpenModelBuildRun situation squares actionHabit Rd d d_nonneg d_sum C
+      buildHabit β₂ hT₂ c₁ β₁ hT₁ lowerTest upperTest η hη) : ℕ :=
+  ∑ t : Fin (r.halt.stop + 1), (r.run t.val (Nat.le_of_lt_succ t.isLt)).halt.stop
+
+/-- **Fuel.** The action steps of an open-model run are bounded by the two
+horizons: at most `T₂ + 1` build steps are reached and each action run stops
+within `T₁` steps. The bound uses only the two `stop_le` facts, as the
+three-level bound `stoppedCarriedActionStepCount_le` does. -/
+theorem openModelBuildRun_actionStepCount_le
+    (r : OpenModelBuildRun situation squares actionHabit Rd d d_nonneg d_sum C
+      buildHabit β₂ hT₂ c₁ β₁ hT₁ lowerTest upperTest η hη) :
+    openModelBuildRun_actionStepCount r ≤ (T₂ + 1) * T₁ := by
+  unfold openModelBuildRun_actionStepCount
+  calc
+    _ ≤ ∑ _t : Fin (r.halt.stop + 1), T₁ :=
+      Finset.sum_le_sum fun t _ => (r.run t.val (Nat.le_of_lt_succ t.isLt)).halt.stop_le
+    _ = (r.halt.stop + 1) * T₁ := by simp
+    _ ≤ (T₂ + 1) * T₁ :=
+      Nat.mul_le_mul_right T₁ (Nat.add_le_add_right r.halt.stop_le 1)
+
 end OpenPlan
 
 end DarkTower.WarMachine.CascadeBuildDeep
