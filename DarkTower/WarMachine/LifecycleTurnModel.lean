@@ -3,7 +3,7 @@ import DarkTower.WarMachine.LifecycleTurn
 /-! # The first-slice lifecycle generative model
 
 One generic turn is enough for one bounded attempt, so the horizon is one.
-Preferences remain an adapter parameter and fuel remains outside this model.
+Preferences remain an adapter parameter.
 -/
 
 namespace DarkTower.WarMachine.LifecycleTurnModel

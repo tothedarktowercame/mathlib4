@@ -58,7 +58,6 @@ structure Residual where
   kind : ResidualKind
   resolver : Resolver
   deriving DecidableEq, Repr
-structure Fuel where tokens : Tokens deriving DecidableEq, Repr
 structure ResolutionThreshold where
   owner : Identity
   value : ℚ
@@ -71,7 +70,6 @@ structure LifecycleState where
   claimBelief : ResidualId → ℚ
   threshold : ResolutionThreshold
   breadcrumbs : List String
-  fuel : Fuel
 
 structure Reliability where
   probability : ℚ
@@ -173,7 +171,6 @@ inductive LifecycleOutcome where
   | residualResolved (residual : ResidualId) (breadcrumb : Breadcrumb)
   | residualObserved (residual : ResidualId) (breadcrumb : Breadcrumb)
   | operatorReturn (residual : ResidualId) (request : OperatorReturnRequest) (state : LifecycleState)
-  | fuelExhausted (state : LifecycleState)
 
 /-- Adapter-checkable validity of a return.  The adapter checks the nonempty
 question and citations, that every half-open citation has `startByte < endByte`,
@@ -248,8 +245,7 @@ def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
     (b : Breadcrumb) : Prop :=
   ∃ o, c.received = .observed o ∧ id = o.residual ∧ b.prior = c.before ∧
     b.posterior = c.after ∧ b.observation = o ∧ b.Valid ∧
-    0 < c.stepTokenCost ∧ c.stepTokenCost ≤ c.before.fuel.tokens ∧
-    c.after.fuel.tokens = c.before.fuel.tokens-c.stepTokenCost
+    0 < c.stepTokenCost
 
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
@@ -262,11 +258,7 @@ def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
       (∃ residual ∈ c.before.residuals, residual.id = id ∧
         OperatorReturnValid c.reading residual request) ∧
       c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals ∧
-      c.after.fuel.tokens = c.before.fuel.tokens ∧
       (∃ cost, c.received = .nothing cost)
-  | .fuelExhausted state => (∃ cost, c.received = .nothing cost) ∧ c.after = state ∧
-      c.before.fuel.tokens < c.stepTokenCost ∧ BeliefsUnchanged c.before c.after ∧
-      c.after.fuel.tokens = c.before.fuel.tokens
 
 def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
     (truth : ClaimTruth) (probe : Probe) (value : Option ObservationValue)
@@ -320,14 +312,6 @@ def IsObserved (c : LifecycleClickFacts) : Prop := ∃ o, c.received = .observed
 def IsObservedAttempt (c : LifecycleClickFacts) : Prop :=
   IsObserved c ∧ ∃ id, c.selectedAction = .attemptFill id
 
-/-- Fuel bounds the work: a run cannot contain more observed attempts than the tokens
-it started with, and an exhausted click leaves every belief as it was. -/
-def FuelBoundsTheRun (conforms : LifecycleClickFacts → Prop) : Prop :=
-  (∀ s run, ClickRun conforms s run →
-    ∀ observing : List LifecycleClickFacts, observing.Sublist run →
-      (∀ c ∈ observing, IsObservedAttempt c) → observing.length ≤ s.fuel.tokens) ∧
-  (∀ c state, conforms c → c.outcome = .fuelExhausted state → BeliefsUnchanged c.before c.after)
-
 namespace Examples
 def source : SourcePin := ⟨"mission", "hash"⟩
 def reading : MissionReading := ⟨source, "hash", "receipt"⟩
@@ -336,8 +320,8 @@ def operatorResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch 
 def agentResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .agent "agent"⟩
 def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
   ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
-def state (b : ℚ) (fuel : Nat) : LifecycleState :=
-  ⟨reading,.verify,[operatorResidual],fun id => if id="r" then b else 0,threshold,[],⟨fuel⟩⟩
+def state (b : ℚ) : LifecycleState :=
+  ⟨reading,.verify,[operatorResidual],fun id => if id="r" then b else 0,threshold,[]⟩
 def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : ResidualObservation :=
   ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
 def crumb (a b : LifecycleState) (o : ResidualObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
@@ -348,20 +332,18 @@ def base (before after : LifecycleState) (received : ClickReceived) (out : Lifec
    "commit",cost,1,1,cost-2⟩
 
 def resolvedClick : LifecycleClickFacts := by
-  let a:=state (1/2) 10; let b:=state (9/10) 7
+  let a:=state (1/2); let b:=state (9/10)
   let o:=obs (9/10) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.residualResolved "r" (crumb a b o)) (.attemptFill "r") 3
 def observedClick : LifecycleClickFacts := by
-  let a:=state (1/2) 10; let b:=state (3/5) 7
+  let a:=state (1/2); let b:=state (3/5)
   let o:=obs (3/5) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.residualObserved "r" (crumb a b o)) (.attemptFill "r") 3
 def reservedRequest : OperatorReturnRequest :=
   ⟨"Which external judgment settles r?", reading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
-def operatorClick := base (state (1/2) 10) (state (1/2) 10) (.nothing .low)
-  (.operatorReturn "r" reservedRequest (state (1/2) 10))
+def operatorClick := base (state (1/2)) (state (1/2)) (.nothing .low)
+  (.operatorReturn "r" reservedRequest (state (1/2)))
   (.returnToOperator "r" reservedRequest) 3
-def exhaustedClick := base (state (1/2) 2) (state (1/2) 2) (.nothing .low)
-  (.fuelExhausted (state (1/2) 2)) (.attemptFill "r") 3
 
 theorem example_resolved : OutcomeObligations resolvedClick := by
   simp [OutcomeObligations,resolvedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
@@ -394,18 +376,15 @@ theorem example_observed : OutcomeObligations observedClick := by
 theorem example_operator : OutcomeObligations operatorClick := by
   simp [OutcomeObligations, operatorClick, base, state,
     operatorResidual, reservedRequest, OperatorReturnValid, reading]
-theorem example_exhausted : OutcomeObligations exhaustedClick := by simp [OutcomeObligations,exhaustedClick,base,BeliefsUnchanged,state]
 
-def badResolved := { resolvedClick with stepTokenCost := 11 }
+def badResolved := { resolvedClick with stepTokenCost := 0 }
 def badObserved : LifecycleClickFacts := by
   let o := obs (3/5) (by norm_num) (by norm_num)
   exact { observedClick with outcome :=
-    (LifecycleOutcome.residualResolved "r" (crumb (state (1/2) 10) (state (3/5) 7) o)) }
+    (LifecycleOutcome.residualResolved "r" (crumb (state (1/2)) (state (3/5)) o)) }
 def badOperator := base operatorClick.before operatorClick.after
   (.observed (obs (9/10) (by norm_num) (by norm_num)))
   operatorClick.outcome operatorClick.selectedAction operatorClick.stepTokenCost
-def badExhausted :=
-  { exhaustedClick with stepTokenCost := 2 }
 theorem example_bad_resolved : ¬OutcomeObligations badResolved := by
   simp [OutcomeObligations,badResolved,resolvedClick,base,ObservedObligations,
     Breadcrumb.Valid,ClaimBeliefTransition,state,obs,instrument,crumb,threshold]
@@ -416,8 +395,6 @@ theorem example_bad_observed : ¬OutcomeObligations badObserved := by
   norm_num
 theorem example_bad_operator : ¬BoundaryValid badOperator := by
   simp [BoundaryValid, badOperator, operatorClick, base]
-theorem example_bad_exhausted : ¬OutcomeObligations badExhausted := by
-  simp [OutcomeObligations,badExhausted,exhaustedClick,base,BeliefsUnchanged,state]
 
 def localRequest : OperatorReturnRequest :=
   ⟨"Which premise is available externally?", reading.contentHash, [⟨5, 9⟩],

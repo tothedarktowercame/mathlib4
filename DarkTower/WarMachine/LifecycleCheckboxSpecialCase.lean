@@ -16,8 +16,7 @@ inventing values:
 * a pinned fresh reading (`LifecycleClickModel.lean:105-107`);
 * conformance to the published live field (`LifecycleClickModel.lean:107`);
 * an independent judge and evidence provenance (`LifecycleTurn.lean:224-236`);
-* fuel use and cost arithmetic (`LifecycleClickModel.lean:109`,
-  `LifecycleTurn.lean:222-223,238-243`);
+* measured cost and lane-cost arithmetic (`StepCostValid`, `ObservedObligations`);
 * a valid breadcrumb (`LifecycleTurn.lean:238-243`);
 * selected/enacted agreement and a grounded commit (`LifecycleTurn.lean:224-236`);
 * a resolution threshold with an owner (`LifecycleTurn.lean:56-60`).

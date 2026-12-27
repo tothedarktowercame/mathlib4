@@ -89,11 +89,9 @@ def ModelObservedObligations (m : ModelledClickFacts) (id : ResidualId)
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransition m) ∧
-    0 < m.facts.stepTokenCost ∧ m.facts.stepTokenCost ≤ m.facts.before.fuel.tokens ∧
-    m.facts.after.fuel.tokens = m.facts.before.fuel.tokens-m.facts.stepTokenCost
+    0 < m.facts.stepTokenCost
 
-/-- Observed attempts and returns use the generic-model belief rule.
-Fuel exhaustion retains the structural outcome rule. -/
+/-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
   | .residualResolved id b => ModelObservedObligations m id b ∧
@@ -103,11 +101,8 @@ def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransition m
-  | .fuelExhausted _ => OutcomeObligations m.facts
 
-/-- Joe's 2026-12-21 lifecycle rulings.  Clause (d), and hence clause (e)'s
-exclusion of exhausted returns, is the adapter consequence of returns costing
-no recursion fuel: only an attempted fill can exhaust that fuel. -/
+/-- Joe’s lifecycle rulings on residuals, clicks without observations, and returns. -/
 def RuledClauses (c : LifecycleClickFacts) : Prop :=
   (c.before.residuals.map (·.id)).Nodup ∧
   (c.after.residuals.map (·.id)).Nodup ∧
@@ -115,8 +110,6 @@ def RuledClauses (c : LifecycleClickFacts) : Prop :=
     c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) ∧
   (∀ id, c.selectedAction = .attemptFill id →
     ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) ∧
-  (∀ state, c.outcome = .fuelExhausted state →
-    ∃ id, c.selectedAction = .attemptFill id) ∧
   (∀ id request, c.selectedAction = .returnToOperator id request →
     ∃ ending, c.outcome = .operatorReturn id request ending)
 
@@ -128,34 +121,6 @@ def ModelAdapterConsistent (m : ModelledClickFacts) : Prop :=
   ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
   StepCostValid m.facts ∧ BoundaryValid m.facts ∧
   ModelOutcomeObligations m ∧ RuledClauses m.facts
-
-/-- With both observed outcomes and operator return excluded, the model rule
-is the original rule, whatever tables the click carries. -/
-theorem modelOutcome_iff_of_not_observed (m : ModelledClickFacts)
-    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
-    (hreturn : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
-    ModelOutcomeObligations m ↔ OutcomeObligations m.facts := by
-  unfold ModelOutcomeObligations
-  split
-  · exact absurd ‹_› (h1 _ _)
-  · exact absurd ‹_› (h2 _ _)
-  · exact absurd ‹_› (hreturn _ _ _)
-  · exact Iff.rfl
-
-theorem modelAdapter_iff_of_not_observed (m : ModelledClickFacts)
-    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
-    (hreturn : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
-    ModelAdapterConsistent m ↔
-      ((∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
-      LiveField.RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
-      ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
-      StepCostValid m.facts ∧ BoundaryValid m.facts ∧ OutcomeObligations m.facts) ∧
-      RuledClauses m.facts := by
-  unfold ModelAdapterConsistent
-  rw [modelOutcome_iff_of_not_observed m h1 h2 hreturn]
-  tauto
 
 /-- Both carried tables are the tables of the represented generic trial. The
 predicate reads the trial and the three encodings only; no cost-mass field of
@@ -353,7 +318,6 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
     rw [show c.outcome = _ from heq] at ho
     exact ⟨key _ _ ho.1, ho.2⟩
   · exact (hreturn _ _ _ ‹_›).elim
-  · exact ho
 
 /-- Re-encoding states and observations along a bijection commutes with the
 exact belief update. Used to carry a generic update on an encoded trial back to

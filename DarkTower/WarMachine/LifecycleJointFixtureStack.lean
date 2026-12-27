@@ -1057,8 +1057,8 @@ private theorem ret_action (t : Fin 2) : (row t.val 0).action = some aRet := by
 private def afterQ (_ : Fin 2) : ℚ := 1/2
 
 def facts (t : Fin 2) : LifecycleClickFacts :=
-  let before := { goodReturnState with claimBelief := (state beforeQ 10).claimBelief }
-  let after := { goodReturnState with claimBelief := (state (afterQ t) 10).claimBelief }
+  let before := { goodReturnState with claimBelief := (state beforeQ).claimBelief }
+  let after := { goodReturnState with claimBelief := (state (afterQ t)).claimBelief }
   { goodReturnClick with
     before := before
     after := after

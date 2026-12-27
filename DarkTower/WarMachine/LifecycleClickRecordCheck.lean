@@ -280,20 +280,16 @@ private theorem cells_represent_trial : cells.Represents trial := by
 open LifecycleTurn.Examples (state base obs crumb reservedRequest)
 
 private def observedFacts : LifecycleClickFacts :=
-  let before := state (1/4) 10
-  let after := state (1/2) 7
+  let before := state (1/4)
+  let after := state (1/2)
   let o := obs (3/5) (by norm_num) (by norm_num)
   base before after (.observed o) (.residualObserved "r" (crumb before after o)) (.attemptFill "r") 3
 
 private def returnFacts : LifecycleClickFacts :=
-  let before := state (1/4) 10
-  let after := state (1/2) 10
+  let before := state (1/4)
+  let after := state (1/2)
   base before after (.nothing .low) (.operatorReturn "r" reservedRequest after)
     (.returnToOperator "r" reservedRequest) 3
-
-private def nothingAttemptFacts : LifecycleClickFacts :=
-  let before := state (1/4) 2
-  base before before (.nothing .low) (.fuelExhausted before) (.attemptFill "r") 3
 
 private def row (t : Fin 2) (obsIndex : Fin 2) (selected : Option (Fin 2)) : QStepRecord 2 4 2 2 1 where
   step := t
@@ -401,10 +397,6 @@ theorem unanswered_return_passes : check returnFacts 1 cells returnRecord = true
 
 theorem wrong_unanswered_posterior_refused :
     check returnFacts 1 cells (fixture firstReturn (wrongPosterior lastNothing)) = false := by decide +kernel
-
-theorem nothing_attempt_passes_without_posterior :
-    check nothingAttemptFacts 0 cells (fixture firstAttempt { lastNothing with belief := fun _ => none }) =
-    true := by decide +kernel
 
 end Examples
 end DarkTower.WarMachine.LifecycleClickRecordCheck

@@ -333,8 +333,8 @@ private def beforeQ : ℚ := 773/1036
 private def afterQ (_ : Fin 2) : ℚ := 1/2
 
 def facts (t : Fin 2) : LifecycleClickFacts :=
-  let before := { goodReturnState with claimBelief := (state beforeQ 10).claimBelief }
-  let after := { goodReturnState with claimBelief := (state (afterQ t) 10).claimBelief }
+  let before := { goodReturnState with claimBelief := (state beforeQ).claimBelief }
+  let after := { goodReturnState with claimBelief := (state (afterQ t)).claimBelief }
   { goodReturnClick with
     before := before
     after := after
@@ -592,7 +592,7 @@ theorem stored_after (t : Fin 2) (ht : Active concrete t) :
       ((typedSteps.click t ht).record.facts.after.claimBelief "r" : ℝ) = 1/2 := by
   refine ⟨row t.val 1, uniform4, row_eq t.val 1, bothBeliefs t ret, ?_, ?_⟩
   · norm_num [uniform4]
-  · change ((state (afterQ t) 10).claimBelief "r" : ℝ) = 1/2
+  · change ((state (afterQ t)).claimBelief "r" : ℝ) = 1/2
     norm_num [state, afterQ]
 
 /-- Discharge U1's exact descent theorem against J1's numbered hand-down and

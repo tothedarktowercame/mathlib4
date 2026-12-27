@@ -46,11 +46,9 @@ def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransitionD m d) ∧
-    0 < m.facts.stepTokenCost ∧ m.facts.stepTokenCost ≤ m.facts.before.fuel.tokens ∧
-    m.facts.after.fuel.tokens = m.facts.before.fuel.tokens-m.facts.stepTokenCost
+    0 < m.facts.stepTokenCost
 
-/-- Observed attempts and returns use the generic-model belief rule.
-Fuel exhaustion retains the structural outcome rule. -/
+/-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
   match m.facts.outcome with
   | .residualResolved id b => ModelObservedObligationsD m d id b ∧
@@ -60,7 +58,6 @@ def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : 
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransitionD m d
-  | .fuelExhausted _ => OutcomeObligations m.facts
 
 /-- Lower click adapter with an explicit incoming distribution. The record route
 attaches `d` cell by cell and uses the record's in-use A and B tables. -/
@@ -119,130 +116,6 @@ theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading 
   rintro ⟨c, hc, rfl, hs⟩
   exact hstale (modelConforms_reading_fresh c live hc hs)
 
-/-! ## P2: fuel -/
-
-theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
-    (hc : ModelConformsD c) : c.after.fuel.tokens ≤ c.before.fuel.tokens := by
-  obtain ⟨model, d, h⟩ := hc
-  have ho := h.2.2.2.2.2.2.1
-  cases hout : c.outcome with
-  | residualResolved id crumb =>
-      simp only [ModelOutcomeObligationsD, hout] at ho
-      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
-      rw [hfuel]
-      exact Nat.sub_le _ _
-  | residualObserved id crumb =>
-      simp only [ModelOutcomeObligationsD, hout] at ho
-      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
-      rw [hfuel]
-      exact Nat.sub_le _ _
-  | operatorReturn id request state =>
-      simp only [ModelOutcomeObligationsD, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.1.2.2.2.2.2.1
-  | fuelExhausted state =>
-      simp only [ModelOutcomeObligationsD, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.2.2.2.2
-
-theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
-    (hc : ModelConformsD c) (hobs : IsObservedAttempt c) :
-    c.after.fuel.tokens + 1 ≤ c.before.fuel.tokens := by
-  obtain ⟨model, d, h⟩ := hc
-  obtain ⟨⟨o, hr⟩, id, hattempt⟩ := hobs
-  have ho := h.2.2.2.2.2.2.1
-  cases hout : c.outcome with
-  | residualResolved id crumb =>
-      simp only [ModelOutcomeObligationsD, hout] at ho
-      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
-      dsimp only at hpos hle hfuel ⊢
-      rw [hfuel]
-      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
-  | residualObserved id crumb =>
-      simp only [ModelOutcomeObligationsD, hout] at ho
-      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
-      dsimp only at hpos hle hfuel ⊢
-      rw [hfuel]
-      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
-  | operatorReturn id request state =>
-      simp only [ModelOutcomeObligationsD, OutcomeObligations, hout] at ho
-      have hreturn := ho.1.2.1
-      rw [hattempt] at hreturn
-      cases hreturn
-  | fuelExhausted state =>
-      simp only [ModelOutcomeObligationsD, OutcomeObligations, hout] at ho
-      obtain ⟨k, hk⟩ := ho.1
-      rw [hr] at hk
-      cases hk
-
-theorem clickRun_fuel_nonincrease {s : LifecycleState} {run : List LifecycleClickFacts}
-    (h : ClickRun ModelConformsD s run) :
-    match run.getLast? with
-    | none => True
-    | some c => c.after.fuel.tokens ≤ s.fuel.tokens := by
-  induction h with
-  | nil => simp
-  | @cons s c rest hc hbefore hrest ih =>
-      cases rest with
-      | nil => simpa [hbefore] using modelConforms_fuel_nonincrease c hc
-      | cons d ds =>
-          have htail : (d :: ds).getLast? = (d :: ds).getLast? := rfl
-          simp only [List.getLast?_cons] at ih ⊢
-          exact le_trans ih (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
-
-theorem clickRun_observed_sublist_bound {s : LifecycleState} {run : List LifecycleClickFacts}
-    (h : ClickRun ModelConformsD s run) :
-    ∀ (observing : List LifecycleClickFacts), observing.Sublist run →
-      (∀ c ∈ observing, IsObservedAttempt c) → observing.length ≤ s.fuel.tokens := by
-  induction h with
-  | nil =>
-      intro observing hs _
-      cases hs
-      simp
-  | @cons s c rest hc hbefore hrest ih =>
-      intro observing hs hall
-      cases hs with
-      | cons _ hs' =>
-          exact le_trans (ih observing hs' hall)
-            (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
-      | cons_cons _ hs' =>
-          have hcobs : IsObservedAttempt c := hall c (by simp)
-          have hlen := ih _ hs' (by
-            intro d hd
-            exact hall d (by simp [hd]))
-          have hspend := modelConforms_observed_spends_fuel c hc hcobs
-          simp only [hbefore] at hspend
-          simp only [List.length_cons]
-          exact le_trans (Nat.add_le_add_right hlen 1) hspend
-
-theorem modelConforms_fuelBoundsTheRun : FuelBoundsTheRun ModelConformsD := by
-  constructor
-  · intro s run hrun observing hsub hall
-    exact clickRun_observed_sublist_bound hrun observing hsub hall
-  · intro c state hc hout
-    obtain ⟨model, d, h⟩ := hc
-    have ho := h.2.2.2.2.2.2.1
-    unfold ModelOutcomeObligationsD OutcomeObligations at ho
-    rw [hout] at ho
-    exact ho.2.2.2.1
-
-theorem exhausted_receives_nothing (c : LifecycleClickFacts) (state : LifecycleState)
-    (hc : ModelConformsD c) (hout : c.outcome = .fuelExhausted state) :
-    ∃ cost, c.received = .nothing cost := by
-  obtain ⟨model, d, h⟩ := hc
-  have ho := h.2.2.2.2.2.2.1
-  unfold ModelOutcomeObligationsD OutcomeObligations at ho
-  rw [hout] at ho
-  exact ho.1
-
-theorem exhausted_ne_resolved (state : LifecycleState) (id : ResidualId)
-    (crumb : Breadcrumb) :
-    LifecycleOutcome.fuelExhausted state ≠ .residualResolved id crumb := by
-  intro h; cases h
-
-theorem exhausted_ne_observed (state : LifecycleState) (id : ResidualId)
-    (crumb : Breadcrumb) :
-    LifecycleOutcome.fuelExhausted state ≠ .residualObserved id crumb := by
-  intro h; cases h
-
 def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
   ∃ c, ModelConformsD c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
 
@@ -257,7 +130,7 @@ theorem modelStep_operatorResidualOnlyReturns :
   · intro s r request out hmem hop
     rintro ⟨c, ⟨model, d, hc⟩, hbefore, haction, hout⟩
     have hrules := hc.2.2.2.2.2.2.2
-    obtain ⟨ending, hending⟩ := hrules.2.2.2.2.2 r.id request haction
+    obtain ⟨ending, hending⟩ := hrules.2.2.2.2 r.id request haction
     exact ⟨ending, hout.symm.trans hending⟩
 
 def ResidualIdsUnique (s : LifecycleState) : Prop :=
@@ -307,10 +180,6 @@ theorem no_observation_click_preserves_phase_and_residuals
 theorem splitResidual_preserves_belief :
     SplitWithoutObservationPreservesBelief LifecycleProperties.splitResidual :=
   LifecycleProperties.splitResidual_preserves_belief
-
-theorem splitResidual_preserves_fuel (s : LifecycleState) (parent : ResidualId)
-    (children : List Residual) : (LifecycleProperties.splitResidual s parent children).fuel = s.fuel :=
-  LifecycleProperties.splitResidual_preserves_fuel s parent children
 
 end CheckedProperties
 
@@ -466,8 +335,8 @@ theorem reset_transition_transport (m : ModelledClickFacts) (d : Belief SliceSta
 theorem reset_adapter_transport (m : ModelledClickFacts) (d : Belief SliceState)
     (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.residual)
     (hB : m.model.B = LifecycleTurnModel.transition) (h : ModelAdapterConsistent m) : ModelAdapterConsistentD m d := by
-  rcases h with ⟨fresh, live, hb0, hb1, fuel, bounds, out, ruled⟩
-  refine ⟨fresh, live, hb0, hb1, fuel, bounds, ?_, ruled⟩
+  rcases h with ⟨fresh, live, hb0, hb1, cost, bounds, out, ruled⟩
+  refine ⟨fresh, live, hb0, hb1, cost, bounds, ?_, ruled⟩
   have obs (id : ResidualId) (b : Breadcrumb) : ModelObservedObligations m id b → ModelObservedObligationsD m d id b := by
     rintro ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, ht⟩, rest⟩
     exact ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, reset_transition_transport m d hm hB ht⟩, rest⟩
@@ -481,7 +350,6 @@ theorem reset_adapter_transport (m : ModelledClickFacts) (d : Belief SliceState)
   | operatorReturn id req st =>
     simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
     exact ⟨out.1, out.2.1, out.2.2.1, reset_transition_transport m d hm hB out.2.2.2⟩
-  | fuelExhausted st => simpa only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] using out
 
 end DarkTower.WarMachine.LifecycleClickModelD
 namespace DarkTower.WarMachine.LifecycleClickModelD.Witnesses
@@ -542,36 +410,6 @@ theorem frozen_adapter_not_D : ModelAdapterConsistent ⟨goodReturnClick, leakSe
     exact same_before_scalar_old_passes_new_fails.2 h.2.2.2.2.2.2.1.2.2.2
 
 end DarkTower.WarMachine.LifecycleClickModelD.Witnesses
-namespace DarkTower.WarMachine.LifecycleClickModelD
-open DarkTower.AIF DarkTower.WarMachine DarkTower.WarMachine.LiveField
-open LifecycleTurn LifecycleClickModel
-
-theorem outcome_iff_of_not_observed (m : ModelledClickFacts) (d : Belief LifecycleTurnModel.SliceState)
-    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
-    (hr : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
-    ModelOutcomeObligationsD m d ↔ OutcomeObligations m.facts := by
-  unfold ModelOutcomeObligationsD
-  split
-  · exact absurd ‹_› (h1 _ _)
-  · exact absurd ‹_› (h2 _ _)
-  · exact absurd ‹_› (hr _ _ _)
-  · rfl
-
-theorem adapter_iff_of_not_observed (m : ModelledClickFacts) (d : Belief LifecycleTurnModel.SliceState)
-    (h1 : ∀ id b, m.facts.outcome ≠ .residualResolved id b)
-    (h2 : ∀ id b, m.facts.outcome ≠ .residualObserved id b)
-    (hr : ∀ id req s, m.facts.outcome ≠ .operatorReturn id req s) :
-    ModelAdapterConsistentD m d ↔
-      ((∃ live, m.facts.liveClick.selectedSource = some live ∧ m.facts.reading.FreshFor live) ∧
-        RunsAgainstLiveField m.facts.publication m.facts.liveClick ∧
-        ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
-        StepCostValid m.facts ∧ BoundaryValid m.facts ∧ OutcomeObligations m.facts) ∧ RuledClauses m.facts := by
-  unfold ModelAdapterConsistentD
-  rw [outcome_iff_of_not_observed m d h1 h2 hr]
-  tauto
-
-end DarkTower.WarMachine.LifecycleClickModelD
 namespace DarkTower.WarMachine.LifecycleClickModelD.Witnesses
 open DarkTower.AIF DarkTower.WarMachine
 open LifecycleTurn LifecycleTurn.Examples LifecycleTurnModel LifecycleClickModel
@@ -615,7 +453,7 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
     simpa [excludedUnique, excludedTargets] using h
   rcases hboundary with ⟨hreading, hphase, haction, hes, hee, hcommit, hobservation⟩
   rcases hrules with ⟨hdistinctBefore, hdistinctAfter, hnothing,
-    hoperator, hexhaustion, hreturn⟩
+    hoperator, hreturn⟩
   have hdistinct := And.intro hdistinctBefore hdistinctAfter
   have hphaseBool := (legalPhase_true_iff _ _).2 hphase
   cases clause <;> simp only [readerDecidable] at hc
@@ -628,9 +466,6 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
     simp
   case ruledNoOperatorAttempt =>
     rw [(ruledNoOperatorAttempt_holds_iff c model).2 hoperator]
-    simp
-  case ruledExhaustionAttempt =>
-    rw [(ruledExhaustion_holds_iff c model).2 hexhaustion]
     simp
   case ruledReturnOutcome =>
     rw [(ruledReturn_holds_iff c model).2 hreturn]
@@ -846,13 +681,11 @@ theorem asymmetric_return_accepted :
           LifecycleAction.residual]
       · change id ≠ "r" at hid
         simp [asymmetricReturn, withShare, hid]
-  · refine ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, ?_, ?_⟩
-    · intro st he
-      cases he
-    · intro id req ha
-      change goodReturnAction = .returnToOperator id req at ha
-      cases ha
-      exact ⟨_, rfl⟩
+  · refine ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, ?_⟩
+    intro id req ha
+    change goodReturnAction = .returnToOperator id req at ha
+    cases ha
+    exact ⟨_, rfl⟩
 
 /-- Unanswered low-cost return at the symmetric leaky seed. -/
 theorem symmetric_return_accepted :

@@ -970,7 +970,7 @@ inductive LifecycleClause where
   | boundaryCommit | boundaryObservation
   | modelOutcome
   | ruledDistinctResiduals | ruledNothingPreservesState
-  | ruledNoOperatorAttempt | ruledExhaustionAttempt | ruledReturnOutcome
+  | ruledNoOperatorAttempt | ruledReturnOutcome
   deriving DecidableEq, Repr, Fintype
 
 structure PartialLiveClick where
@@ -986,7 +986,6 @@ structure PartialState where
   phase : Evidence LifecyclePhase
   residuals : Evidence (List Residual)
   beliefs : Evidence (ResidualId → ℚ)
-  fuel : Evidence Fuel
 
 structure PartialObservation where
   received : Evidence ClickReceived
@@ -1210,12 +1209,6 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
           else .violated "attempt selected on operator residual"
       | .known (.returnToOperator _ _), .known _ => .holds
       | a, b => .unverifiable (missing a ++ missing b)
-  | .ruledExhaustionAttempt =>
-      match x.outcome, x.selectedAction with
-      | .known (.fuelExhausted _), .known (.attemptFill _) => .holds
-      | .known (.fuelExhausted _), .known _ => .violated "fuel exhaustion did not select attempt"
-      | .known _, .known _ => .holds
-      | a, b => .unverifiable (missing a ++ missing b)
   | .ruledReturnOutcome =>
       match x.selectedAction, x.outcome with
       | .known (.returnToOperator id request), .known (.operatorReturn id' request' _) =>
@@ -1232,7 +1225,7 @@ def LifecycleClause.all : List LifecycleClause :=
    .beliefsBounded, .stepCostValid, .boundaryReading, .boundaryPhase,
    .boundaryActionEvidence, .boundaryCommit, .boundaryObservation, .modelOutcome,
    .ruledDistinctResiduals, .ruledNothingPreservesState, .ruledNoOperatorAttempt,
-   .ruledExhaustionAttempt, .ruledReturnOutcome]
+   .ruledReturnOutcome]
 
 def lifecycleVerdicts (x : PartialLifecycleClickFacts) :
     List (LifecycleClause × ClauseVerdict) :=
@@ -1255,8 +1248,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
     reading := .known c.reading
     before :=
       { state := .known c.before, phase := .known c.before.phase
-        residuals := .known c.before.residuals, beliefs := .known c.before.claimBelief
-        fuel := .known c.before.fuel }
+        residuals := .known c.before.residuals, beliefs := .known c.before.claimBelief }
     selectedAction := .known c.selectedAction
     received :=
       { received := .known c.received
@@ -1274,8 +1266,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
           | .nothing _ => .nr "click received nothing") }
     after :=
       { state := .known c.after, phase := .known c.after.phase
-        residuals := .known c.after.residuals, beliefs := .known c.after.claimBelief
-        fuel := .known c.after.fuel }
+        residuals := .known c.after.residuals, beliefs := .known c.after.claimBelief }
     outcome := .known c.outcome
     enactedAction := .known c.enactedAction
     enactmentEvidence := .known c.enactmentEvidence
@@ -1453,14 +1444,14 @@ theorem local_unanswered_return_admitted :
   refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
     (by decide), ?_⟩
   exact ⟨rfl, rfl, ⟨agentResidual, by simp [localUnanswered, unansweredReturn, base], rfl,
-    local_insufficiency_return_valid⟩, rfl, rfl, rfl, .low, rfl⟩
+    local_insufficiency_return_valid⟩, rfl, rfl, .low, rfl⟩
 
 theorem replay_answered_return_refused :
     ¬ BoundaryValid badOperator ∧ ¬ OutcomeObligations badOperator := by
   refine ⟨boundary_refused_by_observation_verdict _
     "selected action is not an attempt on the observed residual" (by decide), ?_⟩
   intro h
-  obtain ⟨_, hr⟩ := h.2.2.2.2.2.2
+  obtain ⟨_, hr⟩ := h.2.2.2.2.2
   cases hr
 
 /-- Start from the local-insufficiency return so the observed residual is
@@ -1476,7 +1467,7 @@ theorem external_answered_return_refused :
   refine ⟨boundary_refused_by_observation_verdict _
     "selected action is not an attempt on the observed residual" (by decide), ?_⟩
   intro h
-  obtain ⟨_, hr⟩ := h.2.2.2.2.2.2
+  obtain ⟨_, hr⟩ := h.2.2.2.2.2
   cases hr
 
 private def advancingUnanswered : LifecycleClickFacts :=
@@ -1559,20 +1550,6 @@ theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : C
   | returnToOperator residual request =>
       simp [verdictFor, PartialLifecycleClickFacts.total, hs]
 
-theorem ruledExhaustion_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
-    verdictFor (.total c model) .ruledExhaustionAttempt = .holds ↔
-      ∀ state, c.outcome = .fuelExhausted state →
-        ∃ id, c.selectedAction = .attemptFill id := by
-  cases hout : c.outcome <;> cases haction : c.selectedAction <;>
-    simp [verdictFor, PartialLifecycleClickFacts.total, hout, haction]
-
-theorem ruledExhaustion_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
-    (∃ detail, verdictFor (.total c model) .ruledExhaustionAttempt = .violated detail) ↔
-      ¬(∀ state, c.outcome = .fuelExhausted state →
-        ∃ id, c.selectedAction = .attemptFill id) := by
-  cases hout : c.outcome <;> cases haction : c.selectedAction <;>
-    simp [verdictFor, PartialLifecycleClickFacts.total, hout, haction]
-
 theorem ruledReturn_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledReturnOutcome = .holds ↔
       ∀ id request, c.selectedAction = .returnToOperator id request →
@@ -1607,7 +1584,7 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
     simpa [excludedUnique, excludedTargets] using h
   rcases hboundary with ⟨hreading, hphase, haction, hes, hee, hcommit, hobservation⟩
   rcases hrules with ⟨hdistinctBefore, hdistinctAfter, hnothing,
-    hoperator, hexhaustion, hreturn⟩
+    hoperator, hreturn⟩
   have hdistinct := And.intro hdistinctBefore hdistinctAfter
   have hphaseBool : legalPhase c.before.phase c.after.phase = true :=
     (legalPhase_true_iff _ _).2 hphase
@@ -1621,9 +1598,6 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
     simp
   case ruledNoOperatorAttempt =>
     rw [(ruledNoOperatorAttempt_holds_iff c model).2 hoperator]
-    simp
-  case ruledExhaustionAttempt =>
-    rw [(ruledExhaustion_holds_iff c model).2 hexhaustion]
     simp
   case ruledReturnOutcome =>
     rw [(ruledReturn_holds_iff c model).2 hreturn]
@@ -1717,8 +1691,7 @@ def run512e33df : PartialLifecycleClickFacts :=
       { state := absent "before lifecycle state not retained"
         phase := absent "before phase not retained"
         residuals := absent "before residuals not retained"
-        beliefs := absent "prior belief not retained"
-        fuel := absent "fuel allowance not retained" }
+        beliefs := absent "prior belief not retained" }
     selectedAction := absent "old want-cascade is not a LifecycleAction"
     received :=
       { received := absent "ClickReceived not retained"
@@ -1730,8 +1703,7 @@ def run512e33df : PartialLifecycleClickFacts :=
       { state := absent "after lifecycle state not retained"
         phase := absent "after phase not retained"
         residuals := absent "after residuals not retained"
-        beliefs := absent "posterior belief not retained"
-        fuel := absent "fuel after not retained" }
+        beliefs := absent "posterior belief not retained" }
     outcome := absent "old grounded-progress is not a LifecycleOutcome"
     enactedAction := absent "enactment-record absent: no-d-task-completion"
     enactmentEvidence := absent "EnactmentEvidence not retained"
@@ -1780,7 +1752,7 @@ theorem run512e33df_boundaryObservation_unverifiable :
       .unverifiable ["ClickReceived not retained"] := by
   decide
 
-theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).length = 19 := by
+theorem run512e33df_unverifiable_count : (unverifiableClauses run512e33df).length = 18 := by
   decide
 
 theorem run512e33df_violated :

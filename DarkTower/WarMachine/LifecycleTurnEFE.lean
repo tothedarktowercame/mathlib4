@@ -24,8 +24,8 @@ corollaries state positive-support hypotheses explicitly.
 * Returning gains no information (`returnInformation_eq_zero`).
 * Preferences are declared directly in this slice rather than handed down
   from a higher level.
-* Fuel is represented only by a declared-never preference, not by a budget
-  state or budget transition.
+* A declared-never preference can exclude a cost bucket; it does not impose
+  a token balance or debit.
 * The habit `E` is uniform over the two policies.
 * Policy temperature is a free positive parameter, not a derived quantity.
 * Finite decompositions additionally require normalized preferences and

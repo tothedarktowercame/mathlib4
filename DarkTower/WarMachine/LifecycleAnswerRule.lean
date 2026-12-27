@@ -293,10 +293,23 @@ theorem advance_idle (run : Nat) (step : Fin 2) (event : Event ι) (pending : Le
 
 section Plants
 
-open LifecycleTurn.Examples (operatorClick exhaustedClick reservedRequest example_operator)
+open LifecycleTurn.Examples (operatorClick resolvedClick reservedRequest example_operator
+  agentResidual base obs crumb)
 
+-- Quiet for the request ledger: it issues nothing and reads another residual.
+private def quietState (s : LifecycleState) : LifecycleState :=
+  { s with
+    residuals := [{ agentResidual with id := "other" }]
+    claimBelief := fun id => if id = "other" then s.claimBelief "r" else 0 }
+private def quietObservation : ResidualObservation :=
+  { obs (9/10) (by norm_num) (by norm_num) with residual := "other" }
+private def quietFacts : LifecycleClickFacts :=
+  let before := quietState resolvedClick.before
+  let after := quietState resolvedClick.after
+  base before after (.observed quietObservation)
+    (.residualResolved "other" (crumb before after quietObservation)) (.attemptFill "other") 3
 private def quiet : Event Unit :=
-  ⟨exhaustedClick, (by intro id req ending he; cases he), none⟩
+  ⟨quietFacts, (by intro id req ending he; cases he), none⟩
 private def returning : Event Unit := ⟨operatorClick, fun _ _ _ _ => example_operator, none⟩
 private def issued : PendingRequest := ⟨⟨0, 0, "r"⟩, reservedRequest⟩
 private def quietRun : RunEvents Unit := ⟨quiet, none⟩
@@ -776,8 +789,13 @@ theorem projection_answer_accepted :
       · change "r" ∈ ["r"]
         exact List.mem_cons_self
       · constructor
-        · intro o ho; cases ho
-        · rintro other crumb (ho | ho) <;> cases ho
+        · intro o ho
+          cases ho
+          decide
+        · rintro other crumb (ho | ho)
+          · cases ho
+          · cases ho
+            decide
     · intro second hs; cases hs
 
 end ProjectionTests

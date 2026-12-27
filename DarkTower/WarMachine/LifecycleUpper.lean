@@ -50,7 +50,6 @@ delivered by missions", read from the existing mission to benefit links.
   trials is the refinement of SP-6 (packets SP-6a to SP-6d), not stated here.
 * **Positive counts throughout**, with `leak` in every cell idealised as
   impossible, as in `LifecycleCountSlice`.
-* **Fuel is not in this model.** It stays in the lifecycle adapter.
 
 ## Open, for review before any proof
 
@@ -71,7 +70,7 @@ delivered by missions", read from the existing mission to benefit links.
    mission); that is an assumption to state and is the held question about a
    parent's belief over its children.
 5. **Returning to the operator** is an action of the lower slice only. An
-   upper-level return (no candidate worth the fuel) is not modelled.
+   upper-level return is not modelled.
 -/
 
 namespace DarkTower.WarMachine.LifecycleUpper

@@ -5,13 +5,12 @@ import DarkTower.WarMachine.LifecycleClickModel
 The six build-plan properties are proved for the current model-bearing adapter
 rule. Ruling 1 makes residual ids distinct. Ruling 3 makes a no-observation
 click preserve phase and residuals. Ruling 4 refuses every attempted fill of an
-operator-reserved residual. The no-fuel-cost ruling for returns implies that
-only an attempted fill may exhaust fuel and that selecting a return ends with
+operator-reserved residual. Selecting a return ends with
 an operator-return outcome.
 
 Ruling 2 is a property of a run: `RespectsTerminalOutcome` requires every
-click before the last to be an observed attempt and yields the `fuel + 1`
-length bound. Raw `ClickRun` remains unbounded because it does not encode that
+click before the last to be an observed attempt. Raw `ClickRun` remains
+unbounded because it does not encode that
 terminal condition. The old counterexamples are now explicit refusals, while
 the observed and return witnesses remain conforming. This module is
 theorem-only: no live click or runtime data is read.
@@ -72,142 +71,16 @@ theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading 
   rintro ⟨c, hc, rfl, hs⟩
   exact hstale (modelConforms_reading_fresh c live hc hs)
 
-/-! ## P2: fuel -/
-
-theorem modelConforms_fuel_nonincrease (c : LifecycleClickFacts)
-    (hc : ModelConforms c) : c.after.fuel.tokens ≤ c.before.fuel.tokens := by
-  obtain ⟨model, h⟩ := hc
-  have ho := h.2.2.2.2.2.2.1
-  cases hout : c.outcome with
-  | residualResolved id crumb =>
-      simp only [ModelOutcomeObligations, hout] at ho
-      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
-      rw [hfuel]
-      exact Nat.sub_le _ _
-  | residualObserved id crumb =>
-      simp only [ModelOutcomeObligations, hout] at ho
-      rcases ho.1 with ⟨o, _, _, _, _, _, _, _, _, hfuel⟩
-      rw [hfuel]
-      exact Nat.sub_le _ _
-  | operatorReturn id request state =>
-      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.1.2.2.2.2.2.1
-  | fuelExhausted state =>
-      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      exact le_of_eq ho.2.2.2.2
-
-theorem modelConforms_observed_spends_fuel (c : LifecycleClickFacts)
-    (hc : ModelConforms c) (hobs : IsObservedAttempt c) :
-    c.after.fuel.tokens + 1 ≤ c.before.fuel.tokens := by
-  obtain ⟨model, h⟩ := hc
-  obtain ⟨⟨o, hr⟩, id, hattempt⟩ := hobs
-  have ho := h.2.2.2.2.2.2.1
-  cases hout : c.outcome with
-  | residualResolved id crumb =>
-      simp only [ModelOutcomeObligations, hout] at ho
-      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
-      dsimp only at hpos hle hfuel ⊢
-      rw [hfuel]
-      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
-  | residualObserved id crumb =>
-      simp only [ModelOutcomeObligations, hout] at ho
-      rcases ho.1 with ⟨o', _, _, _, _, _, _, hpos, hle, hfuel⟩
-      dsimp only at hpos hle hfuel ⊢
-      rw [hfuel]
-      exact Nat.succ_le_iff.mpr (Nat.sub_lt (lt_of_lt_of_le hpos hle) hpos)
-  | operatorReturn id request state =>
-      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      have hreturn := ho.1.2.1
-      rw [hattempt] at hreturn
-      cases hreturn
-  | fuelExhausted state =>
-      simp only [ModelOutcomeObligations, OutcomeObligations, hout] at ho
-      obtain ⟨k, hk⟩ := ho.1
-      rw [hr] at hk
-      cases hk
-
-theorem clickRun_fuel_nonincrease {s : LifecycleState} {run : List LifecycleClickFacts}
-    (h : ClickRun ModelConforms s run) :
-    match run.getLast? with
-    | none => True
-    | some c => c.after.fuel.tokens ≤ s.fuel.tokens := by
-  induction h with
-  | nil => simp
-  | @cons s c rest hc hbefore hrest ih =>
-      cases rest with
-      | nil => simpa [hbefore] using modelConforms_fuel_nonincrease c hc
-      | cons d ds =>
-          have htail : (d :: ds).getLast? = (d :: ds).getLast? := rfl
-          simp only [List.getLast?_cons] at ih ⊢
-          exact le_trans ih (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
-
-theorem clickRun_observed_sublist_bound {s : LifecycleState} {run : List LifecycleClickFacts}
-    (h : ClickRun ModelConforms s run) :
-    ∀ (observing : List LifecycleClickFacts), observing.Sublist run →
-      (∀ c ∈ observing, IsObservedAttempt c) → observing.length ≤ s.fuel.tokens := by
-  induction h with
-  | nil =>
-      intro observing hs _
-      cases hs
-      simp
-  | @cons s c rest hc hbefore hrest ih =>
-      intro observing hs hall
-      cases hs with
-      | cons _ hs' =>
-          exact le_trans (ih observing hs' hall)
-            (by simpa [hbefore] using modelConforms_fuel_nonincrease c hc)
-      | cons_cons _ hs' =>
-          have hcobs : IsObservedAttempt c := hall c (by simp)
-          have hlen := ih _ hs' (by
-            intro d hd
-            exact hall d (by simp [hd]))
-          have hspend := modelConforms_observed_spends_fuel c hc hcobs
-          simp only [hbefore] at hspend
-          simp only [List.length_cons]
-          exact le_trans (Nat.add_le_add_right hlen 1) hspend
-
-theorem modelConforms_fuelBoundsTheRun : FuelBoundsTheRun ModelConforms := by
-  constructor
-  · intro s run hrun observing hsub hall
-    exact clickRun_observed_sublist_bound hrun observing hsub hall
-  · intro c state hc hout
-    obtain ⟨model, h⟩ := hc
-    have ho := h.2.2.2.2.2.2.1
-    unfold ModelOutcomeObligations OutcomeObligations at ho
-    rw [hout] at ho
-    exact ho.2.2.2.1
-
-theorem exhausted_receives_nothing (c : LifecycleClickFacts) (state : LifecycleState)
-    (hc : ModelConforms c) (hout : c.outcome = .fuelExhausted state) :
-    ∃ cost, c.received = .nothing cost := by
-  obtain ⟨model, h⟩ := hc
-  have ho := h.2.2.2.2.2.2.1
-  unfold ModelOutcomeObligations OutcomeObligations at ho
-  rw [hout] at ho
-  exact ho.1
-
-theorem exhausted_ne_resolved (state : LifecycleState) (id : ResidualId)
-    (crumb : Breadcrumb) :
-    LifecycleOutcome.fuelExhausted state ≠ .residualResolved id crumb := by
-  intro h; cases h
-
-theorem exhausted_ne_observed (state : LifecycleState) (id : ResidualId)
-    (crumb : Breadcrumb) :
-    LifecycleOutcome.fuelExhausted state ≠ .residualObserved id crumb := by
-  intro h; cases h
-
 def loopReading : MissionReading :=
   ⟨LiveField.Examples.pinA, LiveField.Examples.pinA.sha256, "receipt"⟩
 
 def loopState : LifecycleState :=
-  { state (1/2) 2 with reading := loopReading }
+  { state (1/2) with reading := loopReading }
 
 def loopClick : LifecycleClickFacts :=
-  { exhaustedClick with
-      reading := loopReading
-      before := loopState
-      after := loopState
-      outcome := .fuelExhausted loopState }
+  { base loopState loopState (.nothing .low)
+      (.operatorReturn "r" reservedRequest loopState) (.attemptFill "r") 3 with
+      reading := loopReading }
 
 def quarterMass (_ : CostBucket) : ℚ := 1/4
 theorem quarterMass_nonneg : ∀ k, 0 ≤ quarterMass k := by intro; norm_num [quarterMass]
@@ -225,7 +98,7 @@ theorem loopClick_not_conform : ¬ ModelConforms loopClick := by
   rintro ⟨model, h⟩
   have hrules := h.2.2.2.2.2.2.2
   exact hrules.2.2.2.1 "r" rfl operatorResidual
-    (by simp [loopClick, loopState, state, operatorResidual]) rfl rfl
+    (by simp [loopClick, base, loopState, state, operatorResidual]) rfl rfl
 
 /-! ## P5: operator-reserved residuals -/
 
@@ -243,13 +116,14 @@ theorem modelStep_operatorResidualOnlyReturns :
   · intro s r request out hmem hop
     rintro ⟨c, ⟨model, hc⟩, hbefore, haction, hout⟩
     have hrules := hc.2.2.2.2.2.2.2
-    obtain ⟨ending, hending⟩ := hrules.2.2.2.2.2 r.id request haction
+    obtain ⟨ending, hending⟩ := hrules.2.2.2.2 r.id request haction
     exact ⟨ending, hout.symm.trans hending⟩
 
 def returnLoopAction : LifecycleAction := .returnToOperator "r" reservedRequest
 
 def returnLoopClick : LifecycleClickFacts :=
   { loopClick with
+      outcome := resolvedClick.outcome
       selectedAction := returnLoopAction
       enactedAction := returnLoopAction
       enactmentEvidence :=
@@ -261,7 +135,7 @@ def returnLoopClick : LifecycleClickFacts :=
 theorem returnLoopClick_not_conform : ¬ ModelConforms returnLoopClick := by
   rintro ⟨model, h⟩
   have hrules := h.2.2.2.2.2.2.2
-  obtain ⟨ending, heq⟩ := hrules.2.2.2.2.2 "r" reservedRequest rfl
+  obtain ⟨ending, heq⟩ := hrules.2.2.2.2 "r" reservedRequest rfl
   cases heq
 
 def ResidualIdsUnique (s : LifecycleState) : Prop :=
@@ -308,7 +182,7 @@ theorem no_observation_click_preserves_phase_and_residuals
 /-! ## P3: splitting residuals -/
 
 /-- Minimal split: replace the named residual by children carrying its
-resolver. Beliefs and fuel are untouched; how child beliefs should be
+resolver. Beliefs are untouched; how child beliefs should be
 initialized is intentionally not decided here. -/
 def splitResidual (s : LifecycleState) (parent : ResidualId)
     (children : List Residual) : LifecycleState :=
@@ -322,10 +196,6 @@ theorem splitResidual_preserves_belief :
   intro s parent children id
   rfl
 
-theorem splitResidual_preserves_fuel (s : LifecycleState) (parent : ResidualId)
-    (children : List Residual) :
-    (splitResidual s parent children).fuel = s.fuel := rfl
-
 def badSplit (s : LifecycleState) (parent : ResidualId)
     (children : List Residual) : LifecycleState :=
   { splitResidual s parent children with
@@ -334,31 +204,33 @@ def badSplit (s : LifecycleState) (parent : ResidualId)
 theorem badSplit_fails_belief_property :
     ¬ SplitWithoutObservationPreservesBelief badSplit := by
   intro h
-  have heq := h (state (1/2) 2) "r" [] "r"
+  have heq := h (state (1/2)) "r" [] "r"
   norm_num [badSplit, state] at heq
 
 def changedResidualState : LifecycleState :=
   { loopState with residuals := [] }
 
 def residualChangingClick : LifecycleClickFacts :=
-  { loopClick with
+  { operatorClick with
+      reading := loopReading
+      before := loopState
       after := changedResidualState
-      outcome := .fuelExhausted changedResidualState }
+      outcome := .operatorReturn "r" reservedRequest changedResidualState }
 
 theorem residualChangingClick_not_conform : ¬ ModelConforms residualChangingClick := by
   rintro ⟨model, h⟩
   have hrules := h.2.2.2.2.2.2.2
   obtain ⟨_, hresiduals⟩ := hrules.2.2.1 .low (by
-    simp [residualChangingClick, loopClick, exhaustedClick, base])
-  simpa [residualChangingClick, changedResidualState, loopClick, loopState, state] using hresiduals
+    simp [residualChangingClick, operatorClick, base])
+  simpa [residualChangingClick, changedResidualState, loopState, state] using hresiduals
 
 /-! ## L3b: non-vacuous observed and return witnesses -/
 
 def goodBefore : LifecycleState :=
-  { state (1/2) 10 with reading := loopReading, residuals := [agentResidual] }
+  { state (1/2) with reading := loopReading, residuals := [agentResidual] }
 
 def goodAfter : LifecycleState :=
-  { state (9/10) 7 with reading := loopReading, residuals := [agentResidual] }
+  { state (9/10) with reading := loopReading, residuals := [agentResidual] }
 
 def goodObservation : ResidualObservation :=
   obs (9/10) (by norm_num) (by norm_num)
@@ -423,7 +295,7 @@ theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
         norm_num [quarterMass, goodObservation])
 
 def goodReturnState : LifecycleState :=
-  { state (1/2) 10 with reading := loopReading }
+  { state (1/2) with reading := loopReading }
 
 def goodReturnRequest : OperatorReturnRequest :=
   ⟨"Which external judgment settles r?", loopReading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
@@ -524,14 +396,13 @@ theorem staleReadingClick_not_conform : ¬ ModelConforms staleReadingClick := by
     goodResolvedClick, loopReading, LiveField.Examples.pinA] using hfresh : False)
 
 def badResolved : LifecycleClickFacts :=
-  { goodResolvedClick with stepTokenCost := 11 }
+  { goodResolvedClick with stepTokenCost := 0 }
 
 theorem badResolved_not_modelConform : ¬ ModelConforms badResolved := by
   rintro ⟨model, h⟩
   have ho := h.2.2.2.2.2.2.1
   simp [ModelOutcomeObligations, badResolved, goodResolvedClick, goodBreadcrumb,
     ModelObservedObligations] at ho
-  norm_num [goodBefore, state] at ho
 
 theorem goodResolvedClick_isObserved : IsObserved goodResolvedClick :=
   ⟨goodObservation, rfl⟩
@@ -540,20 +411,9 @@ theorem goodResolvedClick_run :
     ClickRun ModelConforms goodBefore [goodResolvedClick] := by
   exact .cons goodResolvedClick_conforms rfl (.nil goodAfter)
 
-/-- The fuel theorem is exercised on an actually nonempty observing run. -/
-theorem goodResolvedClick_run_fuel_bound :
-    [goodResolvedClick].length ≤ goodBefore.fuel.tokens := by
-  exact modelConforms_fuelBoundsTheRun.1 goodBefore [goodResolvedClick]
-    goodResolvedClick_run [goodResolvedClick] (.refl _)
-    (by
-      intro c hc
-      simp only [List.mem_singleton] at hc
-      subst c
-      exact ⟨goodResolvedClick_isObserved, "r", rfl⟩)
-
 /-! ## Ruling 2: termination belongs to runs -/
 
-/-- Every click before the last in a ruled run is an observed attempt. Thus an exhausted click or operator return ends this run, even though
+/-- Every click before the last in a ruled run is an observed attempt. Thus an operator return ends this run, even though
 the single-click rule remains composable. -/
 def RespectsTerminalOutcome (run : List LifecycleClickFacts) : Prop :=
   ∀ c ∈ run.dropLast, IsObservedAttempt c
@@ -568,16 +428,6 @@ private theorem dropLast_sublist (run : List LifecycleClickFacts) :
       | cons d ds =>
           simp only [List.dropLast_cons_cons]
           exact ih.cons₂ c
-
-theorem terminalRun_length_le_fuel_add_one {s : LifecycleState}
-    {run : List LifecycleClickFacts}
-    (hrun : ClickRun ModelConforms s run) (hterminal : RespectsTerminalOutcome run) :
-    run.length ≤ s.fuel.tokens + 1 := by
-  have hdrop : run.dropLast.length ≤ s.fuel.tokens :=
-    clickRun_observed_sublist_bound hrun run.dropLast (dropLast_sublist run) hterminal
-  have hlen : run.length ≤ run.dropLast.length + 1 := by
-    cases run <;> simp
-  omega
 
 theorem two_returns_refused_by_terminal_run :
     ¬ RespectsTerminalOutcome [goodReturnClick, goodReturnClick] := by

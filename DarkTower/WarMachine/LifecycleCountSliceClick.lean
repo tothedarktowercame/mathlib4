@@ -409,7 +409,7 @@ theorem exists_tables_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
 end TablesTransition
 
 /-- Non-model premises of an operator return. In particular `pause` checks the
-request and unchanged phase, residual list, and fuel, not unchanged beliefs. -/
+request and unchanged phase and residual list, not unchanged beliefs. -/
 structure ReturnChecks (facts : LifecycleClickFacts) (id : ResidualId)
     (request : OperatorReturnRequest) : Prop where
   fresh : ∃ live, facts.liveClick.selectedSource = some live ∧ facts.reading.FreshFor live
@@ -650,7 +650,7 @@ open LifecycleTurn.Examples (state operatorClick base operatorResidual)
 /-- Prepared click used only to check the numeric theorem. It keeps the
 existing return fixture's boundary but changes the retained belief to 37/63. -/
 def numericUnansweredClick : LifecycleClickFacts :=
-  let after := { goodReturnState with claimBelief := (state (37/63) 10).claimBelief }
+  let after := { goodReturnState with claimBelief := (state (37/63)).claimBelief }
   { goodReturnClick with after := after, outcome := .operatorReturn "r" goodReturnRequest after }
 
 private theorem numericReturn_checks : ReturnChecks numericUnansweredClick "r" goodReturnRequest := by
