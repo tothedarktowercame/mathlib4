@@ -661,7 +661,7 @@ private theorem numericReturn_checks : ReturnChecks numericUnansweredClick "r" g
     by_cases hid : id = "r" <;> norm_num [numericUnansweredClick, state, hid]
   · simp [OutcomeObligations, numericUnansweredClick, goodReturnClick, goodReturnAction,
       goodReturnRequest, goodReturnState, operatorClick, base, OperatorReturnValid, loopReading,
-      state, operatorHole]
+      state, operatorHole, TypingBeliefsUnchanged]
   · simp [RuledClauses, numericUnansweredClick, goodReturnClick, goodReturnAction,
       goodReturnState, operatorClick, base, state, operatorHole]
 

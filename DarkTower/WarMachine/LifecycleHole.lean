@@ -11,12 +11,6 @@ namespace DarkTower.WarMachine.LifecycleHole
 open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleClickModel
 
-inductive HoleAction where
-  | typeHole (id : HoleId) (proposal : HoleStatement)
-  | attemptFill (id : HoleId)
-  | returnToOperator (id : HoleId) (request : OperatorReturnRequest)
-  deriving DecidableEq, Repr
-
 /-- Hidden truth for one proposed statement about one hole. -/
 inductive TypingTruth where
   | adequate
@@ -94,7 +88,7 @@ def FillClick.Valid (c : FillClick) : Prop :=
 
 /-- Only the typing and fill transitions are covered here; the return action
 is named above without specifying a new routing rule. -/
-inductive HoleStep : HoleAction → Hole → Hole → Option TypingBreadcrumb → Prop where
+inductive HoleStep : LifecycleAction → Hole → Hole → Option TypingBreadcrumb → Prop where
   | typing (b : TypingBreadcrumb) : b.Valid →
       HoleStep (.typeHole b.before.id b.observation.proposal) b.before b.after (some b)
   | fill (c : FillClick) : c.Valid →
@@ -104,7 +98,7 @@ inductive HoleStep : HoleAction → Hole → Hole → Option TypingBreadcrumb �
 inductive HoleHistory : Hole → List TypingBreadcrumb → Hole → Prop where
   | start (h : Hole) : HoleHistory h [] h
   | next {start before after : Hole} {trail : List TypingBreadcrumb}
-      {action : HoleAction} {entry : Option TypingBreadcrumb} :
+      {action : LifecycleAction} {entry : Option TypingBreadcrumb} :
       HoleHistory start trail before → HoleStep action before after entry →
       HoleHistory start (trail ++ entry.toList) after
 
@@ -174,11 +168,9 @@ private theorem observedIsAttempted (facts : LifecycleClickFacts) (id target : H
     (b : Breadcrumb) (hboundary : BoundaryValid facts)
     (haction : facts.selectedAction = .attemptFill target)
     (hobs : ObservedObligations facts id b) : id = target := by
-  obtain ⟨o, hreceived, hid, -⟩ := hobs
+  obtain ⟨o, hreceived, hid, _, _, _, _, _, hsel⟩ := hobs
   have hsel : facts.selectedAction = .attemptFill o.holeId := by
-    have h := hboundary.2.2.2.2.2.2
-    rw [hreceived] at h
-    exact h.2.2.2.1
+    simpa [hid] using hsel
   rw [haction] at hsel
   injection hsel with hsame
   rw [hid, hsame]
@@ -192,11 +184,15 @@ private theorem attemptedHoleTyped (facts : LifecycleClickFacts) (hole : Hole)
   obtain ⟨observation, hreceived, hid, -⟩ := hobs
   have hobserved := hboundary.2.2.2.2.2.2
   rw [hreceived] at hobserved
-  obtain ⟨_, _, _, _, witnessed, hwmem, hwid, _, claim, htyped⟩ := hobserved
-  have hwitness : witnessed = hole := List.inj_on_of_nodup_map hnodup hwmem hmem
-    (hwid.trans hid.symm)
-  subst witnessed
-  exact ⟨claim, htyped⟩
+  rcases hobserved.2.2.2 with hfill | htyping
+  · obtain ⟨_, witnessed, hwmem, hwid, _, claim, htyped⟩ := hfill
+    have hwitness : witnessed = hole := List.inj_on_of_nodup_map hnodup hwmem hmem
+      (hwid.trans hid.symm)
+    subst witnessed
+    exact ⟨claim, htyped⟩
+  · obtain ⟨proposal, hselected, -⟩ := htyping
+    rw [_haction] at hselected
+    cases hselected
 
 theorem existingFillFits : ExistingFillFits := by
   intro hole facts hmem haction hrules hboundary hcost houtcome
@@ -204,6 +200,16 @@ theorem existingFillFits : ExistingFillFits := by
   have hfacts := houtcome
   unfold OutcomeObligations at houtcome
   cases hfo : facts.outcome with
+  | holeTyped id' b =>
+      rw [hfo] at houtcome
+      obtain ⟨proposal, hsel, -⟩ := houtcome.2.2
+      rw [haction] at hsel
+      cases hsel
+  | typingObserved id' b =>
+      rw [hfo] at houtcome
+      obtain ⟨proposal, hsel⟩ := houtcome.2.2.1
+      rw [haction] at hsel
+      cases hsel
   | holeFilled id' b =>
       rw [hfo] at houtcome
       have houtid := observedIsAttempted facts id' hole.id b hboundary haction houtcome.1

@@ -154,10 +154,14 @@ theorem no_observation_of_operator_hole_of_unique_ids
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
   rw [hreceived] at hb
-  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
-  have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
-  subst r'
-  exact hr'nonop.1 hresolver
+  rcases hb.2.2.2.2.2.2 with ⟨_, _, _, hfill | htyping⟩
+  · obtain ⟨_, r', hr'mem, hr'id, hr'nonop, -⟩ := hfill
+    have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
+    subst r'
+    exact hr'nonop hresolver
+  · obtain ⟨proposal, hselected, -⟩ := htyping
+    rw [hattempt] at hselected
+    cases hselected
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
 hole itself proves every matching hole is not operator-reserved. -/
@@ -282,7 +286,9 @@ private theorem goodResolvedClick_adapter_components :
             · intro id hid; simp [hid]
     · constructor
       · norm_num
-      · simp [agentHole]
+      · constructor
+        · simp [agentHole]
+        · simp [TypingBeliefsUnchanged, goodBefore, goodAfter]
 
 theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩
@@ -335,7 +341,7 @@ theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
     refine ⟨?_, hbound, hbound, ?_⟩
     · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
         goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state,
-        operatorHole]
+        operatorHole, TypingBeliefsUnchanged]
     · have hb0 : (0 : ℚ) ≤ 1/2 := by norm_num
       have hb1 : (1/2 : ℚ) ≤ 1 := by norm_num
       obtain ⟨q, hq, hm⟩ := LifecycleTurnPerception.return_posterior_claim

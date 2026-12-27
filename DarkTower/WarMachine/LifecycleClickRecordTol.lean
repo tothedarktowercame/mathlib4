@@ -184,9 +184,10 @@ theorem gap_over_cap : ¬ DeclaredTol epsilonMax (1/50) := by
   norm_num [DeclaredTol, epsilonMax, deltaMax]
 
 private noncomputable def scalarIncoming (record : ClickRecord)
-    (hb : ClaimBeliefsBounded record.facts.before) : Belief SliceState :=
-  let b := record.facts.before.claimBelief record.facts.selectedAction.holeId
-  ⟨prior b, prior_nonneg b (hb _).1 (hb _).2, prior_sum b⟩
+    (model : ClickModel) (ha : ModelAdapterConsistent ⟨record.facts, model⟩) : Belief SliceState :=
+  let b := activeBelief record.facts
+  let hb := activeBelief_bounded ⟨record.facts, model⟩ ha
+  ⟨prior b, prior_nonneg b hb.1 hb.2, prior_sum b⟩
 
 /-- At the first step the selected prior is exactly the handed vector, even
 at positive ε. Only the record-to-trial model comparison is approximate. -/
@@ -404,7 +405,7 @@ noncomputable def typedClick_to_rec {c : SliceTables} {h : HandedDown (Fin State
   step := T.step
   index := T.index
   model := T.model
-  incoming := scalarIncoming T.record T.adapter.2.2.1
+  incoming := scalarIncoming T.record T.model T.adapter
   handedModel := hd
   adapter := (modelAdapterD_iff_of_prior _ _ rfl).mpr T.adapter
   correspondence := (correspondence_rec_iff_of_exact _ _ _ _ _ _ T.represents).mpr T.correspondence
@@ -428,7 +429,7 @@ noncomputable def execution_to_rec {c : SliceTables} {h : HandedDown (Fin StateN
     (hQ : RationalDecisionTables E.record) (boxes : ActionBoxes ActionN)
     (hb : CertifiedClick E.record boxes) (hd : ScalarPriorRecord E.record) : ExecutionRec P (c.trialOf P.lowerβ Nat.one_pos (some h)) 0 upper q u :=
   ⟨(upper.valid_iff_validWithin_zero).mp hu, hl, upperBoxes, huc, hue, he,
-    ⟨E.record, hQ, E.step, E.index, model, scalarIncoming E.record ha.2.2.1, hd,
+    ⟨E.record, hQ, E.step, E.index, model, scalarIncoming E.record model ha, hd,
       (modelAdapterD_iff_of_prior _ _ rfl).mpr ha,
       (correspondence_rec_iff_of_exact _ _ _ _ _ _ E.represents).mpr hm,
       (representsD_iff_of_prior (by rw [E.stored]; exact (hu.lower_valid 1 q hl).runValid) hd).mpr
@@ -681,7 +682,7 @@ private theorem exact_fixture : ∃ T : TypedClickRec X 0,
     change _ = LifecycleTurnModel.initial (1/2) (stateEquiv.symm (stateEquiv s))
     rw [Equiv.symm_apply_apply]
     rfl
-  exact ⟨⟨R, hQ, rfl, rfl, _, scalarIncoming R I.adapter.2.2.1, hd,
+  exact ⟨⟨R, hQ, rfl, rfl, _, scalarIncoming R _ I.adapter, hd,
     (modelAdapterD_iff_of_prior _ _ rfl).mpr I.adapter,
     (correspondence_rec_iff_of_exact _ _ _ _ _ _ hRep).mpr I.correspondence,
     (representsD_iff_of_prior I.genericValid.runValid hd).mpr

@@ -49,6 +49,7 @@ structure LifecycleState where
   phase : LifecyclePhase
   holes : List Hole
   claimBelief : HoleId → ℚ
+  typingBelief : HoleId → ℚ
   threshold : ResolutionThreshold
   breadcrumbs : List String
 
@@ -131,11 +132,12 @@ structure OperatorReturnRequest where
   deriving DecidableEq, Repr
 
 inductive LifecycleAction where
+  | typeHole (holeId : HoleId) (proposal : HoleStatement)
   | attemptFill (holeId : HoleId)
   | returnToOperator (holeId : HoleId) (request : OperatorReturnRequest)
   deriving DecidableEq, Repr
 def LifecycleAction.holeId : LifecycleAction → HoleId
-  | .attemptFill id | .returnToOperator id _ => id
+  | .typeHole id _ | .attemptFill id | .returnToOperator id _ => id
 structure EnactmentEvidence where
   selected : LifecycleAction
   enacted : LifecycleAction
@@ -143,6 +145,8 @@ structure EnactmentEvidence where
   artifactRevision : Option Revision
   deriving DecidableEq, Repr
 inductive LifecycleOutcome where
+  | holeTyped (holeId : HoleId) (breadcrumb : Breadcrumb)
+  | typingObserved (holeId : HoleId) (breadcrumb : Breadcrumb)
   | holeFilled (holeId : HoleId) (breadcrumb : Breadcrumb)
   | holeObserved (holeId : HoleId) (breadcrumb : Breadcrumb)
   | operatorReturn (holeId : HoleId) (request : OperatorReturnRequest) (state : LifecycleState)
@@ -173,8 +177,12 @@ def LocalReturnEFEObligation (request : OperatorReturnRequest) (returnEFE : ERea
 
 def ClaimBeliefsBounded (s : LifecycleState) : Prop :=
   ∀ id, 0 ≤ s.claimBelief id ∧ s.claimBelief id ≤ 1
+def TypingBeliefsBounded (s : LifecycleState) : Prop :=
+  ∀ id, 0 ≤ s.typingBelief id ∧ s.typingBelief id ≤ 1
 def Resolved (τ b : ℚ) : Prop := τ ≤ b ∨ b ≤ 1-τ
 def BeliefsUnchanged (a b : LifecycleState) : Prop := ∀ id, b.claimBelief id = a.claimBelief id
+def TypingBeliefsUnchanged (a b : LifecycleState) : Prop :=
+  ∀ id, b.typingBelief id = a.typingBelief id
 def ClaimBeliefTransition (a b : LifecycleState) (o : HoleObservation) : Prop :=
   0 < instrumentLikelihood o.instrument .holds o.value * a.claimBelief o.holeId +
       instrumentLikelihood o.instrument .fails o.value * (1-a.claimBelief o.holeId) ∧
@@ -183,6 +191,17 @@ def ClaimBeliefTransition (a b : LifecycleState) (o : HoleObservation) : Prop :=
 def Breadcrumb.Valid (b : Breadcrumb) : Prop :=
   ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
   ClaimBeliefTransition b.prior b.posterior b.observation
+
+def TypingBeliefTransition (a b : LifecycleState) (o : HoleObservation) : Prop :=
+  0 < instrumentLikelihood o.instrument .holds o.value * a.typingBelief o.holeId +
+      instrumentLikelihood o.instrument .fails o.value * (1-a.typingBelief o.holeId) ∧
+  (b.typingBelief o.holeId : ℝ) = bayesClaim o.instrument o.value (a.typingBelief o.holeId) ∧
+  (∀ id, id ≠ o.holeId → b.typingBelief id = a.typingBelief id) ∧
+  BeliefsUnchanged a b
+
+def Breadcrumb.TypingValid (b : Breadcrumb) : Prop :=
+  TypingBeliefsBounded b.prior ∧ TypingBeliefsBounded b.posterior ∧
+  TypingBeliefTransition b.prior b.posterior b.observation
 
 structure LifecycleClickFacts where
   publication : LiveFieldPublication
@@ -212,9 +231,12 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   match c.received with
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
       o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-      c.selectedAction = .attemptFill o.holeId ∧
-      ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
-        ∃ statement, r.typing = .typed statement
+      ((c.selectedAction = .attemptFill o.holeId ∧
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+            ∃ statement, r.typing = .typed statement) ∨
+        (∃ proposal, c.selectedAction = .typeHole o.holeId proposal ∧
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+            r.typing = .untyped))
   | .nothing _ => c.enactmentEvidence.artifactRevision = none
 
 /-- An observed attempt is refused when every before-state hole with the
@@ -228,34 +250,96 @@ theorem untyped_hole_attempt_not_boundaryValid (c : LifecycleClickFacts)
   intro hboundary
   have hobserved := hboundary.2.2.2.2.2.2
   rw [hreceived] at hobserved
-  obtain ⟨_, _, _, haction, hole, hmem, hid, _, statement, htyped⟩ := hobserved
-  have : hole.typing = .untyped := huntyped hole hmem (hid.trans ho)
-  rw [this] at htyped
-  cases htyped
+  rcases hobserved with ⟨_, _, _, hattempt | htyping⟩
+  · obtain ⟨haction, hole, hmem, hid, _, statement, htyped⟩ := hattempt
+    have : hole.typing = .untyped := huntyped hole hmem (hid.trans ho)
+    rw [this] at htyped
+    cases htyped
+  · obtain ⟨proposal, haction, -⟩ := htyping
+    rw [_hselected] at haction
+    cases haction
+
+/-- Typing is refused when every before-state hole with the selected identity
+is already typed or filled. -/
+theorem unavailable_hole_typing_not_boundaryValid (c : LifecycleClickFacts)
+    (id : HoleId) (proposal : HoleStatement) (o : HoleObservation)
+    (hselected : c.selectedAction = .typeHole id proposal)
+    (hreceived : c.received = .observed o) (ho : o.holeId = id)
+    (hunavailable : ∀ hole ∈ c.before.holes, hole.id = id → hole.typing ≠ .untyped) :
+    ¬ BoundaryValid c := by
+  intro hboundary
+  have hobserved := hboundary.2.2.2.2.2.2
+  rw [hreceived] at hobserved
+  rcases hobserved with ⟨_, _, _, hattempt | htyping⟩
+  · rw [hselected] at hattempt
+    cases hattempt.1
+  · obtain ⟨other, haction, hole, hmem, hid, _, htyped⟩ := htyping
+    rw [hselected] at haction
+    injection haction
+    exact hunavailable hole hmem (hid.trans ho) htyped
 
 def ObservedObligations (c : LifecycleClickFacts) (id : HoleId)
     (b : Breadcrumb) : Prop :=
   ∃ o, c.received = .observed o ∧ id = o.holeId ∧ b.prior = c.before ∧
     b.posterior = c.after ∧ b.observation = o ∧ b.Valid ∧
+    0 < c.stepTokenCost ∧ c.selectedAction = .attemptFill id
+
+def TypingObligations (c : LifecycleClickFacts) (id : HoleId)
+    (b : Breadcrumb) : Prop :=
+  ∃ o, c.received = .observed o ∧ id = o.holeId ∧ b.prior = c.before ∧
+    b.posterior = c.after ∧ b.observation = o ∧ b.TypingValid ∧
     0 < c.stepTokenCost
 
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
+  | .holeTyped id b => TypingObligations c id b ∧
+      Resolved c.after.threshold.value (c.after.typingBelief id) ∧
+      ∃ proposal, c.selectedAction = .typeHole id proposal ∧
+        ∃ hole ∈ c.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
+          c.after.holes = c.before.holes.map (fun current =>
+            if current.id = id then { current with typing := .typed proposal } else current)
+  | .typingObserved id b => TypingObligations c id b ∧
+      ¬ Resolved c.after.threshold.value (c.after.typingBelief id) ∧
+      (∃ proposal, c.selectedAction = .typeHole id proposal) ∧
+      c.after.holes = c.before.holes
   | .holeFilled id b => ObservedObligations c id b ∧
       Resolved c.after.threshold.value (c.after.claimBelief id) ∧
-      ∃ hole ∈ c.before.holes, hole.id = id ∧ ∃ statement,
+      (∃ hole ∈ c.before.holes, hole.id = id ∧ ∃ statement,
         hole.typing = .typed statement ∧
         c.after.holes = c.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)
+          if current.id = id then { current with typing := .filled statement } else current)) ∧
+      TypingBeliefsUnchanged c.before c.after
   | .holeObserved id b => ObservedObligations c id b ∧
       ¬ Resolved c.after.threshold.value (c.after.claimBelief id) ∧
-      c.after.holes = c.before.holes
+      c.after.holes = c.before.holes ∧ TypingBeliefsUnchanged c.before c.after
   | .operatorReturn id request state => c.after = state ∧
       c.selectedAction = .returnToOperator id request ∧
       (∃ hole ∈ c.before.holes, hole.id = id ∧
         OperatorReturnValid c.reading hole request) ∧
       c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes ∧
-      (∃ cost, c.received = .nothing cost)
+      (∃ cost, c.received = .nothing cost) ∧ TypingBeliefsUnchanged c.before c.after
+
+theorem typing_outcome_claimBelief_unchanged (c : LifecycleClickFacts) (id : HoleId)
+    (b : Breadcrumb)
+    (houtcome : c.outcome = .holeTyped id b ∨ c.outcome = .typingObserved id b)
+    (hvalid : OutcomeObligations c) : BeliefsUnchanged c.before c.after := by
+  unfold OutcomeObligations at hvalid
+  rcases houtcome with h | h <;> rw [h] at hvalid
+  · obtain ⟨o, _, _, hp, hq, _, hv, _⟩ := hvalid.1
+    rw [← hp, ← hq]
+    exact hv.2.2.2.2.2
+  · obtain ⟨o, _, _, hp, hq, _, hv, _⟩ := hvalid.1
+    rw [← hp, ← hq]
+    exact hv.2.2.2.2.2
+
+theorem fill_outcome_typingBelief_unchanged (c : LifecycleClickFacts) (id : HoleId)
+    (b : Breadcrumb)
+    (houtcome : c.outcome = .holeFilled id b ∨ c.outcome = .holeObserved id b)
+    (hvalid : OutcomeObligations c) : TypingBeliefsUnchanged c.before c.after := by
+  unfold OutcomeObligations at hvalid
+  rcases houtcome with h | h <;> rw [h] at hvalid
+  · exact hvalid.2.2.2
+  · exact hvalid.2.2.2
 
 def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
     (truth : ClaimTruth) (probe : Probe) (value : Option ObservationValue)
@@ -319,7 +403,8 @@ def agentHole : Hole := ⟨"r", holePlace, .agent "agent", .typed "claim"⟩
 def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
   ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
 def state (b : ℚ) : LifecycleState :=
-  ⟨reading,.verify,[operatorHole],fun id => if id="r" then b else 0,threshold,[]⟩
+  ⟨reading,.verify,[operatorHole],fun id => if id="r" then b else 0,
+    fun _ => 0,threshold,[]⟩
 def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : HoleObservation :=
   ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
 def crumb (a b : LifecycleState) (o : HoleObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
@@ -360,7 +445,12 @@ theorem example_resolved : OutcomeObligations resolvedClick := by
           · intro id h; simp [h]
   · constructor
     · norm_num
-    · simp [operatorHole, holePlace]
+    · constructor
+      · constructor
+        · rfl
+        · refine ⟨"claim", ?_⟩
+          simp [operatorHole, holePlace]
+      · simp [TypingBeliefsUnchanged]
 theorem example_observed : OutcomeObligations observedClick := by
   simp [OutcomeObligations,observedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
     ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
@@ -374,10 +464,12 @@ theorem example_observed : OutcomeObligations observedClick := by
         · constructor
           · norm_num
           · intro id h; simp [h]
-  · constructor <;> norm_num
+  · constructor
+    · norm_num
+    · simp [TypingBeliefsUnchanged]
 theorem example_operator : OutcomeObligations operatorClick := by
   simp [OutcomeObligations, operatorClick, base, state,
-    operatorHole, reservedRequest, OperatorReturnValid, reading]
+    operatorHole, reservedRequest, OperatorReturnValid, TypingBeliefsUnchanged, reading]
 
 def badResolved := { resolvedClick with stepTokenCost := 0 }
 def badObserved : LifecycleClickFacts := by
@@ -412,6 +504,50 @@ theorem example_untyped_hole_attempt_refused : ¬BoundaryValid untypedAttempt :=
     simp [untypedAttempt] at hmem
     subst hole
     rfl
+
+def typingBefore : LifecycleState :=
+  { state (1/2) with
+      holes := [{ agentHole with typing := .untyped }]
+      typingBelief := fun id => if id = "r" then 1/2 else 0 }
+
+def typingAfter : LifecycleState :=
+  { state (1/2) with
+      holes := [agentHole]
+      typingBelief := fun id => if id = "r" then 9/10 else 0 }
+
+def typingObservation : HoleObservation := obs (9/10) (by norm_num) (by norm_num)
+def typingBreadcrumb : Breadcrumb := crumb typingBefore typingAfter typingObservation
+def typingClick : LifecycleClickFacts :=
+  base typingBefore typingAfter (.observed typingObservation)
+    (.holeTyped "r" typingBreadcrumb) (.typeHole "r" "claim") 3
+
+theorem example_typing_resolved : OutcomeObligations typingClick := by
+  simp [OutcomeObligations, typingClick, TypingObligations, typingBreadcrumb,
+    Breadcrumb.TypingValid, TypingBeliefsBounded, TypingBeliefTransition,
+    BeliefsUnchanged, typingBefore, typingAfter, typingObservation, base, state,
+    obs, instrument, crumb, bayesClaim, instrumentLikelihood, Resolved, threshold,
+    agentHole, operatorHole, holePlace]
+  constructor
+  · refine ⟨?_, ?_, by norm_num, by norm_num, ?_⟩
+    · intro id
+      by_cases h : id = "r" <;> simp [h] <;> norm_num
+    · intro id
+      by_cases h : id = "r" <;> simp [h] <;> norm_num
+    · intro id h
+      simp [h]
+  · constructor
+    · norm_num
+
+def typedTypingAttempt : LifecycleClickFacts :=
+  { typingClick with before := typingAfter }
+
+theorem example_typing_typed_hole_refused : ¬ BoundaryValid typedTypingAttempt := by
+  apply unavailable_hole_typing_not_boundaryValid typedTypingAttempt "r" "claim"
+    typingObservation rfl rfl rfl
+  intro hole hmem hid htyping
+  simp [typedTypingAttempt, typingAfter] at hmem
+  subst hole
+  simp [agentHole] at htyping
 
 def localRequest : OperatorReturnRequest :=
   ⟨"Which premise is available externally?", reading.contentHash, [⟨5, 9⟩],

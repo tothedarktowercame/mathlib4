@@ -24,6 +24,7 @@ inductive SliceAction where
 /-- The first-slice projection forgets the hole id and question, but is
 onto both actions of the generic model. -/
 def sliceAction : LifecycleAction → SliceAction
+  | .typeHole _ _ => .attempt
   | .attemptFill _ => .attempt
   | .returnToOperator _ _ => .returnToOperator
 

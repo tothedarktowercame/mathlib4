@@ -20,6 +20,29 @@ set_option maxHeartbeats 1600000
 
 def holdsMass (d : SliceState → ℝ) : ℝ := d (.holds, .probed) + d (.holds, .notProbed)
 
+def activeBelief (c : LifecycleClickFacts) : ℚ :=
+  match c.selectedAction with
+  | .typeHole id _ => c.before.typingBelief id
+  | action => c.before.claimBelief action.holeId
+
+theorem activeBelief_bounded (m : ModelledClickFacts) (h : ModelAdapterConsistent m) :
+    0 ≤ activeBelief m.facts ∧ activeBelief m.facts ≤ 1 := by
+  rcases h with ⟨_, _, hb, _, _, _, hout, _⟩
+  cases ha : m.facts.selectedAction with
+  | attemptFill id => simpa [activeBelief, ha, LifecycleAction.holeId] using hb id
+  | returnToOperator id request =>
+      simpa [activeBelief, ha, LifecycleAction.holeId] using hb id
+  | typeHole id proposal =>
+      cases ho : m.facts.outcome with
+      | holeTyped id' b | typingObserved id' b =>
+          simp only [ModelOutcomeObligations, ho] at hout
+          obtain ⟨o, _, _, hp, _, _, hbounded, _⟩ := hout.1
+          simpa [activeBelief, ha, LifecycleAction.holeId, hp] using hbounded.1 id
+      | holeFilled id' b | holeObserved id' b =>
+          simp [ModelOutcomeObligations, ModelObservedObligations, ho, ha] at hout
+      | operatorReturn id' request state =>
+          simp [ModelOutcomeObligations, OutcomeObligations, ho, ha] at hout
+
 noncomputable def forwardModelD (m : ClickModel) (d : Belief SliceState) :
     ForwardModel SliceState SliceObservation SliceAction where
   A := m.A
@@ -40,26 +63,55 @@ def ModelClaimBeliefTransitionD (m : ModelledClickFacts) (d : Belief SliceState)
     holdsMass q.p = m.facts.after.claimBelief r ∧
     ∀ id, id ≠ r → m.facts.after.claimBelief id = m.facts.before.claimBelief id
 
+def ModelTypingBeliefTransitionD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
+  let r := m.facts.selectedAction.holeId
+  holdsMass d.p = m.facts.before.typingBelief r ∧
+  ∃ q, bayesUpdate (forwardModelD m.model d) (m.model.B (selectedSliceAction m.facts.selectedAction))
+      (m.model.B_nonneg _) m.facts.received.payload d = some q ∧
+    holdsMass q.p = m.facts.after.typingBelief r ∧
+    (∀ id, id ≠ r → m.facts.after.typingBelief id = m.facts.before.typingBelief id) ∧
+    BeliefsUnchanged m.facts.before m.facts.after
+
 def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (id : HoleId)
     (b : Breadcrumb) : Prop :=
   ∃ o, m.facts.received = .observed o ∧ id = o.holeId ∧ b.prior = m.facts.before ∧
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransitionD m d) ∧
+    0 < m.facts.stepTokenCost ∧ m.facts.selectedAction = .attemptFill id
+
+def ModelTypingObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (id : HoleId)
+    (b : Breadcrumb) : Prop :=
+  ∃ o, m.facts.received = .observed o ∧ id = o.holeId ∧ b.prior = m.facts.before ∧
+    b.posterior = m.facts.after ∧ b.observation = o ∧
+    (TypingBeliefsBounded b.prior ∧ TypingBeliefsBounded b.posterior ∧
+      ModelTypingBeliefTransitionD m d) ∧
     0 < m.facts.stepTokenCost
 
 /-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
   match m.facts.outcome with
+  | .holeTyped id b => ModelTypingObligationsD m d id b ∧
+      Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      ∃ proposal, m.facts.selectedAction = .typeHole id proposal ∧
+        ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
+          m.facts.after.holes = m.facts.before.holes.map (fun current =>
+            if current.id = id then { current with typing := .typed proposal } else current)
+  | .typingObserved id b => ModelTypingObligationsD m d id b ∧
+      ¬ Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      (∃ proposal, m.facts.selectedAction = .typeHole id proposal) ∧
+      m.facts.after.holes = m.facts.before.holes
   | .holeFilled id b => ModelObservedObligationsD m d id b ∧
       Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
+      (∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
         hole.typing = .typed statement ∧
         m.facts.after.holes = m.facts.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)
+          if current.id = id then { current with typing := .filled statement } else current)) ∧
+      TypingBeliefsUnchanged m.facts.before m.facts.after
   | .holeObserved id b => ModelObservedObligationsD m d id b ∧
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      m.facts.after.holes = m.facts.before.holes
+      m.facts.after.holes = m.facts.before.holes ∧
+      TypingBeliefsUnchanged m.facts.before m.facts.after
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransitionD m d
@@ -154,10 +206,14 @@ theorem no_observation_of_operator_hole_of_unique_ids
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
   rw [hreceived] at hb
-  obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
-  have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
-  subst r'
-  exact hr'nonop.1 hresolver
+  rcases hb.2.2.2.2.2.2 with ⟨_, _, _, hfill | htyping⟩
+  · obtain ⟨_, r', hr'mem, hr'id, hr'nonop, -⟩ := hfill
+    have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
+    subst r'
+    exact hr'nonop hresolver
+  · obtain ⟨proposal, hselected, -⟩ := htyping
+    rw [_hattempt] at hselected
+    cases hselected
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
 hole itself proves every matching hole is not operator-reserved. -/
@@ -337,15 +393,61 @@ theorem reset_transition_transport (m : ModelledClickFacts) (d : Belief SliceSta
   obtain ⟨q', hq', hsame⟩ := Option.map_eq_some_iff.mp hqd
   exact ⟨hm, q', hq', (congrArg holdsMass hsame).trans hmarg, hother⟩
 
+theorem reset_typing_transition_transport (m : ModelledClickFacts) (d : Belief SliceState)
+    (hm : holdsMass d.p = m.facts.before.typingBelief m.facts.selectedAction.holeId)
+    (hB : m.model.B = LifecycleTurnModel.transition)
+    (h : ModelTypingBeliefTransition m) : ModelTypingBeliefTransitionD m d := by
+  obtain ⟨hb0, hb1, q, hq, hmarg, hother, hclaim⟩ := h
+  let b := m.facts.before.typingBelief m.facts.selectedAction.holeId
+  let a := selectedSliceAction m.facts.selectedAction
+  let o := m.facts.received.payload
+  let f := m.model.forwardModel b hb0 hb1
+  have hp : predictedState (m.model.B a) d.p = predictedState (m.model.B a) (prior b) := by
+    rw [hB]
+    exact reset_prediction d b hm a
+  have he : exactUpdate m.model.A (m.model.B a) o d.p =
+      exactUpdate m.model.A (m.model.B a) o (prior b) := by
+    simp only [exactUpdate, observationProbability, hp]
+  have hq0 := bayesUpdate_eq_some f (m.model.B a) (m.model.B_nonneg a) o
+    (initialBeliefAsBelief f) q hq
+  rw [exactBeliefUpdate_def] at hq0
+  have hqd := bayesUpdate_p (forwardModelD m.model d) (m.model.B a) (m.model.B_nonneg a) o d
+  rw [exactBeliefUpdate_def] at hqd
+  change _ = exactUpdate m.model.A (m.model.B a) o d.p at hqd
+  rw [he, (show exactUpdate m.model.A (m.model.B a) o (prior b) = some q.p from hq0)] at hqd
+  obtain ⟨q', hq', hsame⟩ := Option.map_eq_some_iff.mp hqd
+  exact ⟨hm, q', hq', (congrArg holdsMass hsame).trans hmarg, hother, hclaim⟩
+
 theorem reset_adapter_transport (m : ModelledClickFacts) (d : Belief SliceState)
-    (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.holeId)
+    (hm : holdsMass d.p = activeBelief m.facts)
     (hB : m.model.B = LifecycleTurnModel.transition) (h : ModelAdapterConsistent m) : ModelAdapterConsistentD m d := by
   rcases h with ⟨fresh, live, hb0, hb1, cost, bounds, out, ruled⟩
   refine ⟨fresh, live, hb0, hb1, cost, bounds, ?_, ruled⟩
   have obs (id : HoleId) (b : Breadcrumb) : ModelObservedObligations m id b → ModelObservedObligationsD m d id b := by
     rintro ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, ht⟩, rest⟩
-    exact ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, reset_transition_transport m d hm hB ht⟩, rest⟩
+    have hm' : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.holeId := by
+      calc
+        holdsMass d.p = activeBelief m.facts := hm
+        _ = m.facts.before.claimBelief m.facts.selectedAction.holeId := by
+          simp [activeBelief, rest.2, LifecycleAction.holeId]
+    exact ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, reset_transition_transport m d hm' hB ht⟩, rest⟩
+  have typingObs (id : HoleId) (b : Breadcrumb) (proposal : LifecycleHole.HoleStatement)
+      (hselected : m.facts.selectedAction = .typeHole id proposal) :
+      ModelTypingObligations m id b → ModelTypingObligationsD m d id b := by
+    rintro ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, ht⟩, hcost⟩
+    exact ⟨o, hrec, hid, hp, hq, hobs,
+      ⟨hbb, hab, reset_typing_transition_transport m d
+        (by simpa [activeBelief, hselected, LifecycleAction.holeId] using hm) hB ht⟩,
+      hcost⟩
   cases ho : m.facts.outcome with
+  | holeTyped id b =>
+    simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
+    obtain ⟨proposal, hselected, hrest⟩ := out.2.2
+    exact ⟨typingObs id b proposal hselected out.1, out.2.1, proposal, hselected, hrest⟩
+  | typingObserved id b =>
+    simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
+    obtain ⟨proposal, hselected⟩ := out.2.2.1
+    exact ⟨typingObs id b proposal hselected out.1, out.2⟩
   | holeFilled id b =>
     simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
     exact ⟨obs id b out.1, out.2⟩
@@ -354,7 +456,15 @@ theorem reset_adapter_transport (m : ModelledClickFacts) (d : Belief SliceState)
     exact ⟨obs id b out.1, out.2⟩
   | operatorReturn id req st =>
     simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
-    exact ⟨out.1, out.2.1, out.2.2.1, reset_transition_transport m d hm hB out.2.2.2⟩
+    have hout := out.1
+    unfold OutcomeObligations at hout
+    rw [ho] at hout
+    have hm' : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.holeId := by
+      calc
+        holdsMass d.p = activeBelief m.facts := hm
+        _ = m.facts.before.claimBelief m.facts.selectedAction.holeId := by
+          simp [activeBelief, hout.2.1, LifecycleAction.holeId]
+    exact ⟨out.1, out.2.1, out.2.2.1, reset_transition_transport m d hm' hB out.2.2.2⟩
 
 end DarkTower.WarMachine.LifecycleClickModelD
 namespace DarkTower.WarMachine.LifecycleClickModelD.Witnesses
@@ -375,7 +485,7 @@ theorem goodReturnAdapter : ModelAdapterConsistent ⟨goodReturnClick, loopModel
     refine ⟨?_, hbound, hbound, ?_⟩
     · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
         goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state,
-        operatorHole]
+        operatorHole, TypingBeliefsUnchanged]
     · have hb0 : (0 : ℚ) ≤ 1/2 := by norm_num
       have hb1 : (1/2 : ℚ) ≤ 1 := by norm_num
       obtain ⟨q, hq, hm⟩ := LifecycleTurnPerception.return_posterior_claim
@@ -398,7 +508,8 @@ theorem goodReturnAdapter : ModelAdapterConsistent ⟨goodReturnClick, loopModel
 theorem goodReturn (d : Belief SliceState) (hm : holdsMass d.p = (1/2 : ℝ)) :
     ModelAdapterConsistentD ⟨goodReturnClick, loopModel⟩ d := by
   apply reset_adapter_transport _ d _ rfl goodReturnAdapter
-  norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state, hm]
+  norm_num [activeBelief, goodReturnClick, goodReturnAction, goodReturnState,
+    LifecycleAction.holeId, state, hm]
 
 /-- The frozen adapter is not claimed for stacked clicks; the D-aware sibling is.
 The adapters agree when D = `prior b` with the same A/B. They can also agree on a
@@ -527,14 +638,59 @@ theorem transitionD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState
     rw [hf, hi]
     exact hq
 
+theorem typingTransitionD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState)
+    (hd : d.p = prior (m.facts.before.typingBelief m.facts.selectedAction.holeId)) :
+    ModelTypingBeliefTransitionD m d ↔ ModelTypingBeliefTransition m := by
+  let b := m.facts.before.typingBelief m.facts.selectedAction.holeId
+  have hb0 : 0 ≤ b := by exact_mod_cast (show (0 : ℝ) ≤ (b : ℝ) by
+    simpa [hd, prior, initial] using d.nonneg (.holds, .notProbed))
+  have hb1 : b ≤ 1 := by exact_mod_cast (show (b : ℝ) ≤ 1 by
+    have h := d.nonneg (.fails, .notProbed)
+    rw [hd] at h
+    simp [prior, initial] at h
+    linarith)
+  have hf : forwardModelD m.model d = m.model.forwardModel b hb0 hb1 := by
+    cases m with
+    | mk facts model =>
+      cases model
+      simp only [forwardModelD, ClickModel.forwardModel, ForwardModel.mk.injEq, true_and]
+      exact hd
+  have hi : d = initialBeliefAsBelief (m.model.forwardModel b hb0 hb1) := Belief.ext_p hd
+  unfold ModelTypingBeliefTransitionD ModelTypingBeliefTransition
+  dsimp only
+  constructor
+  · rintro ⟨_, q, hq, hmass, hframe, hclaim⟩
+    exact ⟨hb0, hb1, q, by rw [← hf]; exact hq, hmass, hframe, hclaim⟩
+  · rintro ⟨_, _, q, hq, hmass, hframe, hclaim⟩
+    refine ⟨by rw [hd, holdsMass_prior], q, ?_, hmass, hframe, hclaim⟩
+    rw [hf, hi]
+    exact hq
+
 theorem modelAdapterD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState)
-    (hd : d.p = prior (m.facts.before.claimBelief m.facts.selectedAction.holeId)) :
+    (hd : d.p = prior (activeBelief m.facts)) :
     ModelAdapterConsistentD m d ↔ ModelAdapterConsistent m := by
-  have ht := transitionD_iff_of_prior m d hd
   have ho : ModelOutcomeObligationsD m d ↔ ModelOutcomeObligations m := by
-    cases h : m.facts.outcome <;>
-      simp [ModelOutcomeObligationsD, ModelOutcomeObligations, ModelObservedObligationsD,
-        ModelObservedObligations, h, ht]
+    cases ha : m.facts.selectedAction with
+    | attemptFill id =>
+        have ht := transitionD_iff_of_prior m d (by simpa [activeBelief, ha] using hd)
+        cases h : m.facts.outcome <;>
+          simp [ModelOutcomeObligationsD, ModelOutcomeObligations, ModelObservedObligationsD,
+            ModelObservedObligations, ModelTypingObligationsD, ModelTypingObligations, h, ha, ht]
+    | returnToOperator id request =>
+        have ht := transitionD_iff_of_prior m d (by simpa [activeBelief, ha] using hd)
+        cases h : m.facts.outcome <;>
+          simp [ModelOutcomeObligationsD, ModelOutcomeObligations, ModelObservedObligationsD,
+            ModelObservedObligations, ModelTypingObligationsD, ModelTypingObligations, h, ha, ht]
+    | typeHole id proposal =>
+        have ht := typingTransitionD_iff_of_prior m d (by
+          calc
+            d.p = prior (activeBelief m.facts) := hd
+            _ = prior (m.facts.before.typingBelief m.facts.selectedAction.holeId) := by
+              simp [activeBelief, ha, LifecycleAction.holeId])
+        cases h : m.facts.outcome <;>
+          simp [ModelOutcomeObligationsD, ModelOutcomeObligations, ModelObservedObligationsD,
+            ModelObservedObligations, ModelTypingObligationsD, ModelTypingObligations,
+            OutcomeObligations, h, ha, ht]
   simp only [ModelAdapterConsistentD, ModelAdapterConsistent, ho]
 
 open LifecycleClickTransitions (ClickRecord)
@@ -549,7 +705,7 @@ def HandedPriorFor (record : ClickRecord) (d : Belief SliceState) : Prop :=
 /-- The precise bridge premise for a click originating with the scalar prior. -/
 def ScalarPriorRecord (record : ClickRecord) : Prop :=
   ∃ handed, record.trialRecord.dHanded = some handed ∧ ∀ s,
-    prior (record.facts.before.claimBelief record.facts.selectedAction.holeId) s =
+    prior (activeBelief record.facts) s =
       handed (record.stateIndex (stateEquiv s))
 
 open DarkTower.AIF.PolicyPrecision

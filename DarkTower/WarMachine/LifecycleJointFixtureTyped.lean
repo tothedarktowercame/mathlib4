@@ -461,7 +461,8 @@ private theorem adapter (t : Fin 2) : ModelAdapterConsistentD ⟨facts t, clickM
       ClaimBeliefsBounded (facts t).after ∧ ModelClaimBeliefTransitionD ⟨facts t, clickModel t.val⟩ (incoming t.val)
     refine ⟨?_, before_bounded t, after_bounded t, ?_⟩
     · simp [OutcomeObligations, facts, goodReturnClick, goodReturnAction, goodReturnRequest,
-        goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state, operatorHole]
+        goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state, operatorHole,
+        TypingBeliefsUnchanged]
     · obtain ⟨q, hq, he⟩ := modelUpdate t
       refine ⟨?_, q, hq, ?_, ?_⟩
       · simpa [facts, goodReturnClick, goodReturnAction, LifecycleAction.holeId, state] using priorMarg t

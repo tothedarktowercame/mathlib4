@@ -61,6 +61,7 @@ noncomputable def ClickModel.forwardModel (model : ClickModel) (b : ℚ)
   q₀_sum := prior_sum b
 
 def selectedSliceAction : LifecycleAction → SliceAction
+  | .typeHole _ _ => .attempt
   | .attemptFill _ => .attempt
   | .returnToOperator _ _ => .returnToOperator
 
@@ -81,6 +82,22 @@ def ModelClaimBeliefTransition (c : ModelledClickFacts) : Prop :=
       ∀ id, id ≠ holeId →
         c.facts.after.claimBelief id = c.facts.before.claimBelief id
 
+def ModelTypingBeliefTransition (c : ModelledClickFacts) : Prop :=
+  let holeId := c.facts.selectedAction.holeId
+    ∃ hb0 : 0 ≤ c.facts.before.typingBelief holeId,
+    ∃ hb1 : c.facts.before.typingBelief holeId ≤ 1,
+    ∃ q, bayesUpdate
+      (c.model.forwardModel (c.facts.before.typingBelief holeId) hb0 hb1)
+      (c.model.B (selectedSliceAction c.facts.selectedAction))
+      (c.model.B_nonneg _) c.facts.received.payload
+      (initialBeliefAsBelief
+        (c.model.forwardModel (c.facts.before.typingBelief holeId) hb0 hb1)) = some q ∧
+      q.p (.holds, .probed) + q.p (.holds, .notProbed) =
+        c.facts.after.typingBelief holeId ∧
+      (∀ id, id ≠ holeId →
+        c.facts.after.typingBelief id = c.facts.before.typingBelief id) ∧
+      BeliefsUnchanged c.facts.before c.facts.after
+
 /-- `ObservedObligations` with the reliability-number belief rule replaced by
 the model rule. Every other clause is the original text. -/
 def ModelObservedObligations (m : ModelledClickFacts) (id : HoleId)
@@ -89,20 +106,40 @@ def ModelObservedObligations (m : ModelledClickFacts) (id : HoleId)
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransition m) ∧
+    0 < m.facts.stepTokenCost ∧ m.facts.selectedAction = .attemptFill id
+
+def ModelTypingObligations (m : ModelledClickFacts) (id : HoleId)
+    (b : Breadcrumb) : Prop :=
+  ∃ o, m.facts.received = .observed o ∧ id = o.holeId ∧ b.prior = m.facts.before ∧
+    b.posterior = m.facts.after ∧ b.observation = o ∧
+    (TypingBeliefsBounded b.prior ∧ TypingBeliefsBounded b.posterior ∧
+      ModelTypingBeliefTransition m) ∧
     0 < m.facts.stepTokenCost
 
 /-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
+  | .holeTyped id b => ModelTypingObligations m id b ∧
+      Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      ∃ proposal, m.facts.selectedAction = .typeHole id proposal ∧
+        ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
+          m.facts.after.holes = m.facts.before.holes.map (fun current =>
+            if current.id = id then { current with typing := .typed proposal } else current)
+  | .typingObserved id b => ModelTypingObligations m id b ∧
+      ¬ Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      (∃ proposal, m.facts.selectedAction = .typeHole id proposal) ∧
+      m.facts.after.holes = m.facts.before.holes
   | .holeFilled id b => ModelObservedObligations m id b ∧
       Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
+      (∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
         hole.typing = .typed statement ∧
         m.facts.after.holes = m.facts.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)
+          if current.id = id then { current with typing := .filled statement } else current)) ∧
+      TypingBeliefsUnchanged m.facts.before m.facts.after
   | .holeObserved id b => ModelObservedObligations m id b ∧
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      m.facts.after.holes = m.facts.before.holes
+      m.facts.after.holes = m.facts.before.holes ∧
+      TypingBeliefsUnchanged m.facts.before m.facts.after
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransition m
@@ -242,6 +279,33 @@ theorem exact_modelTransition_of_legacy (c : LifecycleClickFacts)
   refine ⟨(hbounded o.holeId).1, (hbounded o.holeId).2, q, ?_, hm, hlegacy.2.2⟩
   simpa [ClickModel.forwardModel, ClickModel.exact, M, forwardModel, prior] using hq
 
+theorem exact_modelTypingTransition_of_legacy (c : LifecycleClickFacts)
+    (o : HoleObservation) (hreceived : c.received = .observed o)
+    (hselected : c.selectedAction = .typeHole o.holeId proposal)
+    (hlegacy : TypingBeliefTransition c.before c.after o)
+    (hbounded : TypingBeliefsBounded c.before)
+    (attemptCostMass returnCostMass : CostBucket → ℚ)
+    (ha0 : ∀ k, 0 ≤ attemptCostMass k) (ha1 : ∑ k, attemptCostMass k = 1)
+    (hr0 : ∀ k, 0 ≤ returnCostMass k) (hr1 : ∑ k, returnCostMass k = 1)
+    (hk : 0 < attemptCostMass o.cost) :
+    ModelTypingBeliefTransition
+      ⟨c, .exact o.instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1⟩ := by
+  let c' : LifecycleClickFacts :=
+    { c with
+      before := { c.before with claimBelief := c.before.typingBelief }
+      after := { c.after with claimBelief := c.after.typingBelief }
+      selectedAction := .attemptFill o.holeId }
+  have htransition : ClaimBeliefTransition c'.before c'.after o := by
+    exact ⟨hlegacy.1, hlegacy.2.1, hlegacy.2.2.1⟩
+  have hbound : ClaimBeliefsBounded c'.before := hbounded
+  have hm := exact_modelTransition_of_legacy c' o (by simpa [c', hreceived]) rfl
+    htransition hbound attemptCostMass returnCostMass ha0 ha1 hr0 hr1 hk
+  unfold ModelClaimBeliefTransition at hm
+  unfold ModelTypingBeliefTransition
+  obtain ⟨hb0, hb1, q, hq, hmargin, hother⟩ := hm
+  simpa [c', hselected, selectedSliceAction, LifecycleAction.holeId] using
+    ⟨hb0, hb1, q, hq, hmargin, hother, hlegacy.2.2.2⟩
+
 /-- A named mismatching A entry mechanically refuses correspondence. -/
 theorem correspondence_refuses_A_mismatch {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O] {H}
@@ -304,16 +368,41 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
       rw [hp, hq, hobs] at h3
       exact h3
     have hsel : c.selectedAction = .attemptFill o.holeId := by
-      have h4 := hbv.2.2.2.2.2.2
-      rw [hrec] at h4
-      exact h4.2.2.2.1
+      simpa [hid] using rest.2
     have hi := hinst o hrec
     subst hi
     exact exact_modelTransition_of_legacy c o hrec hsel ht hb attemptCostMass returnCostMass
       ha0 ha1 hr0 hr1 (hk o hrec)
+  have typingKey : ∀ id b proposal, TypingObligations c id b →
+      c.selectedAction = .typeHole id proposal →
+      ModelTypingObligations
+        ⟨c, .exact instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1⟩ id b := by
+    rintro id b proposal ⟨o, hrec, hid, hp, hq, hobs, hvalid, rest⟩ hsel
+    refine ⟨o, hrec, hid, hp, hq, hobs, ⟨hvalid.1, hvalid.2.1, ?_⟩, rest⟩
+    have htransition : TypingBeliefTransition c.before c.after o := by
+      have ht := hvalid.2.2
+      rw [hp, hq, hobs] at ht
+      exact ht
+    have hi := hinst o hrec
+    subst hi
+    have htb : TypingBeliefsBounded c.before := by
+      simpa [hp] using hvalid.1
+    exact exact_modelTypingTransition_of_legacy c o hrec (by simpa [hid] using hsel)
+      htransition htb
+      attemptCostMass returnCostMass ha0 ha1 hr0 hr1 (hk o hrec)
   refine ⟨hl, hrun, hb, ha, hs, hbv, ?_, hrules⟩
   unfold ModelOutcomeObligations
   split
+  · rename_i id b heq
+    unfold OutcomeObligations at ho
+    rw [show c.outcome = _ from heq] at ho
+    obtain ⟨proposal, hsel, hrest⟩ := ho.2.2
+    exact ⟨typingKey _ _ proposal ho.1 hsel, ho.2.1, proposal, hsel, hrest⟩
+  · rename_i id b heq
+    unfold OutcomeObligations at ho
+    rw [show c.outcome = _ from heq] at ho
+    obtain ⟨proposal, hsel⟩ := ho.2.2.1
+    exact ⟨typingKey _ _ proposal ho.1 hsel, ho.2⟩
   · rename_i id b heq
     unfold OutcomeObligations at ho
     rw [show c.outcome = _ from heq] at ho

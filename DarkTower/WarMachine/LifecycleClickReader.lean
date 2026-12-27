@@ -1112,11 +1112,19 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
       let actionAgreement := check "selected action is not an attempt on the observed residual"
         x.selectedAction (fun action => match action with
           | .attemptFill id => id == receivedObservation.holeId
+          | .typeHole id _ => id == receivedObservation.holeId
           | .returnToOperator _ _ => false)
       let holeAgreement := check "observed residual is absent or operator-reserved"
-        x.before.holes (fun holes => holes.any fun hole =>
+        (match x.before.holes, x.selectedAction with
+        | .known holes, .known action => .known (holes, action)
+        | .nr reason, _ => .nr reason
+        | _, .nr reason => .nr reason)
+        (fun pair => pair.1.any fun hole =>
           hole.id == receivedObservation.holeId && hole.resolver != .operator &&
-            typingIsTyped hole.typing)
+            match pair.2 with
+            | .attemptFill _ => typingIsTyped hole.typing
+            | .typeHole _ _ => hole.typing == .untyped
+            | .returnToOperator _ _ => false)
       combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
         independence, authorAgreement, judgeAgreement, provenanceAgreement,
         actionAgreement, holeAgreement]
@@ -1216,6 +1224,7 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
       | .known (.attemptFill id), .known rs =>
           if rs.all (fun r => r.id != id || r.resolver != .operator) then .holds
           else .violated "attempt selected on operator residual"
+      | .known (.typeHole _ _), .known _ => .holds
       | .known (.returnToOperator _ _), .known _ => .holds
       | a, b => .unverifiable (missing a ++ missing b)
   | .ruledReturnOutcome =>
@@ -1224,6 +1233,7 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
           if id = id' ∧ request = request' then .holds else .violated "return action/outcome mismatch"
       | .known (.returnToOperator _ _), .known _ => .violated "return action did not return to operator"
       | .known (.attemptFill _), .known _ => .holds
+      | .known (.typeHole _ _), .known _ => .holds
       | a, b => .unverifiable (missing a ++ missing b)
 
 def LifecycleClause.all : List LifecycleClause :=
@@ -1348,9 +1358,12 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
       match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.holeId ∧
-          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
-            ∃ statement, r.typing = .typed statement
+          ((c.selectedAction = .attemptFill o.holeId ∧
+              ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+                ∃ statement, r.typing = .typed statement) ∨
+            ∃ proposal, c.selectedAction = .typeHole o.holeId proposal ∧
+              ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+                r.typing = .untyped)
       | .nothing _ => c.enactmentEvidence.artifactRevision = none := by
   cases hrec : c.received with
   | nothing cost =>
@@ -1359,6 +1372,11 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
   | observed o =>
       cases hact : c.selectedAction with
       | attemptFill id =>
+          simpa [verdictFor, PartialLifecycleClickFacts.total,
+            boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+            checkObservedProjection, combineVerdicts_eq_holds, check,
+            JudgeIndependent, List.any_eq_true] using h
+      | typeHole id proposal =>
           simpa [verdictFor, PartialLifecycleClickFacts.total,
             boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
             checkObservedProjection, combineVerdicts_eq_holds, check,
@@ -1384,9 +1402,12 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
     (h : match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.holeId ∧
-          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
-            ∃ statement, r.typing = .typed statement
+          ((c.selectedAction = .attemptFill o.holeId ∧
+              ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+                ∃ statement, r.typing = .typed statement) ∨
+            ∃ proposal, c.selectedAction = .typeHole o.holeId proposal ∧
+              ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+                r.typing = .untyped)
       | .nothing _ => c.enactmentEvidence.artifactRevision = none) :
     verdictFor (.total c model) .boundaryObservation = .holds := by
   cases hrec : c.received with
@@ -1395,11 +1416,17 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
         boundaryObservationVerdict, check]
   | observed o =>
       simp only [hrec] at h
-      have hact := h.2.2.2.1
-      simpa [verdictFor, PartialLifecycleClickFacts.total,
-        boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
-        checkObservedProjection, combineVerdicts_eq_holds, check,
-        JudgeIndependent, List.any_eq_true] using h
+      rcases h.2.2.2 with hfill | htyping
+      · have hact := hfill.1
+        simpa [verdictFor, PartialLifecycleClickFacts.total,
+          boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+          checkObservedProjection, combineVerdicts_eq_holds, check,
+          JudgeIndependent, List.any_eq_true] using h
+      · obtain ⟨proposal, hact, hhole⟩ := htyping
+        simpa [verdictFor, PartialLifecycleClickFacts.total,
+          boundaryObservationVerdict, boundaryObservationIndependence, hrec, hact,
+          checkObservedProjection, combineVerdicts_eq_holds, check,
+          JudgeIndependent, List.any_eq_true] using h
 
 /-- The five computed boundary verdicts together recover exactly
 `BoundaryValid`: reading equality, legal phase, selected/enacted evidence,
@@ -1454,15 +1481,16 @@ theorem local_unanswered_return_admitted :
     BoundaryValid localUnanswered ∧ OutcomeObligations localUnanswered := by
   refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
     (by decide), ?_⟩
-  exact ⟨rfl, rfl, ⟨agentHole, by simp [localUnanswered, unansweredReturn, base], rfl,
-    local_insufficiency_return_valid⟩, rfl, rfl, .low, rfl⟩
+  simp [OutcomeObligations, localUnanswered, unansweredReturn, base,
+    TypingBeliefsUnchanged, agentHole]
+  exact local_insufficiency_return_valid
 
 theorem replay_answered_return_refused :
     ¬ BoundaryValid badOperator ∧ ¬ OutcomeObligations badOperator := by
   refine ⟨boundary_refused_by_observation_verdict _
     "selected action is not an attempt on the observed residual" (by decide), ?_⟩
   intro h
-  obtain ⟨_, hr⟩ := h.2.2.2.2.2
+  obtain ⟨_, hr⟩ := h.2.2.2.2.2.1
   cases hr
 
 /-- Start from the local-insufficiency return so the observed hole is
@@ -1478,7 +1506,7 @@ theorem external_answered_return_refused :
   refine ⟨boundary_refused_by_observation_verdict _
     "selected action is not an attempt on the observed residual" (by decide), ?_⟩
   intro h
-  obtain ⟨_, hr⟩ := h.2.2.2.2.2
+  obtain ⟨_, hr⟩ := h.2.2.2.2.2.1
   cases hr
 
 private def advancingUnanswered : LifecycleClickFacts :=
@@ -1559,6 +1587,8 @@ theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : C
         push_neg at hp
         exact hp
   | returnToOperator holeId request =>
+      simp [verdictFor, PartialLifecycleClickFacts.total, hs]
+  | typeHole holeId proposal =>
       simp [verdictFor, PartialLifecycleClickFacts.total, hs]
 
 theorem ruledReturn_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
