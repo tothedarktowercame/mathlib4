@@ -291,4 +291,32 @@ def TwoPatternLicenceExampleStatement : Prop :=
       (stateOf twoPatternPolicy).squares) ∧
     ¬ NoCandidateImproves twoPatternReaders twoPatternData (stateOf twoPatternPolicy)
 
+theorem twoPatternPolicy_squares : (stateOf twoPatternPolicy).squares = {0} := by
+  decide
+
+theorem twoPatternPolicy_state :
+    stateOf twoPatternPolicy =
+      ⟨{0}, (∅ : Finset Unit), Phase.justHanded, (none : Option (Fin 2))⟩ := by
+  decide
+
+theorem twoPatternLicenceExample : TwoPatternLicenceExampleStatement := by
+  unfold TwoPatternLicenceExampleStatement Licensed NoCandidateImproves builtLogOdds
+  rw [twoPatternPolicy_squares]
+  simp [twoPatternData, twoPatternReaders, candidateLogOdds, additionLogOdds,
+    untriedLogOdds, fitPriorLogOdds, fitEvidenceDiff, priorDiff]
+  have hhalf : Real.log ((2 : ℝ)⁻¹ / (1 - 2⁻¹)) = 0 := by norm_num
+  have hfit : Real.log ((9 : ℝ) / 10) + Real.log 10 = Real.log 9 := by
+    rw [← Real.log_mul (by norm_num : (9 / 10 : ℝ) ≠ 0) (by norm_num : (10 : ℝ) ≠ 0)]
+    norm_num
+  have huntried : Real.log ((9 : ℝ) / 10 / (1 - 9 / 10)) = Real.log 9 := by
+    congr 1
+    norm_num
+  rw [hhalf, hfit, huntried]
+  constructor
+  · left
+    simpa using le_of_lt nine_odds_threshold_example.1
+  · constructor
+    · simpa using nine_odds_threshold_example.2
+    · exact Real.log_pos (by norm_num)
+
 end DarkTower.AIF.CascadeBuild
