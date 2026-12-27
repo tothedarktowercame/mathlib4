@@ -162,6 +162,40 @@ def FillClaimComesFromTyping : Prop :=
     ∃ b ∈ trail, b.after = now ∧ b.observation.proposal = claim ∧
       b.threshold.value ≤ b.posteriorAdequate
 
+theorem fillClaimComesFromTyping : FillClaimComesFromTyping := by
+  intro start now trail claim hstart history
+  induction history with
+  | start =>
+      intro hclaim
+      have : start.fillClaim = none := noAdvanceFillClaim start hstart
+      rw [this] at hclaim
+      contradiction
+  | next history step ih =>
+      intro hclaim
+      cases step with
+      | typing b hvalid =>
+          simp only [Option.toList_some, List.mem_append, List.mem_singleton]
+          by_cases hthreshold : b.threshold.value ≤ b.posteriorAdequate
+          · refine ⟨b, Or.inr rfl, ?_, ?_, hthreshold⟩
+            · rfl
+            · have htyped : b.after.typing = .typed b.observation.proposal := by
+                rw [hvalid.2.2.2, if_pos hthreshold]
+              have hs : some b.observation.proposal = some claim := by
+                simpa [Hole.fillClaim, htyped] using hclaim
+              exact Option.some.inj hs
+          · have hafter : b.after = b.before := hvalid.2.2.2.trans (if_neg hthreshold)
+            rw [hafter] at hclaim ⊢
+            obtain ⟨old, hold, hnow, hproposal, haccepted⟩ := ih hclaim
+            exact ⟨old, Or.inl hold, hnow, hproposal, haccepted⟩
+      | fill c hvalid =>
+          simp only [Option.toList_none, List.append_nil]
+          rcases hvalid with ⟨htyped, hitem, haction, hboundary, hcost, houtcome, hresult⟩
+          cases hfo : c.facts.outcome <;> simp [hfo] at hresult
+          · rw [hresult.2, Hole.fillClaim] at hclaim
+            contradiction
+          · rw [hresult.2] at hclaim ⊢
+            exact ih hclaim
+
 /-- Existing structurally valid fill clicks have the stated typed-hole
 interpretation, without changing their cost, observation, or belief rules. -/
 def ExistingFillFits : Prop :=
@@ -170,6 +204,23 @@ def ExistingFillFits : Prop :=
     item ∈ facts.before.residuals → facts.selectedAction = .attemptFill item.id →
     BoundaryValid facts → StepCostValid facts → OutcomeObligations facts →
     ∃ after : Hole, FillClick.Valid ⟨Hole.ofFillItem place item, claim, facts, after⟩
+
+example : ¬ ExistingFillFits := by
+  let before := LifecycleTurn.Examples.state (1/2) 1
+  let facts := LifecycleTurn.Examples.base before before (.nothing .low)
+    (.fuelExhausted before) (.attemptFill "r") 3
+  let place : HolePlace := ⟨LifecycleTurn.Examples.reading, ⟨0, 4⟩⟩
+  intro hfits
+  obtain ⟨after, hvalid⟩ := hfits place LifecycleTurn.Examples.operatorResidual "claim" facts
+    rfl (by simp [facts, before, LifecycleTurn.Examples.base, LifecycleTurn.Examples.state]) rfl
+    (by
+      simp [facts, before, LifecycleTurn.Examples.base, LifecycleTurn.Examples.state, BoundaryValid]
+      exact LegalPhaseMove.stay _)
+    (by simp [facts, LifecycleTurn.Examples.base, StepCostValid])
+    (by
+      simp [facts, before, LifecycleTurn.Examples.base, OutcomeObligations,
+        BeliefsUnchanged, LifecycleTurn.Examples.state])
+  exact hvalid.2.2.2.2.2.2
 
 theorem selfJudgedTypingRefused (b : TypingBreadcrumb)
     (same : b.observation.evidence.author = b.observation.evidence.judge) : ¬ b.Valid := by
