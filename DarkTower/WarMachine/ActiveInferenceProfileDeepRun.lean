@@ -180,31 +180,45 @@ structure ThreeLevelRun
       (actionPassed_nonneg t)
       (constructionCounts t.val) η₂ hη₂
 
-/-- The number of complete action trials nested in a three-level run. -/
+/-- The action trials of a three-level run are indexed by a task step and a
+construction step within it (both counted from the first, included). -/
+abbrev ActionRunIndex (T₃ T₂ : ℕ) := Fin (T₃ + 1) × Fin (T₂ + 1)
+
+/-- The run record holds one action-trial run at every index. -/
+noncomputable def actionRunAt
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) (i : ActionRunIndex T₃ T₂) :=
+  (R.construction i.1).run i.2
+
+/-- The number of complete action trials nested in a three-level run: the
+number of indices at which the record holds an action run. -/
 def actionTrialRunCount
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
     {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
     (_R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) : ℕ :=
-  (T₃ + 1) * (T₂ + 1)
+  Fintype.card (ActionRunIndex T₃ T₂)
 
 /-- Full action trials contribute exactly their horizon in action steps. -/
 def actionStepCount
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
     {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
-    (_R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) : ℕ :=
-  (T₃ + 1) * (T₂ + 1) * T₁
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) : ℕ :=
+  actionTrialRunCount R * T₁
 
 theorem actionTrialRunCount_eq
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
     {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
     (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) :
-    actionTrialRunCount R = (T₃ + 1) * (T₂ + 1) := rfl
+    actionTrialRunCount R = (T₃ + 1) * (T₂ + 1) := by
+  simp [actionTrialRunCount, ActionRunIndex]
 
 theorem actionStepCount_eq
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
     {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
     (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) :
-    actionStepCount R = (T₃ + 1) * (T₂ + 1) * T₁ := rfl
+    actionStepCount R = (T₃ + 1) * (T₂ + 1) * T₁ := by
+  simp [actionStepCount, actionTrialRunCount, ActionRunIndex]
 
 /-- The open-plan dependency equation at the construction/action boundary. -/
 theorem nextActionTrial_depends_on_passedState
