@@ -270,6 +270,75 @@ theorem operatorAnswerReceipt_totalSteps {S₁ answer : Type}
 
 /-! ## Fuel and request evidence -/
 
+/-- Construction over action, with every lower action run ending either on
+its uncertainty test or on an enacted operator return.  The upper construction
+run retains the source stopping rule. -/
+structure ReturnStoppedDeepRunWithHabit
+    {S₂ O₂ U₂ : Type*} {S₁ O₁ U₁ : Type u} {T₂ T₁ : ℕ}
+    [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype S₁] [DecidableEq S₁]
+    [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+    [Nonempty S₁] [Nonempty O₁]
+    (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
+    (x₂ : Trial S₂ O₂ U₂ T₂) (c₁ : Concentrations S₁ O₁ U₁ T₁)
+    (β₁ : PolicyTemperature) (hT₁ : 0 < T₁)
+    (lowerTest : (S₁ → ℝ) → Prop) (upperTest : (S₂ → ℝ) → Prop)
+    (isReturn : U₁ → Prop) (η : ℝ) (hη : 0 ≤ η) where
+  passedState : ℕ → S₁ → ℝ
+  halt : x₂.Stopped (L.kernel x₂.gen.model.A)
+    (L.kernel_nonneg _ x₂.gen.model.A_nonneg) passedState upperTest
+  predicted : ℕ → O₂ → ℝ
+  predicted_nonneg : ∀ t o, 0 ≤ predicted t o
+  predicted_sum : ∀ t, ∑ o, predicted t o = 1
+  lower : ℕ → Concentrations S₁ O₁ U₁ T₁
+  lower_zero : lower 0 = c₁
+  run : ∀ t, t ≤ halt.stop → ReturnStoppedRun
+    ((L.lowerTrialFrom (lower t) β₁ hT₁ (predicted t)
+      (predicted_nonneg t) (predicted_sum t)).withHabit
+        (LE.descend (predicted t) (predicted_nonneg t))) lowerTest isReturn
+  ascended : ∀ t (ht : t ≤ halt.stop), passedState t = (run t ht).halt.estimate
+  carried : ∀ t (ht : t ≤ halt.stop), lower (t + 1) =
+    (lower t).learnFromReturnStopped η hη (run t ht)
+
+namespace ReturnStoppedDeepRunWithHabit
+
+variable {S₂ O₂ U₂ : Type*} {S₁ O₁ U₁ : Type u} {T₂ T₁ : ℕ}
+  [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
+  [Fintype U₂] [DecidableEq U₂] [Fintype S₁] [DecidableEq S₁]
+  [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+  [Nonempty S₁] [Nonempty O₁]
+  {L : Link O₂ S₁} {LE : HabitLink O₂ (Policy U₁ T₁)}
+  {x₂ : Trial S₂ O₂ U₂ T₂} {c₁ : Concentrations S₁ O₁ U₁ T₁}
+  {β₁ : PolicyTemperature} {hT₁ : 0 < T₁}
+  {lowerTest : (S₁ → ℝ) → Prop} {upperTest : (S₂ → ℝ) → Prop}
+  {isReturn : U₁ → Prop} {η : ℝ} {hη : 0 ≤ η}
+
+/-- The actual number of action steps is the sum of the recorded lower stops,
+not a horizon product by definition. -/
+def actionStepCount
+    (R : ReturnStoppedDeepRunWithHabit L LE x₂ c₁ β₁ hT₁
+      lowerTest upperTest isReturn η hη) : ℕ :=
+  ∑ t : Fin (R.halt.stop + 1), (R.run t.val (Nat.le_of_lt_succ t.isLt)).halt.stop
+
+theorem actionStepCount_le
+    (R : ReturnStoppedDeepRunWithHabit L LE x₂ c₁ β₁ hT₁
+      lowerTest upperTest isReturn η hη) :
+    R.actionStepCount ≤ (R.halt.stop + 1) * T₁ := by
+  unfold actionStepCount
+  calc
+    _ ≤ ∑ _t : Fin (R.halt.stop + 1), T₁ :=
+      Finset.sum_le_sum fun t _ => (R.run t.val (Nat.le_of_lt_succ t.isLt)).halt.stop_le
+    _ = _ := by simp
+
+theorem actionStepCount_le_horizons
+    (R : ReturnStoppedDeepRunWithHabit L LE x₂ c₁ β₁ hT₁
+      lowerTest upperTest isReturn η hη) :
+    R.actionStepCount ≤ (T₂ + 1) * T₁ := by
+  exact le_trans R.actionStepCount_le
+    (Nat.mul_le_mul_right T₁ (Nat.add_le_add_right R.halt.stop_le 1))
+
+end ReturnStoppedDeepRunWithHabit
+
 /-- Adding the returned classification does not alter recorded stops, hence
 the existing nested fuel bound applies verbatim. -/
 theorem returnedActionStepCount_le

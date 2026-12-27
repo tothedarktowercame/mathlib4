@@ -113,6 +113,29 @@ def toStoppedFalse {x : Trial S O U T} {test : (S → ℝ) → Prop}
   ⟨r.obs, r.halt.toStoppedFalse⟩
 
 end ReturnStoppedRun
+
+variable [Nonempty S] [Nonempty O]
+
+/-- Learning reads exactly the fields shared with ordinary stopped runs:
+observations, stop temperature, and stop.  Neither `ended` nor
+`no_turn_after_return` enters the count update. -/
+noncomputable def Concentrations.learnFromReturnStopped
+    (c : Concentrations S O U T) {x : Trial S O U T}
+    {test : (S → ℝ) → Prop} {isReturn : U → Prop}
+    (η : ℝ) (hη : 0 ≤ η) (r : ReturnStoppedRun x test isReturn) :
+    Concentrations S O U T :=
+  c.learnSoftUpTo x η hη x.gen.model.A x.gen.model.A_nonneg (pointStream r.obs)
+    (pointStream r.obs) (pointStream_nonneg r.obs)
+    r.halt.stopTemperature r.halt.stop
+
+theorem Concentrations.learnFromReturnStopped_ofStopped
+    (c : Concentrations S O U T) {x : Trial S O U T}
+    {test : (S → ℝ) → Prop} {isReturn : U → Prop}
+    (η : ℝ) (hη : 0 ≤ η) (r : StoppedRun x test)
+    (hnone : ∀ t (ht : t < r.halt.stop), ¬ isReturn (r.halt.turn t ht).action) :
+    c.learnFromReturnStopped η hη (ReturnStoppedRun.ofStopped r hnone) =
+      c.learnFromStopped η hη r := rfl
+
 end Hard
 
 end DarkTower.AIF
