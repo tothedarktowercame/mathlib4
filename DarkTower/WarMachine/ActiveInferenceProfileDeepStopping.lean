@@ -217,6 +217,102 @@ structure StoppedThreeLevelRun
     constructionCounts (t.val + 1) = (construction t).learnUpperStopped
       (actionPassed_nonneg t) (constructionCounts t.val) η₂ hη₂
 
+/-- The stopped three-level run with action counts retained between task
+steps. -/
+structure StoppedThreeLevelRunCarried
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (actionTest : (Finset V → ℝ) → Prop) (constructionTest : (S₂ → ℝ) → Prop)
+    (η₁ η₂ : ℝ) (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) where
+  taskPassedState : ℕ → S₂ → ℝ
+  taskOut : Fin T₃ → TurnOutput U₃
+  taskYields : ∀ t : Fin T₃,
+    p.taskTrial.SoftYields
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState t.val t.isLt (taskOut t)
+  taskPredicted : ℕ → O₃ → ℝ
+  taskPredicted_nonneg : ∀ t o, 0 ≤ taskPredicted t o
+  taskPredicted_sum : ∀ t, ∑ o, taskPredicted t o = 1
+  taskPredicted_eq : ∀ t, t ≤ T₃ → ∀ o,
+    taskPredicted t o = p.taskTrial.predictedOutcomeAt
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState taskOut t o
+  constructionCounts : ℕ → Concentrations S₂ (HandedOver V I) U₂ T₂
+  constructionCounts_zero : constructionCounts 0 = p.constructionCounts
+  actionCounts : ℕ → Concentrations (Finset V) O₁ (Finset I) T₁
+  actionCounts_zero : actionCounts 0 = p.actionCounts
+  construction : ∀ t : Fin (T₃ + 1),
+    StoppedDeepRunWithHabit p.constructionActionLink p.constructionActionHabit
+      (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+        p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+        (taskPredicted_nonneg t.val) (taskPredicted_sum t.val))
+      (actionCounts t.val) p.actionBeta p.actionLengthPositive
+      actionTest constructionTest η₁ hη₁
+  actionCounts_next : ∀ t : Fin (T₃ + 1),
+    actionCounts (t.val + 1) =
+      (construction t).lower ((construction t).halt.stop + 1)
+  actionPassed_nonneg : ∀ t : Fin (T₃ + 1), ∀ τ s,
+    0 ≤ (construction t).passedState τ s
+  taskAscended : ∀ t : Fin (T₃ + 1),
+    taskPassedState t.val = (construction t).halt.estimate
+  constructionCarried : ∀ t : Fin (T₃ + 1),
+    constructionCounts (t.val + 1) = (construction t).learnUpperStopped
+      (actionPassed_nonneg t) (constructionCounts t.val) η₂ hη₂
+
+abbrev StoppedCarriedActionRunIndex
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {actionTest constructionTest η₁ η₂ hη₁ hη₂}
+    (R : StoppedThreeLevelRunCarried p actionTest constructionTest η₁ η₂ hη₁ hη₂) :=
+  Σ outer : Fin (T₃ + 1), Fin ((R.construction outer).halt.stop + 1)
+
+noncomputable def stoppedCarriedActionRunAt
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {actionTest constructionTest η₁ η₂ hη₁ hη₂}
+    (R : StoppedThreeLevelRunCarried p actionTest constructionTest η₁ η₂ hη₁ hη₂)
+    (i : StoppedCarriedActionRunIndex R) :=
+  (R.construction i.1).run i.2.val (Nat.le_of_lt_succ i.2.isLt)
+
+noncomputable def stoppedCarriedActionStepCount
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {actionTest constructionTest η₁ η₂ hη₁ hη₂}
+    (R : StoppedThreeLevelRunCarried p actionTest constructionTest η₁ η₂ hη₁ hη₂) : ℕ :=
+  ∑ i : StoppedCarriedActionRunIndex R,
+    (stoppedCarriedActionRunAt R i).halt.stop
+
+theorem stoppedCarriedActionStepCount_le
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {actionTest constructionTest η₁ η₂ hη₁ hη₂}
+    (R : StoppedThreeLevelRunCarried p actionTest constructionTest η₁ η₂ hη₁ hη₂) :
+    stoppedCarriedActionStepCount R ≤ (T₃ + 1) * (T₂ + 1) * T₁ := by
+  unfold stoppedCarriedActionStepCount
+  calc
+    _ ≤ ∑ _i : StoppedCarriedActionRunIndex R, T₁ :=
+      Finset.sum_le_sum fun i _ => (stoppedCarriedActionRunAt R i).halt.stop_le
+    _ = ∑ outer : Fin (T₃ + 1), ((R.construction outer).halt.stop + 1) * T₁ := by
+      simp [StoppedCarriedActionRunIndex, ← Finset.sum_mul]
+    _ ≤ ∑ _outer : Fin (T₃ + 1), (T₂ + 1) * T₁ := by
+      apply Finset.sum_le_sum
+      intro outer _
+      exact Nat.mul_le_mul_right T₁
+        (Nat.add_le_add_right (R.construction outer).halt.stop_le 1)
+    _ = (T₃ + 1) * (T₂ + 1) * T₁ := by simp [Nat.mul_assoc]
+
+theorem stoppedCarriedActionStepCount_eq_of_never
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : StoppedThreeLevelRunCarried p (fun _ => False) (fun _ => False)
+      η₁ η₂ hη₁ hη₂) :
+    stoppedCarriedActionStepCount R = (T₃ + 1) * (T₂ + 1) * T₁ := by
+  unfold stoppedCarriedActionStepCount
+  have ha : ∀ i : StoppedCarriedActionRunIndex R,
+      (stoppedCarriedActionRunAt R i).halt.stop = T₁ :=
+    fun i => (stoppedCarriedActionRunAt R i).halt.stop_eq_of_never
+  have hc : ∀ outer : Fin (T₃ + 1), (R.construction outer).halt.stop = T₂ :=
+    fun outer => (R.construction outer).halt.stop_eq_of_never
+  simp_rw [ha]
+  simp [StoppedCarriedActionRunIndex, hc, Nat.mul_assoc]
+
 /-- Actual action-run indices: one for each task step and each construction
 step that was reached before that construction run stopped. -/
 abbrev StoppedActionRunIndex
@@ -231,6 +327,21 @@ noncomputable def stoppedActionRunAt
     (R : StoppedThreeLevelRun p actionTest constructionTest η₁ η₂ hη₁ hη₂)
     (i : StoppedActionRunIndex R) :=
   (R.construction i.1).run i.2.val (Nat.le_of_lt_succ i.2.isLt)
+
+/-- The exact learned-count trial whose stopped run is stored at an index. -/
+noncomputable def stoppedActionTrialAt
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {actionTest constructionTest η₁ η₂ hη₁ hη₂}
+    (R : StoppedThreeLevelRun p actionTest constructionTest η₁ η₂ hη₁ hη₂)
+    (i : StoppedActionRunIndex R) : Trial (Finset V) O₁ (Finset I) T₁ :=
+  ((p.constructionActionLink.lowerTrialFrom
+    ((R.construction i.1).lower i.2.val) p.actionBeta p.actionLengthPositive
+    ((R.construction i.1).predicted i.2.val)
+    ((R.construction i.1).predicted_nonneg i.2.val)
+    ((R.construction i.1).predicted_sum i.2.val)).withHabit
+      (p.constructionActionHabit.descend
+        ((R.construction i.1).predicted i.2.val)
+        ((R.construction i.1).predicted_nonneg i.2.val)))
 
 /-- Fuel actually used by action trials: the sum of their recorded stops. -/
 noncomputable def stoppedActionStepCount
@@ -272,19 +383,63 @@ theorem stoppedActionStepCount_eq_of_never
   simp_rw [ha]
   simp [StoppedActionRunIndex, hc, Nat.mul_assoc]
 
+/-- Positive posterior mass can only come from positive habit weight. -/
+private theorem stopped_habit_pos_of_policyPosterior_pos
+    {S O U : Type u} {T : ℕ} [Fintype S] [DecidableEq S]
+    [Fintype O] [DecidableEq O] [Fintype U] [DecidableEq U]
+    (x : Trial S O U T) (o : ℕ → O) (β : PolicyTemperature) (t : ℕ)
+    (π : Policy U T) (hpos : 0 < x.policyPosterior o β t π) :
+    0 < x.gen.E.weight π := by
+  by_contra hn
+  have hzero : ENNReal.ofReal (x.gen.E.weight π) = 0 :=
+    ENNReal.ofReal_eq_zero.mpr (le_of_not_gt hn)
+  unfold Trial.policyPosterior extendedPolicyPosterior extendedPolicyWeight at hpos
+  simp [hzero] at hpos
+
 /-- Stopping changes how much of a trial is read, not the cascade-supported
-policy prior.  This is the turn-level support obligation awaiting a generic
-support lemma for `StoppedRun` with evolved lower counts. -/
-def stoppedSelectedOccurrenceSupportedStatement : Prop :=
-  ∀ (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+policy prior.  The positive mass is the hard-observation `actionMass` at the
+stopped turn's own settled temperature—the same mass read by that turn's
+selection, via `softYields_point`. -/
+theorem stoppedSelectedOccurrenceSupported
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
     (actionTest : (Finset V → ℝ) → Prop) (constructionTest : (S₂ → ℝ) → Prop)
     (η₁ η₂ : ℝ) (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂)
     (R : StoppedThreeLevelRun p actionTest constructionTest η₁ η₂ hη₁ hη₂)
     (idx : StoppedActionRunIndex R) (t : ℕ)
-    (ht : t < (stoppedActionRunAt R idx).halt.stop) (i : I),
+    (ht : t < (stoppedActionRunAt R idx).halt.stop) (i : I) :
+    0 < (let r := stoppedActionRunAt R idx
+      let out := r.halt.turn t ht
+      (stoppedActionTrialAt R idx).actionMass
+          r.obs out.temperature t
+          (lt_of_lt_of_le ht r.halt.stop_le) out.action) →
     i ∈ ((stoppedActionRunAt R idx).halt.turn t ht).action →
     ∃ h : HandedOver V I, 0 < (R.construction idx.1).predicted idx.2.val h ∧
-      i ∈ h.cascade
+      i ∈ h.cascade := by
+  classical
+  intro hmass hi
+  let r := stoppedActionRunAt R idx
+  let out := r.halt.turn t ht
+  let Ou := (R.construction idx.1).predicted idx.2.val
+  let hOu := (R.construction idx.1).predicted_nonneg idx.2.val
+  let x := stoppedActionTrialAt R idx
+  change 0 < x.actionMass r.obs out.temperature t
+    (lt_of_lt_of_le ht r.halt.stop_le) out.action at hmass
+  unfold Trial.actionMass at hmass
+  rw [Finset.sum_pos_iff_of_nonneg] at hmass
+  · simp only [Finset.mem_univ, true_and] at hmass
+    rcases hmass with ⟨π, hπ⟩
+    split_ifs at hπ with haction
+    · have hhabit := stopped_habit_pos_of_policyPosterior_pos
+        x r.obs out.temperature t π hπ
+      change 0 < (p.constructionActionHabit.descend Ou hOu).weight π at hhabit
+      have hsupport := (cascadeHabitLink_positiveSupport p.squares p.baseHabit Ou hOu
+        p.baseHabit_positive π).mp hhabit
+      rcases hsupport with ⟨h, hOuPos, hgen⟩
+      exact ⟨h, hOuPos, hgen.member ⟨t, lt_of_lt_of_le ht r.halt.stop_le⟩
+        (haction ▸ hi)⟩
+    · simp at hπ
+  · intro π _
+    split_ifs <;> exact bot_le
 
 end ActiveInferenceProfileDeep
 end DarkTower.WarMachine

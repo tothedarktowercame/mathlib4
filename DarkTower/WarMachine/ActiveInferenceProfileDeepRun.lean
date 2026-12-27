@@ -35,6 +35,14 @@ noncomputable def carryWithHabit (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT�
     (η : ℝ) (hη : 0 ≤ η) (t : Fin (T₂ + 1)) : Concentrations S₁ O₁ U₁ T₁ :=
   (R.lower t.val).learnFrom η hη (R.run t)
 
+/-- Even at habit-learning rate zero, the initial-state counts learn from
+the lower estimate.  Thus zero `η` alone does not make cross-task carry
+constant. -/
+theorem carryWithHabit_zero_d (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (t : Fin (T₂ + 1)) (s : S₁) :
+    (R.carryWithHabit 0 (le_refl 0) t).d s =
+      (R.lower t.val).d s + (R.run t).stateEstimate 0 s := rfl
+
 /-- Counts at the next upper step are learned from the habit-conditioned
 lower run at the present step. -/
 def Carried (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
@@ -272,6 +280,95 @@ theorem oneStep_point_run_isUnitEnactment
       h.situation h.cascade := by
   rw [(R.construction outer).lower_zero]
   simpa only [hp, Link.lowerTrialFrom] using p.certain_recovers_unitEnactment h
+
+/-! ## Carrying action counts between task steps -/
+
+/-- The open three-level run with action learning retained across successive
+task steps.  The action counts at task step `t+1` are the final lower counts
+of the construction run at task step `t`. -/
+structure ThreeLevelRunCarried
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (η₁ η₂ : ℝ) (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) where
+  taskPassedState : ℕ → S₂ → ℝ
+  taskOut : Fin T₃ → TurnOutput U₃
+  taskYields : ∀ t : Fin T₃,
+    p.taskTrial.SoftYields
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState t.val t.isLt (taskOut t)
+  taskPredicted : ℕ → O₃ → ℝ
+  taskPredicted_nonneg : ∀ t o, 0 ≤ taskPredicted t o
+  taskPredicted_sum : ∀ t, ∑ o, taskPredicted t o = 1
+  taskPredicted_eq : ∀ t, t ≤ T₃ → ∀ o,
+    taskPredicted t o = p.taskTrial.predictedOutcomeAt
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState taskOut t o
+  constructionCounts : ℕ → Concentrations S₂ (HandedOver V I) U₂ T₂
+  constructionCounts_zero : constructionCounts 0 = p.constructionCounts
+  actionCounts : ℕ → Concentrations (Finset V) O₁ (Finset I) T₁
+  actionCounts_zero : actionCounts 0 = p.actionCounts
+  construction : ∀ t : Fin (T₃ + 1),
+    DeepRunWithHabit p.constructionActionLink p.constructionActionHabit
+      (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+        p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+        (taskPredicted_nonneg t.val) (taskPredicted_sum t.val))
+      (actionCounts t.val) p.actionBeta p.actionLengthPositive
+  actionCarried : ∀ t : Fin (T₃ + 1), (construction t).Carried η₁ hη₁
+  actionCounts_next : ∀ t : Fin (T₃ + 1),
+    actionCounts (t.val + 1) = (construction t).lower (T₂ + 1)
+  actionPassed_nonneg : ∀ t : Fin (T₃ + 1), ∀ τ s,
+    0 ≤ (construction t).passedState τ s
+  taskAscended : ∀ t : Fin (T₃ + 1), taskPassedState t.val =
+    ((p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+      p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+      (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).softStateEstimate
+        (p.constructionActionLink.kernel
+          (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+            p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+            (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).gen.model.A)
+        (p.constructionActionLink.kernel_nonneg _
+          (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+            p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+            (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).gen.model.A_nonneg)
+        (construction t).passedState 0)
+  constructionCarried : ∀ t : Fin (T₃ + 1),
+    constructionCounts (t.val + 1) = (construction t).learnUpper
+      (actionPassed_nonneg t) (constructionCounts t.val) η₂ hη₂
+
+abbrev CarriedActionRunIndex (T₃ T₂ : ℕ) := Fin (T₃ + 1) × Fin (T₂ + 1)
+
+noncomputable def carriedActionRunAt
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRunCarried p η₁ η₂ hη₁ hη₂)
+    (i : CarriedActionRunIndex T₃ T₂) := (R.construction i.1).run i.2
+
+def carriedActionTrialRunCount
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (_R : ThreeLevelRunCarried p η₁ η₂ hη₁ hη₂) : ℕ :=
+  Fintype.card (CarriedActionRunIndex T₃ T₂)
+
+def carriedActionStepCount
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRunCarried p η₁ η₂ hη₁ hη₂) : ℕ :=
+  carriedActionTrialRunCount R * T₁
+
+theorem carriedActionTrialRunCount_eq
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRunCarried p η₁ η₂ hη₁ hη₂) :
+    carriedActionTrialRunCount R = (T₃ + 1) * (T₂ + 1) := by
+  simp [carriedActionTrialRunCount, CarriedActionRunIndex]
+
+theorem carriedActionStepCount_eq
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRunCarried p η₁ η₂ hη₁ hη₂) :
+    carriedActionStepCount R = (T₃ + 1) * (T₂ + 1) * T₁ := by
+  simp [carriedActionStepCount, carriedActionTrialRunCount, CarriedActionRunIndex]
 
 end ActiveInferenceProfileDeep
 end DarkTower.WarMachine
