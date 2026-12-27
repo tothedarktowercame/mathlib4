@@ -125,22 +125,11 @@ structure DeepRunWithHabit {S₂ O₂ U₂ S₁ O₁ U₁ : Type*} {T₂ T₁ : 
         (LE.descend (predicted t.val) (predicted_nonneg t.val)))
   ascended : ∀ t : Fin (T₂ + 1), passedState t.val = (run t).stateEstimate 0
 
-/-- If the habit link ignores the upper outcome, the extra descending datum
-adds no context dependence and the run has the ordinary `DeepRun` shape.
-The precise conversion also needs the ordinary run's learning/carry field. -/
-def DeepRunWithHabit_constant_isDeepRunStatement : Prop :=
-  ∀ {S₂ O₂ U₂ S₁ O₁ U₁ : Type*} {T₂ T₁ : ℕ}
-    [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
-    [Fintype U₂] [DecidableEq U₂] [Fintype S₁] [DecidableEq S₁]
-    [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
-    [Nonempty S₁] [Nonempty O₁]
-    (L : Link O₂ S₁) (E : Habit (Policy U₁ T₁))
-    (LE : HabitLink O₂ (Policy U₁ T₁))
-    (x₂ : Trial S₂ O₂ U₂ T₂) (c₁ : Concentrations S₁ O₁ U₁ T₁)
-    (β₁ : PolicyTemperature) (hT₁ : 0 < T₁),
-    (∀ o π, LE.toPolicy o π = E.weight π) →
-    ∀ R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁,
-      ∃ η : ℝ, ∃ hη : 0 ≤ η, Nonempty (DeepRun L x₂ c₁ β₁ hT₁ η hη)
+/-! Not stated here: (a) the carry of the lower counts between upper steps
+(`DeepRun.carried` uses `Link.carry`, which takes a run of the trial without
+the descended habit); (b) the comparison with `DeepRun` when the habit link
+is constant, which needs (a) and the hypothesis that the constant is the
+lower counts' own habit; (c) a run of all three levels together. -/
 
 /-! ## The three-level War Machine profile -/
 
@@ -165,13 +154,35 @@ structure ActiveInferenceProfileDeep
   actionCounts : Concentrations (Finset V) O₁ (Finset I) T₁
   actionBeta : PolicyTemperature
   actionLengthPositive : 0 < T₁
-  constructionActionLink : Link (HandedOver V I) (Finset V) := situationLink
-  constructionActionHabit : HabitLink (HandedOver V I) (Policy (Finset I) T₁) :=
-    cascadeHabitLink squares baseHabit
   actionTransition : (actionCounts.trial actionBeta actionLengthPositive).gen.model.B =
     cascadeStep squares
 
 namespace ActiveInferenceProfileDeep
+
+/-- The state link from construction to action. It is fixed by the profile:
+an instance cannot substitute another link. -/
+def constructionActionLink
+    {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+    [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+    (_p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁) :
+    Link (HandedOver V I) (Finset V) := situationLink
+
+/-- The habit link from construction to action, fixed by the profile's
+squares and base habit. -/
+noncomputable def constructionActionHabit
+    {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+    [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁) :
+    HabitLink (HandedOver V I) (Policy (Finset I) T₁) :=
+  cascadeHabitLink p.squares p.baseHabit
 
 /-- The action-trial family indexed by the construction level's predicted
 outcome.  Both its initial state and its habit come from that one prediction. -/
@@ -206,7 +217,7 @@ def selectedOccurrenceSupportedStatement
     0 < (p.actionTrialAt Ou hOu hsum).actionMass o β t ht unit → i ∈ unit →
       ∃ h : HandedOver V I, 0 < Ou h ∧ i ∈ h.cascade
 
-/-- With a point prediction and one-to-one state link, the lower trial
+/-- With a point prediction, the lower trial
 recovers the old profile's `IsUnitEnactmentOf` coupling. -/
 def certain_recovers_unitEnactmentStatement
     {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
@@ -217,7 +228,6 @@ def certain_recovers_unitEnactmentStatement
     [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
     (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁) : Prop :=
   ∀ h : HandedOver V I,
-    Function.Injective (fun h' : HandedOver V I => h'.situation) →
     IsUnitEnactmentOf p.squares
       (((p.constructionActionLink.lowerTrial
         (p.actionCounts.trial p.actionBeta p.actionLengthPositive)
