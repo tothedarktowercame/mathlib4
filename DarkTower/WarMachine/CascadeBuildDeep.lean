@@ -179,4 +179,94 @@ abbrev OpenBuildRun {V I J X O₁ : Type} {T₂ T₁ : ℕ}
     (upperTest : (BuildState I J X → ℝ) → Prop) (η : ℝ) (hη : 0 ≤ η) :=
   StoppedDeepRunWithHabit L LE x₂ c₁ β₁ hT₁ lowerTest upperTest η hη
 
+/-! ## The open-plan equation for the open-model run -/
+
+/-- A predicted outcome with positive mass comes from a predicted state with
+positive mass and positive likelihood. `Trial.predictedOutcomeAt`
+(`DarkTower/AIF/DeepTrial.lean:153`) is `O = A·x`; the likelihood is
+non-negative, so a positive sum has a term whose two factors are positive.
+No non-negativity of the predicted state is needed. -/
+theorem predictedOutcomeAt_pos_exists {S O U Ω : Type} [Fintype S] [DecidableEq S]
+    [Fintype O] [DecidableEq O] [Fintype U] [Fintype Ω] {T : ℕ}
+    (x : Trial S O U T) (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω)
+    (ξ : ℕ → Ω → ℝ) (out : Fin T → TurnOutput U) (t : ℕ) (o : O)
+    (h : 0 < x.predictedOutcomeAt K hK ξ out t o) :
+    ∃ s, 0 < x.gen.model.A s o ∧ 0 < x.predictedStateAt K hK ξ out t s := by
+  unfold Trial.predictedOutcomeAt at h
+  obtain ⟨s, -, hs⟩ := Finset.exists_lt_of_sum_lt
+    (s := Finset.univ) (f := fun _ : S => (0 : ℝ)) (by simpa using h)
+  have hA : 0 ≤ x.gen.model.A s o := x.gen.model.A_nonneg s o
+  refine ⟨s, ?_, ?_⟩
+  · rcases hA.lt_or_eq with hpos | hzero
+    · exact hpos
+    · simp [← hzero] at hs
+  · by_contra hn
+    have := mul_nonpos_of_nonneg_of_nonpos hA (not_lt.mp hn)
+    linarith
+
+section OpenPlan
+
+variable {V I J E X O₁ : Type} {T₂ T₁ : ℕ}
+  [Fintype E] [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+  [Fintype J] [DecidableEq J] [Fintype X] [DecidableEq X]
+  [Fintype O₁] [DecidableEq O₁] [Nonempty (Finset V)] [Nonempty O₁]
+  {situation : Finset V} {squares : I → DoubleSquare V}
+  {actionHabit : Habit (Policy (Finset I) T₁)}
+  {Rd : Readers I J E X} {d : Hidden I X → ℝ}
+  {d_nonneg : ∀ h, 0 ≤ d h} {d_sum : ∑ h, d h = 1}
+  {C : Preference (OpenOutcome I J)} {buildHabit : Habit (Policy (Move I J) T₂)}
+  {β₂ : DarkTower.AIF.PolicyPrecision.PolicyTemperature} {hT₂ : 0 < T₂}
+  {c₁ : Concentrations (Finset V) O₁ (Finset I) T₁}
+  {β₁ : DarkTower.AIF.PolicyPrecision.PolicyTemperature} {hT₁ : 0 < T₁}
+  {lowerTest : (Finset V → ℝ) → Prop}
+  {upperTest : (BuildState I J X → ℝ) → Prop} {η : ℝ} {hη : 0 ≤ η}
+
+/-- **Open-plan equation, read on snapshots.** In the open-model run, the
+distribution handed down to the action run at build step `t` is
+`r.predicted t`, which `predicted_eq`
+(`ActiveInferenceProfileDeepStopping.lean`, field of
+`StoppedDeepRunWithHabit`) equates with the plan trial's
+`Trial.predictedOutcomeAt` (`DarkTower/AIF/DeepTrial.lean:153`) under the
+link kernel and the beliefs passed up so far. Any outcome that distribution
+gives positive mass carries the partial cascade of a build state that the
+plan level's predicted state (`Trial.predictedStateAt`, `DeepTrial.lean:141`)
+gives positive mass at the same step. So the action run at each build step
+is started from snapshots the plan level itself predicts, not only from the
+finished cascade.
+
+Nesting one level's run inside each step of the level above is
+`dacosta2020.txt:1289-1301`; acting and updating after each step is
+`friston2023ssl.txt:186-190`. Reading the handed-down outcome as a partial
+cascade is the War Machine's. -/
+theorem openModelBuildRun_predicted_snapshot
+    (r : OpenModelBuildRun situation squares actionHabit Rd d d_nonneg d_sum C
+      buildHabit β₂ hT₂ c₁ β₁ hT₁ lowerTest upperTest η hη)
+    (t : ℕ) (ht : t ≤ r.halt.stop) (out : Fin T₂ → TurnOutput (Move I J))
+    (hout : r.halt.Agrees out) (o : OpenOutcome I J) (ho : 0 < r.predicted t o) :
+    ∃ s : BuildState I J X, o.1 = s.1 ∧
+      0 < (openBuildTrial Rd d d_nonneg d_sum C buildHabit β₂ hT₂).predictedStateAt
+        ((situationLinkOver (openHanded situation)).kernel Rd.openA)
+        ((situationLinkOver (openHanded situation)).kernel_nonneg _
+          (openBuildTrial Rd d d_nonneg d_sum C buildHabit β₂ hT₂).gen.model.A_nonneg)
+        r.passedState out t s := by
+  rw [r.predicted_eq t ht out hout o] at ho
+  obtain ⟨s, hA, hs⟩ := predictedOutcomeAt_pos_exists _ _ _ _ _ _ _ ho
+  exact ⟨s, Rd.openA_snapshot_of_pos hA, hs⟩
+
+/-- The premise of `openModelBuildRun_predicted_snapshot` is met at every
+step: the handed-down distribution sums to one, so some outcome has positive
+mass. -/
+theorem openModelBuildRun_predicted_pos_exists
+    (r : OpenModelBuildRun situation squares actionHabit Rd d d_nonneg d_sum C
+      buildHabit β₂ hT₂ c₁ β₁ hT₁ lowerTest upperTest η hη) (t : ℕ) :
+    ∃ o, 0 < r.predicted t o := by
+  by_contra hn
+  push Not at hn
+  have hz : ∑ o, r.predicted t o = 0 :=
+    Finset.sum_eq_zero fun o _ => le_antisymm (hn o) (r.predicted_nonneg t o)
+  have := r.predicted_sum t
+  linarith
+
+end OpenPlan
+
 end DarkTower.WarMachine.CascadeBuildDeep
