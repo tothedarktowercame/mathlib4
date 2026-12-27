@@ -279,7 +279,11 @@ noncomputable def twoPatternData : Fin 2 → CandidateDatum
 /-- Fully concrete statement of the intended worked example. Its threshold
 arithmetic is proved by `reliability_nine_tenths_odds` and
 `nine_odds_threshold_example`; expanding the finite build state is left as a
-named statement rather than hidden behind evaluation. -/
+named statement rather than hidden behind evaluation. A direct proof reduces
+to the right log inequalities, but the current simplifier does not normalize
+the dependent `Fin 2` policy through `List.ofFn`, `run`, and `stateOf`; the
+missing non-computational helper is
+`(stateOf twoPatternPolicy).squares = {0}`. -/
 def TwoPatternLicenceExampleStatement : Prop :=
   Licensed ⟨"operator", Real.log 4, Real.log_nonneg (by norm_num)⟩
       twoPatternReaders twoPatternData (stateOf twoPatternPolicy) ∧
