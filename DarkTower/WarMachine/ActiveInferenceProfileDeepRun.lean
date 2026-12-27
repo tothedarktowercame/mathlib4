@@ -1,0 +1,263 @@
+import DarkTower.WarMachine.ActiveInferenceProfileDeep
+
+/-!
+# Open three-level runs for the War Machine
+
+The construction plan remains open.  Every task step contains a whole
+construction run; every construction step, including step zero, contains a
+whole action trial.  The horizons are therefore the recursion bound.
+
+This file uses a direct record rather than `Level.stack`: `Level.HandedDown`
+can replace a lower initial belief, but cannot carry the outcome-conditioned
+habit required by `DeepRunWithHabit`.
+-/
+
+namespace DarkTower.WarMachine
+
+open DarkTower.AIF
+open DarkTower.AIF.PolicyPrecision
+
+namespace DeepRunWithHabit
+
+variable {S₂ O₂ U₂ S₁ O₁ U₁ : Type*} {T₂ T₁ : ℕ}
+  [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
+  [Fintype U₂] [DecidableEq U₂] [Fintype S₁] [DecidableEq S₁]
+  [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+  [Nonempty S₁] [Nonempty O₁]
+  {L : Link O₂ S₁} {LE : HabitLink O₂ (Policy U₁ T₁)}
+  {x₂ : Trial S₂ O₂ U₂ T₂} {c₁ : Concentrations S₁ O₁ U₁ T₁}
+  {β₁ : PolicyTemperature} {hT₁ : 0 < T₁}
+
+/-- Learning/carry for a lower run whose habit was supplied from above.
+`Concentrations.learnFrom` is the same update used by `Link.carry`, but is
+polymorphic in the trial that produced the run. -/
+noncomputable def carryWithHabit (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (η : ℝ) (hη : 0 ≤ η) (t : Fin (T₂ + 1)) : Concentrations S₁ O₁ U₁ T₁ :=
+  (R.lower t.val).learnFrom η hη (R.run t)
+
+/-- Counts at the next upper step are learned from the habit-conditioned
+lower run at the present step. -/
+def Carried (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (η : ℝ) (hη : 0 ≤ η) : Prop :=
+  ∀ t : Fin (T₂ + 1), R.lower (t.val + 1) = R.carryWithHabit η hη t
+
+/-- The upper counts learned from the soft lower estimates, exactly as
+`DeepRun.learnUpper`. -/
+noncomputable def learnUpper (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (hX : ∀ t s₁, 0 ≤ R.passedState t s₁)
+    (c₂ : Concentrations S₂ O₂ U₂ T₂) (η₂ : ℝ) (hη₂ : 0 ≤ η₂) :
+    Concentrations S₂ O₂ U₂ T₂ :=
+  c₂.learnSoft x₂ η₂ hη₂ (L.kernel x₂.gen.model.A)
+    (L.kernel_nonneg _ x₂.gen.model.A_nonneg) R.passedState
+    (fun t => L.ascend (R.passedState t))
+    (fun t o => L.ascend_nonneg _ (hX t) o)
+
+theorem passedState_nonneg (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (t : Fin (T₂ + 1)) (s₁ : S₁) : 0 ≤ R.passedState t.val s₁ := by
+  rw [R.ascended t]
+  exact (R.run t).stateEstimate_nonneg 0 s₁
+
+private theorem transported_stateEstimate
+    {x y : Trial S₁ O₁ U₁ T₁} (h : x = y) (r : TrialRun x) (τ : ℕ) :
+    (h ▸ r).stateEstimate τ = r.stateEstimate τ := by
+  subst y
+  rfl
+
+private theorem transported_learnFrom
+    (c : Concentrations S₁ O₁ U₁ T₁) {x y : Trial S₁ O₁ U₁ T₁}
+    (h : x = y) (η : ℝ) (hη : 0 ≤ η) (r : TrialRun x) :
+    c.learnFrom η hη (h ▸ r) = c.learnFrom η hη r := by
+  subst y
+  rfl
+
+private noncomputable def plainRun
+    (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
+    (hhabit : ∀ t : Fin (T₂ + 1),
+      LE.descend (R.predicted t.val) (R.predicted_nonneg t.val) =
+        (R.lower t.val).e)
+    (t : Fin (T₂ + 1)) :
+    TrialRun (L.lowerTrialFrom (R.lower t.val) β₁ hT₁ (R.predicted t.val)
+      (R.predicted_nonneg t.val) (R.predicted_sum t.val)) := by
+  have heq :
+      ((L.lowerTrialFrom (R.lower t.val) β₁ hT₁ (R.predicted t.val)
+        (R.predicted_nonneg t.val) (R.predicted_sum t.val)).withHabit
+          (LE.descend (R.predicted t.val) (R.predicted_nonneg t.val))) =
+      L.lowerTrialFrom (R.lower t.val) β₁ hT₁ (R.predicted t.val)
+        (R.predicted_nonneg t.val) (R.predicted_sum t.val) := by
+    rw [hhabit t]
+    rfl
+  exact heq ▸ R.run t
+
+/-- When descending the habit changes nothing, a carried run is an ordinary
+`DeepRun`. -/
+noncomputable def toDeepRunOfHabitEq
+    (R : DeepRunWithHabit L LE x₂ c₁ β₁ hT₁) (η : ℝ) (hη : 0 ≤ η)
+    (hcarry : R.Carried η hη)
+    (hhabit : ∀ t : Fin (T₂ + 1),
+      LE.descend (R.predicted t.val) (R.predicted_nonneg t.val) =
+        (R.lower t.val).e) :
+    DeepRun L x₂ c₁ β₁ hT₁ η hη where
+  passedState := R.passedState
+  out := R.out
+  yields := R.yields
+  predicted := R.predicted
+  predicted_nonneg := R.predicted_nonneg
+  predicted_sum := R.predicted_sum
+  predicted_eq := R.predicted_eq
+  lower := R.lower
+  lower_zero := R.lower_zero
+  run := fun t => plainRun R hhabit t
+  ascended := fun t => by
+    rw [plainRun]
+    rw [transported_stateEstimate]
+    exact R.ascended t
+  carried := fun t => by
+    rw [hcarry t]
+    unfold carryWithHabit Link.carry
+    rw [plainRun]
+    rw [transported_learnFrom]
+
+end DeepRunWithHabit
+
+/-! ## All three levels -/
+
+namespace ActiveInferenceProfileDeep
+
+variable {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+  [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+  [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+  [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+  [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+  [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+
+/-- A run of all three levels.  At each task step, the task prediction starts
+a construction trial; that construction trial in turn runs an action trial
+at each of its steps with both state and habit descended. -/
+structure ThreeLevelRun
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (η₁ η₂ : ℝ) (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) where
+  taskPassedState : ℕ → S₂ → ℝ
+  taskOut : Fin T₃ → TurnOutput U₃
+  taskYields : ∀ t : Fin T₃,
+    p.taskTrial.SoftYields
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState t.val t.isLt (taskOut t)
+  taskPredicted : ℕ → O₃ → ℝ
+  taskPredicted_nonneg : ∀ t o, 0 ≤ taskPredicted t o
+  taskPredicted_sum : ∀ t, ∑ o, taskPredicted t o = 1
+  taskPredicted_eq : ∀ t, t ≤ T₃ → ∀ o,
+    taskPredicted t o = p.taskTrial.predictedOutcomeAt
+      (p.taskConstructionLink.kernel p.taskTrial.gen.model.A)
+      (p.taskConstructionLink.kernel_nonneg _ p.taskTrial.gen.model.A_nonneg)
+      taskPassedState taskOut t o
+  constructionCounts : ℕ → Concentrations S₂ (HandedOver V I) U₂ T₂
+  constructionCounts_zero : constructionCounts 0 = p.constructionCounts
+  construction : ∀ t : Fin (T₃ + 1),
+    DeepRunWithHabit p.constructionActionLink p.constructionActionHabit
+      (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+        p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+        (taskPredicted_nonneg t.val) (taskPredicted_sum t.val))
+      p.actionCounts p.actionBeta p.actionLengthPositive
+  actionCarried : ∀ t : Fin (T₃ + 1), (construction t).Carried η₁ hη₁
+  actionPassed_nonneg : ∀ t : Fin (T₃ + 1), ∀ τ s,
+    0 ≤ (construction t).passedState τ s
+  taskAscended : ∀ t : Fin (T₃ + 1), taskPassedState t.val =
+    ((p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+      p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+      (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).softStateEstimate
+        (p.constructionActionLink.kernel
+          (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+            p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+            (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).gen.model.A)
+        (p.constructionActionLink.kernel_nonneg _
+          (p.taskConstructionLink.lowerTrialFrom (constructionCounts t.val)
+            p.constructionBeta p.constructionLengthPositive (taskPredicted t.val)
+            (taskPredicted_nonneg t.val) (taskPredicted_sum t.val)).gen.model.A_nonneg)
+        (construction t).passedState 0)
+  constructionCarried : ∀ t : Fin (T₃ + 1),
+    constructionCounts (t.val + 1) = (construction t).learnUpper
+      (actionPassed_nonneg t)
+      (constructionCounts t.val) η₂ hη₂
+
+/-- The number of complete action trials nested in a three-level run. -/
+def actionTrialRunCount
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (_R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) : ℕ :=
+  (T₃ + 1) * (T₂ + 1)
+
+/-- Full action trials contribute exactly their horizon in action steps. -/
+def actionStepCount
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (_R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) : ℕ :=
+  (T₃ + 1) * (T₂ + 1) * T₁
+
+theorem actionTrialRunCount_eq
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) :
+    actionTrialRunCount R = (T₃ + 1) * (T₂ + 1) := rfl
+
+theorem actionStepCount_eq
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) :
+    actionStepCount R = (T₃ + 1) * (T₂ + 1) * T₁ := rfl
+
+/-- The open-plan dependency equation at the construction/action boundary. -/
+theorem nextActionTrial_depends_on_passedState
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) (outer : Fin (T₃ + 1))
+    (t : ℕ) (ht : t + 1 ≤ T₂) (h : HandedOver V I) :
+    (R.construction outer).predicted (t + 1) h =
+      (p.taskConstructionLink.lowerTrialFrom (R.constructionCounts outer.val)
+        p.constructionBeta p.constructionLengthPositive (R.taskPredicted outer.val)
+        (R.taskPredicted_nonneg outer.val) (R.taskPredicted_sum outer.val)).predictedOutcomeAt
+          (p.constructionActionLink.kernel
+            (p.taskConstructionLink.lowerTrialFrom (R.constructionCounts outer.val)
+              p.constructionBeta p.constructionLengthPositive (R.taskPredicted outer.val)
+              (R.taskPredicted_nonneg outer.val) (R.taskPredicted_sum outer.val)).gen.model.A)
+          (p.constructionActionLink.kernel_nonneg _
+            (p.taskConstructionLink.lowerTrialFrom (R.constructionCounts outer.val)
+              p.constructionBeta p.constructionLengthPositive (R.taskPredicted outer.val)
+              (R.taskPredicted_nonneg outer.val) (R.taskPredicted_sum outer.val)).gen.model.A_nonneg)
+          (R.construction outer).passedState (R.construction outer).out (t + 1) h :=
+  (R.construction outer).predicted_eq (t + 1) ht h
+
+/-- At any point-mass construction prediction—including the sole step when
+`T₂ = 1`—the action trial is the old unit-enactment special case. -/
+theorem pointActionTrial_isUnitEnactment
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
+    (h : HandedOver V I) :
+    IsUnitEnactmentOf p.squares
+      (p.actionTrialAt (fun h' => if h' = h then 1 else 0)
+        (fun h' => by split_ifs <;> norm_num) (by simp)) h.situation h.cascade :=
+  p.certain_recovers_unitEnactment h
+
+/-- The `T₂ = 1` point-prediction run has, at its included first
+construction step, exactly the old unit-enactment action trial. -/
+theorem oneStep_point_run_isUnitEnactment
+    {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ 1 T₁}
+    {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
+    (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) (outer : Fin (T₃ + 1))
+    (h : HandedOver V I)
+    (hp : (R.construction outer).predicted 0 =
+      fun h' => if h' = h then 1 else 0) :
+    IsUnitEnactmentOf p.squares
+      (((p.constructionActionLink.lowerTrialFrom
+        ((R.construction outer).lower 0) p.actionBeta p.actionLengthPositive
+        ((R.construction outer).predicted 0)
+        ((R.construction outer).predicted_nonneg 0)
+        ((R.construction outer).predicted_sum 0)).withHabit
+          (p.constructionActionHabit.descend
+            ((R.construction outer).predicted 0)
+            ((R.construction outer).predicted_nonneg 0))))
+      h.situation h.cascade := by
+  rw [(R.construction outer).lower_zero]
+  simpa only [hp, Link.lowerTrialFrom] using p.certain_recovers_unitEnactment h
+
+end ActiveInferenceProfileDeep
+end DarkTower.WarMachine
