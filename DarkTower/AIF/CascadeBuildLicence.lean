@@ -168,4 +168,123 @@ theorem reliability_nine_tenths_odds :
       (((1 : ℝ) / 2) / (1 - (1 : ℝ) / 2)) = 9 := by
   norm_num
 
+/-! ## Repairs: positive horizons and evidence at hand-over -/
+
+/-- With at least `T` available patterns, there is a tidy sequence of `T`
+distinct square additions that reaches the bound without handing over. -/
+theorem exists_tidy_boundReached_of_card_le [Fintype ι] [DecidableEq ι]
+    [DecidableEq J] {T : ℕ} (hcard : T ≤ Fintype.card ι) :
+    ∃ π : Fin T → Move ι J,
+      Tidy (List.ofFn π) start ∧ termination π = .boundReached := by
+  classical
+  let e : ι ≃ Fin (Fintype.card ι) := Fintype.equivFin ι
+  let f : Fin T → ι := fun k => e.symm (Fin.castLE hcard k)
+  have hf : Function.Injective f := e.symm.injective.comp (Fin.castLE_injective hcard)
+  let π : Fin T → Move ι J := fun k => .addSquare (f k)
+  have hlist : List.ofFn π = (List.ofFn f).map Move.addSquare := by
+    apply List.ext_get
+    · simp
+    · intro n hn₁ hn₂
+      simp [π]
+  have ht : Tidy (List.ofFn π) start := by
+    rw [hlist]
+    exact tidy_addSquares (List.ofFn f) ((List.nodup_ofFn).2 hf) start rfl (by simp [start])
+  refine ⟨π, ht, (termination_boundReached_iff π).2 ?_⟩
+  rw [HandsOver, stateOf, hlist]
+  intro hne
+  exact hne ((run_addSquares (J := J) (List.ofFn f) start rfl).2.2)
+
+/-- Hence the fresh-addition witness is a licensed policy at every horizon
+bounded by the pattern cardinality. -/
+theorem exists_licensedPolicy_of_card_le [Fintype ι] [DecidableEq ι]
+    [DecidableEq J] {T : ℕ} (hcard : T ≤ Fintype.card ι)
+    (good : Finset ι → Finset J → Prop) (thr : HandOverThreshold)
+    (R : Readers ι J E X) (data : ℕ → ι → CandidateDatum) :
+    ∃ π : Fin T → Move ι J, LicensedPolicy good thr R data π := by
+  obtain ⟨π, ht, hb⟩ := exists_tidy_boundReached_of_card_le (ι := ι) (J := J) hcard
+  exact ⟨π, ht, Or.inr hb⟩
+
+/-- State immediately before move `t`. -/
+def stateBefore {T : ℕ} [DecidableEq ι] [DecidableEq J]
+    (π : Fin T → Move ι J) (t : Fin T) : Partial ι J :=
+  run (List.ofFn (fun k : Fin t => π ⟨k, lt_trans k.isLt t.isLt⟩)) start
+
+/-- The move at `t` is an effective hand-over. -/
+def IsHandOverStep {T : ℕ} [DecidableEq ι] [DecidableEq J]
+    (π : Fin T → Move ι J) (t : Fin T) : Prop :=
+  π t = .handOver ∧ (stateBefore π t).phase = .building
+
+/-- The first effective hand-over step, if one exists. -/
+noncomputable def handOverStep {T : ℕ} [DecidableEq ι] [DecidableEq J]
+    (π : Fin T → Move ι J) : Option (Fin T) := by
+  classical
+  let s := Finset.univ.filter (IsHandOverStep π)
+  exact if h : s.Nonempty then some (s.min' h) else none
+
+/-- Licence evaluated with the evidence snapshot at the actual hand-over
+step. The structural state remains the final state, whose built sets equal
+those at hand-over because later moves cannot change them. -/
+def LicensedAtHandOver [Fintype ι] [DecidableEq ι] [DecidableEq J] {T : ℕ}
+    (thr : HandOverThreshold) (R : Readers ι J E X)
+    (data : ℕ → ι → CandidateDatum) (π : Fin T → Move ι J) : Prop :=
+  match handOverStep π with
+  | some t => Licensed thr R (data t) (stateOf π)
+  | none => False
+
+/-- For constant evidence, reading at the hand-over step agrees with reading
+at the horizon whenever an effective hand-over exists. -/
+theorem licensedAtHandOver_const_iff [Fintype ι] [DecidableEq ι] [DecidableEq J]
+    {T : ℕ} (thr : HandOverThreshold) (R : Readers ι J E X)
+    (datum : ι → CandidateDatum) (π : Fin T → Move ι J) (t : Fin T)
+    (ht : handOverStep π = some t) :
+    LicensedAtHandOver thr R (fun _ => datum) π ↔
+      Licensed thr R datum (stateOf π) := by
+  simp [LicensedAtHandOver, ht]
+
+/-! ## Concrete two-pattern licence example -/
+
+/-- A two-pattern reader with reliability `9/10` and no other informative
+modalities. -/
+noncomputable def twoPatternReaders : Readers (Fin 2) Unit Unit Unit where
+  reader := fun _ b v => match b, v with
+    | true, .fits => 9 / 10
+    | true, .doesNot => 1 / 10
+    | true, .couldNotSay => 0
+    | false, .fits => 1 / 10
+    | false, .doesNot => 9 / 10
+    | false, .couldNotSay => 0
+  reader_nonneg := by intros; split <;> positivity
+  reader_sum := by
+    intro i b
+    rw [show (Finset.univ : Finset Verdict) = {.fits, .doesNot, .couldNotSay} by decide]
+    cases b <;> simp <;> norm_num
+  ran := fun _ _ _ _ => 1
+  ran_nonneg := by intros; norm_num
+  ran_sum := by simp
+  review := fun _ _ _ v => if v = .fits then 1 else 0
+  review_nonneg := by intros; split_ifs <;> positivity
+  review_sum := by intros; simp
+
+/-- The two moves used by the example: add pattern `0`, then hand over. -/
+def twoPatternPolicy : Fin 2 → Move (Fin 2) Unit
+  | ⟨0, _⟩ => .addSquare 0
+  | ⟨1, _⟩ => .handOver
+
+/-- Concrete evidence: pattern 0 was tried and fit at prior `1/2`; pattern 1
+is untried at prior `9/10`, so it still improves when the G values are equal. -/
+noncomputable def twoPatternData : Fin 2 → CandidateDatum
+  | 0 => ⟨.tried .fits, 0, 0, 1 / 2⟩
+  | 1 => ⟨.untried, 0, 0, 9 / 10⟩
+
+/-- Fully concrete statement of the intended worked example. Its threshold
+arithmetic is proved by `reliability_nine_tenths_odds` and
+`nine_odds_threshold_example`; expanding the finite build state is left as a
+named statement rather than hidden behind evaluation. -/
+def TwoPatternLicenceExampleStatement : Prop :=
+  Licensed ⟨"operator", Real.log 4, Real.log_nonneg (by norm_num)⟩
+      twoPatternReaders twoPatternData (stateOf twoPatternPolicy) ∧
+    ¬ (Real.log 20 ≤ builtLogOdds twoPatternReaders twoPatternData
+      (stateOf twoPatternPolicy).squares) ∧
+    ¬ NoCandidateImproves twoPatternReaders twoPatternData (stateOf twoPatternPolicy)
+
 end DarkTower.AIF.CascadeBuild
