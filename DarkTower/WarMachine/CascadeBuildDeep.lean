@@ -98,6 +98,34 @@ theorem openBuild_pointHabit {V I J : Type}
   rw [HabitLink.descend_point]
   simp [cascadeHabitLinkOver, cascadeHabitLink, openHanded, generatedUnitHabit]
 
+/-! ## The open build trial -/
+
+/-- A plan-level trial built directly from the open snapshot model. Its
+likelihood is structural rather than count-derived, so novelty is zero. -/
+noncomputable def openBuildTrial {I J E X : Type} [Fintype E]
+    [Fintype I] [DecidableEq I] [Fintype J] [DecidableEq J]
+    [Fintype X] [DecidableEq X] {T₂ : ℕ}
+    (Rd : Readers I J E X) (d : Hidden I X → ℝ)
+    (d_nonneg : ∀ h, 0 ≤ d h) (d_sum : ∑ h, d h = 1)
+    (C : Preference (OpenOutcome I J)) (E₀ : Habit (Policy (Move I J) T₂))
+    (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (hT₂ : 0 < T₂) :
+    Trial (BuildState I J X) (OpenOutcome I J) (Move I J) T₂ where
+  gen := { model := Rd.openModel d d_nonneg d_sum, C := C, E := E₀ }
+  betaPrior := β
+  horizon_pos := hT₂
+  novelty := fun _ _ => 0
+  novelty_nonneg := by intros; rfl
+
+/-- The plan trial uses exactly the open model likelihood. -/
+theorem openBuildTrial_A {I J E X : Type} [Fintype E]
+    [Fintype I] [DecidableEq I] [Fintype J] [DecidableEq J]
+    [Fintype X] [DecidableEq X] {T₂ : ℕ}
+    (Rd : Readers I J E X) (d : Hidden I X → ℝ)
+    (d_nonneg : ∀ h, 0 ≤ d h) (d_sum : ∑ h, d h = 1)
+    (C : Preference (OpenOutcome I J)) (E₀ : Habit (Policy (Move I J) T₂))
+    (β : DarkTower.AIF.PolicyPrecision.PolicyTemperature) (hT₂ : 0 < T₂) :
+    (openBuildTrial Rd d d_nonneg d_sum C E₀ β hT₂).gen.model.A = Rd.openA := rfl
+
 /-! ## Not stated here
 
 The build model of `CascadeBuild` (`Readers.model`) observes four kinds (fit,
