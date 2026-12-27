@@ -307,17 +307,5 @@ structure DeepReturnAdapter (Hole Request : Type) where
   maps_considered : ∀ r, requestUnits (toEnvelope r).2 = r.consideredUnits
   request_valid : ∀ r, valid r.hole (toEnvelope r).2
 
-def DeepReturnConnectsToLifecycleStatement : Prop :=
-  ∀ (Hole Request : Type) (a : DeepReturnAdapter (I := I) Hole Request)
-    (r : DeepReturnRecord (I := I) Hole),
-    (a.toEnvelope r).1 = r.hole ∧
-      a.requestUnits (a.toEnvelope r).2 = r.consideredUnits ∧
-      a.valid r.hole (a.toEnvelope r).2
-
-theorem deepReturnConnectsToLifecycle :
-    DeepReturnConnectsToLifecycleStatement (I := I) := by
-  intro Hole Request a r
-  exact ⟨a.maps_hole r, a.maps_considered r, a.request_valid r⟩
-
 end ActiveInferenceProfileDeep
 end DarkTower.WarMachine
