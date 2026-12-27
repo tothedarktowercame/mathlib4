@@ -310,7 +310,7 @@ theorem clickWorksOnChosen_observation (F : UpperField ι M Bn) (chosen : UpperA
 
 /-- A hole still needs work: its claim is not yet believed to hold at the
 state's threshold. A hole resolved as failing still needs work. -/
-def NeedsWork (st : LifecycleState) (r : FillItem) : Prop :=
+def NeedsWork (st : LifecycleState) (r : LifecycleHole.Hole) : Prop :=
   ¬ st.threshold.value ≤ st.claimBelief r.id
 
 /-- U7. The candidates are the live field's: every candidate's hole is a

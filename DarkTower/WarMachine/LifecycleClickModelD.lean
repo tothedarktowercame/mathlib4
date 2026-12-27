@@ -52,9 +52,14 @@ def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (
 def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
   match m.facts.outcome with
   | .holeFilled id b => ModelObservedObligationsD m d id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
+      ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
+        hole.typing = .typed statement ∧
+        m.facts.after.holes = m.facts.before.holes.map (fun current =>
+          if current.id = id then { current with typing := .filled statement } else current)
   | .holeObserved id b => ModelObservedObligationsD m d id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
+      m.facts.after.holes = m.facts.before.holes
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransitionD m d
@@ -140,7 +145,7 @@ def HoleIdsUnique (s : LifecycleState) : Prop :=
 /-- With unique hole ids, an observed attempt cannot observe an
 operator-reserved hole. Use the witness in the attempt boundary. -/
 theorem no_observation_of_operator_hole_of_unique_ids
-    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : LifecycleHole.Hole)
     (hc : ModelConformsD c) (hreceived : c.received = .observed o)
     (_hattempt : c.selectedAction = .attemptFill o.holeId)
     (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
@@ -152,12 +157,12 @@ theorem no_observation_of_operator_hole_of_unique_ids
   obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
   have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
   subst r'
-  exact hr'nonop hresolver
+  exact hr'nonop.1 hresolver
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
 hole itself proves every matching hole is not operator-reserved. -/
 theorem no_observation_of_operator_hole
-    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : LifecycleHole.Hole)
     (hc : ModelConformsD c) (_hreceived : c.received = .observed o)
     (hattempt : c.selectedAction = .attemptFill o.holeId)
     (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)

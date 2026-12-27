@@ -39,14 +39,6 @@ inductive LegalPhaseMove : LifecyclePhase → LifecyclePhase → Prop where
   | argueMap : LegalPhaseMove .argue .map
   | documentMap : LegalPhaseMove .document .map
 
-inductive FillItemKind where
-  | executableWitnessOrRecordedMismatch (claim : String)
-  deriving DecidableEq, Repr
-structure FillItem where
-  id : HoleId
-  kind : FillItemKind
-  resolver : Resolver
-  deriving DecidableEq, Repr
 structure ResolutionThreshold where
   owner : Identity
   value : ℚ
@@ -55,7 +47,7 @@ structure ResolutionThreshold where
 structure LifecycleState where
   reading : MissionReading
   phase : LifecyclePhase
-  holes : List FillItem
+  holes : List Hole
   claimBelief : HoleId → ℚ
   threshold : ResolutionThreshold
   breadcrumbs : List String
@@ -161,7 +153,7 @@ the pinned-reading hash, resolver agreement for an operator-reserved hole,
 and the nonempty hole-specific considered action/reason data for local
 insufficiency. `MissionReading` carries no content length, so this predicate
 cannot additionally check that a citation ends within the reading. -/
-def OperatorReturnValid (reading : MissionReading) (hole : FillItem)
+def OperatorReturnValid (reading : MissionReading) (hole : Hole)
     (request : OperatorReturnRequest) : Prop :=
   request.question ≠ "" ∧ request.readingHash = reading.contentHash ∧
   request.citedSpans ≠ [] ∧ (∀ span ∈ request.citedSpans, span.startByte < span.endByte) ∧
@@ -221,8 +213,25 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
       o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
       c.selectedAction = .attemptFill o.holeId ∧
-      ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
+      ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+        ∃ statement, r.typing = .typed statement
   | .nothing _ => c.enactmentEvidence.artifactRevision = none
+
+/-- An observed attempt is refused when every before-state hole with the
+selected identity is untyped. -/
+theorem untyped_hole_attempt_not_boundaryValid (c : LifecycleClickFacts)
+    (id : HoleId) (o : HoleObservation)
+    (_hselected : c.selectedAction = .attemptFill id)
+    (hreceived : c.received = .observed o) (ho : o.holeId = id)
+    (huntyped : ∀ hole ∈ c.before.holes, hole.id = id → hole.typing = .untyped) :
+    ¬ BoundaryValid c := by
+  intro hboundary
+  have hobserved := hboundary.2.2.2.2.2.2
+  rw [hreceived] at hobserved
+  obtain ⟨_, _, _, haction, hole, hmem, hid, _, statement, htyped⟩ := hobserved
+  have : hole.typing = .untyped := huntyped hole hmem (hid.trans ho)
+  rw [this] at htyped
+  cases htyped
 
 def ObservedObligations (c : LifecycleClickFacts) (id : HoleId)
     (b : Breadcrumb) : Prop :=
@@ -233,9 +242,14 @@ def ObservedObligations (c : LifecycleClickFacts) (id : HoleId)
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
   | .holeFilled id b => ObservedObligations c id b ∧
-      Resolved c.after.threshold.value (c.after.claimBelief id)
+      Resolved c.after.threshold.value (c.after.claimBelief id) ∧
+      ∃ hole ∈ c.before.holes, hole.id = id ∧ ∃ statement,
+        hole.typing = .typed statement ∧
+        c.after.holes = c.before.holes.map (fun current =>
+          if current.id = id then { current with typing := .filled statement } else current)
   | .holeObserved id b => ObservedObligations c id b ∧
-      ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
+      ¬ Resolved c.after.threshold.value (c.after.claimBelief id) ∧
+      c.after.holes = c.before.holes
   | .operatorReturn id request state => c.after = state ∧
       c.selectedAction = .returnToOperator id request ∧
       (∃ hole ∈ c.before.holes, hole.id = id ∧
@@ -263,7 +277,7 @@ structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   trialRecord : TrialRecord nP nS nO nU H
 
 def SplitWithoutObservationPreservesBelief
-    (split : LifecycleState → HoleId → List FillItem → LifecycleState) : Prop :=
+    (split : LifecycleState → HoleId → List Hole → LifecycleState) : Prop :=
   ∀ s parent children id, (split s parent children).claimBelief id = s.claimBelief id
 def RefusesStaleReading (accept : MissionReading → SourcePin → Prop) : Prop :=
   ∀ r live, ¬r.FreshFor live → ¬accept r live
@@ -299,8 +313,9 @@ namespace Examples
 def source : SourcePin := ⟨"mission", "hash"⟩
 def reading : MissionReading := ⟨source, "hash", "receipt"⟩
 def threshold : ResolutionThreshold := ⟨"joe", 4/5, by norm_num, by norm_num⟩
-def operatorHole : FillItem := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .operator⟩
-def agentHole : FillItem := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .agent "agent"⟩
+def holePlace : HolePlace := ⟨reading, ⟨0, 4⟩⟩
+def operatorHole : Hole := ⟨"r", holePlace, .operator, .typed "claim"⟩
+def agentHole : Hole := ⟨"r", holePlace, .agent "agent", .typed "claim"⟩
 def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
   ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
 def state (b : ℚ) : LifecycleState :=
@@ -315,7 +330,9 @@ def base (before after : LifecycleState) (received : ClickReceived) (out : Lifec
    "commit",cost,1,1,cost-2⟩
 
 def resolvedClick : LifecycleClickFacts := by
-  let a:=state (1/2); let b:=state (9/10)
+  let a:=state (1/2)
+  let b: LifecycleState := { state (9/10) with
+    holes := [{ operatorHole with typing := .filled "claim" }] }
   let o:=obs (9/10) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.holeFilled "r" (crumb a b o)) (.attemptFill "r") 3
 def observedClick : LifecycleClickFacts := by
@@ -341,7 +358,9 @@ theorem example_resolved : OutcomeObligations resolvedClick := by
         · constructor
           · norm_num
           · intro id h; simp [h]
-  · norm_num
+  · constructor
+    · norm_num
+    · simp [operatorHole, holePlace]
 theorem example_observed : OutcomeObligations observedClick := by
   simp [OutcomeObligations,observedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
     ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
@@ -355,7 +374,7 @@ theorem example_observed : OutcomeObligations observedClick := by
         · constructor
           · norm_num
           · intro id h; simp [h]
-  · norm_num
+  · constructor <;> norm_num
 theorem example_operator : OutcomeObligations operatorClick := by
   simp [OutcomeObligations, operatorClick, base, state,
     operatorHole, reservedRequest, OperatorReturnValid, reading]
@@ -372,12 +391,27 @@ theorem example_bad_resolved : ¬OutcomeObligations badResolved := by
   simp [OutcomeObligations,badResolved,resolvedClick,base,ObservedObligations,
     Breadcrumb.Valid,ClaimBeliefTransition,state,obs,instrument,crumb,threshold]
 theorem example_bad_observed : ¬OutcomeObligations badObserved := by
-  simp [OutcomeObligations,badObserved,observedClick,base,ObservedObligations,Breadcrumb.Valid,
-    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
-  intros
-  norm_num
+  intro h
+  have hresolved := h.2.1
+  simp [badObserved, observedClick, base, Resolved, state, threshold] at hresolved
+  norm_num at hresolved
 theorem example_bad_operator : ¬BoundaryValid badOperator := by
   simp [BoundaryValid, badOperator, operatorClick, base]
+
+def untypedAttempt : LifecycleClickFacts :=
+  { resolvedClick with before := { resolvedClick.before with
+      holes := [{ agentHole with typing := .untyped }] } }
+
+theorem example_untyped_hole_attempt_refused : ¬BoundaryValid untypedAttempt := by
+  apply untyped_hole_attempt_not_boundaryValid untypedAttempt "r"
+    (obs (9/10) (by norm_num) (by norm_num))
+  · rfl
+  · rfl
+  · rfl
+  · intro hole hmem hid
+    simp [untypedAttempt] at hmem
+    subst hole
+    rfl
 
 def localRequest : OperatorReturnRequest :=
   ⟨"Which premise is available externally?", reading.contentHash, [⟨5, 9⟩],

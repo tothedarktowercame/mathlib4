@@ -145,7 +145,7 @@ theorem checkB_certified_upper_rec (T : TypedStepsRec F ε U tr)
   have h := (of_decide_eq_true hc : Checks I Q).1
   exact ⟨by simpa only [h] using hE, checkB_upper_sound_rec I Q ε hA hI hQ hc, (upper_sidecar_rec T).2⟩
 
-/-- O3 on the supplied step-one record. FillItem injectivity is needed for
+/-- O3 on the supplied step-one record. Hole injectivity is needed for
 identifying *any* candidate with that hole, not for reading the index. -/
 theorem enacted_candidate_rec (P : LifecycleUpperTransitions.Setup ι M Bn)
     (T : TypedStepsRec P.field ε U tr) (ht : Active U 1) (identifies : Function.Injective P.field.holeId) :

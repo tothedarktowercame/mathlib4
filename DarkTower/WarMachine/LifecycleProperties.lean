@@ -145,7 +145,7 @@ def HoleIdsUnique (s : LifecycleState) : Prop :=
 /-- With unique hole ids, an observed attempt cannot observe an
 operator-reserved hole. Use the witness in the attempt boundary. -/
 theorem no_observation_of_operator_hole_of_unique_ids
-    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : LifecycleHole.Hole)
     (hc : ModelConforms c) (hreceived : c.received = .observed o)
     (hattempt : c.selectedAction = .attemptFill o.holeId)
     (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
@@ -157,12 +157,12 @@ theorem no_observation_of_operator_hole_of_unique_ids
   obtain ⟨r', hr'mem, hr'id, hr'nonop⟩ := hb.2.2.2.2.2.2.2.2.2.2
   have heq : r = r' := hunique r hmem r' hr'mem (hid.trans hr'id.symm)
   subst r'
-  exact hr'nonop hresolver
+  exact hr'nonop.1 hresolver
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
 hole itself proves every matching hole is not operator-reserved. -/
 theorem no_observation_of_operator_hole
-    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : LifecycleHole.Hole)
     (hc : ModelConforms c) (_hreceived : c.received = .observed o)
     (hattempt : c.selectedAction = .attemptFill o.holeId)
     (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
@@ -185,7 +185,7 @@ theorem no_observation_click_preserves_phase_and_holes
 resolver. Beliefs are untouched; how child beliefs should be
 initialized is intentionally not decided here. -/
 def splitHole (s : LifecycleState) (parent : HoleId)
-    (children : List FillItem) : LifecycleState :=
+    (children : List LifecycleHole.Hole) : LifecycleState :=
   { s with
       holes := s.holes.flatMap (fun r =>
         if r.id = parent then children.map (fun child => { child with resolver := r.resolver })
@@ -197,7 +197,7 @@ theorem splitHole_preserves_belief :
   rfl
 
 def badSplit (s : LifecycleState) (parent : HoleId)
-    (children : List FillItem) : LifecycleState :=
+    (children : List LifecycleHole.Hole) : LifecycleState :=
   { splitHole s parent children with
       claimBelief := fun id => if id = parent then 1 else s.claimBelief id }
 
@@ -230,7 +230,9 @@ def goodBefore : LifecycleState :=
   { state (1/2) with reading := loopReading, holes := [agentHole] }
 
 def goodAfter : LifecycleState :=
-  { state (9/10) with reading := loopReading, holes := [agentHole] }
+  { state (9/10) with
+      reading := loopReading
+      holes := [{ agentHole with typing := .filled "claim" }] }
 
 def goodObservation : HoleObservation :=
   obs (9/10) (by norm_num) (by norm_num)
@@ -278,7 +280,9 @@ private theorem goodResolvedClick_adapter_components :
           · constructor
             · norm_num
             · intro id hid; simp [hid]
-    · norm_num
+    · constructor
+      · norm_num
+      · simp [agentHole]
 
 theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩

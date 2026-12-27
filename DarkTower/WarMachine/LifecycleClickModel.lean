@@ -95,9 +95,14 @@ def ModelObservedObligations (m : ModelledClickFacts) (id : HoleId)
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
   | .holeFilled id b => ModelObservedObligations m id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
+      ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
+        hole.typing = .typed statement ∧
+        m.facts.after.holes = m.facts.before.holes.map (fun current =>
+          if current.id = id then { current with typing := .filled statement } else current)
   | .holeObserved id b => ModelObservedObligations m id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
+      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
+      m.facts.after.holes = m.facts.before.holes
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransition m

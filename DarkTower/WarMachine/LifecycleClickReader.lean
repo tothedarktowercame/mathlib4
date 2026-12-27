@@ -984,7 +984,7 @@ structure PartialLiveClick where
 structure PartialState where
   state : Evidence LifecycleState
   phase : Evidence LifecyclePhase
-  holes : Evidence (List FillItem)
+  holes : Evidence (List LifecycleHole.Hole)
   beliefs : Evidence (HoleId → ℚ)
 
 structure PartialObservation where
@@ -1049,6 +1049,14 @@ private def boundaryObservationIndependence (o : HoleObservation) : ClauseVerdic
   if o.author != o.judge && o.evidence != .authorAssertion then .holds
   else .violated "observation lacks independent judgment"
 
+private def typingIsTyped : LifecycleHole.HoleTyping → Bool
+  | .typed _ => true
+  | _ => false
+
+@[simp] private theorem typingIsTyped_eq_true_iff (typing : LifecycleHole.HoleTyping) :
+    typingIsTyped typing = true ↔ ∃ statement, typing = .typed statement := by
+  cases typing <;> simp [typingIsTyped]
+
 /-- A separately retained projection is optional on the observed arm. When it
 is present, it must agree with the authoritative `HoleObservation`. -/
 private def checkObservedProjection {α : Type} [BEq α]
@@ -1107,7 +1115,8 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
           | .returnToOperator _ _ => false)
       let holeAgreement := check "observed residual is absent or operator-reserved"
         x.before.holes (fun holes => holes.any fun hole =>
-          hole.id == receivedObservation.holeId && hole.resolver != .operator)
+          hole.id == receivedObservation.holeId && hole.resolver != .operator &&
+            typingIsTyped hole.typing)
       combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
         independence, authorAgreement, judgeAgreement, provenanceAgreement,
         actionAgreement, holeAgreement]
@@ -1340,7 +1349,8 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
           c.selectedAction = .attemptFill o.holeId ∧
-          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+            ∃ statement, r.typing = .typed statement
       | .nothing _ => c.enactmentEvidence.artifactRevision = none := by
   cases hrec : c.received with
   | nothing cost =>
@@ -1375,7 +1385,8 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
           c.selectedAction = .attemptFill o.holeId ∧
-          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator ∧
+            ∃ statement, r.typing = .typed statement
       | .nothing _ => c.enactmentEvidence.artifactRevision = none) :
     verdictFor (.total c model) .boundaryObservation = .holds := by
   cases hrec : c.received with
