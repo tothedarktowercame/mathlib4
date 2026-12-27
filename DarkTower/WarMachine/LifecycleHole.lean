@@ -10,33 +10,6 @@ namespace DarkTower.WarMachine.LifecycleHole
 
 open DarkTower.WarMachine.LifecycleTurn
 
-abbrev HoleId := ResidualId
-abbrev HoleStatement := String
-
-structure HolePlace where
-  reading : MissionReading
-  span : ReadingSpan
-  deriving DecidableEq, Repr
-
-inductive HoleTyping where
-  | untyped
-  | typed (statement : HoleStatement)
-  | filled (statement : HoleStatement)
-  deriving DecidableEq, Repr
-
-/-- The place, identity and routing information are not a fill claim. -/
-structure Hole where
-  id : HoleId
-  place : HolePlace
-  resolver : Resolver
-  typing : HoleTyping
-  deriving DecidableEq, Repr
-
-def Hole.fillClaim (h : Hole) : Option HoleStatement :=
-  match h.typing with
-  | .typed statement => some statement
-  | _ => none
-
 /-- Project to the existing item only when a fill claim exists. -/
 def Hole.asFillItem (h : Hole) : Option Residual :=
   h.fillClaim.map fun statement => ⟨h.id, .executableWitnessOrRecordedMismatch statement, h.resolver⟩

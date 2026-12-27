@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.LifecycleHoleTypes
 import DarkTower.AIF.RunRecord
 import DarkTower.AIF.Stopping
 import DarkTower.AIF.LikelihoodPrecision
@@ -19,23 +20,12 @@ record steps.
 
 namespace DarkTower.WarMachine.LifecycleTurn
 open DarkTower.AIF DarkTower.WarMachine.LiveField
+open DarkTower.WarMachine.LifecycleHole
 
-abbrev Identity := String
-abbrev ResidualId := String
+-- Temporary compatibility name while lifecycle declarations are migrated to holes.
+abbrev ResidualId := HoleId
 abbrev Revision := String
 abbrev Tokens := Nat
-
-structure MissionReading where
-  source : SourcePin
-  contentHash : String
-  receiptHash : String
-  deriving DecidableEq, Repr
-
-def MissionReading.FreshFor (r : MissionReading) (live : SourcePin) : Prop :=
-  r.source = live ∧ r.contentHash = live.sha256
-
-inductive Resolver where | operator | agent (identity : Identity)
-  deriving DecidableEq, Repr
 inductive LifecyclePhase where | identify | map | derive | argue | verify | instantiate | document
   deriving DecidableEq, Repr, Fintype
 inductive LegalPhaseMove : LifecyclePhase → LifecyclePhase → Prop where
@@ -127,12 +117,6 @@ structure Breadcrumb where
   posterior : LifecycleState
   accountHash : String
   hazelReceipt : String
-
-/-- A half-open citation into the pinned mission reading. -/
-structure ReadingSpan where
-  startByte : Nat
-  endByte : Nat
-  deriving DecidableEq, Repr
 
 /-- One local action actually considered before returning, with the residual
 it addressed and the stated reason it cannot settle that residual. -/
