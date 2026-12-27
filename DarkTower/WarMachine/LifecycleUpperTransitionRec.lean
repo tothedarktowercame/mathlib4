@@ -145,22 +145,22 @@ theorem checkB_certified_upper_rec (T : TypedStepsRec F ε U tr)
   have h := (of_decide_eq_true hc : Checks I Q).1
   exact ⟨by simpa only [h] using hE, checkB_upper_sound_rec I Q ε hA hI hQ hc, (upper_sidecar_rec T).2⟩
 
-/-- O3 on the supplied step-one record. Residual injectivity is needed for
-identifying *any* candidate with that residual, not for reading the index. -/
+/-- O3 on the supplied step-one record. FillItem injectivity is needed for
+identifying *any* candidate with that hole, not for reading the index. -/
 theorem enacted_candidate_rec (P : LifecycleUpperTransitions.Setup ι M Bn)
-    (T : TypedStepsRec P.field ε U tr) (ht : Active U 1) (identifies : Function.Injective P.field.residual) :
+    (T : TypedStepsRec P.field ε U tr) (ht : Active U 1) (identifies : Function.Injective P.field.holeId) :
     ∃ (u : Fin (UpperActionN ι)) (E : ExecutionRec P (tr 1 ht) ε U (T.click 1 ht).record.trialRecord u),
       ((T.click 1 ht).record.trialRecord.step 0).bind StepRecord.action =
         some (actionEquiv (selectedSliceAction E.click.record.facts.enactedAction)) ∧
-      (T.click 1 ht).record.facts.enactedAction.residual = P.field.residual ((Fintype.equivFin ι).symm u) ∧
-      (∀ i, P.field.residual i = (T.click 1 ht).record.facts.enactedAction.residual →
+      (T.click 1 ht).record.facts.enactedAction.holeId = P.field.holeId ((Fintype.equivFin ι).symm u) ∧
+      (∀ i, P.field.holeId i = (T.click 1 ht).record.facts.enactedAction.holeId →
         U.enacted = some (Fintype.equivFin ι i)) := by
   obtain ⟨u, ⟨E⟩⟩ := T.toExecutionRec P ht
   obtain ⟨hl, hr, hi⟩ := execution_tie_rec P E identifies
   obtain ⟨u', _, haction, _, _, hwork⟩ := T.chosen ht
   have ee := Option.some.inj (haction.symm.trans E.upperEnacted)
   have hb := (T.click 1 ht).adapter.2.2.2.2.2.1
-  have hactual := (congrArg LifecycleAction.residual hb.2.2.1.symm).trans hwork
+  have hactual := (congrArg LifecycleAction.holeId hb.2.2.1.symm).trans hwork
   rw [ee] at hactual
   exact ⟨u, E, hl, hactual, fun i h => (hi i (h.trans (hactual.trans hr.symm))).symm ▸ E.upperEnacted⟩
 
@@ -224,7 +224,7 @@ one half). If the actual fixture record is supplied at the following lower
 slot of a typed outside record, U8 and exact enacted-candidate readback hold
 at zero. The theorem produces the existing start turn, not an outside stack. -/
 theorem unanswered_u8_fixture_rec (P : LifecycleUpperTransitions.Setup ι M Bn) (base : SliceTables)
-    (identifies : Function.Injective P.field.residual) :
+    (identifies : Function.Injective P.field.holeId) :
     let b₀ : (0 : ℚ) ≤ 1/2 := by norm_num
     let b₁ : (1/2 : ℚ) ≤ 1 := by norm_num
     let counts := LifecycleCountSliceClick.TablesExample.numericTables base
@@ -236,7 +236,7 @@ theorem unanswered_u8_fixture_rec (P : LifecycleUpperTransitions.Setup ι M Bn) 
         (T.click 1 ht).record = LifecycleCountSliceClick.startClickRecord turn P.lowerρ P.lowerη P.lowerη_nonneg facts →
         U.DeclaredRates declaredRates → U8Rec P U 0 T ∧
         ((T.click 1 ht).record.trialRecord.step 0).bind StepRecord.action = some (actionEquiv .returnToOperator) ∧
-        ∀ i, P.field.residual i = facts.enactedAction.residual → U.enacted = some (Fintype.equivFin ι i) := by
+        ∀ i, P.field.holeId i = facts.enactedAction.holeId → U.enacted = some (Fintype.equivFin ι i) := by
   dsimp only
   obtain ⟨turn, haction, _, _, _⟩ := LifecycleCountSliceClick.TablesExample.numeric_unanswered_instance base P.lowerβ
   refine ⟨turn, haction, fun T ht hmatch hd => ⟨u8_rec P T hd, ?_, ?_⟩⟩
@@ -276,10 +276,10 @@ theorem u8_stack_stock_to_rec (T : LifecycleAnswerRule.TypedSteps R) (T' : Lifec
 The record path can read the enacted index after attachment without producing
 an execution runtime or using the runtime's output as a decision. -/
 theorem enacted_candidate_stock_to_rec (T : LifecycleAnswerRule.TypedSteps R) (A : StockAttachment T U)
-    (ht : 0 < R.stock.halt.stop) (identifies : Function.Injective P.field.residual) :
+    (ht : 0 < R.stock.halt.stop) (identifies : Function.Injective P.field.holeId) :
     ∃ (u : Fin (UpperActionN ι)) (a : LifecycleAction),
-      U.enacted = some u ∧ a.residual = P.field.residual ((Fintype.equivFin ι).symm u) ∧
-      ∀ i, P.field.residual i = a.residual → U.enacted = some (Fintype.equivFin ι i) := by
+      U.enacted = some u ∧ a.holeId = P.field.holeId ((Fintype.equivFin ι).symm u) ∧
+      ∀ i, P.field.holeId i = a.holeId → U.enacted = some (Fintype.equivFin ι i) := by
   have ht' : Active U 1 := by
     change 1 ≤ U.core.stop.val
     rw [A.records.2.1]

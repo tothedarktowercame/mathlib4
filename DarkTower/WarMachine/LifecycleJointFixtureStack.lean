@@ -121,7 +121,7 @@ theorem run0_link : retained0.ledgerRec.onEntry 0 1 = some [request0] ∧
     retained0.receipt 1 active1 = some answer ∧
     upper0.outside 1 = some (numberedAnswer answer.answer) ∧
     request0 ∈ [request0] ∧ request0.key = answer.forRequest ∧
-    field.residual answer.answer.1 = request0.key.residual ∧
+    field.holeId answer.answer.1 = request0.key.holeId ∧
     IssuedAndUnconsumed request0 (retained0.ledgerRec.events.earlier 0 1 []) := by
   refine ⟨?_, rfl, (outside0_match 1).trans rfl, List.mem_cons_self, rfl, rfl, ?_⟩
   · unfold RunLedger.onEntry
@@ -133,8 +133,8 @@ theorem run0_link : retained0.ledgerRec.onEntry 0 1 = some [request0] ∧
     change request0 ∈ [request0]
     exact List.mem_cons_self
 
-/-- For a singleton the one public residual reads the actual filtered estimate. -/
-def publishMap (upper : LifecycleRecord I) (t : Fin 2) (_ : ResidualId) : ℝ :=
+/-- For a singleton the one public hole reads the actual filtered estimate. -/
+def publishMap (upper : LifecycleRecord I) (t : Fin 2) (_ : HoleId) : ℝ :=
   ((filtered upper t).map (fun q => holdsShare q 0)).getD 0
 
 theorem publication_reads {upper : LifecycleRecord I} {tr : Trials upper}
@@ -631,7 +631,7 @@ open ExactBeliefTrajectory LifecycleClickLevel LifecycleCountSlice LifecycleCoun
   LifecycleCountSliceStart LifecycleCountSliceInstance LifecycleClickModel LifecycleClickModelD
   LifecycleClickTransitions LifecycleTurnModel
 open LifecycleProperties (loopReading goodReturnClick goodReturnState goodReturnAction goodReturnRequest)
-open LifecycleTurn.Examples (state operatorClick operatorResidual)
+open LifecycleTurn.Examples (state operatorClick operatorHole)
 
 /-- With positive state-independent likelihoods and constant transition rows, each
 one-step smoother reads the corresponding prior (initial or predicted). -/
@@ -1130,10 +1130,10 @@ private theorem represents (t : Fin 2) :
     · simp [clickRecord, hP]
   · refine ⟨(h₁ t.val).first.p, rowPrior _ _, ?_⟩
     simpa [clickRecord, facts, goodReturnClick, goodReturnAction, StateOf, state,
-      LifecycleAction.residual, holdsMass, incoming1] using priorMarg t
+      LifecycleAction.holeId, holdsMass, incoming1] using priorMarg t
   · refine ⟨obs_one (lowerRun1 t.val) (row_eq t.val 1), fun _ => ⟨uniform4, bothBeliefs t ret, ?_⟩⟩
     norm_num [clickRecord, uniform4, facts, goodReturnClick, goodReturnAction,
-      LifecycleAction.residual, state, afterQ]
+      LifecycleAction.holeId, state, afterQ]
 
 private theorem sliceCard : Fintype.card SliceState = 4 := by decide
 
@@ -1186,17 +1186,17 @@ private theorem adapter (t : Fin 2) : ModelAdapterConsistentD ⟨facts t, clickM
       ClaimBeliefsBounded (facts t).after ∧ ModelClaimBeliefTransitionD ⟨facts t, clickModel t.val⟩ (incoming1 t.val)
     refine ⟨?_, before_bounded t, after_bounded t, ?_⟩
     · simp [OutcomeObligations, facts, goodReturnClick, goodReturnAction, goodReturnRequest,
-        goodReturnState, operatorClick, LifecycleTurn.Examples.base, OperatorReturnValid, loopReading, state, operatorResidual]
+        goodReturnState, operatorClick, LifecycleTurn.Examples.base, OperatorReturnValid, loopReading, state, operatorHole]
     · obtain ⟨q, hq, he⟩ := modelUpdate t
       refine ⟨?_, q, hq, ?_, ?_⟩
-      · simpa [facts, goodReturnClick, goodReturnAction, LifecycleAction.residual, state] using priorMarg t
+      · simpa [facts, goodReturnClick, goodReturnAction, LifecycleAction.holeId, state] using priorMarg t
       · norm_num [holdsMass, he, facts, goodReturnClick, goodReturnAction,
-          LifecycleAction.residual, state, afterQ]
+          LifecycleAction.holeId, state, afterQ]
       · intro id h
         have hn : id ≠ "r" := h
         simp [facts, state, hn]
   · simp [RuledClauses, facts, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
-      LifecycleTurn.Examples.base, state, operatorResidual]
+      LifecycleTurn.Examples.base, state, operatorHole]
 
 private def pointBoxes : ActionBoxes ActionN := by
   let p := fun u => if u = aRet then (1 : ℚ) else 0
@@ -1307,7 +1307,7 @@ theorem successor_low_likelihoods (s : Fin StateN) :
 cell at the same slots where the before claims are retained. -/
 theorem successor_before_from_descent (t : Fin 2) (ht : Active upper1 t) :
     ((steps1.click t ht).record.facts.before.claimBelief
-      (steps1.click t ht).record.facts.selectedAction.residual : ℝ) =
+      (steps1.click t ht).record.facts.selectedAction.holeId : ℝ) =
       2405930625822881/3228622560441292 := by
   let d := fun o => forecast1 (upper1.whole o)
   have hd : upper1.handedFor t = some d := record1_handed t

@@ -72,7 +72,7 @@ structure TypedSteps (R : Run (setup P d d_pos habit replyPrior) c h) where
 clicks. The step-one witness is fed straight to `runOfExecution`. -/
 noncomputable def typedRunOfClicks (stock : StockRun (setup P d d_pos habit replyPrior) c h)
     (click : ∀ (t : Fin 2) (ht : t.val ≤ stock.halt.stop), TypedClick P (stock.run t.val ht).1)
-    (identifies : Function.Injective P.field.residual)
+    (identifies : Function.Injective P.field.holeId)
     (chosen : ∀ ht : 0 < stock.halt.stop,
       ClickWorksOnChosen P.field ((Fintype.equivFin ι).symm (stock.halt.turn 0 ht).action)
         (click 1 ht).record.facts) :
@@ -94,11 +94,11 @@ theorem TypedSteps.stored_lower {R : Run (setup P d d_pos habit replyPrior) c h}
 end TypedSteps
 
 /-- The issuing run's position in the stack and the issuing upper step
-identify a request; its residual is retained explicitly. -/
+identify a request; its hole is retained explicitly. -/
 structure RequestKey where
   run : Nat
   step : Fin 2
-  residual : ResidualId
+  holeId : HoleId
   deriving DecidableEq
 
 structure PendingRequest where
@@ -113,7 +113,7 @@ structure AnswerReceipt (ι : Type) where
   forRequest : RequestKey
   answer : OperatorOutcome ι
 
-/-- Remove exactly the named issuance, not every request for the residual. -/
+/-- Remove exactly the named issuance, not every request for the hole. -/
 def consume (key : RequestKey) : Ledger → Option Ledger
   | [] => none
   | p :: ps => if p.key = key then some ps else (consume key ps).map (p :: ·)
@@ -249,7 +249,7 @@ end RetainedEvents
 /-- After a successful return step, the new issuance is present whether or
 not an older request was consumed. The premise exposes the checked outcome. -/
 theorem issued_after_return (run : Nat) (step : Fin 2) (event : Event ι)
-    {pending after : Ledger} {id : ResidualId} {req : OperatorReturnRequest}
+    {pending after : Ledger} {id : HoleId} {req : OperatorReturnRequest}
     {ending : LifecycleState} (hout : event.facts.outcome = .operatorReturn id req ending)
     (hnext : advance run step event pending = some after) :
     OutcomeObligations event.facts ∧ ⟨⟨run, step, id⟩, req⟩ ∈ after := by
@@ -294,20 +294,20 @@ theorem advance_idle (run : Nat) (step : Fin 2) (event : Event ι) (pending : Le
 section Plants
 
 open LifecycleTurn.Examples (operatorClick resolvedClick reservedRequest example_operator
-  agentResidual base obs crumb)
+  agentHole base obs crumb)
 
--- Quiet for the request ledger: it issues nothing and reads another residual.
+-- Quiet for the request ledger: it issues nothing and reads another hole.
 private def quietState (s : LifecycleState) : LifecycleState :=
   { s with
-    residuals := [{ agentResidual with id := "other" }]
+    holes := [{ agentHole with id := "other" }]
     claimBelief := fun id => if id = "other" then s.claimBelief "r" else 0 }
-private def quietObservation : ResidualObservation :=
-  { obs (9/10) (by norm_num) (by norm_num) with residual := "other" }
+private def quietObservation : HoleObservation :=
+  { obs (9/10) (by norm_num) (by norm_num) with holeId := "other" }
 private def quietFacts : LifecycleClickFacts :=
   let before := quietState resolvedClick.before
   let after := quietState resolvedClick.after
   base before after (.observed quietObservation)
-    (.residualResolved "other" (crumb before after quietObservation)) (.attemptFill "other") 3
+    (.holeFilled "other" (crumb before after quietObservation)) (.attemptFill "other") 3
 private def quiet : Event Unit :=
   ⟨quietFacts, (by intro id req ending he; cases he), none⟩
 private def returning : Event Unit := ⟨operatorClick, fun _ _ _ _ => example_operator, none⟩
@@ -471,21 +471,21 @@ noncomputable def numberedAnswer (answer : OperatorOutcome ι) : Supplied (Fin (
   let a := answerSupplied answer
   ⟨a.vec ∘ e, fun i => a.nonneg (e i), (e.sum_comp a.vec).trans a.sum_one⟩
 
-/-- The lower reading or resolution must not use the same residual. A reading
-of another residual is allowed. -/
-def NoSameResidualReading (facts : LifecycleClickFacts) (id : ResidualId) : Prop :=
-  (∀ o, facts.received = .observed o → o.residual ≠ id) ∧
-  (∀ other crumb, facts.outcome = .residualObserved other crumb ∨
-      facts.outcome = .residualResolved other crumb → other ≠ id)
+/-- The lower reading or resolution must not use the same hole. A reading
+of another hole is allowed. -/
+def NoSameHoleReading (facts : LifecycleClickFacts) (id : HoleId) : Prop :=
+  (∀ o, facts.received = .observed o → o.holeId ≠ id) ∧
+  (∀ other crumb, facts.outcome = .holeObserved other crumb ∨
+      facts.outcome = .holeFilled other crumb → other ≠ id)
 
 /-- O4a/b after numbering the answer vector, plus lower-reading exclusion. -/
 def StepAnswerOk (F : UpperField ι M Bn) (event : Event ι) (pending : Ledger)
     (outside : Option (Supplied (Fin (ReplyN ι)))) : Prop :=
   outside = event.receipt.map (fun x => numberedAnswer x.answer) ∧
   ∀ x, event.receipt = some x →
-    AnswerIsForARequest F (pending.map (·.key.residual)) x.answer ∧
-    F.residual x.answer.1 = x.forRequest.residual ∧
-    NoSameResidualReading event.facts x.forRequest.residual
+    AnswerIsForARequest F (pending.map (·.key.holeId)) x.answer ∧
+    F.holeId x.answer.1 = x.forRequest.holeId ∧
+    NoSameHoleReading event.facts x.forRequest.holeId
 
 /-- Projection used by the actual run rule as well as the concrete tests.
 The second step checks the ledger *after running* the first step. -/
@@ -695,7 +695,7 @@ theorem outside_has_pending_request {r : RetainedRun R} {run : Nat} {rec : Lifec
         (p : PendingRequest),
       LedgerHistory r run priorSteps ∧ r.ledger.onEntry run t = some pending ∧
       r.receipt t ht = some x ∧ rec.outside t = some (numberedAnswer x.answer) ∧
-      p ∈ pending ∧ p.key = x.forRequest ∧ P.field.residual x.answer.1 = p.key.residual ∧
+      p ∈ pending ∧ p.key = x.forRequest ∧ P.field.holeId x.answer.1 = p.key.holeId ∧
       IssuedAndUnconsumed p (r.ledger.events.earlier run t priorSteps) := by
   obtain ⟨priorSteps, history⟩ := ok.2.2.2.1
   obtain ⟨event, hslot, hr, _⟩ := r.active_event t ht
@@ -705,7 +705,7 @@ theorem outside_has_pending_request {r : RetainedRun R} {run : Nat} {rec : Lifec
   | some x =>
     obtain ⟨p, hp, hk⟩ := request_of_advance h hnext
     refine ⟨priorSteps, pending, x, p, history, hentry, hr.symm.trans h, ?_, hp, hk,
-      (hcheck.2 x h).2.1.trans (congrArg RequestKey.residual hk.symm), ?_⟩
+      (hcheck.2 x h).2.1.trans (congrArg RequestKey.holeId hk.symm), ?_⟩
     · simp [hcheck.1, h]
     · exact (r.ledger.entry_trace run t history.trace hentry).issued_and_unconsumed hp
 
@@ -744,7 +744,7 @@ receipt when there is no outstanding request. -/
 theorem projection_no_request_refused : ¬ StepAnswerOk fieldR answering [] (outsideReply 0) := by
   intro h
   have bad := (h.2 reply rfl).1
-  change "r" ∈ ([] : List ResidualId) at bad
+  change "r" ∈ ([] : List HoleId) at bad
   exact List.not_mem_nil bad
 
 /-- Projection (ii): the validly numbered, pending answer collides with the

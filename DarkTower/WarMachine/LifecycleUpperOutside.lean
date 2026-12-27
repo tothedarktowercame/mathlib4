@@ -76,11 +76,11 @@ its unique upper candidate by the declared no-aliasing premise. -/
 theorem execution_tie {c : SliceTables} {h : HandedDown (Fin StateN)}
     {r : ClickRun c P.lowerβ h} {q : ClickRecLevel.Rec} {u : Fin (UpperActionN ι)}
     (hq : P.lowerRecorded.Records r q) (E : Execution P r q u)
-    (identifies : Function.Injective P.field.residual) :
+    (identifies : Function.Injective P.field.holeId) :
     r.output.action = actionEquiv (selectedSliceAction E.record.facts.enactedAction) ∧
-    E.record.facts.enactedAction.residual = P.field.residual ((Fintype.equivFin ι).symm u) ∧
-    ∀ i, P.field.residual i = E.record.facts.enactedAction.residual → Fintype.equivFin ι i = u := by
-  have he := (congrArg LifecycleAction.residual E.boundary.2.2.1.symm).trans E.worked
+    E.record.facts.enactedAction.holeId = P.field.holeId ((Fintype.equivFin ι).symm u) ∧
+    ∀ i, P.field.holeId i = E.record.facts.enactedAction.holeId → Fintype.equivFin ι i = u := by
+  have he := (congrArg LifecycleAction.holeId E.boundary.2.2.1.symm).trans E.worked
   refine ⟨output_action_eq_enacted r P.lowerρ P.lowerη P.lowerη_nonneg E.record
     (E.stored.trans hq) E.step E.index E.boundary E.represents, he, ?_⟩
   intro i hi
@@ -105,7 +105,7 @@ noncomputable abbrev setup : Setup P.lower (Fin (UpperObservationN ι)) (Fin (Re
   test := fun p => P.score p ≤ P.bound
   lowerRecords := ClickRecLevel
   recording := P.lowerRecorded
-  ground := fun r q u => Nonempty (Execution P r q u) ∧ Function.Injective P.field.residual
+  ground := fun r q u => Nonempty (Execution P r q u) ∧ Function.Injective P.field.holeId
 
 noncomputable def initial (seed : OperatorSeed) (c : SliceTables) :
     State P.lower (Fin (UpperStateN ι)) (Fin (UpperActionN ι)) (Fin (UpperObservationN ι)) (Fin (ReplyN ι)) :=
@@ -122,7 +122,7 @@ open OutsideKindRecordOfRun
 step-one stock record and transition statistic are computed, not supplied
 as independent choices. No execution witness is needed at stop zero. -/
 noncomputable def runOfExecution (stock : StockRun (setup P d d_pos habit replyPrior) c h)
-    (identifies : Function.Injective P.field.residual)
+    (identifies : Function.Injective P.field.holeId)
     (execution : ∀ ht : 0 < stock.halt.stop,
       Execution P (stock.run 1 ht).1 ((stock.run 1 ht).1.record P.lowerρ P.lowerη P.lowerη_nonneg)
         (stock.halt.turn 0 ht).action) : Run (setup P d d_pos habit replyPrior) c h where
@@ -214,11 +214,11 @@ theorem u8_stack (hE : ∃ π, 0 < habit.weight π) (hLower : ∃ π, 0 < c.2.e.
     assemble_records R' (whole ι) (upperPol ι) he ok', rfl, rfl⟩
 
 /-- The produced sidecar names the unique candidate identified by the actual
-step-one click's enacted residual, not a separately chosen upper action. -/
+step-one click's enacted hole, not a separately chosen upper action. -/
 theorem enacted_candidate (ht : 0 < R.stock.halt.stop) {rec : LifecycleRecord ι}
     (hr : rec.Records R) :
     ∃ E : Execution P (R.stock.run 1 ht).1 (R.stepOneRecord ht).val (R.stock.halt.turn 0 ht).action,
-      ∀ i, P.field.residual i = E.record.facts.enactedAction.residual →
+      ∀ i, P.field.holeId i = E.record.facts.enactedAction.holeId →
         rec.enacted = some (Fintype.equivFin ι i) := by
   obtain ⟨⟨E⟩, hi⟩ := (R.stepOneRecord ht).property.2
   refine ⟨E, fun i hir => ?_⟩

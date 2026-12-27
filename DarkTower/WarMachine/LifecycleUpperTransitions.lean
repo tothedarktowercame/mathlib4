@@ -67,8 +67,8 @@ noncomputable def chosen (R : StockRun K c h) (hs : 0 < R.halt.stop) : ι :=
 private noncomputable abbrev clickTrial {c : SliceTables} {β : PolicyTemperature}
     {h : HandedDown (Fin StateN)} (_ : ClickRun c β h) := c.trialOf β Nat.one_pos (some h)
 
-/-- Ground the candidate in the actual following click. The residual map
-must identify a unique candidate for this form of evidence; a residual match
+/-- Ground the candidate in the actual following click. The hole map
+must identify a unique candidate for this form of evidence; a hole match
 alone does not certify an index in a roster with aliases. -/
 structure Execution (R : StockRun K c h) (hs : 0 < R.halt.stop) where
   record : ClickRecord
@@ -79,17 +79,17 @@ structure Execution (R : StockRun K c h) (hs : 0 < R.halt.stop) where
   represents : ModelRecordRepresentsTrial (clickTrial (nextClick R hs)) (fun t p => stateEquiv (t, p))
     (fun v k => observationEquiv (v, k)) actionEquiv record
   worked : ClickWorksOnChosen K.field (chosen R hs) record.facts
-  identifies : Function.Injective K.field.residual
+  identifies : Function.Injective K.field.holeId
 
 /-- The concrete lower action was enacted, and the chosen upper index is
-exactly the index of any candidate corresponding to that enacted residual. -/
+exactly the index of any candidate corresponding to that enacted hole. -/
 theorem execution_tie (R : StockRun K c h) (hs : 0 < R.halt.stop) (E : Execution R hs) :
     (nextClick R hs).output.action = actionEquiv (selectedSliceAction E.record.facts.enactedAction) ∧
-    E.record.facts.enactedAction.residual = K.field.residual (chosen R hs) ∧
-    ∀ i, K.field.residual i = E.record.facts.enactedAction.residual →
+    E.record.facts.enactedAction.holeId = K.field.holeId (chosen R hs) ∧
+    ∀ i, K.field.holeId i = E.record.facts.enactedAction.holeId →
       Fintype.equivFin ι i = (R.halt.turn 0 hs).action := by
-  have he : E.record.facts.enactedAction.residual = K.field.residual (chosen R hs) :=
-    (congrArg LifecycleAction.residual E.boundary.2.2.1.symm).trans E.worked
+  have he : E.record.facts.enactedAction.holeId = K.field.holeId (chosen R hs) :=
+    (congrArg LifecycleAction.holeId E.boundary.2.2.1.symm).trans E.worked
   refine ⟨output_action_eq_enacted (nextClick R hs) K.lowerρ K.lowerη K.lowerη_nonneg
     E.record E.stored E.step E.index E.boundary E.represents, he, ?_⟩
   intro i hi
@@ -210,7 +210,7 @@ theorem sidecar_valid (R : Run K c h) : (sidecar R).ValidFor R :=
 actual next lower click, wherever an upper move was made. -/
 theorem sidecar_enacted_candidate (R : Run K c h) (hs : 0 < R.stock.halt.stop)
     {B : Sidecar ι} (hB : B.ValidFor R) {i : ι}
-    (hi : K.field.residual i = (R.execution hs).record.facts.enactedAction.residual) :
+    (hi : K.field.holeId i = (R.execution hs).record.facts.enactedAction.holeId) :
     B.enacted = some (Fintype.equivFin ι i) := by
   rw [hB.2.1, enacted_eq_some R hs, (execution_tie R.stock hs (R.execution hs)).2.2 i hi]
 

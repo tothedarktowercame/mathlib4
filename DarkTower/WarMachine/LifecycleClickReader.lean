@@ -10,8 +10,8 @@ missing-input reasons.
 Every computed clause has a two-way correspondence with the rule component
 it checks: the twelve live-field clauses, fresh reading, step cost, all five
 boundary clauses, and all five ruled clauses. `beliefsBounded` remains
-unverifiable because `ClaimBeliefsBounded` quantifies over every residual id,
-not merely the finite residual list carried by a state. `modelOutcome` also
+unverifiable because `ClaimBeliefsBounded` quantifies over every hole id,
+not merely the finite hole list carried by a state. `modelOutcome` also
 remains unverifiable because it needs the generic-model proof term. Neither is
 replaced by a weaker finite or Boolean check.
 -/
@@ -969,7 +969,7 @@ inductive LifecycleClause where
   | boundaryReading | boundaryPhase | boundaryActionEvidence
   | boundaryCommit | boundaryObservation
   | modelOutcome
-  | ruledDistinctResiduals | ruledNothingPreservesState
+  | ruledDistinctHoles | ruledNothingPreservesState
   | ruledNoOperatorAttempt | ruledReturnOutcome
   deriving DecidableEq, Repr, Fintype
 
@@ -984,12 +984,12 @@ structure PartialLiveClick where
 structure PartialState where
   state : Evidence LifecycleState
   phase : Evidence LifecyclePhase
-  residuals : Evidence (List Residual)
-  beliefs : Evidence (ResidualId → ℚ)
+  holes : Evidence (List FillItem)
+  beliefs : Evidence (HoleId → ℚ)
 
 structure PartialObservation where
   received : Evidence ClickReceived
-  observation : Evidence ResidualObservation
+  observation : Evidence HoleObservation
   author : Evidence Identity
   judge : Evidence Identity
   provenance : Evidence EvidenceProvenance
@@ -1045,12 +1045,12 @@ private def checkClick (label : String) (p : ClickRecord Unit → Bool)
   | .known click => if p click then .holds else .violated label
   | .nr reason => .unverifiable [reason]
 
-private def boundaryObservationIndependence (o : ResidualObservation) : ClauseVerdict :=
+private def boundaryObservationIndependence (o : HoleObservation) : ClauseVerdict :=
   if o.author != o.judge && o.evidence != .authorAssertion then .holds
   else .violated "observation lacks independent judgment"
 
 /-- A separately retained projection is optional on the observed arm. When it
-is present, it must agree with the authoritative `ResidualObservation`. -/
+is present, it must agree with the authoritative `HoleObservation`. -/
 private def checkObservedProjection {α : Type} [BEq α]
     (label : String) (projection : Evidence α) (observed : α) : ClauseVerdict :=
   match projection with
@@ -1103,14 +1103,14 @@ private def boundaryObservationVerdict (x : PartialLifecycleClickFacts) : Clause
         x.received.provenance receivedObservation.evidence
       let actionAgreement := check "selected action is not an attempt on the observed residual"
         x.selectedAction (fun action => match action with
-          | .attemptFill id => id == receivedObservation.residual
+          | .attemptFill id => id == receivedObservation.holeId
           | .returnToOperator _ _ => false)
-      let residualAgreement := check "observed residual is absent or operator-reserved"
-        x.before.residuals (fun residuals => residuals.any fun residual =>
-          residual.id == receivedObservation.residual && residual.resolver != .operator)
+      let holeAgreement := check "observed residual is absent or operator-reserved"
+        x.before.holes (fun holes => holes.any fun hole =>
+          hole.id == receivedObservation.holeId && hole.resolver != .operator)
       combineVerdicts [observationAgreement, artifactAgreement, groundedAgreement,
         independence, authorAgreement, judgeAgreement, provenanceAgreement,
-        actionAgreement, residualAgreement]
+        actionAgreement, holeAgreement]
 
 private def legalPhase : LifecyclePhase → LifecyclePhase → Bool
   | .identify, .identify | .map, .map | .derive, .derive | .argue, .argue
@@ -1169,7 +1169,7 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
   | .demonstrationNamesField => checkLive "demonstration names another field"
       demonstrationNamesField x
   | .beliefsBounded => .unverifiable
-      ["needs proof term: ClaimBeliefsBounded quantifies over every residual id; checking only listed residuals would weaken the rule"]
+      ["needs proof term: ClaimBeliefsBounded quantifies over every residual id; checking only listed holes would weaken the rule"]
   | .stepCostValid =>
       match x.stepTokenCost, x.authorTokenCost, x.judgeTokenCost, x.instrumentTokenCost with
       | .known step, .known author, .known judge, .known instrument =>
@@ -1189,21 +1189,21 @@ def verdictFor (x : PartialLifecycleClickFacts) : LifecycleClause → ClauseVerd
       x.groundedCommit x.enactmentEvidence (fun commit evidence => evidence.groundedCommit == commit)
   | .boundaryObservation => boundaryObservationVerdict x
   | .modelOutcome => .unverifiable ["needs proof term; not computed here"]
-  | .ruledDistinctResiduals =>
-      match x.before.residuals, x.after.residuals with
+  | .ruledDistinctHoles =>
+      match x.before.holes, x.after.holes with
       | .known before, .known after =>
           if (before.map (·.id)).Nodup ∧ (after.map (·.id)).Nodup then .holds
           else .violated "residual ids are not distinct"
       | a, b => .unverifiable (missing a ++ missing b)
   | .ruledNothingPreservesState =>
       match x.received.received, x.before.phase, x.after.phase,
-          x.before.residuals, x.after.residuals with
+          x.before.holes, x.after.holes with
       | .known (.nothing _), .known bp, .known ap, .known br, .known ar =>
-          if ap = bp ∧ ar = br then .holds else .violated "nothing changed phase or residuals"
+          if ap = bp ∧ ar = br then .holds else .violated "nothing changed phase or holes"
       | .known (.observed _), _, _, _, _ => .holds
       | a, b, c, d, e => .unverifiable (missing a ++ missing b ++ missing c ++ missing d ++ missing e)
   | .ruledNoOperatorAttempt =>
-      match x.selectedAction, x.before.residuals with
+      match x.selectedAction, x.before.holes with
       | .known (.attemptFill id), .known rs =>
           if rs.all (fun r => r.id != id || r.resolver != .operator) then .holds
           else .violated "attempt selected on operator residual"
@@ -1224,7 +1224,7 @@ def LifecycleClause.all : List LifecycleClause :=
    .readingFromSelectedSource, .observationFromSelectedSource, .demonstrationNamesField,
    .beliefsBounded, .stepCostValid, .boundaryReading, .boundaryPhase,
    .boundaryActionEvidence, .boundaryCommit, .boundaryObservation, .modelOutcome,
-   .ruledDistinctResiduals, .ruledNothingPreservesState, .ruledNoOperatorAttempt,
+   .ruledDistinctHoles, .ruledNothingPreservesState, .ruledNoOperatorAttempt,
    .ruledReturnOutcome]
 
 def lifecycleVerdicts (x : PartialLifecycleClickFacts) :
@@ -1248,7 +1248,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
     reading := .known c.reading
     before :=
       { state := .known c.before, phase := .known c.before.phase
-        residuals := .known c.before.residuals, beliefs := .known c.before.claimBelief }
+        holes := .known c.before.holes, beliefs := .known c.before.claimBelief }
     selectedAction := .known c.selectedAction
     received :=
       { received := .known c.received
@@ -1266,7 +1266,7 @@ def PartialLifecycleClickFacts.total (c : LifecycleClickFacts) (model : ClickMod
           | .nothing _ => .nr "click received nothing") }
     after :=
       { state := .known c.after, phase := .known c.after.phase
-        residuals := .known c.after.residuals, beliefs := .known c.after.claimBelief }
+        holes := .known c.after.holes, beliefs := .known c.after.claimBelief }
     outcome := .known c.outcome
     enactedAction := .known c.enactedAction
     enactmentEvidence := .known c.enactmentEvidence
@@ -1320,11 +1320,11 @@ theorem boundaryObservation_wrong_action_violated :
     verdictFor (.total wrongObservedActionClick loopModel) .boundaryObservation =
       .violated "selected action is not an attempt on the observed residual" := by decide
 
-def missingObservedResidualClick : LifecycleClickFacts :=
-  { goodResolvedClick with before := { goodResolvedClick.before with residuals := [] } }
+def missingObservedHoleClick : LifecycleClickFacts :=
+  { goodResolvedClick with before := { goodResolvedClick.before with holes := [] } }
 
-theorem boundaryObservation_missing_residual_violated :
-    verdictFor (.total missingObservedResidualClick loopModel) .boundaryObservation =
+theorem boundaryObservation_missing_hole_violated :
+    verdictFor (.total missingObservedHoleClick loopModel) .boundaryObservation =
       .violated "observed residual is absent or operator-reserved" := by decide
 
 def nothingWithArtifactClick : LifecycleClickFacts :=
@@ -1339,8 +1339,8 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
       match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.residual ∧
-          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+          c.selectedAction = .attemptFill o.holeId ∧
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
       | .nothing _ => c.enactmentEvidence.artifactRevision = none := by
   cases hrec : c.received with
   | nothing cost =>
@@ -1361,7 +1361,7 @@ theorem boundaryObservation_holds_sound (c : LifecycleClickFacts) (model : Click
 contains `o`, a `holds` verdict entails the rule's own independence predicate
 on `o`, irrespective of whether the optional projected fields were retained. -/
 theorem boundaryObservation_partial_holds_implies_judgeIndependent
-    (x : PartialLifecycleClickFacts) (o : ResidualObservation)
+    (x : PartialLifecycleClickFacts) (o : HoleObservation)
     (hreceived : x.received.received = .known (.observed o))
     (hholds : verdictFor x .boundaryObservation = .holds) :
     JudgeIndependent o := by
@@ -1374,8 +1374,8 @@ theorem boundaryObservation_complete (c : LifecycleClickFacts) (model : ClickMod
     (h : match c.received with
       | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
           o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-          c.selectedAction = .attemptFill o.residual ∧
-          ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+          c.selectedAction = .attemptFill o.holeId ∧
+          ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
       | .nothing _ => c.enactmentEvidence.artifactRevision = none) :
     verdictFor (.total c model) .boundaryObservation = .holds := by
   cases hrec : c.received with
@@ -1423,7 +1423,7 @@ private def unansweredReturn (before after : LifecycleState) (request : Operator
     (.returnToOperator "r" request) 3
 
 private def localUnanswered : LifecycleClickFacts :=
-  let s : LifecycleState := { operatorClick.before with residuals := [agentResidual] }
+  let s : LifecycleState := { operatorClick.before with holes := [agentHole] }
   unansweredReturn s s localRequest
 
 private theorem boundary_refused_by_observation_verdict (c : LifecycleClickFacts) (detail : String)
@@ -1443,7 +1443,7 @@ theorem local_unanswered_return_admitted :
     BoundaryValid localUnanswered ∧ OutcomeObligations localUnanswered := by
   refine ⟨boundary_holds_sound _ loopModel (by decide) (by decide) (by decide) (by decide)
     (by decide), ?_⟩
-  exact ⟨rfl, rfl, ⟨agentResidual, by simp [localUnanswered, unansweredReturn, base], rfl,
+  exact ⟨rfl, rfl, ⟨agentHole, by simp [localUnanswered, unansweredReturn, base], rfl,
     local_insufficiency_return_valid⟩, rfl, rfl, .low, rfl⟩
 
 theorem replay_answered_return_refused :
@@ -1454,7 +1454,7 @@ theorem replay_answered_return_refused :
   obtain ⟨_, hr⟩ := h.2.2.2.2.2
   cases hr
 
-/-- Start from the local-insufficiency return so the observed residual is
+/-- Start from the local-insufficiency return so the observed hole is
 agent-resolvable. Preserve the matched id, independent judge and pinned revisions. -/
 private def externalAnswered : LifecycleClickFacts :=
   let answer := { obs (9/10) (by norm_num) (by norm_num) with
@@ -1483,62 +1483,62 @@ theorem advancing_unanswered_return_refused :
   cases hp
 
 theorem ruledDistinct_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
-    verdictFor (.total c model) .ruledDistinctResiduals = .holds ↔
-      (c.before.residuals.map (·.id)).Nodup ∧ (c.after.residuals.map (·.id)).Nodup := by
+    verdictFor (.total c model) .ruledDistinctHoles = .holds ↔
+      (c.before.holes.map (·.id)).Nodup ∧ (c.after.holes.map (·.id)).Nodup := by
   simp [verdictFor, PartialLifecycleClickFacts.total]
 
 theorem ruledDistinct_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
-    (∃ detail, verdictFor (.total c model) .ruledDistinctResiduals = .violated detail) ↔
-      ¬((c.before.residuals.map (·.id)).Nodup ∧
-        (c.after.residuals.map (·.id)).Nodup) := by
-  by_cases h : (c.before.residuals.map (·.id)).Nodup ∧
-      (c.after.residuals.map (·.id)).Nodup <;>
+    (∃ detail, verdictFor (.total c model) .ruledDistinctHoles = .violated detail) ↔
+      ¬((c.before.holes.map (·.id)).Nodup ∧
+        (c.after.holes.map (·.id)).Nodup) := by
+  by_cases h : (c.before.holes.map (·.id)).Nodup ∧
+      (c.after.holes.map (·.id)).Nodup <;>
     simp [verdictFor, PartialLifecycleClickFacts.total, h]
 
 theorem ruledNothing_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledNothingPreservesState = .holds ↔
       ∀ cost, c.received = .nothing cost →
-        c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals := by
+        c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes := by
   cases hrec : c.received
   · simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
-  · by_cases h : c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals <;>
+  · by_cases h : c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes <;>
       simp [verdictFor, PartialLifecycleClickFacts.total, hrec, h]
 
 theorem ruledNothing_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
     (∃ detail, verdictFor (.total c model) .ruledNothingPreservesState = .violated detail) ↔
       ¬(∀ cost, c.received = .nothing cost →
-        c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) := by
+        c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes) := by
   cases hrec : c.received
   · simp [verdictFor, PartialLifecycleClickFacts.total, hrec]
   · by_cases h : c.after.phase = c.before.phase ∧
-        c.after.residuals = c.before.residuals <;>
+        c.after.holes = c.before.holes <;>
       simp [verdictFor, PartialLifecycleClickFacts.total, hrec, h]
 
 theorem ruledNoOperatorAttempt_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
     verdictFor (.total c model) .ruledNoOperatorAttempt = .holds ↔
       ∀ id, c.selectedAction = .attemptFill id →
-        ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator := by
+        ∀ r ∈ c.before.holes, r.id = id → r.resolver ≠ .operator := by
   cases haction : c.selectedAction <;>
     simp [verdictFor, PartialLifecycleClickFacts.total, haction, List.all_eq_true]
 
 theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : ClickModel) :
     (∃ detail, verdictFor (.total c model) .ruledNoOperatorAttempt = .violated detail) ↔
       ¬(∀ id, c.selectedAction = .attemptFill id →
-        ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) := by
+        ∀ r ∈ c.before.holes, r.id = id → r.resolver ≠ .operator) := by
   cases hs : c.selectedAction with
-  | attemptFill residual =>
-      by_cases hp : ∀ x ∈ c.before.residuals,
-          x.id ≠ residual ∨ x.resolver ≠ .operator
-      · have hnone : ¬∃ x ∈ c.before.residuals,
-            x.id = residual ∧ x.resolver = .operator := by
+  | attemptFill holeId =>
+      by_cases hp : ∀ x ∈ c.before.holes,
+          x.id ≠ holeId ∨ x.resolver ≠ .operator
+      · have hnone : ¬∃ x ∈ c.before.holes,
+            x.id = holeId ∧ x.resolver = .operator := by
           rintro ⟨x, hx, hid, hresolver⟩
           rcases hp x hx with hne | hne
           · exact hne hid
           · exact hne hresolver
         simp only [verdictFor, PartialLifecycleClickFacts.total, hs,
           List.all_eq_true]
-        have hpBool : ∀ x ∈ c.before.residuals,
-            (x.id != residual || x.resolver != .operator) = true := by
+        have hpBool : ∀ x ∈ c.before.holes,
+            (x.id != holeId || x.resolver != .operator) = true := by
           intro x hx
           simpa using hp x hx
         rw [if_pos hpBool]
@@ -1547,7 +1547,7 @@ theorem ruledNoOperatorAttempt_violated_iff (c : LifecycleClickFacts) (model : C
           List.all_eq_true, hp]
         push_neg at hp
         exact hp
-  | returnToOperator residual request =>
+  | returnToOperator holeId request =>
       simp [verdictFor, PartialLifecycleClickFacts.total, hs]
 
 theorem ruledReturn_holds_iff (c : LifecycleClickFacts) (model : ClickModel) :
@@ -1563,8 +1563,8 @@ theorem ruledReturn_violated_iff (c : LifecycleClickFacts) (model : ClickModel) 
         ∃ ending, c.outcome = .operatorReturn id request ending) := by
   cases hs : c.selectedAction <;> cases ho : c.outcome <;>
     try simp [verdictFor, PartialLifecycleClickFacts.total, hs, ho]
-  rename_i residualAction requestAction residualOutcome requestOutcome ending
-  by_cases hid : residualAction = residualOutcome <;>
+  rename_i holeAction requestAction holeOutcome requestOutcome ending
+  by_cases hid : holeAction = holeOutcome <;>
     by_cases hrequest : requestAction = requestOutcome <;>
     simp [verdictFor, PartialLifecycleClickFacts.total, hs, ho, hid, hrequest] <;>
     aesop
@@ -1590,7 +1590,7 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
     (legalPhase_true_iff _ _).2 hphase
   cases clause <;> simp only [readerDecidable, Bool.true_eq] at hc
   case boundaryObservation => simp [boundaryObservation_complete c model hobservation]
-  case ruledDistinctResiduals =>
+  case ruledDistinctHoles =>
     rw [(ruledDistinct_holds_iff c model).2 hdistinct]
     simp
   case ruledNothingPreservesState =>
@@ -1690,19 +1690,19 @@ def run512e33df : PartialLifecycleClickFacts :=
     before :=
       { state := absent "before lifecycle state not retained"
         phase := absent "before phase not retained"
-        residuals := absent "before residuals not retained"
+        holes := absent "before holes not retained"
         beliefs := absent "prior belief not retained" }
     selectedAction := absent "old want-cascade is not a LifecycleAction"
     received :=
       { received := absent "ClickReceived not retained"
-        observation := absent "ResidualObservation not retained"
+        observation := absent "HoleObservation not retained"
         author := .known "wm-author"
         judge := .known "wm-reviewer"
         provenance := absent "evidence provenance not retained" }
     after :=
       { state := absent "after lifecycle state not retained"
         phase := absent "after phase not retained"
-        residuals := absent "after residuals not retained"
+        holes := absent "after holes not retained"
         beliefs := absent "posterior belief not retained" }
     outcome := absent "old grounded-progress is not a LifecycleOutcome"
     enactedAction := absent "enactment-record absent: no-d-task-completion"

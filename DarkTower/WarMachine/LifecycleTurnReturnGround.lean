@@ -21,27 +21,27 @@ variable (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket 
   (b : ℚ) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (preference : DeclaredPreference)
 
 /-- The single local action whose insufficiency is asserted by this ground. -/
-def consideredAttempt (residual : ResidualId) : ConsideredLocalAction :=
-  ⟨residual, "attempt", "the model scores returning no higher than this attempt"⟩
+def consideredAttempt (holeId : HoleId) : ConsideredLocalAction :=
+  ⟨holeId, "attempt", "the model scores returning no higher than this attempt"⟩
 
 /-- A request whose local-insufficiency ground names exactly the slice attempt. -/
-def attemptInsufficientRequest (residual : ResidualId) : OperatorReturnRequest :=
+def attemptInsufficientRequest (holeId : HoleId) : OperatorReturnRequest :=
   ⟨"Which non-local step can settle this residual?", "pinned-reading-hash", [⟨0, 1⟩],
-    .localStepsInsufficient [consideredAttempt residual]⟩
+    .localStepsInsufficient [consideredAttempt holeId]⟩
 
 /-- Only the named attempt is assigned its generic G; any action not present in
 the singleton ground is irrelevant to `LocalReturnEFEObligation`. -/
-noncomputable def consideredAttemptEFE (residual : ResidualId) (attemptG : EReal) :
+noncomputable def consideredAttemptEFE (holeId : HoleId) (attemptG : EReal) :
     ConsideredLocalAction → EReal :=
-  fun item => if item = consideredAttempt residual then attemptG else ⊤
+  fun item => if item = consideredAttempt holeId then attemptG else ⊤
 
 /-- For the singleton `attempt` ground, the adapter obligation is exactly the
 ordering of the built trial's two generic expected free energies. -/
-theorem local_attempt_obligation_iff (residual : ResidualId) (k₀ : CostBucket) :
-    LocalReturnEFEObligation (attemptInsufficientRequest residual)
+theorem local_attempt_obligation_iff (holeId : HoleId) (k₀ : CostBucket) :
+    LocalReturnEFEObligation (attemptInsufficientRequest holeId)
       ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
         (initialObservations k₀) returnPolicy 0)
-      (consideredAttemptEFE residual
+      (consideredAttemptEFE holeId
         ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
           (initialObservations k₀) attemptPolicy 0)) ↔
     (X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
@@ -53,7 +53,7 @@ theorem local_attempt_obligation_iff (residual : ResidualId) (k₀ : CostBucket)
 /-- When information is smaller than the attempt's excess pragmatic cost, the
 generic model certifies the singleton attempt as insufficient. -/
 theorem local_attempt_obligation_of_return_preferred
-    (residual : ResidualId) (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (holeId : HoleId) (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
     (hnormal : NormalizedAtOne preference)
     (hattempt : SupportsPrediction preference
       (predictedOutcome
@@ -73,10 +73,10 @@ theorem local_attempt_obligation_of_return_preferred
           (CascadeEFE.push (truthPrior b hb0 hb1)
             (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
           (preferenceKernel preference hnormal)) :
-    LocalReturnEFEObligation (attemptInsufficientRequest residual)
+    LocalReturnEFEObligation (attemptInsufficientRequest holeId)
       ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
         (initialObservations k₀) returnPolicy 0)
-      (consideredAttemptEFE residual
+      (consideredAttemptEFE holeId
         ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
           (initialObservations k₀) attemptPolicy 0)) := by
   rw [local_attempt_obligation_iff]
@@ -86,7 +86,7 @@ theorem local_attempt_obligation_of_return_preferred
 /-- Conversely, when information outweighs excess attempt cost, the model
 refuses a return grounded on the claim that this attempt is insufficient. -/
 theorem local_attempt_obligation_refused_of_attempt_preferred
-    (residual : ResidualId) (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
+    (holeId : HoleId) (k₀ : CostBucket) (hk₀ : 0 < returnCostMass k₀)
     (hnormal : NormalizedAtOne preference)
     (hattempt : SupportsPrediction preference
       (predictedOutcome
@@ -105,10 +105,10 @@ theorem local_attempt_obligation_refused_of_attempt_preferred
             (returnInformationKernel instrument attemptCostMass returnCostMass ha0 hr0 hr1))
           (preferenceKernel preference hnormal) <
       attemptInformation instrument attemptCostMass returnCostMass ha0 ha1 hr0 b hb0 hb1) :
-    ¬ LocalReturnEFEObligation (attemptInsufficientRequest residual)
+    ¬ LocalReturnEFEObligation (attemptInsufficientRequest holeId)
       ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
         (initialObservations k₀) returnPolicy 0)
-      (consideredAttemptEFE residual
+      (consideredAttemptEFE holeId
         ((X instrument attemptCostMass returnCostMass ha0 ha1 hr0 hr1 b hb0 hb1 preference).expectedFreeEnergy
           (initialObservations k₀) attemptPolicy 0)) := by
   rw [local_attempt_obligation_iff]

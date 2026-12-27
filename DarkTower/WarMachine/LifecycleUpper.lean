@@ -3,21 +3,21 @@ import DarkTower.AIF.LevelRecordOfRun
 import DarkTower.AIF.Levels
 import DarkTower.WarMachine.LifecycleCountSlice
 
-/-! # The upper lifecycle level: which residual the next click works on
+/-! # The upper lifecycle level: which hole the next click works on
 
 This file defines the upper level's types and count tables, proves U1–U3,
 and proves U8 for a supplied stacked run. It does not construct the run.
 
-Joe, 2026-12-22: the choice of residual or mission is the upper level of a
+Joe, 2026-12-22: the choice of hole or mission is the upper level of a
 two-level model with its own expected free energy; the old outer choice is
 not kept. Joe, 2026-12-23: what the upper level prefers is "benefits
 delivered by missions", read from the existing mission to benefit links.
 
 ## The model
 
-* **Candidates** (`ι`) are the open residuals of the missions the live field
+* **Candidates** (`ι`) are the open holes of the missions the live field
   admits at the start of the upper trial. `UpperField` gives each candidate
-  its mission and its residual, and each mission the one benefit it is scored
+  its mission and its hole, and each mission the one benefit it is scored
   against, with the pin of the link that says so.
 * **State** (`UpperState`): the candidate in focus, and one `ClaimTruth` per
   candidate. This is one finite type, so the joint over all candidates is an
@@ -46,7 +46,7 @@ delivered by missions", read from the existing mission to benefit links.
   slice holds claim truth fixed and measures it. Between clicks the upper
   transition may move the focused claim from fails to holds.
 * **The candidate set is fixed for one upper trial.** A split or a newly
-  found residual starts a new upper trial; the relation between the two
+  found hole starts a new upper trial; the relation between the two
   trials is the refinement of SP-6 (packets SP-6a to SP-6d), not stated here.
 * **Positive counts throughout**, with `leak` in every cell idealised as
   impossible, as in `LifecycleCountSlice`.
@@ -81,10 +81,10 @@ open DarkTower.WarMachine.LifecycleTurn
 open DarkTower.WarMachine.LifecycleTurnModel
 
 /-- The candidates of one upper trial, read from the live field. `ι` indexes
-the open residuals of admitted missions, `M` the missions, `Bn` the benefits. -/
+the open holes of admitted missions, `M` the missions, `Bn` the benefits. -/
 structure UpperField (ι M Bn : Type) where
   mission : ι → M
-  residual : ι → ResidualId
+  holeId : ι → HoleId
   /-- The one benefit the mission is scored against. -/
   benefit : M → Bn
   /-- Path and hash of the mission to benefit link that was read. -/
@@ -287,44 +287,44 @@ def WorkIsLocal (counts : UpperCounts)
 
 /-- U5. The upper belief and the lifecycle state agree: the share on each
 candidate holding is the claim belief the lifecycle state keeps for that
-candidate's residual. This is the clause that ties the adapter's
+candidate's hole. This is the clause that ties the adapter's
 `claimBelief` to the upper level's state belief. -/
 def AgreesWithLifecycle (F : UpperField ι M Bn) (q : UpperState ι → ℝ)
     (st : LifecycleState) : Prop :=
-  ∀ c, holdsShare q c = (st.claimBelief (F.residual c) : ℝ)
+  ∀ c, holdsShare q c = (st.claimBelief (F.holeId c) : ℝ)
 
 /-- U6. The lower click works on what the upper level chose: its selected
-residual is the chosen candidate's residual, whether or not anything was received. -/
+hole is the chosen candidate's hole, whether or not anything was received. -/
 def ClickWorksOnChosen (F : UpperField ι M Bn) (chosen : UpperAction ι)
     (facts : LifecycleClickFacts) : Prop :=
-  facts.selectedAction.residual = F.residual chosen
+  facts.selectedAction.holeId = F.holeId chosen
 
 omit [Fintype ι] [DecidableEq ι] [DecidableEq M] in
-/-- When an observation agrees with the click's selected residual, U6 also
-identifies the observed residual with the chosen candidate's residual. -/
+/-- When an observation agrees with the click's selected hole, U6 also
+identifies the observed hole with the chosen candidate's hole. -/
 theorem clickWorksOnChosen_observation (F : UpperField ι M Bn) (chosen : UpperAction ι)
-    (facts : LifecycleClickFacts) (o : ResidualObservation)
+    (facts : LifecycleClickFacts) (o : HoleObservation)
     (h : ClickWorksOnChosen F chosen facts)
-    (hobs : facts.selectedAction.residual = o.residual) : o.residual = F.residual chosen :=
+    (hobs : facts.selectedAction.holeId = o.holeId) : o.holeId = F.holeId chosen :=
   hobs.symm.trans h
 
-/-- A residual still needs work: its claim is not yet believed to hold at the
-state's threshold. A residual resolved as failing still needs work. -/
-def NeedsWork (st : LifecycleState) (r : Residual) : Prop :=
+/-- A hole still needs work: its claim is not yet believed to hold at the
+state's threshold. A hole resolved as failing still needs work. -/
+def NeedsWork (st : LifecycleState) (r : FillItem) : Prop :=
   ¬ st.threshold.value ≤ st.claimBelief r.id
 
-/-- U7. The candidates are the live field's: every candidate's residual is a
-residual of an admitted mission that still needs work, and every such
-residual is a candidate. The lifecycle state keeps a residual in its list
+/-- U7. The candidates are the live field's: every candidate's hole is a
+hole of an admitted mission that still needs work, and every such
+hole is a candidate. The lifecycle state keeps a hole in its list
 after it is resolved, so the list alone would admit finished work.
 `admitted` and `stateOf` come from the intake record of the click. -/
 def CandidatesAreLive (F : UpperField ι M Bn) (admitted : M → Prop)
     (stateOf : M → LifecycleState) : Prop :=
   (∀ c, admitted (F.mission c) ∧
-    ∃ r ∈ (stateOf (F.mission c)).residuals,
-      r.id = F.residual c ∧ NeedsWork (stateOf (F.mission c)) r) ∧
-  ∀ m, admitted m → ∀ r ∈ (stateOf m).residuals, NeedsWork (stateOf m) r →
-    ∃ c, F.mission c = m ∧ F.residual c = r.id
+    ∃ r ∈ (stateOf (F.mission c)).holes,
+      r.id = F.holeId c ∧ NeedsWork (stateOf (F.mission c)) r) ∧
+  ∀ m, admitted m → ∀ r ∈ (stateOf m).holes, NeedsWork (stateOf m) r →
+    ∃ c, F.mission c = m ∧ F.holeId c = r.id
 
 /-! ## U8: a valid record of a supplied stacked run -/
 

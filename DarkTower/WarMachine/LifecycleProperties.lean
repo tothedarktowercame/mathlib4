@@ -3,9 +3,9 @@ import DarkTower.WarMachine.LifecycleClickModel
 /-! # Lifecycle adapter properties after the operator's rulings
 
 The six build-plan properties are proved for the current model-bearing adapter
-rule. Ruling 1 makes residual ids distinct. Ruling 3 makes a no-observation
-click preserve phase and residuals. Ruling 4 refuses every attempted fill of an
-operator-reserved residual. Selecting a return ends with
+rule. Ruling 1 makes hole ids distinct. Ruling 3 makes a no-observation
+click preserve phase and holes. Ruling 4 refuses every attempted fill of an
+operator-reserved hole. Selecting a return ends with
 an operator-return outcome.
 
 Ruling 2 is a property of a run: `RespectsTerminalOutcome` requires every
@@ -97,16 +97,16 @@ noncomputable def loopModel : ClickModel :=
 theorem loopClick_not_conform : ¬ ModelConforms loopClick := by
   rintro ⟨model, h⟩
   have hrules := h.2.2.2.2.2.2.2
-  exact hrules.2.2.2.1 "r" rfl operatorResidual
-    (by simp [loopClick, base, loopState, state, operatorResidual]) rfl rfl
+  exact hrules.2.2.2.1 "r" rfl operatorHole
+    (by simp [loopClick, base, loopState, state, operatorHole]) rfl rfl
 
-/-! ## P5: operator-reserved residuals -/
+/-! ## P5: operator-reserved holes -/
 
 def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
   ∃ c, ModelConforms c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
 
-theorem modelStep_operatorResidualOnlyReturns :
-    OperatorResidualOnlyReturns ModelStep := by
+theorem modelStep_operatorHoleOnlyReturns :
+    OperatorHoleOnlyReturns ModelStep := by
   constructor
   · intro s r out hmem hop
     rintro ⟨c, ⟨model, hc⟩, hbefore, haction, hout⟩
@@ -138,18 +138,18 @@ theorem returnLoopClick_not_conform : ¬ ModelConforms returnLoopClick := by
   obtain ⟨ending, heq⟩ := hrules.2.2.2.2 "r" reservedRequest rfl
   cases heq
 
-def ResidualIdsUnique (s : LifecycleState) : Prop :=
-  ∀ r₁, r₁ ∈ s.residuals → ∀ r₂, r₂ ∈ s.residuals →
+def HoleIdsUnique (s : LifecycleState) : Prop :=
+  ∀ r₁, r₁ ∈ s.holes → ∀ r₂, r₂ ∈ s.holes →
     r₁.id = r₂.id → r₁ = r₂
 
-/-- With unique residual ids, an observed attempt cannot observe an
-operator-reserved residual. Use the witness in the attempt boundary. -/
-theorem no_observation_of_operator_residual_of_unique_ids
-    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+/-- With unique hole ids, an observed attempt cannot observe an
+operator-reserved hole. Use the witness in the attempt boundary. -/
+theorem no_observation_of_operator_hole_of_unique_ids
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
     (hc : ModelConforms c) (hreceived : c.received = .observed o)
-    (hattempt : c.selectedAction = .attemptFill o.residual)
-    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
-    (hresolver : r.resolver = .operator) (hunique : ResidualIdsUnique c.before) : False := by
+    (hattempt : c.selectedAction = .attemptFill o.holeId)
+    (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
+    (hresolver : r.resolver = .operator) (hunique : HoleIdsUnique c.before) : False := by
   obtain ⟨model, h⟩ := hc
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
@@ -160,45 +160,45 @@ theorem no_observation_of_operator_residual_of_unique_ids
   exact hr'nonop hresolver
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
-residual itself proves every matching residual is not operator-reserved. -/
-theorem no_observation_of_operator_residual
-    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+hole itself proves every matching hole is not operator-reserved. -/
+theorem no_observation_of_operator_hole
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
     (hc : ModelConforms c) (_hreceived : c.received = .observed o)
-    (hattempt : c.selectedAction = .attemptFill o.residual)
-    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
+    (hattempt : c.selectedAction = .attemptFill o.holeId)
+    (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
     (hresolver : r.resolver = .operator) : False := by
   obtain ⟨model, h⟩ := hc
   have hrules := h.2.2.2.2.2.2.2
-  exact hrules.2.2.2.1 o.residual hattempt r hmem hid hresolver
+  exact hrules.2.2.2.1 o.holeId hattempt r hmem hid hresolver
 
-/-- Ruling 3: a click receiving nothing changes neither phase nor residuals. -/
-theorem no_observation_click_preserves_phase_and_residuals
+/-- Ruling 3: a click receiving nothing changes neither phase nor holes. -/
+theorem no_observation_click_preserves_phase_and_holes
     (c : LifecycleClickFacts) (cost : CostBucket)
     (hc : ModelConforms c) (hreceived : c.received = .nothing cost) :
-    c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals := by
+    c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes := by
   obtain ⟨model, h⟩ := hc
   exact h.2.2.2.2.2.2.2.2.2.1 cost hreceived
 
-/-! ## P3: splitting residuals -/
+/-! ## P3: splitting holes -/
 
-/-- Minimal split: replace the named residual by children carrying its
+/-- Minimal split: replace the named hole by children carrying its
 resolver. Beliefs are untouched; how child beliefs should be
 initialized is intentionally not decided here. -/
-def splitResidual (s : LifecycleState) (parent : ResidualId)
-    (children : List Residual) : LifecycleState :=
+def splitHole (s : LifecycleState) (parent : HoleId)
+    (children : List FillItem) : LifecycleState :=
   { s with
-      residuals := s.residuals.flatMap (fun r =>
+      holes := s.holes.flatMap (fun r =>
         if r.id = parent then children.map (fun child => { child with resolver := r.resolver })
         else [r]) }
 
-theorem splitResidual_preserves_belief :
-    SplitWithoutObservationPreservesBelief splitResidual := by
+theorem splitHole_preserves_belief :
+    SplitWithoutObservationPreservesBelief splitHole := by
   intro s parent children id
   rfl
 
-def badSplit (s : LifecycleState) (parent : ResidualId)
-    (children : List Residual) : LifecycleState :=
-  { splitResidual s parent children with
+def badSplit (s : LifecycleState) (parent : HoleId)
+    (children : List FillItem) : LifecycleState :=
+  { splitHole s parent children with
       claimBelief := fun id => if id = parent then 1 else s.claimBelief id }
 
 theorem badSplit_fails_belief_property :
@@ -207,32 +207,32 @@ theorem badSplit_fails_belief_property :
   have heq := h (state (1/2)) "r" [] "r"
   norm_num [badSplit, state] at heq
 
-def changedResidualState : LifecycleState :=
-  { loopState with residuals := [] }
+def changedHoleState : LifecycleState :=
+  { loopState with holes := [] }
 
-def residualChangingClick : LifecycleClickFacts :=
+def holeChangingClick : LifecycleClickFacts :=
   { operatorClick with
       reading := loopReading
       before := loopState
-      after := changedResidualState
-      outcome := .operatorReturn "r" reservedRequest changedResidualState }
+      after := changedHoleState
+      outcome := .operatorReturn "r" reservedRequest changedHoleState }
 
-theorem residualChangingClick_not_conform : ¬ ModelConforms residualChangingClick := by
+theorem holeChangingClick_not_conform : ¬ ModelConforms holeChangingClick := by
   rintro ⟨model, h⟩
   have hrules := h.2.2.2.2.2.2.2
-  obtain ⟨_, hresiduals⟩ := hrules.2.2.1 .low (by
-    simp [residualChangingClick, operatorClick, base])
-  simpa [residualChangingClick, changedResidualState, loopState, state] using hresiduals
+  obtain ⟨_, hholes⟩ := hrules.2.2.1 .low (by
+    simp [holeChangingClick, operatorClick, base])
+  simpa [holeChangingClick, changedHoleState, loopState, state] using hholes
 
 /-! ## L3b: non-vacuous observed and return witnesses -/
 
 def goodBefore : LifecycleState :=
-  { state (1/2) with reading := loopReading, residuals := [agentResidual] }
+  { state (1/2) with reading := loopReading, holes := [agentHole] }
 
 def goodAfter : LifecycleState :=
-  { state (9/10) with reading := loopReading, residuals := [agentResidual] }
+  { state (9/10) with reading := loopReading, holes := [agentHole] }
 
-def goodObservation : ResidualObservation :=
+def goodObservation : HoleObservation :=
   obs (9/10) (by norm_num) (by norm_num)
 
 def goodBreadcrumb : Breadcrumb :=
@@ -244,7 +244,7 @@ def goodResolvedClick : LifecycleClickFacts :=
       before := goodBefore
       received := .observed goodObservation
       after := goodAfter
-      outcome := .residualResolved "r" goodBreadcrumb }
+      outcome := .holeFilled "r" goodBreadcrumb }
 
 private theorem goodResolvedClick_adapter_components :
     (∃ live, goodResolvedClick.liveClick.selectedSource = some live ∧
@@ -262,7 +262,7 @@ private theorem goodResolvedClick_adapter_components :
     by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid] <;> norm_num
   · norm_num [StepCostValid, goodResolvedClick, resolvedClick, base]
   · simp [BoundaryValid, goodResolvedClick, resolvedClick, base, goodBefore, goodAfter,
-      agentResidual, goodObservation, obs]
+      agentHole, goodObservation, obs]
     exact ⟨LegalPhaseMove.stay _, by simp [JudgeIndependent]⟩
   · simp [OutcomeObligations, goodResolvedClick, goodBreadcrumb, goodBefore, goodAfter,
       goodObservation, resolvedClick, base, ObservedObligations, Breadcrumb.Valid,
@@ -285,7 +285,7 @@ theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   have h := goodResolvedClick_adapter_components
   exact exact_modelAdapter_of_components goodResolvedClick
     (instrument (9/10) (by norm_num) (by norm_num)) h
-    (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentResidual,
+    (by simp [RuledClauses, goodResolvedClick, goodBefore, goodAfter, agentHole,
       goodObservation, resolvedClick, base])
     (by intro id req st h; cases h)
     quarterMass quarterMass quarterMass_nonneg quarterMass_sum
@@ -331,7 +331,7 @@ theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
     refine ⟨?_, hbound, hbound, ?_⟩
     · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
         goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state,
-        operatorResidual]
+        operatorHole]
     · have hb0 : (0 : ℚ) ≤ 1/2 := by norm_num
       have hb1 : (1/2 : ℚ) ≤ 1 := by norm_num
       obtain ⟨q, hq, hm⟩ := LifecycleTurnPerception.return_posterior_claim
@@ -341,15 +341,15 @@ theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
       unfold ModelClaimBeliefTransition
       refine ⟨(hbound "r").1, (hbound "r").2, q, ?_, ?_, ?_⟩
       · simpa [goodReturnClick, goodReturnAction, goodReturnState, state, operatorClick, base,
-          ClickReceived.payload, LifecycleAction.residual, selectedSliceAction, loopModel,
+          ClickReceived.payload, LifecycleAction.holeId, selectedSliceAction, loopModel,
           ClickModel.forwardModel, ClickModel.exact, LifecycleTurnPerception.M,
           LifecycleTurnModel.forwardModel, prior] using hq
       · simpa [goodReturnClick, goodReturnAction, goodReturnState, state,
-          LifecycleAction.residual, add_comm] using hm
+          LifecycleAction.holeId, add_comm] using hm
       · intro id _
         rfl
   · simp [RuledClauses, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
-      base, state, operatorResidual]
+      base, state, operatorHole]
 
 /-! Each refusal below changes exactly one top-level field of the conforming
 `goodResolvedClick`. -/
@@ -361,7 +361,7 @@ theorem badLiveClick_not_conform : ¬ ModelConforms badLiveClick := by
   rintro ⟨model, h⟩
   exact LiveField.Examples.selected_foreign_refused h.2.1
 
-def sameJudgeObservation : ResidualObservation :=
+def sameJudgeObservation : HoleObservation :=
   { goodObservation with judge := goodObservation.author }
 
 def sameJudgeClick : LifecycleClickFacts :=
@@ -372,7 +372,7 @@ theorem sameJudgeClick_not_conform : ¬ ModelConforms sameJudgeClick := by
   have h := modelConforms_authorObservationCannotDecide sameJudgeClick sameJudgeObservation hc rfl
   exact h.1 rfl
 
-def assertedObservation : ResidualObservation :=
+def assertedObservation : HoleObservation :=
   { goodObservation with evidence := .authorAssertion }
 
 def assertedClick : LifecycleClickFacts :=

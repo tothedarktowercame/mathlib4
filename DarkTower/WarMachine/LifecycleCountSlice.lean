@@ -8,7 +8,7 @@ import DarkTower.WarMachine.LifecycleTurnModel
 The initial distribution is handed down. Every likelihood, transition and
 preference count is positive; `leak` is the pseudo-count in cells idealised as
 impossible by `LifecycleTurnModel`. The not-probed likelihood row is shared
-between claim truths. There is one residual and a horizon of one. Preferences
+between claim truths. There is one hole and a horizon of one. Preferences
 come from counts declared in this slice. Generic count novelty is retained
 and policy temperature is free.
 

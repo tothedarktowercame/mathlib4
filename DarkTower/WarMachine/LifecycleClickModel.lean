@@ -67,25 +67,25 @@ def selectedSliceAction : LifecycleAction → SliceAction
 /-- The scalar breadcrumb is the truth marginal of the generic update under
 the tables carried by this click. -/
 def ModelClaimBeliefTransition (c : ModelledClickFacts) : Prop :=
-  let residual := c.facts.selectedAction.residual
-    ∃ hb0 : 0 ≤ c.facts.before.claimBelief residual,
-    ∃ hb1 : c.facts.before.claimBelief residual ≤ 1,
+  let holeId := c.facts.selectedAction.holeId
+    ∃ hb0 : 0 ≤ c.facts.before.claimBelief holeId,
+    ∃ hb1 : c.facts.before.claimBelief holeId ≤ 1,
     ∃ q, bayesUpdate
-      (c.model.forwardModel (c.facts.before.claimBelief residual) hb0 hb1)
+      (c.model.forwardModel (c.facts.before.claimBelief holeId) hb0 hb1)
       (c.model.B (selectedSliceAction c.facts.selectedAction))
       (c.model.B_nonneg _) c.facts.received.payload
       (initialBeliefAsBelief
-        (c.model.forwardModel (c.facts.before.claimBelief residual) hb0 hb1)) = some q ∧
+        (c.model.forwardModel (c.facts.before.claimBelief holeId) hb0 hb1)) = some q ∧
       q.p (.holds, .probed) + q.p (.holds, .notProbed) =
-        c.facts.after.claimBelief residual ∧
-      ∀ id, id ≠ residual →
+        c.facts.after.claimBelief holeId ∧
+      ∀ id, id ≠ holeId →
         c.facts.after.claimBelief id = c.facts.before.claimBelief id
 
 /-- `ObservedObligations` with the reliability-number belief rule replaced by
 the model rule. Every other clause is the original text. -/
-def ModelObservedObligations (m : ModelledClickFacts) (id : ResidualId)
+def ModelObservedObligations (m : ModelledClickFacts) (id : HoleId)
     (b : Breadcrumb) : Prop :=
-  ∃ o, m.facts.received = .observed o ∧ id = o.residual ∧ b.prior = m.facts.before ∧
+  ∃ o, m.facts.received = .observed o ∧ id = o.holeId ∧ b.prior = m.facts.before ∧
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransition m) ∧
@@ -94,22 +94,22 @@ def ModelObservedObligations (m : ModelledClickFacts) (id : ResidualId)
 /-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
-  | .residualResolved id b => ModelObservedObligations m id b ∧
+  | .holeFilled id b => ModelObservedObligations m id b ∧
       Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
-  | .residualObserved id b => ModelObservedObligations m id b ∧
+  | .holeObserved id b => ModelObservedObligations m id b ∧
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransition m
 
-/-- Joe’s lifecycle rulings on residuals, clicks without observations, and returns. -/
+/-- Joe’s lifecycle rulings on holes, clicks without observations, and returns. -/
 def RuledClauses (c : LifecycleClickFacts) : Prop :=
-  (c.before.residuals.map (·.id)).Nodup ∧
-  (c.after.residuals.map (·.id)).Nodup ∧
+  (c.before.holes.map (·.id)).Nodup ∧
+  (c.after.holes.map (·.id)).Nodup ∧
   (∀ cost, c.received = .nothing cost →
-    c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals) ∧
+    c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes) ∧
   (∀ id, c.selectedAction = .attemptFill id →
-    ∀ r ∈ c.before.residuals, r.id = id → r.resolver ≠ .operator) ∧
+    ∀ r ∈ c.before.holes, r.id = id → r.resolver ≠ .operator) ∧
   (∀ id request, c.selectedAction = .returnToOperator id request →
     ∃ ending, c.outcome = .operatorReturn id request ending)
 
@@ -169,19 +169,19 @@ def ModelRecordRepresentsTrial {S U O : Type*} [Fintype S] [DecidableEq S]
       (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n))) ∧
     (∃ prior, r₀.priorUnder c.policy = some prior ∧
       prior (c.stateIndex (truthState .holds .notProbed)) =
-        c.facts.before.claimBelief c.facts.selectedAction.residual) ∧
+        c.facts.before.claimBelief c.facts.selectedAction.holeId) ∧
     match c.facts.received with
     | .observed o => r₁.obs = c.observationIndex (observedOf (some o.value) o.cost) ∧
         ∃ posterior, r₁.belief c.policy = some posterior ∧
           posterior (c.stateIndex (truthState .holds .probed)) +
             posterior (c.stateIndex (truthState .holds .notProbed)) =
-          c.facts.after.claimBelief c.facts.selectedAction.residual
+          c.facts.after.claimBelief c.facts.selectedAction.holeId
     | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost) ∧
         (selectedSliceAction c.facts.selectedAction = .returnToOperator →
           ∃ posterior, r₁.belief c.policy = some posterior ∧
             posterior (c.stateIndex (truthState .holds .probed)) +
               posterior (c.stateIndex (truthState .holds .notProbed)) =
-              c.facts.after.claimBelief c.facts.selectedAction.residual)
+              c.facts.after.claimBelief c.facts.selectedAction.holeId)
 
 structure ModelLifecycleTurnInstance {S U O : Type*} [Fintype S] [DecidableEq S]
     [Fintype U] [DecidableEq U] [Fintype O] [DecidableEq O]
@@ -219,8 +219,8 @@ Bayes transition at the exact click model. The converse needs observation-cost
 positivity to identify the generic posterior and is therefore not claimed by
 this hypothesis-free compatibility theorem. -/
 theorem exact_modelTransition_of_legacy (c : LifecycleClickFacts)
-    (o : ResidualObservation) (hreceived : c.received = .observed o)
-    (hselected : c.selectedAction = .attemptFill o.residual)
+    (o : HoleObservation) (hreceived : c.received = .observed o)
+    (hselected : c.selectedAction = .attemptFill o.holeId)
     (hlegacy : ClaimBeliefTransition c.before c.after o)
     (hbounded : ClaimBeliefsBounded c.before)
     (attemptCostMass returnCostMass : CostBucket → ℚ)
@@ -232,9 +232,9 @@ theorem exact_modelTransition_of_legacy (c : LifecycleClickFacts)
   obtain ⟨q, hq, hm⟩ := click_transition_agrees attemptCostMass returnCostMass
     ha0 ha1 hr0 hr1 c o hreceived hlegacy hbounded hk
   unfold ModelClaimBeliefTransition
-  simp only [hselected, LifecycleAction.residual, hreceived, ClickReceived.payload,
+  simp only [hselected, LifecycleAction.holeId, hreceived, ClickReceived.payload,
     selectedSliceAction]
-  refine ⟨(hbounded o.residual).1, (hbounded o.residual).2, q, ?_, hm, hlegacy.2.2⟩
+  refine ⟨(hbounded o.holeId).1, (hbounded o.holeId).2, q, ?_, hm, hlegacy.2.2⟩
   simpa [ClickModel.forwardModel, ClickModel.exact, M, forwardModel, prior] using hq
 
 /-- A named mismatching A entry mechanically refuses correspondence. -/
@@ -253,18 +253,18 @@ theorem correspondence_refuses_A_mismatch {S U O : Type*} [Fintype S] [Decidable
 /-- A proposed after-belief different from every generic posterior marginal
 mechanically refuses the model transition. -/
 theorem transition_refuses_wrong_marginal (c : ModelledClickFacts)
-    (o : ResidualObservation) (hreceived : c.facts.received = .observed o)
-    (hid : c.facts.selectedAction.residual = o.residual)
-    (hwrong : ∀ (hb0 : 0 ≤ c.facts.before.claimBelief o.residual)
-      (hb1 : c.facts.before.claimBelief o.residual ≤ 1) q,
+    (o : HoleObservation) (hreceived : c.facts.received = .observed o)
+    (hid : c.facts.selectedAction.holeId = o.holeId)
+    (hwrong : ∀ (hb0 : 0 ≤ c.facts.before.claimBelief o.holeId)
+      (hb1 : c.facts.before.claimBelief o.holeId ≤ 1) q,
       bayesUpdate
-        (c.model.forwardModel (c.facts.before.claimBelief o.residual) hb0 hb1)
+        (c.model.forwardModel (c.facts.before.claimBelief o.holeId) hb0 hb1)
         (c.model.B (selectedSliceAction c.facts.selectedAction)) (c.model.B_nonneg _)
         (some o.value, o.cost)
         (initialBeliefAsBelief
-          (c.model.forwardModel (c.facts.before.claimBelief o.residual) hb0 hb1)) = some q →
+          (c.model.forwardModel (c.facts.before.claimBelief o.holeId) hb0 hb1)) = some q →
       q.p (.holds, .probed) + q.p (.holds, .notProbed) ≠
-        c.facts.after.claimBelief o.residual) :
+        c.facts.after.claimBelief o.holeId) :
     ¬ ModelClaimBeliefTransition c := by
   unfold ModelClaimBeliefTransition
   simp only [hid, hreceived, ClickReceived.payload]
@@ -298,7 +298,7 @@ theorem exact_modelAdapter_of_components (c : LifecycleClickFacts) (instrument :
       have h3 := hvalid.2.2
       rw [hp, hq, hobs] at h3
       exact h3
-    have hsel : c.selectedAction = .attemptFill o.residual := by
+    have hsel : c.selectedAction = .attemptFill o.holeId := by
       have h4 := hbv.2.2.2.2.2.2
       rw [hrec] at h4
       exact h4.2.2.2.1

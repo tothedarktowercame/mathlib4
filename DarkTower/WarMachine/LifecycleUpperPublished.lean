@@ -3,7 +3,7 @@ import DarkTower.WarMachine.LifecycleAnswerRuleRec
 /-! # O5 / U5: published upper belief on supplied records
 
 Under (b), an answer moves the published belief but does not by itself resolve
- the residual; resolution happens at a later click on it, whose prior then
+ the hole; resolution happens at a later click on it, whose prior then
  reflects the answer through the link. Publication is not copied into lower
  `before` and does not replace the legacy lower frame or resolver.
 
@@ -16,13 +16,13 @@ A.1 reader census (paths and line numbers at the Part A revision; paths are
 
 | Reader | File and lines | Non-selected dependence and published source |
 |---|---|---|
-| `NeedsWork` (threshold eligibility) | `LifecycleUpper.lean:312–315` | **Yes, directly.** Reads `st.claimBelief r.id` for any residual, with no selected-action guard. No published input. |
-| `CandidatesAreLive` (U7, soundness and completeness of upper candidates) | `LifecycleUpper.lean:317–328` | **Yes, via `NeedsWork` twice.** The candidate direction checks each represented residual; the coverage direction checks each residual of each admitted mission. Both use `stateOf` from the intake statement. No published input. This is a statement-level reader; grep found no downstream invocation beyond its definition, not evidence that a runtime candidate builder calls it. |
-| Upper selection after a field has been supplied, and lower enactment identity | `LifecycleUpperTransitions.lean:28–53,62–65`; `LifecycleUpperOutside.lean:92–108`; `LifecycleUpper.lean:299–309`; `AIF/StepRecord.lean:342–346` | The selected upper action comes from the stock turn's policy posterior and fixed supplied field. `Setup.test` uses an upper estimate; U6 compares residual identifiers. No direct lookup of lower non-selected scalars; claims about eligibility of that field are a different question, blocked by U7 above. The structural live-field checks in `LiveField.lean:115–118,135–…` check selection against supplied lists/source, not against belief values. |
+| `NeedsWork` (threshold eligibility) | `LifecycleUpper.lean:312–315` | **Yes, directly.** Reads `st.claimBelief r.id` for any hole, with no selected-action guard. No published input. |
+| `CandidatesAreLive` (U7, soundness and completeness of upper candidates) | `LifecycleUpper.lean:317–328` | **Yes, via `NeedsWork` twice.** The candidate direction checks each represented hole; the coverage direction checks each hole of each admitted mission. Both use `stateOf` from the intake statement. No published input. This is a statement-level reader; grep found no downstream invocation beyond its definition, not evidence that a runtime candidate builder calls it. |
+| Upper selection after a field has been supplied, and lower enactment identity | `LifecycleUpperTransitions.lean:28–53,62–65`; `LifecycleUpperOutside.lean:92–108`; `LifecycleUpper.lean:299–309`; `AIF/StepRecord.lean:342–346` | The selected upper action comes from the stock turn's policy posterior and fixed supplied field. `Setup.test` uses an upper estimate; U6 compares hole identifiers. No direct lookup of lower non-selected scalars; claims about eligibility of that field are a different question, blocked by U7 above. The structural live-field checks in `LiveField.lean:115–118,135–…` check selection against supplied lists/source, not against belief values. |
 | Lower bounds/adapter conformance, including actual O4 typed steps | `LifecycleTurn.lean:202–203,212–213`; `LifecycleClickModel.lean:90–91,103–105,125–130,146–154`; `LifecycleCountSliceClick.lean:413–428`; `LifecycleAnswerRule.lean:35–46,562–567` | **Yes, validation.** Before/after bounds quantify over every ID; varying a non-selected cell outside `[0,1]` can change conformance. This is a range check on the legacy scalar state, not a decision using the published posterior. |
 | Lower belief transitions, frame and exhaustion | `LifecycleTurn.lean:205–213,267–269,325–329`; `LifecycleClickModel.lean:69–82,95–106`; `LifecycleCountSliceClick.lean:316–332,360–376,402`; `LifecycleTurnPerception.lean:201–245` | **Yes, frame validation.** `ClaimBeliefTransition` and `ModelClaimBeliefTransition` compare all other values before versus after; exhaustion compares all IDs. The Bayes arithmetic itself reads only the observed/selected cell. The count-slice proofs forward that frame; the perception lemmas use the observed cell and its bound. No published input. |
-| Split preservation | `LifecycleTurn.lean:290–292`; `LifecycleProperties.lean:310–338` | **Yes, frame specification.** The proposition compares all ID values. `splitResidual` copies the beliefs without inspecting them for a choice; `badSplit` is a negative fixture. No published input. |
-| Resolution and non-resolution at a click | `LifecycleTurn.lean:235–244,247–259`; `LifecycleClickModel.lean:86–102` | The clauses take the outcome's `id`; observed obligations bind it to the observation's residual, and boundary validity binds that residual to the selected attempt. In a conforming click this **is the selected value**, not a bystander. An answer alone supplies no lower observed outcome/breadcrumb. No published input. |
+| Split preservation | `LifecycleTurn.lean:290–292`; `LifecycleProperties.lean:310–338` | **Yes, frame specification.** The proposition compares all ID values. `splitHole` copies the beliefs without inspecting them for a choice; `badSplit` is a negative fixture. No published input. |
+| Resolution and non-resolution at a click | `LifecycleTurn.lean:235–244,247–259`; `LifecycleClickModel.lean:86–102` | The clauses take the outcome's `id`; observed obligations bind it to the observation's hole, and boundary validity binds that hole to the selected attempt. In a conforming click this **is the selected value**, not a bystander. An answer alone supplies no lower observed outcome/breadcrumb. No published input. |
 | Lower EFE, including local insufficiency | `LifecycleTurnEFE.lean:50–62,177–224`; `LifecycleTurn.lean:196–200`; `LifecycleTurnReturnGround.lean:34–51`; `LifecycleCountSliceStart.lean:251–256` | One scalar `b` for the lower focused slice and the named attempt/return policy scores; no access to a full map of non-selected values. Upper EFE may depend on its own non-focused upper beliefs through the upper model, which is not a read of stale lower `claimBelief`. No published input. |
 | Retained representation and rational click checker | `LifecycleClickModel.lean:197–219`; `LifecycleCountSliceClick.lean:153–189,325–328`; `LifecycleClickRecordCheck.lean:88–96,122,170–180,196–208` | Compare the retained prior/posterior to the lower **selected** scalar. These are exact checks with respect to the retained record, not a published belief reader. |
 | Reader verdicts | `LifecycleClickReader.lean:988,1140–1173,1180–1225,1250–1277,1290–1294` | Copies before/after belief functions into evidence when supplied; does not evaluate their cells for admission, source, action, boundary or structural ruled verdicts. `.beliefsBounded` and `.modelOutcome` are explicitly `unverifiable` without proof terms, not trust in the stored cells. No published input. |
@@ -99,11 +99,11 @@ theorem filtered_terminal_record_zero (r : RetainedRunRec F 0 upper trial)
 not separately rounded or identified with a lower lifecycle scalar. -/
 structure PublishedRec (F : UpperField ι M Bn) (ε : ℝ) (upper : LifecycleRecord ι) (trial : Trials upper) where
   retained : RetainedRunRec F ε upper trial
-  published : Fin 2 → ResidualId → ℝ
+  published : Fin 2 → HoleId → ℝ
 
 omit [Nonempty ι] in
-def PublicationReads (F : UpperField ι M Bn) (upper : LifecycleRecord ι) (published : Fin 2 → ResidualId → ℝ) : Prop :=
-  ∀ t, Active upper t → ∃ q, filtered upper t = some q ∧ ∀ c, published t (F.residual c) = holdsShare q c
+def PublicationReads (F : UpperField ι M Bn) (upper : LifecycleRecord ι) (published : Fin 2 → HoleId → ℝ) : Prop :=
+  ∀ t, Active upper t → ∃ q, filtered upper t = some q ∧ ∀ c, published t (F.holeId c) = holdsShare q c
 
 def PublishedOkRec (p : PublishedRec F ε upper trial) (run : Nat) : Prop :=
   AnswerRuleOkRec p.retained run ∧ PublicationReads F upper p.published
@@ -129,7 +129,7 @@ theorem published_producer_stack_rec (p : PublishedRec F ε upper trial)
 
 theorem PublishedOkRec.read {p : PublishedRec F ε upper trial} {run : Nat} (h : PublishedOkRec p run)
     {t : Fin 2} (ht : Active upper t) {q : UpperState ι → ℝ} (hq : filtered upper t = some q) (c : ι) :
-    p.published t (F.residual c) = holdsShare q c := by
+    p.published t (F.holeId c) = holdsShare q c := by
   obtain ⟨q', hq', hp⟩ := h.2 t ht
   rw [Option.some.inj (hq.symm.trans hq')]
   exact hp c
@@ -174,10 +174,10 @@ Supply `attachedFiltered` explicitly for the exact endpoint; the positive-ε
 ideal-run relation remains owed. -/
 theorem published_stock_to_rec {r : LifecycleAnswerRule.RetainedRun R} {run : ℕ}
     (ok : LifecycleAnswerRule.AnswerRuleOk r run upper) (A : StockAttachment r.steps upper)
-    (history : LedgerOriginRec (retainedRun_to_rec r A) run) (publication : Fin 2 → ResidualId → ℝ)
+    (history : LedgerOriginRec (retainedRun_to_rec r A) run) (publication : Fin 2 → HoleId → ℝ)
     (attachedFiltered : ∀ t, Active upper t → filtered upper t = some (postInput R t.val))
     (reads : ∀ t : Fin 2, t.val ≤ R.stock.halt.stop → ∀ c,
-      publication t (P.field.residual c) = holdsShare (postInput R t.val) c) :
+      publication t (P.field.holeId c) = holdsShare (postInput R t.val) c) :
     PublishedOkRec ⟨retainedRun_to_rec r A, publication⟩ run :=
   ⟨answerRule_to_rec ok A history, fun t ht => ⟨_, attachedFiltered t ht, reads t (A.active t ht)⟩⟩
 
@@ -189,21 +189,21 @@ open LifecycleAnswerRule (AnswerReceipt)
 
 /-- Mutate just the published coordinate, never the lower record, ledger,
 receipt, or its structural/frame checks. -/
-def replacePublication (p : PublishedRec F ε upper trial) (t : Fin 2) (id : ResidualId) (v : ℝ) :
+def replacePublication (p : PublishedRec F ε upper trial) (t : Fin 2) (id : HoleId) (v : ℝ) :
     PublishedRec F ε upper trial :=
   { p with published := fun u j => if u = t ∧ j = id then v else p.published u j }
 
 private theorem replacement_refused (p : PublishedRec F ε upper trial) {run : ℕ}
     {t : Fin 2} (ht : Active upper t) {q : UpperState ι → ℝ} (hq : filtered upper t = some q)
     (c : ι) (v : ℝ) (gap : v ≠ holdsShare q c) :
-    ¬ PublishedOkRec (replacePublication p t (F.residual c) v) run := by
+    ¬ PublishedOkRec (replacePublication p t (F.holeId c) v) run := by
   intro h
   exact gap (by simpa [replacePublication] using h.read ht hq c)
 
 private theorem return_frame {X : LifecycleClickRecordTol.ClickTrial}
-    (C : LifecycleClickRecordTol.TypedClickRec X ε) (id : ResidualId) (req : OperatorReturnRequest)
+    (C : LifecycleClickRecordTol.TypedClickRec X ε) (id : HoleId) (req : OperatorReturnRequest)
     (ending : LifecycleState) (hout : C.record.facts.outcome = .operatorReturn id req ending) :
-    ∀ j, j ≠ C.record.facts.selectedAction.residual →
+    ∀ j, j ≠ C.record.facts.selectedAction.holeId →
       C.record.facts.after.claimBelief j = C.record.facts.before.claimBelief j := by
   have hm := C.adapter.2.2.2.2.2.2.1
   change LifecycleClickModelD.ModelOutcomeObligationsD ⟨C.record.facts, C.model⟩ C.incoming at hm
@@ -218,43 +218,43 @@ A correct scalar hidden only in lower `after` is not a retained publication. -/
 theorem shift_hidden_in_lower_after_refused (p : PublishedRec F ε upper trial) {run : ℕ}
     (ok : PublishedOkRec p run) {t : Fin 2} (ht : Active upper t)
     (x : AnswerReceipt ι) (_hx : p.retained.receipt t ht = some x)
-    (id : ResidualId) (req : OperatorReturnRequest) (ending : LifecycleState)
+    (id : HoleId) (req : OperatorReturnRequest) (ending : LifecycleState)
     (hout : (p.retained.steps.click t ht).record.facts.outcome = .operatorReturn id req ending)
     {q : UpperState ι → ℝ} (hq : filtered upper t = some q)
-    (moved : (p.retained.steps.click t ht).record.facts.before.claimBelief (F.residual x.answer.1) ≠
-      (p.retained.steps.click t ht).record.facts.after.claimBelief (F.residual x.answer.1))
-    (hidden : ((p.retained.steps.click t ht).record.facts.after.claimBelief (F.residual x.answer.1) : ℝ) =
+    (moved : (p.retained.steps.click t ht).record.facts.before.claimBelief (F.holeId x.answer.1) ≠
+      (p.retained.steps.click t ht).record.facts.after.claimBelief (F.holeId x.answer.1))
+    (hidden : ((p.retained.steps.click t ht).record.facts.after.claimBelief (F.holeId x.answer.1) : ℝ) =
       holdsShare q x.answer.1) :
     let facts := (p.retained.steps.click t ht).record.facts
-    let stale := ((facts.before.claimBelief (F.residual x.answer.1) : ℚ) : ℝ)
-    (∀ j, j ≠ facts.selectedAction.residual → facts.after.claimBelief j = facts.before.claimBelief j) ∧
-    AnswerRuleOkRec (replacePublication p t (F.residual x.answer.1) stale).retained run ∧
-    ¬ PublishedOkRec (replacePublication p t (F.residual x.answer.1) stale) run := by
+    let stale := ((facts.before.claimBelief (F.holeId x.answer.1) : ℚ) : ℝ)
+    (∀ j, j ≠ facts.selectedAction.holeId → facts.after.claimBelief j = facts.before.claimBelief j) ∧
+    AnswerRuleOkRec (replacePublication p t (F.holeId x.answer.1) stale).retained run ∧
+    ¬ PublishedOkRec (replacePublication p t (F.holeId x.answer.1) stale) run := by
   refine ⟨return_frame (p.retained.steps.click t ht) id req ending hout, ok.1,
     replacement_refused p ht hq x.answer.1 _ ?_⟩
   rw [← hidden]
   exact_mod_cast moved
 
-/-- A bystander answered residual can still have its old raw lower value,
+/-- A bystander answered hole can still have its old raw lower value,
 precisely because the lower return preserves the frame. Copying that value
 in place of its moved upper share is not a valid publication. The mutation
 leaves the checked answer ledger and the lower return unchanged. -/
 theorem raw_after_publication_refused (p : PublishedRec F ε upper trial) {run : ℕ}
     (ok : PublishedOkRec p run) {t : Fin 2} (ht : Active upper t)
     (x : AnswerReceipt ι) (_hx : p.retained.receipt t ht = some x)
-    (id : ResidualId) (req : OperatorReturnRequest) (ending : LifecycleState)
+    (id : HoleId) (req : OperatorReturnRequest) (ending : LifecycleState)
     (hout : (p.retained.steps.click t ht).record.facts.outcome = .operatorReturn id req ending)
-    (hsel : F.residual x.answer.1 ≠ (p.retained.steps.click t ht).record.facts.selectedAction.residual)
+    (hsel : F.holeId x.answer.1 ≠ (p.retained.steps.click t ht).record.facts.selectedAction.holeId)
     {q : UpperState ι → ℝ} (hq : filtered upper t = some q)
-    (moved : ((p.retained.steps.click t ht).record.facts.before.claimBelief (F.residual x.answer.1) : ℝ) ≠
+    (moved : ((p.retained.steps.click t ht).record.facts.before.claimBelief (F.holeId x.answer.1) : ℝ) ≠
       holdsShare q x.answer.1) :
-    let v := ((p.retained.steps.click t ht).record.facts.after.claimBelief (F.residual x.answer.1) : ℝ)
-    AnswerRuleOkRec (replacePublication p t (F.residual x.answer.1) v).retained run ∧
-      ¬ PublishedOkRec (replacePublication p t (F.residual x.answer.1) v) run := by
+    let v := ((p.retained.steps.click t ht).record.facts.after.claimBelief (F.holeId x.answer.1) : ℝ)
+    AnswerRuleOkRec (replacePublication p t (F.holeId x.answer.1) v).retained run ∧
+      ¬ PublishedOkRec (replacePublication p t (F.holeId x.answer.1) v) run := by
   let C := p.retained.steps.click t ht
-  have he := return_frame C id req ending hout (F.residual x.answer.1) hsel
+  have he := return_frame C id req ending hout (F.holeId x.answer.1) hsel
   refine ⟨ok.1, replacement_refused p ht hq x.answer.1 _ ?_⟩
-  change (C.record.facts.after.claimBelief (F.residual x.answer.1) : ℝ) ≠ _
+  change (C.record.facts.after.claimBelief (F.holeId x.answer.1) : ℝ) ≠ _
   rw [he]
   exact moved
 
@@ -266,7 +266,7 @@ theorem later_smoothed_publication_refused (p : PublishedRec F ε upper trial) {
     {q : UpperState ι → ℝ} (hq : filtered upper 0 = some q)
     {v : Fin (UpperStateN ι) → ℝ} (_hv : upper.core.smoothed 0 = some v)
     (c : ι) (gap : holdsShare (unnumberState v) c ≠ holdsShare q c) :
-    ¬ PublishedOkRec (replacePublication p 0 (F.residual c) (holdsShare (unnumberState v) c)) run :=
+    ¬ PublishedOkRec (replacePublication p 0 (F.holeId c) (holdsShare (unnumberState v) c)) run :=
   replacement_refused p (Nat.zero_le _) hq c _ gap
 
 /-- Apply an unreceived answer's nonzero share shift. No receipt means no
@@ -276,30 +276,30 @@ theorem no_receipt_shift_refused (p : PublishedRec F ε upper trial) {run : ℕ}
     (ok : PublishedOkRec p run) {t : Fin 2} (ht : Active upper t) (hn : p.retained.receipt t ht = none)
     {q : UpperState ι → ℝ} (hq : filtered upper t = some q) (c : ι) {shift : ℝ} (hshift : shift ≠ 0) :
     upper.outside t = none ∧
-      ¬ PublishedOkRec (replacePublication p t (F.residual c) (p.published t (F.residual c) + shift)) run := by
+      ¬ PublishedOkRec (replacePublication p t (F.holeId c) (p.published t (F.holeId c) + shift)) run := by
   let s := Fintype.equivFin (UpperState ι) (Classical.choice ‹Nonempty ι›, fun _ => .holds)
   have hnone := (no_receipt_no_outside_credit_rec ok.1 t ht hn s 0).1
   refine ⟨hnone, replacement_refused p ht hq c _ ?_⟩
   rw [ok.read ht hq c]
   exact fun h => hshift (by linarith)
 
-/-- For the fixture only: obtain the exact publication on residual IDs
+/-- For the fixture only: obtain the exact publication on hole IDs
 when there is no alias in the supplied field. The public predicate and
 producers do not presume injectivity or default a missing active estimate. -/
-private noncomputable def fixturePublication (F : UpperField ι M Bn) (U : LifecycleRecord ι) : Fin 2 → ResidualId → ℝ :=
+private noncomputable def fixturePublication (F : UpperField ι M Bn) (U : LifecycleRecord ι) : Fin 2 → HoleId → ℝ :=
   fun t id => by
     classical
-    exact if hc : ∃ c, F.residual c = id then
+    exact if hc : ∃ c, F.holeId c = id then
       ((filtered U t).map (fun q => holdsShare q (Classical.choose hc))).getD 0
     else 0
 
-private theorem fixture_reads (r : RetainedRunRec F ε upper trial) (inj : Function.Injective F.residual) :
+private theorem fixture_reads (r : RetainedRunRec F ε upper trial) (inj : Function.Injective F.holeId) :
     PublicationReads F upper (fixturePublication F upper) := by
   intro t ht
   obtain ⟨q, hq⟩ := filtered_active r t ht
   refine ⟨q, hq, fun c => ?_⟩
   classical
-  have hc : ∃ c', F.residual c' = F.residual c := ⟨c, rfl⟩
+  have hc : ∃ c', F.holeId c' = F.holeId c := ⟨c, rfl⟩
   have he : Classical.choose hc = c := inj (Classical.choose_spec hc)
   simp [fixturePublication, he, hq]
 
@@ -363,14 +363,14 @@ positive soft kernel of the outside record. -/
 theorem unanswered_candidate_renormalisation_two_point_projection
     {G : UpperField (Fin 2) M Bn} {U : LifecycleRecord (Fin 2)} {tr : Trials U}
     (r : RetainedRunRec G ε U tr) {run : Nat} (ok : AnswerRuleOkRec r run)
-    (inj : Function.Injective G.residual) (ht : Active U 1)
+    (inj : Function.Injective G.holeId) (ht : Active U 1)
     (x : AnswerReceipt (Fin 2)) (hx : r.receipt 1 ht = some x) (answered : x.answer.1 = 0)
     (h₀ : filtered U 0 = some (twoCells (1/2) (1/2)))
     (h₁ : filtered U 1 = some (fun s => twoCells (1/2) (1/2) s * answerFactor s /
       ∑ z, twoCells (1/2) (1/2) z * answerFactor z)) :
     ∃ p : PublishedRec G ε U tr, p.retained = r ∧ PublishedOkRec p run ∧
       (p.retained.receipt 1 ht).map (fun y => y.answer.1) = some 0 ∧
-      p.published 0 (G.residual 1) = 1/2 ∧ p.published 1 (G.residual 1) = 3/4 := by
+      p.published 0 (G.holeId 1) = 1/2 ∧ p.published 1 (G.holeId 1) = 3/4 := by
   let p : PublishedRec G ε U tr := ⟨r, fixturePublication G U⟩
   have h : PublishedOkRec p run := ⟨ok, fixture_reads r inj⟩
   have he : filtered U 1 = some (twoCells (3/4) (1/4)) := by
@@ -466,13 +466,13 @@ matching typed record and checked ledger, not a constructed run. -/
 theorem unanswered_candidate_renormalisation_accepted
     {G : UpperField (Fin 2) M Bn} {U : LifecycleRecord (Fin 2)} {tr : Trials U}
     (r : RetainedRunRec G ε U tr) {run : Nat} (ok : AnswerRuleOkRec r run)
-    (inj : Function.Injective G.residual) (ht : Active U 1)
+    (inj : Function.Injective G.holeId) (ht : Active U 1)
     (x : AnswerReceipt (Fin 2)) (hx : r.receipt 1 ht = some x) (answered : x.answer.1 = 0)
     (h₀ : filtered U 0 = some correlatedPrior)
     (h₁ : filtered U 1 = some correlatedPosterior) :
     ∃ p : PublishedRec G ε U tr, p.retained = r ∧ PublishedOkRec p run ∧
       (p.retained.receipt 1 ht).map (fun y => y.answer.1) = some 0 ∧
-      p.published 0 (G.residual 1) = 1/2 ∧ p.published 1 (G.residual 1) = 5/8 := by
+      p.published 0 (G.holeId 1) = 1/2 ∧ p.published 1 (G.holeId 1) = 5/8 := by
   let p : PublishedRec G ε U tr := ⟨r, fixturePublication G U⟩
   have h : PublishedOkRec p run := ⟨ok, fixture_reads r inj⟩
   refine ⟨p, rfl, h, ?_, ?_, ?_⟩

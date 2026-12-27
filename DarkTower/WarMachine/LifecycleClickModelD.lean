@@ -33,16 +33,16 @@ noncomputable def forwardModelD (m : ClickModel) (d : Belief SliceState) :
   q₀_sum := d.sum_one
 
 def ModelClaimBeliefTransitionD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
-  let r := m.facts.selectedAction.residual
+  let r := m.facts.selectedAction.holeId
   holdsMass d.p = m.facts.before.claimBelief r ∧
   ∃ q, bayesUpdate (forwardModelD m.model d) (m.model.B (selectedSliceAction m.facts.selectedAction))
       (m.model.B_nonneg _) m.facts.received.payload d = some q ∧
     holdsMass q.p = m.facts.after.claimBelief r ∧
     ∀ id, id ≠ r → m.facts.after.claimBelief id = m.facts.before.claimBelief id
 
-def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (id : ResidualId)
+def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (id : HoleId)
     (b : Breadcrumb) : Prop :=
-  ∃ o, m.facts.received = .observed o ∧ id = o.residual ∧ b.prior = m.facts.before ∧
+  ∃ o, m.facts.received = .observed o ∧ id = o.holeId ∧ b.prior = m.facts.before ∧
     b.posterior = m.facts.after ∧ b.observation = o ∧
     (ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
       ModelClaimBeliefTransitionD m d) ∧
@@ -51,9 +51,9 @@ def ModelObservedObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (
 /-- Observed attempts and returns use the generic-model belief rule. -/
 def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
   match m.facts.outcome with
-  | .residualResolved id b => ModelObservedObligationsD m d id b ∧
+  | .holeFilled id b => ModelObservedObligationsD m d id b ∧
       Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
-  | .residualObserved id b => ModelObservedObligationsD m d id b ∧
+  | .holeObserved id b => ModelObservedObligationsD m d id b ∧
       ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id)
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
@@ -119,8 +119,8 @@ theorem modelConforms_refusesStaleReading : RefusesStaleReading AcceptedReading 
 def ModelStep (s : LifecycleState) (a : LifecycleAction) (out : LifecycleOutcome) : Prop :=
   ∃ c, ModelConformsD c ∧ c.before = s ∧ c.selectedAction = a ∧ c.outcome = out
 
-theorem modelStep_operatorResidualOnlyReturns :
-    OperatorResidualOnlyReturns ModelStep := by
+theorem modelStep_operatorHoleOnlyReturns :
+    OperatorHoleOnlyReturns ModelStep := by
   constructor
   · intro s r out hmem hop
     rintro ⟨c, ⟨model, d, hc⟩, hbefore, haction, hout⟩
@@ -133,18 +133,18 @@ theorem modelStep_operatorResidualOnlyReturns :
     obtain ⟨ending, hending⟩ := hrules.2.2.2.2 r.id request haction
     exact ⟨ending, hout.symm.trans hending⟩
 
-def ResidualIdsUnique (s : LifecycleState) : Prop :=
-  ∀ r₁, r₁ ∈ s.residuals → ∀ r₂, r₂ ∈ s.residuals →
+def HoleIdsUnique (s : LifecycleState) : Prop :=
+  ∀ r₁, r₁ ∈ s.holes → ∀ r₂, r₂ ∈ s.holes →
     r₁.id = r₂.id → r₁ = r₂
 
-/-- With unique residual ids, an observed attempt cannot observe an
-operator-reserved residual. Use the witness in the attempt boundary. -/
-theorem no_observation_of_operator_residual_of_unique_ids
-    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+/-- With unique hole ids, an observed attempt cannot observe an
+operator-reserved hole. Use the witness in the attempt boundary. -/
+theorem no_observation_of_operator_hole_of_unique_ids
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
     (hc : ModelConformsD c) (hreceived : c.received = .observed o)
-    (_hattempt : c.selectedAction = .attemptFill o.residual)
-    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
-    (hresolver : r.resolver = .operator) (hunique : ResidualIdsUnique c.before) : False := by
+    (_hattempt : c.selectedAction = .attemptFill o.holeId)
+    (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
+    (hresolver : r.resolver = .operator) (hunique : HoleIdsUnique c.before) : False := by
   obtain ⟨model, d, h⟩ := hc
   have hb := h.2.2.2.2.2.1
   unfold BoundaryValid at hb
@@ -155,31 +155,31 @@ theorem no_observation_of_operator_residual_of_unique_ids
   exact hr'nonop hresolver
 
 /-- Ruling 4 removes the former uniqueness premise: selecting the attempted
-residual itself proves every matching residual is not operator-reserved. -/
-theorem no_observation_of_operator_residual
-    (c : LifecycleClickFacts) (o : ResidualObservation) (r : Residual)
+hole itself proves every matching hole is not operator-reserved. -/
+theorem no_observation_of_operator_hole
+    (c : LifecycleClickFacts) (o : HoleObservation) (r : FillItem)
     (hc : ModelConformsD c) (_hreceived : c.received = .observed o)
-    (hattempt : c.selectedAction = .attemptFill o.residual)
-    (hmem : r ∈ c.before.residuals) (hid : r.id = o.residual)
+    (hattempt : c.selectedAction = .attemptFill o.holeId)
+    (hmem : r ∈ c.before.holes) (hid : r.id = o.holeId)
     (hresolver : r.resolver = .operator) : False := by
   obtain ⟨model, d, h⟩ := hc
   have hrules := h.2.2.2.2.2.2.2
-  exact hrules.2.2.2.1 o.residual hattempt r hmem hid hresolver
+  exact hrules.2.2.2.1 o.holeId hattempt r hmem hid hresolver
 
-/-- Ruling 3: a click receiving nothing changes neither phase nor residuals. -/
-theorem no_observation_click_preserves_phase_and_residuals
+/-- Ruling 3: a click receiving nothing changes neither phase nor holes. -/
+theorem no_observation_click_preserves_phase_and_holes
     (c : LifecycleClickFacts) (cost : CostBucket)
     (hc : ModelConformsD c) (hreceived : c.received = .nothing cost) :
-    c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals := by
+    c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes := by
   obtain ⟨model, d, h⟩ := hc
   exact h.2.2.2.2.2.2.2.2.2.1 cost hreceived
 
-/-! ## P3: splitting residuals -/
+/-! ## P3: splitting holes -/
 
 -- Splitting does not consume a click model; these are the frozen P3 facts.
-theorem splitResidual_preserves_belief :
-    SplitWithoutObservationPreservesBelief LifecycleProperties.splitResidual :=
-  LifecycleProperties.splitResidual_preserves_belief
+theorem splitHole_preserves_belief :
+    SplitWithoutObservationPreservesBelief LifecycleProperties.splitHole :=
+  LifecycleProperties.splitHole_preserves_belief
 
 end CheckedProperties
 
@@ -280,15 +280,15 @@ theorem same_before_scalar_old_passes_new_fails :
       ¬ ModelClaimBeliefTransitionD ⟨goodReturnClick, leakSensitiveModel⟩ leakyD := by
   obtain ⟨⟨q, hq, hm⟩, ⟨q', hq', hm'⟩⟩ := leaky_and_frozen_updates_differ
   constructor
-  · refine ⟨by norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.residual, state],
-      by norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.residual, state], q, hq, ?_, ?_⟩
-    · norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.residual, state, holdsMass] at hm ⊢
+  · refine ⟨by norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state],
+      by norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state], q, hq, ?_, ?_⟩
+    · norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state, holdsMass] at hm ⊢
       exact hm
     · intro id _; rfl
   · rintro ⟨_, q'', hq'', hm'', _⟩
     have he : q' = q'' := Option.some.inj (hq'.symm.trans hq'')
     rw [← he, hm'] at hm''
-    norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.residual, state] at hm''
+    norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state] at hm''
 
 end DarkTower.WarMachine.LifecycleClickModelD
 
@@ -309,10 +309,10 @@ private theorem reset_prediction (d : Belief SliceState) (b : ℚ) (hm : holdsMa
     simp [predictedState, LifecycleTurnModel.transition, sum_states, prior, initial, np, pn, hf, fh] <;> linarith
 
 theorem reset_transition_transport (m : ModelledClickFacts) (d : Belief SliceState)
-    (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.residual)
+    (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.holeId)
     (hB : m.model.B = LifecycleTurnModel.transition) (h : ModelClaimBeliefTransition m) : ModelClaimBeliefTransitionD m d := by
   obtain ⟨hb0, hb1, q, hq, hmarg, hother⟩ := h
-  let b := m.facts.before.claimBelief m.facts.selectedAction.residual
+  let b := m.facts.before.claimBelief m.facts.selectedAction.holeId
   let a := selectedSliceAction m.facts.selectedAction
   let o := m.facts.received.payload
   let f := m.model.forwardModel b hb0 hb1
@@ -333,18 +333,18 @@ theorem reset_transition_transport (m : ModelledClickFacts) (d : Belief SliceSta
   exact ⟨hm, q', hq', (congrArg holdsMass hsame).trans hmarg, hother⟩
 
 theorem reset_adapter_transport (m : ModelledClickFacts) (d : Belief SliceState)
-    (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.residual)
+    (hm : holdsMass d.p = m.facts.before.claimBelief m.facts.selectedAction.holeId)
     (hB : m.model.B = LifecycleTurnModel.transition) (h : ModelAdapterConsistent m) : ModelAdapterConsistentD m d := by
   rcases h with ⟨fresh, live, hb0, hb1, cost, bounds, out, ruled⟩
   refine ⟨fresh, live, hb0, hb1, cost, bounds, ?_, ruled⟩
-  have obs (id : ResidualId) (b : Breadcrumb) : ModelObservedObligations m id b → ModelObservedObligationsD m d id b := by
+  have obs (id : HoleId) (b : Breadcrumb) : ModelObservedObligations m id b → ModelObservedObligationsD m d id b := by
     rintro ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, ht⟩, rest⟩
     exact ⟨o, hrec, hid, hp, hq, hobs, ⟨hbb, hab, reset_transition_transport m d hm hB ht⟩, rest⟩
   cases ho : m.facts.outcome with
-  | residualResolved id b =>
+  | holeFilled id b =>
     simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
     exact ⟨obs id b out.1, out.2⟩
-  | residualObserved id b =>
+  | holeObserved id b =>
     simp only [ModelOutcomeObligations, ModelOutcomeObligationsD, ho] at out ⊢
     exact ⟨obs id b out.1, out.2⟩
   | operatorReturn id req st =>
@@ -370,7 +370,7 @@ theorem goodReturnAdapter : ModelAdapterConsistent ⟨goodReturnClick, loopModel
     refine ⟨?_, hbound, hbound, ?_⟩
     · simp [OutcomeObligations, goodReturnClick, goodReturnAction, goodReturnRequest,
         goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state,
-        operatorResidual]
+        operatorHole]
     · have hb0 : (0 : ℚ) ≤ 1/2 := by norm_num
       have hb1 : (1/2 : ℚ) ≤ 1 := by norm_num
       obtain ⟨q, hq, hm⟩ := LifecycleTurnPerception.return_posterior_claim
@@ -380,20 +380,20 @@ theorem goodReturnAdapter : ModelAdapterConsistent ⟨goodReturnClick, loopModel
       unfold ModelClaimBeliefTransition
       refine ⟨(hbound "r").1, (hbound "r").2, q, ?_, ?_, ?_⟩
       · simpa [goodReturnClick, goodReturnAction, goodReturnState, state, operatorClick, base,
-          ClickReceived.payload, LifecycleAction.residual, selectedSliceAction, loopModel,
+          ClickReceived.payload, LifecycleAction.holeId, selectedSliceAction, loopModel,
           ClickModel.forwardModel, ClickModel.exact, LifecycleTurnPerception.M,
           LifecycleTurnModel.forwardModel, prior] using hq
       · simpa [goodReturnClick, goodReturnAction, goodReturnState, state,
-          LifecycleAction.residual, add_comm] using hm
+          LifecycleAction.holeId, add_comm] using hm
       · intro id _
         rfl
   · simp [RuledClauses, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
-      base, state, operatorResidual]
+      base, state, operatorHole]
 
 theorem goodReturn (d : Belief SliceState) (hm : holdsMass d.p = (1/2 : ℝ)) :
     ModelAdapterConsistentD ⟨goodReturnClick, loopModel⟩ d := by
   apply reset_adapter_transport _ d _ rfl goodReturnAdapter
-  norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.residual, state, hm]
+  norm_num [goodReturnClick, goodReturnAction, goodReturnState, LifecycleAction.holeId, state, hm]
 
 /-- The frozen adapter is not claimed for stacked clicks; the D-aware sibling is.
 The adapters agree when D = `prior b` with the same A/B. They can also agree on a
@@ -420,7 +420,7 @@ theorem adapters_agree_on_leaky_reset :
     ModelAdapterConsistent ⟨LifecycleProperties.goodReturnClick, LifecycleProperties.loopModel⟩ ∧
     ModelAdapterConsistentD ⟨LifecycleProperties.goodReturnClick, LifecycleProperties.loopModel⟩ leakyD ∧
     LifecycleProperties.loopModel.B = LifecycleTurnModel.transition ∧
-    leakyD.p ≠ prior (LifecycleProperties.goodReturnClick.before.claimBelief LifecycleProperties.goodReturnClick.selectedAction.residual) := by
+    leakyD.p ≠ prior (LifecycleProperties.goodReturnClick.before.claimBelief LifecycleProperties.goodReturnClick.selectedAction.holeId) := by
   refine ⟨Witnesses.goodReturnAdapter, Witnesses.goodReturn leakyD leaky_marginal, rfl, ?_⟩
   change leakyD.p ≠ prior (1/2)
   exact leaky_not_scalar_prior
@@ -458,7 +458,7 @@ theorem total_conforming_not_violated (c : LifecycleClickFacts) (model : ClickMo
   have hphaseBool := (legalPhase_true_iff _ _).2 hphase
   cases clause <;> simp only [readerDecidable] at hc
   case boundaryObservation => simp [boundaryObservation_complete c model hobservation]
-  case ruledDistinctResiduals =>
+  case ruledDistinctHoles =>
     rw [(ruledDistinct_holds_iff c model).2 hdistinct]
     simp
   case ruledNothingPreservesState =>
@@ -495,9 +495,9 @@ private theorem holdsMass_prior (b : ℚ) : holdsMass (prior b) = (b : ℝ) := b
 /-- With equal incoming vectors the two adapters run the same Bayes update,
 whatever the common in-use B is. -/
 theorem transitionD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState)
-    (hd : d.p = prior (m.facts.before.claimBelief m.facts.selectedAction.residual)) :
+    (hd : d.p = prior (m.facts.before.claimBelief m.facts.selectedAction.holeId)) :
     ModelClaimBeliefTransitionD m d ↔ ModelClaimBeliefTransition m := by
-  let b := m.facts.before.claimBelief m.facts.selectedAction.residual
+  let b := m.facts.before.claimBelief m.facts.selectedAction.holeId
   have hb0 : 0 ≤ b := by exact_mod_cast (show (0 : ℝ) ≤ (b : ℝ) by
     simpa [hd, prior, initial] using d.nonneg (.holds, .notProbed))
   have hb1 : b ≤ 1 := by exact_mod_cast (show (b : ℝ) ≤ 1 by
@@ -523,7 +523,7 @@ theorem transitionD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState
     exact hq
 
 theorem modelAdapterD_iff_of_prior (m : ModelledClickFacts) (d : Belief SliceState)
-    (hd : d.p = prior (m.facts.before.claimBelief m.facts.selectedAction.residual)) :
+    (hd : d.p = prior (m.facts.before.claimBelief m.facts.selectedAction.holeId)) :
     ModelAdapterConsistentD m d ↔ ModelAdapterConsistent m := by
   have ht := transitionD_iff_of_prior m d hd
   have ho : ModelOutcomeObligationsD m d ↔ ModelOutcomeObligations m := by
@@ -544,7 +544,7 @@ def HandedPriorFor (record : ClickRecord) (d : Belief SliceState) : Prop :=
 /-- The precise bridge premise for a click originating with the scalar prior. -/
 def ScalarPriorRecord (record : ClickRecord) : Prop :=
   ∃ handed, record.trialRecord.dHanded = some handed ∧ ∀ s,
-    prior (record.facts.before.claimBelief record.facts.selectedAction.residual) s =
+    prior (record.facts.before.claimBelief record.facts.selectedAction.holeId) s =
       handed (record.stateIndex (stateEquiv s))
 
 open DarkTower.AIF.PolicyPrecision
@@ -575,19 +575,19 @@ def ModelRecordRepresentsTrialWithinD {S U O : Type*} [Fintype S] [DecidableEq S
     (∃ prior, r₀.priorUnder c.policy = some prior ∧
       prior (c.stateIndex (truthState .holds .probed)) +
         prior (c.stateIndex (truthState .holds .notProbed)) =
-        c.facts.before.claimBelief c.facts.selectedAction.residual) ∧
+        c.facts.before.claimBelief c.facts.selectedAction.holeId) ∧
     match c.facts.received with
     | .observed o => r₁.obs = c.observationIndex (observedOf (some o.value) o.cost) ∧
         ∃ posterior, r₁.belief c.policy = some posterior ∧
           posterior (c.stateIndex (truthState .holds .probed)) +
             posterior (c.stateIndex (truthState .holds .notProbed)) =
-          c.facts.after.claimBelief c.facts.selectedAction.residual
+          c.facts.after.claimBelief c.facts.selectedAction.holeId
     | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost) ∧
         (selectedSliceAction c.facts.selectedAction = .returnToOperator →
           ∃ posterior, r₁.belief c.policy = some posterior ∧
             posterior (c.stateIndex (truthState .holds .probed)) +
               posterior (c.stateIndex (truthState .holds .notProbed)) =
-              c.facts.after.claimBelief c.facts.selectedAction.residual)
+              c.facts.after.claimBelief c.facts.selectedAction.holeId)
 
 end DarkTower.WarMachine.LifecycleClickModelD
 
@@ -676,9 +676,9 @@ theorem asymmetric_return_accepted :
           norm_num [predictedState, sum_states, leakSensitiveB, asymmetricD, np, pn, hf, fh])
       refine ⟨?_, q, hq, ?_, fun id hid => ?_⟩
       · norm_num [asymmetric_marginal, asymmetricReturn, withShare, goodReturnClick,
-          goodReturnAction, LifecycleAction.residual]
+          goodReturnAction, LifecycleAction.holeId]
       · norm_num [hm, asymmetricReturn, withShare, goodReturnClick, goodReturnAction,
-          LifecycleAction.residual]
+          LifecycleAction.holeId]
       · change id ≠ "r" at hid
         simp [asymmetricReturn, withShare, hid]
   · refine ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1, ?_⟩

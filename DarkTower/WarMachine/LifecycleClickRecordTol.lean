@@ -50,19 +50,19 @@ def ModelRecordRepresentsTrialWithin {S U O : Type*} [Fintype S] [DecidableEq S]
       (∀ p n, r.policy p n = c.actionIndex ((c.policyOf p) n))) ∧
     (∃ prior, r₀.priorUnder c.policy = some prior ∧
       prior (c.stateIndex (truthState .holds .notProbed)) =
-        c.facts.before.claimBelief c.facts.selectedAction.residual) ∧
+        c.facts.before.claimBelief c.facts.selectedAction.holeId) ∧
     match c.facts.received with
     | .observed o => r₁.obs = c.observationIndex (observedOf (some o.value) o.cost) ∧
         ∃ posterior, r₁.belief c.policy = some posterior ∧
           posterior (c.stateIndex (truthState .holds .probed)) +
             posterior (c.stateIndex (truthState .holds .notProbed)) =
-          c.facts.after.claimBelief c.facts.selectedAction.residual
+          c.facts.after.claimBelief c.facts.selectedAction.holeId
     | .nothing cost => r₁.obs = c.observationIndex (observedOf none cost) ∧
         (selectedSliceAction c.facts.selectedAction = .returnToOperator →
           ∃ posterior, r₁.belief c.policy = some posterior ∧
             posterior (c.stateIndex (truthState .holds .probed)) +
               posterior (c.stateIndex (truthState .holds .notProbed)) =
-              c.facts.after.claimBelief c.facts.selectedAction.residual)
+              c.facts.after.claimBelief c.facts.selectedAction.holeId)
 
 section Model
 
@@ -95,7 +95,7 @@ def ModelCorrespondenceRec : Prop :=
           (c.stateIndex (truthState truth' probe'))
 
 /-- The A/B estimate against the trial is only a corollary. The adapter itself
-uses the exact record tables even when these residuals are nonzero. -/
+uses the exact record tables even when these holes are nonzero. -/
 def ModelCorrespondenceWithin (ε : ℝ) : Prop :=
   (∀ truth probe value cost, |model.A (truth, probe) (value, cost) -
     trial.gen.model.A (truthState truth probe) (observedOf value cost)| ≤ ε) ∧
@@ -185,7 +185,7 @@ theorem gap_over_cap : ¬ DeclaredTol epsilonMax (1/50) := by
 
 private noncomputable def scalarIncoming (record : ClickRecord)
     (hb : ClaimBeliefsBounded record.facts.before) : Belief SliceState :=
-  let b := record.facts.before.claimBelief record.facts.selectedAction.residual
+  let b := record.facts.before.claimBelief record.facts.selectedAction.holeId
   ⟨prior b, prior_nonneg b (hb _).1 (hb _).2, prior_sum b⟩
 
 /-- At the first step the selected prior is exactly the handed vector, even
@@ -257,7 +257,7 @@ theorem HandedPriorFor.unique {R : ClickRecord} {d e : Belief SliceState}
 /-- This projection reads the retained prior, so it also covers an exhausted
 click with no Bayes update in its adapter outcome. -/
 theorem TypedClickRec.before_holdsMass {trial : ClickTrial} {ε : ℝ} (T : TypedClickRec trial ε) :
-    holdsMass T.incoming.p = T.record.facts.before.claimBelief T.record.facts.selectedAction.residual := by
+    holdsMass T.incoming.p = T.record.facts.before.claimBelief T.record.facts.selectedAction.holeId := by
   obtain ⟨d, hd, hs⟩ := T.handedModel
   obtain ⟨t₀, r₀, r₁, ht, _, _, _, _, h₀, h₁, hc₀, _, _, _, ⟨q, hq, hb⟩, _⟩ := T.represents
   have he := Option.some.inj (hq.symm.trans (priorUnder_eq_handed T.valid.runValid hd ht h₀ h₁ hc₀))
@@ -270,7 +270,7 @@ theorem TypedClickRec.before_of_exact_descent {ι : Type} [Fintype ι] {trial : 
     (T : TypedClickRec trial ε) (counts : UpperCounts) (P : UpperObservation ι → ℝ) (b : ℚ)
     (hP : ∀ o, 0 ≤ P o) (hSum : ∑ o, P o = 1) (hb : (b : ℝ) = predictedHolds P)
     (hD : ∀ s, T.incoming.p s = ∑ o, toLowerState counts o s * P o) :
-    (T.record.facts.before.claimBelief T.record.facts.selectedAction.residual : ℝ) =
+    (T.record.facts.before.claimBelief T.record.facts.selectedAction.holeId : ℝ) =
       (2 * counts.leak + (1 - counts.leak) * (b : ℝ)) / (1 + 3 * counts.leak) := by
   rw [← T.before_holdsMass, funext hD]
   exact holdsMass_of_descent counts P b hP hSum hb
@@ -279,7 +279,7 @@ theorem TypedClickRec.before_of_exact_descent {ι : Type} [Fintype ι] {trial : 
 its old selected cell is not the exact scalar kept in `before`. -/
 theorem legacy_representation_refused {trial : ClickTrial} {ε : ℝ} {R : ClickRecord}
     (hv : R.trialRecord.RunValid ε) {D : Belief SliceState} (hD : HandedPriorFor R D)
-    (hne : D.p (.holds, .notProbed) ≠ (R.facts.before.claimBelief R.facts.selectedAction.residual : ℝ)) :
+    (hne : D.p (.holds, .notProbed) ≠ (R.facts.before.claimBelief R.facts.selectedAction.holeId : ℝ)) :
     ¬ ModelRecordRepresentsTrialWithin ε trial StateOf ObservationOf actionEquiv R := by
   obtain ⟨d, hd, hs⟩ := hD
   rintro ⟨t₀, r₀, r₁, ht, _, _, _, _, h₀, h₁, hc₀, _, _, _, ⟨q, hq, hb⟩, _⟩
@@ -373,10 +373,10 @@ structure ExecutionRec (trial : ClickTrial) (ε : ℝ) (upper : LifecycleRecord 
 omit [DecidableEq M] in
 theorem execution_tie_rec {trial : ClickTrial} {ε : ℝ} {upper : LifecycleRecord ι}
     {q : ClickRecLevel.Rec} {u : Fin (UpperActionN ι)} (E : ExecutionRec P trial ε upper q u)
-    (identifies : Function.Injective P.field.residual) :
+    (identifies : Function.Injective P.field.holeId) :
     (q.step 0).bind StepRecord.action = some (actionEquiv (selectedSliceAction E.click.record.facts.enactedAction)) ∧
-    E.click.record.facts.enactedAction.residual = P.field.residual ((Fintype.equivFin ι).symm u) ∧
-    ∀ i, P.field.residual i = E.click.record.facts.enactedAction.residual →
+    E.click.record.facts.enactedAction.holeId = P.field.holeId ((Fintype.equivFin ι).symm u) ∧
+    ∀ i, P.field.holeId i = E.click.record.facts.enactedAction.holeId →
       Fintype.equivFin ι i = u := by
   obtain ⟨t₀, r₀, _, ht, _, _, _, _, h₀, _, _, _, ha, _⟩ := E.click.represents
   have hz : t₀ = 0 := by
@@ -384,7 +384,7 @@ theorem execution_tie_rec {trial : ClickTrial} {ε : ℝ} {upper : LifecycleReco
     apply Fin.ext
     exact Nat.add_right_cancel ht
   rw [hz, E.stored] at h₀
-  have he := (congrArg LifecycleAction.residual E.boundary.2.2.1.symm).trans E.worked
+  have he := (congrArg LifecycleAction.holeId E.boundary.2.2.1.symm).trans E.worked
   refine ⟨?_, he, fun i hi => ?_⟩
   · rw [h₀]
     simpa [E.click.index, E.boundary.2.2.1] using ha
@@ -712,7 +712,7 @@ private theorem cleared_prior_refused {R : ClickRecord} (hfacts : R.facts = nume
     rw [hv, hfacts]
     norm_num [numericUnansweredClick, LifecycleProperties.goodReturnClick,
       LifecycleProperties.goodReturnAction, LifecycleProperties.goodReturnState,
-      LifecycleAction.residual, LifecycleTurn.Examples.state]
+      LifecycleAction.holeId, LifecycleTurn.Examples.state]
   change p (R.stateIndex (StateOf .holds .notProbed)) = ((0 : ℚ) : ℝ) at hv'
   rw [hh] at hv'
   norm_num at hv'

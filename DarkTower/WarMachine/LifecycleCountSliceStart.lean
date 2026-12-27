@@ -249,16 +249,16 @@ theorem posteriorFrom_zero_eq_two_G_softmax (γ : PolicyTemperature)
     · simp [hpos, Real.exp_pos]
 
 /-- The local return obligation compares the two policies' actual G values. -/
-theorem local_attempt_obligation_iff (residual : ResidualId) :
-    LocalReturnEFEObligation (attemptInsufficientRequest residual) (G₀ returnPolicy 0)
-      (consideredAttemptEFE residual (G₀ attemptPolicy 0)) ↔
+theorem local_attempt_obligation_iff (holeId : HoleId) :
+    LocalReturnEFEObligation (attemptInsufficientRequest holeId) (G₀ returnPolicy 0)
+      (consideredAttemptEFE holeId (G₀ attemptPolicy 0)) ↔
     G₀ returnPolicy 0 ≤ G₀ attemptPolicy 0 := by
   simp [LocalReturnEFEObligation, attemptInsufficientRequest, consideredAttemptEFE]
 
-theorem local_attempt_obligation_refused_of_attempt_preferred (residual : ResidualId)
+theorem local_attempt_obligation_refused_of_attempt_preferred (holeId : HoleId)
     (hbetter : G₀ attemptPolicy 0 < G₀ returnPolicy 0) :
-    ¬ LocalReturnEFEObligation (attemptInsufficientRequest residual) (G₀ returnPolicy 0)
-      (consideredAttemptEFE residual (G₀ attemptPolicy 0)) := by
+    ¬ LocalReturnEFEObligation (attemptInsufficientRequest holeId) (G₀ returnPolicy 0)
+      (consideredAttemptEFE holeId (G₀ attemptPolicy 0)) := by
   rw [local_attempt_obligation_iff]
   exact not_le_of_gt hbetter
 

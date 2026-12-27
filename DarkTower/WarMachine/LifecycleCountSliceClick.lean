@@ -150,10 +150,10 @@ seed tables and of the proof of the adapter's other obligations. -/
 theorem startClickRecord_represents (facts : LifecycleClickFacts)
     (hact : turn.output.action = actionEquiv (selectedSliceAction facts.selectedAction))
     (hcell : cell = observationEquiv facts.received.payload)
-    (hprior : b = facts.before.claimBelief facts.selectedAction.residual)
+    (hprior : b = facts.before.claimBelief facts.selectedAction.holeId)
     (hafter : ∀ q, bel (fun _ => turn.output.action) 1 = some q →
       q.p (stateEquiv (.holds, .probed)) + q.p (stateEquiv (.holds, .notProbed)) =
-        facts.after.claimBelief facts.selectedAction.residual) :
+        facts.after.claimBelief facts.selectedAction.holeId) :
     ModelRecordRepresentsTrial (X) (fun t p => stateEquiv (t, p))
       (fun v k => observationEquiv (v, k)) actionEquiv (startClickRecord turn ρ η hη facts) := by
   let p : Policy (Fin ActionN) 1 := fun _ => turn.output.action
@@ -181,12 +181,12 @@ theorem startClickRecord_represents (facts : LifecycleClickFacts)
       | .observed o => cell = observationEquiv (some o.value, o.cost) ∧
           ∃ posterior, r₁.belief (policyEquiv.symm p) = some posterior ∧
             posterior (stateEquiv (.holds, .probed)) + posterior (stateEquiv (.holds, .notProbed)) =
-              facts.after.claimBelief facts.selectedAction.residual
+              facts.after.claimBelief facts.selectedAction.holeId
       | .nothing cost => cell = observationEquiv (none, cost) ∧
           (selectedSliceAction facts.selectedAction = .returnToOperator →
             ∃ posterior, r₁.belief (policyEquiv.symm p) = some posterior ∧
               posterior (stateEquiv (.holds, .probed)) + posterior (stateEquiv (.holds, .notProbed)) =
-                facts.after.claimBelief facts.selectedAction.residual)
+                facts.after.claimBelief facts.selectedAction.holeId)
     cases hr : facts.received with
     | observed o => exact ⟨by simpa only [hr, ClickReceived.payload] using hcell, q.p, hb, hq'⟩
     | nothing cost =>
@@ -314,7 +314,7 @@ end TablesModel
 section TablesTransition
 
 variable (c : SliceTables) (β : PolicyTemperature) (facts : LifecycleClickFacts)
-local notation "rid" => LifecycleAction.residual (LifecycleClickFacts.selectedAction facts)
+local notation "rid" => LifecycleAction.holeId (LifecycleClickFacts.selectedAction facts)
 local notation "b₀" => LifecycleState.claimBelief (LifecycleClickFacts.before facts) rid
 local notation "payload" => ClickReceived.payload (LifecycleClickFacts.received facts)
 local notation "action" => selectedSliceAction (LifecycleClickFacts.selectedAction facts)
@@ -409,8 +409,8 @@ theorem exists_tables_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
 end TablesTransition
 
 /-- Non-model premises of an operator return. In particular `pause` checks the
-request and unchanged phase and residual list, not unchanged beliefs. -/
-structure ReturnChecks (facts : LifecycleClickFacts) (id : ResidualId)
+request and unchanged phase and hole list, not unchanged beliefs. -/
+structure ReturnChecks (facts : LifecycleClickFacts) (id : HoleId)
     (request : OperatorReturnRequest) : Prop where
   fresh : ∃ live, facts.liveClick.selectedSource = some live ∧ facts.reading.FreshFor live
   live : LiveField.RunsAgainstLiveField facts.publication facts.liveClick
@@ -422,7 +422,7 @@ structure ReturnChecks (facts : LifecycleClickFacts) (id : ResidualId)
   pause : OutcomeObligations facts
   ruled : RuledClauses facts
 
-theorem ReturnChecks.adapter {facts : LifecycleClickFacts} {id : ResidualId}
+theorem ReturnChecks.adapter {facts : LifecycleClickFacts} {id : HoleId}
     {request : OperatorReturnRequest} (h : ReturnChecks facts id request) (model : ClickModel)
     (ht : ModelClaimBeliefTransition ⟨facts, model⟩) : ModelAdapterConsistent ⟨facts, model⟩ := by
   refine ⟨h.fresh, h.live, h.beforeBounded, h.afterBounded, h.stepCost, h.boundary, ?_, h.ruled⟩
@@ -432,12 +432,12 @@ theorem ReturnChecks.adapter {facts : LifecycleClickFacts} {id : ResidualId}
 section NamedInstances
 
 variable (c : SliceTables) (β : PolicyTemperature) (facts : LifecycleClickFacts)
-local notation "rid" => LifecycleAction.residual (LifecycleClickFacts.selectedAction facts)
+local notation "rid" => LifecycleAction.holeId (LifecycleClickFacts.selectedAction facts)
 local notation "b₀" => LifecycleState.claimBelief (LifecycleClickFacts.before facts) rid
 
 theorem exists_tables_attempt_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
-    (o : ResidualObservation) (hreceived : facts.received = .observed o)
-    (hselected : facts.selectedAction = .attemptFill o.residual)
+    (o : HoleObservation) (hreceived : facts.received = .observed o)
+    (hselected : facts.selectedAction = .attemptFill o.holeId)
     (hadapter : ModelClaimBeliefTransition ⟨facts, tablesClickModel c β b₀ hb0 hb1⟩ →
       ModelAdapterConsistent ⟨facts, tablesClickModel c β b₀ hb0 hb1⟩)
     (hafter : TablesAfter c β facts hb0 hb1)
@@ -449,7 +449,7 @@ theorem exists_tables_attempt_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
 
 /-- An unanswered return still uses a real cell and retains its posterior. -/
 theorem exists_tables_unanswered_return_instance (hb0 : 0 ≤ b₀) (hb1 : b₀ ≤ 1)
-    (id : ResidualId) (request : OperatorReturnRequest) (cost : CostBucket)
+    (id : HoleId) (request : OperatorReturnRequest) (cost : CostBucket)
     (hreceived : facts.received = .nothing cost)
     (hselected : facts.selectedAction = .returnToOperator id request)
     (hreturn : ReturnChecks facts id request) (hafter : TablesAfter c β facts hb0 hb1)
@@ -559,30 +559,30 @@ theorem seed_adapter_refused (base : SliceTables) (counts : SliceCounts)
 /-- An unanswered return whose after-belief was left at the handed 1/2 cannot
 have the model outcome of an operator return (and hence no full instance). -/
 theorem unchanged_unanswered_return_refused (base : SliceTables) (β : PolicyTemperature)
-    (facts : LifecycleClickFacts) (id : ResidualId) (request : OperatorReturnRequest)
+    (facts : LifecycleClickFacts) (id : HoleId) (request : OperatorReturnRequest)
     (hselected : facts.selectedAction = .returnToOperator id request)
     (hreceived : facts.received = .nothing .low)
     (hout : facts.outcome = .operatorReturn id request facts.after)
-    (hbefore : facts.before.claimBelief facts.selectedAction.residual = 1/2)
-    (hunchanged : facts.after.claimBelief facts.selectedAction.residual =
-      facts.before.claimBelief facts.selectedAction.residual)
-    (hb0 : 0 ≤ facts.before.claimBelief facts.selectedAction.residual)
-    (hb1 : facts.before.claimBelief facts.selectedAction.residual ≤ 1) :
+    (hbefore : facts.before.claimBelief facts.selectedAction.holeId = 1/2)
+    (hunchanged : facts.after.claimBelief facts.selectedAction.holeId =
+      facts.before.claimBelief facts.selectedAction.holeId)
+    (hb0 : 0 ≤ facts.before.claimBelief facts.selectedAction.holeId)
+    (hb1 : facts.before.claimBelief facts.selectedAction.holeId ≤ 1) :
     ¬ ModelAdapterConsistent ⟨facts, tablesClickModel (numericTables base) β
-      (facts.before.claimBelief facts.selectedAction.residual) hb0 hb1⟩ := by
+      (facts.before.claimBelief facts.selectedAction.holeId) hb0 hb1⟩ := by
   intro h
   have hm := h.2.2.2.2.2.2.1
   change ModelOutcomeObligations _ at hm
   simp only [ModelOutcomeObligations, hout] at hm
   have ha := ((tables_modelTransition_iff (numericTables base) β facts hb0 hb1).mp hm.2.2.2).1
   obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp
-    (tablesBayes_isSome (numericTables base) β (facts.before.claimBelief facts.selectedAction.residual)
+    (tablesBayes_isSome (numericTables base) β (facts.before.claimBelief facts.selectedAction.holeId)
       hb0 hb1 (selectedSliceAction facts.selectedAction) facts.received.payload)
   have hmarg := ha q hq
   have hx : tablesBayes (numericTables base) β (1/2) half₀ half₁ .returnToOperator (none, .low) = some q := by
     have hh : facts.before.claimBelief id = 1/2 := by
-      simpa only [hselected, LifecycleAction.residual] using hbefore
-    simpa only [hselected, LifecycleAction.residual, hh, selectedSliceAction, hreceived,
+      simpa only [hselected, LifecycleAction.holeId] using hbefore
+    simpa only [hselected, LifecycleAction.holeId, hh, selectedSliceAction, hreceived,
       ClickReceived.payload] using hq
   rw [low_return_marginal base β _ hx, hunchanged, hbefore] at hmarg
   norm_num at hmarg
@@ -645,7 +645,7 @@ private theorem return_selected (base : SliceTables) (β : PolicyTemperature) (c
 
 open _root_.DarkTower.WarMachine.LifecycleProperties
   (goodReturnClick goodReturnClick_conforms goodReturnState goodReturnAction goodReturnRequest loopReading)
-open LifecycleTurn.Examples (state operatorClick base operatorResidual)
+open LifecycleTurn.Examples (state operatorClick base operatorHole)
 
 /-- Prepared click used only to check the numeric theorem. It keeps the
 existing return fixture's boundary but changes the retained belief to 37/63. -/
@@ -661,16 +661,16 @@ private theorem numericReturn_checks : ReturnChecks numericUnansweredClick "r" g
     by_cases hid : id = "r" <;> norm_num [numericUnansweredClick, state, hid]
   · simp [OutcomeObligations, numericUnansweredClick, goodReturnClick, goodReturnAction,
       goodReturnRequest, goodReturnState, operatorClick, base, OperatorReturnValid, loopReading,
-      state, operatorResidual]
+      state, operatorHole]
   · simp [RuledClauses, numericUnansweredClick, goodReturnClick, goodReturnAction,
-      goodReturnState, operatorClick, base, state, operatorResidual]
+      goodReturnState, operatorClick, base, state, operatorHole]
 
 /-- The prepared click retains precisely the marginal of the real no-answer cell. -/
 theorem numeric_unanswered_retains_bayes (base : SliceTables) (β : PolicyTemperature) :
     TablesAfter (numericTables base) β numericUnansweredClick half₀ half₁ := by
   intro q hq
   exact (low_return_marginal base β q hq).trans (by
-    norm_num [numericUnansweredClick, goodReturnClick, goodReturnAction, LifecycleAction.residual, state])
+    norm_num [numericUnansweredClick, goodReturnClick, goodReturnAction, LifecycleAction.holeId, state])
 
 /-- A full unanswered-return instance on the off-seed example tables. Its
 handed claim belief is 1/2 and its retained Bayes marginal is 37/63. The
@@ -686,7 +686,7 @@ theorem numeric_unanswered_instance (base : SliceTables) (β : PolicyTemperature
         (startClickRecord turn ForgetRates.one 1 zero_le_one facts) 0 ∧
       facts.after.claimBelief "r" = 37/63 ∧ facts.after.claimBelief "r" ≠ facts.before.claimBelief "r" := by
   dsimp only
-  have hh (id : ResidualId) (hi : id ≠ numericUnansweredClick.selectedAction.residual) :
+  have hh (id : HoleId) (hi : id ≠ numericUnansweredClick.selectedAction.holeId) :
       numericUnansweredClick.after.claimBelief id = numericUnansweredClick.before.claimBelief id := by
     change id ≠ "r" at hi
     simp [numericUnansweredClick, goodReturnClick, goodReturnState, state, hi]

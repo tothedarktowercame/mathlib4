@@ -30,7 +30,7 @@ abbrev Trials (upper : LifecycleRecord ι) := ∀ t : Fin 2, Active upper t → 
 
 /-- The reference handed prior is the lower record's handed prior itself.
 Thus there is just one ε comparison to the computed descent, not a sum of
-independent trial/table and descent residuals. -/
+independent trial/table and descent holes. -/
 structure TypedStepsRec (F : UpperField ι M Bn) (ε : ℝ) (upper : LifecycleRecord ι)
     (trial : Trials upper) where
   valid : upper.ValidWithin ε
@@ -92,7 +92,7 @@ theorem TypedStepsRec.before_of_exact_descent (T : TypedStepsRec F ε upper tria
     (hRows : ∀ s : SliceState,
       (∑ o, upper.link.toState (upper.whole o true) ((T.click t ht).record.stateIndex (stateEquiv s)) * d o) =
         ∑ o, toLowerState counts o s * P o) :
-    ((T.click t ht).record.facts.before.claimBelief (T.click t ht).record.facts.selectedAction.residual : ℝ) =
+    ((T.click t ht).record.facts.before.claimBelief (T.click t ht).record.facts.selectedAction.holeId : ℝ) =
       (2 * counts.leak + (1 - counts.leak) * (b : ℝ)) / (1 + 3 * counts.leak) := by
   apply (T.click t ht).before_of_exact_descent counts P b hP hSum hb
   intro s
@@ -277,7 +277,7 @@ theorem outside_has_pending_request_rec {r : RetainedRunRec F ε upper trial} {r
     ∃ (priorSteps : List (LedgerStep ι)) (pending : Ledger) (x : AnswerReceipt ι) (p : PendingRequest),
       LedgerHistoryRec r run priorSteps ∧ r.ledgerRec.onEntry run t = some pending ∧
       r.receipt t ht = some x ∧ upper.outside t = some (numberedAnswer x.answer) ∧
-      p ∈ pending ∧ p.key = x.forRequest ∧ F.residual x.answer.1 = p.key.residual ∧
+      p ∈ pending ∧ p.key = x.forRequest ∧ F.holeId x.answer.1 = p.key.holeId ∧
       IssuedAndUnconsumed p (r.ledgerRec.events.earlier run t priorSteps) := by
   obtain ⟨priorSteps, hhistory⟩ := ok.2.1
   obtain ⟨event, hslot, hr, _⟩ := r.active_event t ht
@@ -292,11 +292,11 @@ theorem outside_has_pending_request_rec {r : RetainedRunRec F ε upper trial} {r
       cases hnext
     obtain ⟨p, hp, hk⟩ := existsKey
     exact ⟨priorSteps, pending, x, p, hhistory, hentry, hr.symm.trans h, by simp [hcheck.1, h],
-      hp, hk, (hcheck.2 x h).2.1.trans (congrArg RequestKey.residual hk.symm),
+      hp, hk, (hcheck.2 x h).2.1.trans (congrArg RequestKey.holeId hk.symm),
       (r.ledgerRec.entry_trace run t hhistory.trace hentry).issued_and_unconsumed hp⟩
 
 /-- No receipt means no outside input and zero outside A/C *terms*. This does
-not turn the ε bound on stored learning residuals into exact count equality. -/
+not turn the ε bound on stored learning holes into exact count equality. -/
 theorem no_receipt_no_outside_credit_rec {r : RetainedRunRec F ε upper trial} {run : Nat}
     (ok : AnswerRuleOkRec r run) (t : Fin 2) (ht : Active upper t) (hn : r.receipt t ht = none)
     (s : Fin (UpperStateN ι)) (o : Fin (ReplyN ι)) :

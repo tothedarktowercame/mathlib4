@@ -19,7 +19,7 @@ corollaries state positive-support hypotheses explicitly.
 * The initial observation is `(none, k₀)` and its return-cost mass is assumed
   positive whenever a finite generic first-turn score is used.
 * Conditional on the action, cost is independent of claim truth.
-* This slice models a single residual.
+* This slice models a single hole.
 * The planning horizon is one.
 * Returning gains no information (`returnInformation_eq_zero`).
 * Preferences are declared directly in this slice rather than handed down

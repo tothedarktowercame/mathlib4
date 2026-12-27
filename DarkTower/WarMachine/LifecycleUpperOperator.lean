@@ -12,9 +12,9 @@ it arrives; a return click ends and the machine moves on.
 
 ## Where the answer is received
 
-An answer is about one residual, and it arrives while the machine is working
+An answer is about one hole, and it arrives while the machine is working
 on whatever it has since chosen. The click trial's hidden state is the truth
-of the one claim in focus, so an answer about another residual is not an
+of the one claim in focus, so an answer about another hole is not an
 outcome of that trial. The upper level's state holds the truth of every
 candidate. So the answer is an outcome of the **upper** level.
 
@@ -94,7 +94,7 @@ War Machine:
   U1–U3 use the unchanged linked kind; U8 uses O2's record theorems.
 * O4. `AnswerIsForARequest`, `AnswerSupplied` (below) become clauses of the
   adapter rule, and the retained record carries the answer's receipt.
-* O5. the published upper belief for the answered residual is the candidate's
+* O5. the published upper belief for the answered hole is the candidate's
   share of the upper level's belief after the answer is read (U5 restated;
   not the lower lifecycle state).
 * O6. At one upper step, hold the predicted prior, linked input and
@@ -197,11 +197,11 @@ def answerSupplied (answer : OperatorOutcome ι) : Supplied (OperatorOutcome ι)
 
 /-! ## To be required by the adapter rule (statements) -/
 
-/-- O4a. An answer is for a request the machine made: its candidate's residual
+/-- O4a. An answer is for a request the machine made: its candidate's hole
 is among those with a request outstanding. -/
-def AnswerIsForARequest (F : UpperField ι M Bn) (outstanding : List ResidualId)
+def AnswerIsForARequest (F : UpperField ι M Bn) (outstanding : List HoleId)
     (answer : OperatorOutcome ι) : Prop :=
-  F.residual answer.1 ∈ outstanding
+  F.holeId answer.1 ∈ outstanding
 
 /-- O4b. What the outside kind is given during a lower run is the answer that
 arrived during it, or nothing. `received` is what the record retains;

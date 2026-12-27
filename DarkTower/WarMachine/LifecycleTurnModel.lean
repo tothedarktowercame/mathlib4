@@ -21,7 +21,7 @@ inductive SliceAction where
   | returnToOperator
   deriving DecidableEq, Repr, Fintype
 
-/-- The first-slice projection forgets the residual id and question, but is
+/-- The first-slice projection forgets the hole id and question, but is
 onto both actions of the generic model. -/
 def sliceAction : LifecycleAction → SliceAction
   | .attemptFill _ => .attempt

@@ -22,8 +22,7 @@ namespace DarkTower.WarMachine.LifecycleTurn
 open DarkTower.AIF DarkTower.WarMachine.LiveField
 open DarkTower.WarMachine.LifecycleHole
 
--- Temporary compatibility name while lifecycle declarations are migrated to holes.
-abbrev ResidualId := HoleId
+abbrev HoleId := LifecycleHole.HoleId
 abbrev Revision := String
 abbrev Tokens := Nat
 inductive LifecyclePhase where | identify | map | derive | argue | verify | instantiate | document
@@ -40,12 +39,12 @@ inductive LegalPhaseMove : LifecyclePhase → LifecyclePhase → Prop where
   | argueMap : LegalPhaseMove .argue .map
   | documentMap : LegalPhaseMove .document .map
 
-inductive ResidualKind where
+inductive FillItemKind where
   | executableWitnessOrRecordedMismatch (claim : String)
   deriving DecidableEq, Repr
-structure Residual where
-  id : ResidualId
-  kind : ResidualKind
+structure FillItem where
+  id : HoleId
+  kind : FillItemKind
   resolver : Resolver
   deriving DecidableEq, Repr
 structure ResolutionThreshold where
@@ -56,8 +55,8 @@ structure ResolutionThreshold where
 structure LifecycleState where
   reading : MissionReading
   phase : LifecyclePhase
-  residuals : List Residual
-  claimBelief : ResidualId → ℚ
+  holes : List FillItem
+  claimBelief : HoleId → ℚ
   threshold : ResolutionThreshold
   breadcrumbs : List String
 
@@ -92,8 +91,8 @@ inductive EvidenceProvenance where
   | independentReplay (receipt : String) | externalJudgment (receipt : String) | authorAssertion
   deriving DecidableEq, Repr
 
-structure ResidualObservation where
-  residual : ResidualId
+structure HoleObservation where
+  holeId : HoleId
   instrument : Instrument
   value : ObservationValue
   cost : CostBucket
@@ -101,10 +100,10 @@ structure ResidualObservation where
   author : Identity
   judge : Identity
   evidence : EvidenceProvenance
-def JudgeIndependent (o : ResidualObservation) : Prop :=
+def JudgeIndependent (o : HoleObservation) : Prop :=
   o.author ≠ o.judge ∧ o.evidence ≠ .authorAssertion
 inductive ClickReceived where
-  | observed (observation : ResidualObservation)
+  | observed (observation : HoleObservation)
   | nothing (cost : CostBucket)
 
 def ClickReceived.payload : ClickReceived → Option ObservationValue × CostBucket
@@ -113,15 +112,15 @@ def ClickReceived.payload : ClickReceived → Option ObservationValue × CostBuc
 
 structure Breadcrumb where
   prior : LifecycleState
-  observation : ResidualObservation
+  observation : HoleObservation
   posterior : LifecycleState
   accountHash : String
   hazelReceipt : String
 
-/-- One local action actually considered before returning, with the residual
-it addressed and the stated reason it cannot settle that residual. -/
+/-- One local action actually considered before returning, with the hole
+it addressed and the stated reason it cannot settle that hole. -/
 structure ConsideredLocalAction where
-  residual : ResidualId
+  holeId : HoleId
   action : String
   insufficientReason : String
   deriving DecidableEq, Repr
@@ -140,10 +139,10 @@ structure OperatorReturnRequest where
   deriving DecidableEq, Repr
 
 inductive LifecycleAction where
-  | attemptFill (residual : ResidualId)
-  | returnToOperator (residual : ResidualId) (request : OperatorReturnRequest)
+  | attemptFill (holeId : HoleId)
+  | returnToOperator (holeId : HoleId) (request : OperatorReturnRequest)
   deriving DecidableEq, Repr
-def LifecycleAction.residual : LifecycleAction → ResidualId
+def LifecycleAction.holeId : LifecycleAction → HoleId
   | .attemptFill id | .returnToOperator id _ => id
 structure EnactmentEvidence where
   selected : LifecycleAction
@@ -152,24 +151,24 @@ structure EnactmentEvidence where
   artifactRevision : Option Revision
   deriving DecidableEq, Repr
 inductive LifecycleOutcome where
-  | residualResolved (residual : ResidualId) (breadcrumb : Breadcrumb)
-  | residualObserved (residual : ResidualId) (breadcrumb : Breadcrumb)
-  | operatorReturn (residual : ResidualId) (request : OperatorReturnRequest) (state : LifecycleState)
+  | holeFilled (holeId : HoleId) (breadcrumb : Breadcrumb)
+  | holeObserved (holeId : HoleId) (breadcrumb : Breadcrumb)
+  | operatorReturn (holeId : HoleId) (request : OperatorReturnRequest) (state : LifecycleState)
 
 /-- Adapter-checkable validity of a return.  The adapter checks the nonempty
 question and citations, that every half-open citation has `startByte < endByte`,
-the pinned-reading hash, resolver agreement for an operator-reserved residual,
-and the nonempty residual-specific considered action/reason data for local
+the pinned-reading hash, resolver agreement for an operator-reserved hole,
+and the nonempty hole-specific considered action/reason data for local
 insufficiency. `MissionReading` carries no content length, so this predicate
 cannot additionally check that a citation ends within the reading. -/
-def OperatorReturnValid (reading : MissionReading) (residual : Residual)
+def OperatorReturnValid (reading : MissionReading) (hole : FillItem)
     (request : OperatorReturnRequest) : Prop :=
   request.question ≠ "" ∧ request.readingHash = reading.contentHash ∧
   request.citedSpans ≠ [] ∧ (∀ span ∈ request.citedSpans, span.startByte < span.endByte) ∧
   match request.ground with
-    | .operatorReserved => residual.resolver = .operator
+    | .operatorReserved => hole.resolver = .operator
     | .localStepsInsufficient considered => considered ≠ [] ∧
-        ∀ item ∈ considered, item.residual = residual.id ∧
+        ∀ item ∈ considered, item.holeId = hole.id ∧
           item.action ≠ "" ∧ item.insufficientReason ≠ ""
 
 /-- Instance-level model obligation, not an adapter attestation: the generic
@@ -184,11 +183,11 @@ def ClaimBeliefsBounded (s : LifecycleState) : Prop :=
   ∀ id, 0 ≤ s.claimBelief id ∧ s.claimBelief id ≤ 1
 def Resolved (τ b : ℚ) : Prop := τ ≤ b ∨ b ≤ 1-τ
 def BeliefsUnchanged (a b : LifecycleState) : Prop := ∀ id, b.claimBelief id = a.claimBelief id
-def ClaimBeliefTransition (a b : LifecycleState) (o : ResidualObservation) : Prop :=
-  0 < instrumentLikelihood o.instrument .holds o.value * a.claimBelief o.residual +
-      instrumentLikelihood o.instrument .fails o.value * (1-a.claimBelief o.residual) ∧
-  (b.claimBelief o.residual : ℝ) = bayesClaim o.instrument o.value (a.claimBelief o.residual) ∧
-  ∀ id, id ≠ o.residual → b.claimBelief id = a.claimBelief id
+def ClaimBeliefTransition (a b : LifecycleState) (o : HoleObservation) : Prop :=
+  0 < instrumentLikelihood o.instrument .holds o.value * a.claimBelief o.holeId +
+      instrumentLikelihood o.instrument .fails o.value * (1-a.claimBelief o.holeId) ∧
+  (b.claimBelief o.holeId : ℝ) = bayesClaim o.instrument o.value (a.claimBelief o.holeId) ∧
+  ∀ id, id ≠ o.holeId → b.claimBelief id = a.claimBelief id
 def Breadcrumb.Valid (b : Breadcrumb) : Prop :=
   ClaimBeliefsBounded b.prior ∧ ClaimBeliefsBounded b.posterior ∧
   ClaimBeliefTransition b.prior b.posterior b.observation
@@ -221,27 +220,27 @@ def BoundaryValid (c : LifecycleClickFacts) : Prop :=
   match c.received with
   | .observed o => c.enactmentEvidence.artifactRevision = some o.artifactRevision ∧
       o.artifactRevision = c.groundedCommit ∧ JudgeIndependent o ∧
-      c.selectedAction = .attemptFill o.residual ∧
-      ∃ r ∈ c.before.residuals, r.id = o.residual ∧ r.resolver ≠ .operator
+      c.selectedAction = .attemptFill o.holeId ∧
+      ∃ r ∈ c.before.holes, r.id = o.holeId ∧ r.resolver ≠ .operator
   | .nothing _ => c.enactmentEvidence.artifactRevision = none
 
-def ObservedObligations (c : LifecycleClickFacts) (id : ResidualId)
+def ObservedObligations (c : LifecycleClickFacts) (id : HoleId)
     (b : Breadcrumb) : Prop :=
-  ∃ o, c.received = .observed o ∧ id = o.residual ∧ b.prior = c.before ∧
+  ∃ o, c.received = .observed o ∧ id = o.holeId ∧ b.prior = c.before ∧
     b.posterior = c.after ∧ b.observation = o ∧ b.Valid ∧
     0 < c.stepTokenCost
 
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
-  | .residualResolved id b => ObservedObligations c id b ∧
+  | .holeFilled id b => ObservedObligations c id b ∧
       Resolved c.after.threshold.value (c.after.claimBelief id)
-  | .residualObserved id b => ObservedObligations c id b ∧
+  | .holeObserved id b => ObservedObligations c id b ∧
       ¬ Resolved c.after.threshold.value (c.after.claimBelief id)
   | .operatorReturn id request state => c.after = state ∧
       c.selectedAction = .returnToOperator id request ∧
-      (∃ residual ∈ c.before.residuals, residual.id = id ∧
-        OperatorReturnValid c.reading residual request) ∧
-      c.after.phase = c.before.phase ∧ c.after.residuals = c.before.residuals ∧
+      (∃ hole ∈ c.before.holes, hole.id = id ∧
+        OperatorReturnValid c.reading hole request) ∧
+      c.after.phase = c.before.phase ∧ c.after.holes = c.before.holes ∧
       (∃ cost, c.received = .nothing cost)
 
 def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
@@ -264,14 +263,14 @@ structure LifecycleClickRecord (S U O : Type*) (nP nS nO nU H : Nat) where
   trialRecord : TrialRecord nP nS nO nU H
 
 def SplitWithoutObservationPreservesBelief
-    (split : LifecycleState → ResidualId → List Residual → LifecycleState) : Prop :=
+    (split : LifecycleState → HoleId → List FillItem → LifecycleState) : Prop :=
   ∀ s parent children id, (split s parent children).claimBelief id = s.claimBelief id
 def RefusesStaleReading (accept : MissionReading → SourcePin → Prop) : Prop :=
   ∀ r live, ¬r.FreshFor live → ¬accept r live
-def OperatorResidualOnlyReturns
+def OperatorHoleOnlyReturns
     (step : LifecycleState → LifecycleAction → LifecycleOutcome → Prop) : Prop :=
-  (∀ s r out, r ∈ s.residuals → r.resolver = .operator → ¬step s (.attemptFill r.id) out) ∧
-  (∀ s r request out, r ∈ s.residuals → r.resolver = .operator →
+  (∀ s r out, r ∈ s.holes → r.resolver = .operator → ¬step s (.attemptFill r.id) out) ∧
+  (∀ s r request out, r ∈ s.holes → r.resolver = .operator →
     step s (.returnToOperator r.id request) out →
       ∃ ending, out = .operatorReturn r.id request ending)
 def ConformingClickRunsAgainstLiveField (conforms : LifecycleClickFacts → Prop) : Prop :=
@@ -300,15 +299,15 @@ namespace Examples
 def source : SourcePin := ⟨"mission", "hash"⟩
 def reading : MissionReading := ⟨source, "hash", "receipt"⟩
 def threshold : ResolutionThreshold := ⟨"joe", 4/5, by norm_num, by norm_num⟩
-def operatorResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .operator⟩
-def agentResidual : Residual := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .agent "agent"⟩
+def operatorHole : FillItem := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .operator⟩
+def agentHole : FillItem := ⟨"r", .executableWitnessOrRecordedMismatch "claim", .agent "agent"⟩
 def instrument (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : Instrument :=
   ⟨"test", "tool", "code", ⟨r,h,h1⟩⟩
 def state (b : ℚ) : LifecycleState :=
-  ⟨reading,.verify,[operatorResidual],fun id => if id="r" then b else 0,threshold,[]⟩
-def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : ResidualObservation :=
+  ⟨reading,.verify,[operatorHole],fun id => if id="r" then b else 0,threshold,[]⟩
+def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : HoleObservation :=
   ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
-def crumb (a b : LifecycleState) (o : ResidualObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
+def crumb (a b : LifecycleState) (o : HoleObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
 def base (before after : LifecycleState) (received : ClickReceived) (out : LifecycleOutcome)
     (action : LifecycleAction) (cost : Nat) : LifecycleClickFacts :=
   ⟨LiveField.Examples.publication,LiveField.Examples.good,reading,before,action,received,after,out,action,
@@ -318,11 +317,11 @@ def base (before after : LifecycleState) (received : ClickReceived) (out : Lifec
 def resolvedClick : LifecycleClickFacts := by
   let a:=state (1/2); let b:=state (9/10)
   let o:=obs (9/10) (by norm_num) (by norm_num)
-  exact base a b (.observed o) (.residualResolved "r" (crumb a b o)) (.attemptFill "r") 3
+  exact base a b (.observed o) (.holeFilled "r" (crumb a b o)) (.attemptFill "r") 3
 def observedClick : LifecycleClickFacts := by
   let a:=state (1/2); let b:=state (3/5)
   let o:=obs (3/5) (by norm_num) (by norm_num)
-  exact base a b (.observed o) (.residualObserved "r" (crumb a b o)) (.attemptFill "r") 3
+  exact base a b (.observed o) (.holeObserved "r" (crumb a b o)) (.attemptFill "r") 3
 def reservedRequest : OperatorReturnRequest :=
   ⟨"Which external judgment settles r?", reading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
 def operatorClick := base (state (1/2)) (state (1/2)) (.nothing .low)
@@ -359,13 +358,13 @@ theorem example_observed : OutcomeObligations observedClick := by
   · norm_num
 theorem example_operator : OutcomeObligations operatorClick := by
   simp [OutcomeObligations, operatorClick, base, state,
-    operatorResidual, reservedRequest, OperatorReturnValid, reading]
+    operatorHole, reservedRequest, OperatorReturnValid, reading]
 
 def badResolved := { resolvedClick with stepTokenCost := 0 }
 def badObserved : LifecycleClickFacts := by
   let o := obs (3/5) (by norm_num) (by norm_num)
   exact { observedClick with outcome :=
-    (LifecycleOutcome.residualResolved "r" (crumb (state (1/2)) (state (3/5)) o)) }
+    (LifecycleOutcome.holeFilled "r" (crumb (state (1/2)) (state (3/5)) o)) }
 def badOperator := base operatorClick.before operatorClick.after
   (.observed (obs (9/10) (by norm_num) (by norm_num)))
   operatorClick.outcome operatorClick.selectedAction operatorClick.stepTokenCost
@@ -385,38 +384,38 @@ def localRequest : OperatorReturnRequest :=
     .localStepsInsufficient [⟨"r", "search local declarations", "no declaration proves the premise"⟩]⟩
 
 theorem empty_question_invalid (request : OperatorReturnRequest)
-    (h : request.question = "") : ¬OperatorReturnValid reading operatorResidual request := by
+    (h : request.question = "") : ¬OperatorReturnValid reading operatorHole request := by
   simp [OperatorReturnValid, h]
 
 theorem empty_cited_spans_invalid (request : OperatorReturnRequest)
-    (h : request.citedSpans = []) : ¬OperatorReturnValid reading operatorResidual request := by
+    (h : request.citedSpans = []) : ¬OperatorReturnValid reading operatorHole request := by
   simp [OperatorReturnValid, h]
 
 theorem malformed_cited_span_invalid (request : OperatorReturnRequest)
     (span : ReadingSpan) (hmem : span ∈ request.citedSpans)
     (hmalformed : span.endByte ≤ span.startByte) :
-    ¬OperatorReturnValid reading operatorResidual request := by
+    ¬OperatorReturnValid reading operatorHole request := by
   intro hvalid
   exact Nat.not_lt_of_ge hmalformed (hvalid.2.2.2.1 span hmem)
 
 theorem mismatched_reading_hash_invalid (request : OperatorReturnRequest)
     (h : request.readingHash ≠ reading.contentHash) :
-    ¬OperatorReturnValid reading operatorResidual request := by
+    ¬OperatorReturnValid reading operatorHole request := by
   simp [OperatorReturnValid, h]
 
 theorem operatorReserved_wrong_resolver_invalid :
-    ¬OperatorReturnValid reading agentResidual reservedRequest := by
-  simp [OperatorReturnValid, reading, agentResidual, reservedRequest]
+    ¬OperatorReturnValid reading agentHole reservedRequest := by
+  simp [OperatorReturnValid, reading, agentHole, reservedRequest]
 
 theorem localStepsInsufficient_empty_invalid :
-    ¬OperatorReturnValid reading agentResidual
+    ¬OperatorReturnValid reading agentHole
       ⟨"question", reading.contentHash, [⟨0, 1⟩], .localStepsInsufficient []⟩ := by
   simp [OperatorReturnValid]
 
-theorem reserved_return_valid : OperatorReturnValid reading operatorResidual reservedRequest := by
-  simp [OperatorReturnValid, reading, operatorResidual, reservedRequest]
+theorem reserved_return_valid : OperatorReturnValid reading operatorHole reservedRequest := by
+  simp [OperatorReturnValid, reading, operatorHole, reservedRequest]
 
-theorem local_insufficiency_return_valid : OperatorReturnValid reading agentResidual localRequest := by
-  simp [OperatorReturnValid, reading, agentResidual, localRequest]
+theorem local_insufficiency_return_valid : OperatorReturnValid reading agentHole localRequest := by
+  simp [OperatorReturnValid, reading, agentHole, localRequest]
 end Examples
 end DarkTower.WarMachine.LifecycleTurn

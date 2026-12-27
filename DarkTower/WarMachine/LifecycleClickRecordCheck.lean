@@ -119,7 +119,7 @@ variable (truthState : ClaimTruth → Probe → S)
   (cells : QTrialCells S O U H) (R : QTrialRecord nP nS nO nU H)
 
 private def QReading (r : QStepRecord nP nS nO nU H) : Prop :=
-  let b := facts.after.claimBelief facts.selectedAction.residual
+  let b := facts.after.claimBelief facts.selectedAction.holeId
   let p := QPosterior r policy (si (truthState .holds .probed)) (si (truthState .holds .notProbed)) b
   r.obs = oi (observedOf facts.received.payload.1 facts.received.payload.2) ∧
     (match facts.received with
@@ -176,7 +176,7 @@ def QRepresents : Prop :=
       r₀.action = some (ai (actionOf (selectedSliceAction facts.selectedAction))) ∧
       QStepCells cells si ai oi po r₀ ∧ QStepCells cells si ai oi po r₁ ∧
       QPrior r₀ policy (si (truthState .holds .notProbed))
-        (facts.before.claimBelief facts.selectedAction.residual) ∧
+        (facts.before.claimBelief facts.selectedAction.holeId) ∧
       QReading truthState observedOf facts policy si oi r₁
 
 private def decidableBijective {α β : Type*} [Fintype α] [Fintype β]
@@ -283,7 +283,7 @@ private def observedFacts : LifecycleClickFacts :=
   let before := state (1/4)
   let after := state (1/2)
   let o := obs (3/5) (by norm_num) (by norm_num)
-  base before after (.observed o) (.residualObserved "r" (crumb before after o)) (.attemptFill "r") 3
+  base before after (.observed o) (.holeObserved "r" (crumb before after o)) (.attemptFill "r") 3
 
 private def returnFacts : LifecycleClickFacts :=
   let before := state (1/4)

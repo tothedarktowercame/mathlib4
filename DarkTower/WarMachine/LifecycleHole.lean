@@ -11,11 +11,11 @@ namespace DarkTower.WarMachine.LifecycleHole
 open DarkTower.WarMachine.LifecycleTurn
 
 /-- Project to the existing item only when a fill claim exists. -/
-def Hole.asFillItem (h : Hole) : Option Residual :=
+def Hole.asFillItem (h : Hole) : Option FillItem :=
   h.fillClaim.map fun statement => ⟨h.id, .executableWitnessOrRecordedMismatch statement, h.resolver⟩
 
 /-- Interpret an already typed item for comparison, not as a starting hole. -/
-def Hole.ofFillItem (place : HolePlace) (item : Residual) : Hole :=
+def Hole.ofFillItem (place : HolePlace) (item : FillItem) : Hole :=
   match item.kind with
   | .executableWitnessOrRecordedMismatch statement =>
       ⟨item.id, place, item.resolver, .typed statement⟩
@@ -52,10 +52,10 @@ noncomputable def typingLikelihood (i : Instrument) (truth : TypingTruth)
 structure TypingObservation where
   proposal : HoleStatement
   verdict : TypingVerdict
-  evidence : ResidualObservation
+  evidence : HoleObservation
 
 def TypingObservation.ValidFor (o : TypingObservation) (h : Hole) : Prop :=
-  JudgeIndependent o.evidence ∧ o.evidence.residual = h.id ∧
+  JudgeIndependent o.evidence ∧ o.evidence.holeId = h.id ∧
     o.evidence.value = o.verdict.asObservationValue
 
 /-- Use the existing binary Bayes update with adequacy as the positive truth. -/
@@ -92,13 +92,13 @@ structure FillClick where
 not against an alternative supplied by the fill. -/
 def FillClick.Valid (c : FillClick) : Prop :=
   c.before.typing = .typed c.checkedStatement ∧
-  (∃ item ∈ c.facts.before.residuals, c.before.asFillItem = some item) ∧
+  (∃ item ∈ c.facts.before.holes, c.before.asFillItem = some item) ∧
   c.facts.selectedAction = .attemptFill c.before.id ∧
   BoundaryValid c.facts ∧ StepCostValid c.facts ∧ OutcomeObligations c.facts ∧
   match c.facts.outcome with
-  | .residualResolved id _ => id = c.before.id ∧
+  | .holeFilled id _ => id = c.before.id ∧
       c.after = { c.before with typing := .filled c.checkedStatement }
-  | .residualObserved id _ => id = c.before.id ∧ c.after = c.before
+  | .holeObserved id _ => id = c.before.id ∧ c.after = c.before
   | _ => False
 
 /-- Only the typing and fill transitions are covered here; the return action
@@ -172,19 +172,19 @@ theorem fillClaimComesFromTyping : FillClaimComesFromTyping := by
 /-- Existing structurally valid fill clicks have the stated typed-hole
 interpretation, without changing their cost, observation, or belief rules. -/
 def ExistingFillFits : Prop :=
-  ∀ (place : HolePlace) (item : Residual) (claim : HoleStatement) (facts : LifecycleClickFacts),
+  ∀ (place : HolePlace) (item : FillItem) (claim : HoleStatement) (facts : LifecycleClickFacts),
     item.kind = .executableWitnessOrRecordedMismatch claim →
-    item ∈ facts.before.residuals → facts.selectedAction = .attemptFill item.id →
+    item ∈ facts.before.holes → facts.selectedAction = .attemptFill item.id →
     BoundaryValid facts → StepCostValid facts → OutcomeObligations facts →
     ∃ after : Hole, FillClick.Valid ⟨Hole.ofFillItem place item, claim, facts, after⟩
 
 /-- The observed item of a valid click is the one the attempted fill named. -/
-private theorem observedIsAttempted (facts : LifecycleClickFacts) (id target : ResidualId)
+private theorem observedIsAttempted (facts : LifecycleClickFacts) (id target : HoleId)
     (b : Breadcrumb) (hboundary : BoundaryValid facts)
     (haction : facts.selectedAction = .attemptFill target)
     (hobs : ObservedObligations facts id b) : id = target := by
   obtain ⟨o, hreceived, hid, -⟩ := hobs
-  have hsel : facts.selectedAction = .attemptFill o.residual := by
+  have hsel : facts.selectedAction = .attemptFill o.holeId := by
     have h := hboundary.2.2.2.2.2.2
     rw [hreceived] at h
     exact h.2.2.2.1
@@ -200,7 +200,7 @@ theorem existingFillFits : ExistingFillFits := by
   have hfacts := houtcome
   unfold OutcomeObligations at houtcome
   cases hfo : facts.outcome with
-  | residualResolved id' b =>
+  | holeFilled id' b =>
       rw [hfo] at houtcome
       have hid := observedIsAttempted facts id' id b hboundary haction houtcome.1
       refine ⟨{ Hole.ofFillItem place ⟨id, .executableWitnessOrRecordedMismatch claim, resolver⟩
@@ -208,7 +208,7 @@ theorem existingFillFits : ExistingFillFits := by
               hfacts, ?_⟩
       simp only [hfo]
       exact ⟨hid, trivial⟩
-  | residualObserved id' b =>
+  | holeObserved id' b =>
       rw [hfo] at houtcome
       have hid := observedIsAttempted facts id' id b hboundary haction houtcome.1
       refine ⟨Hole.ofFillItem place ⟨id, .executableWitnessOrRecordedMismatch claim, resolver⟩,

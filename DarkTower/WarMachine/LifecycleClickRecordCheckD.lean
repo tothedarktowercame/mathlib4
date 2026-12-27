@@ -269,7 +269,7 @@ private def record : QTrialRecord 2 4 12 2 1 where
 private def cellReadingFacts : LifecycleClickFacts :=
   { asymmetricReturn with
     before := { asymmetricReturn.before with
-      claimBelief := fun r => if r = asymmetricReturn.selectedAction.residual then 769/1036
+      claimBelief := fun r => if r = asymmetricReturn.selectedAction.holeId then 769/1036
         else asymmetricReturn.before.claimBelief r } }
 
 theorem asymmetric_passes :

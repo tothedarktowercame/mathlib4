@@ -16,7 +16,7 @@ open LifecycleJointFixture LifecycleClickLevel LifecycleCountSlice LifecycleCoun
   LifecycleCountSliceStart LifecycleCountSliceInstance LifecycleClickModel LifecycleClickModelD
   LifecycleClickRecordTol LifecycleClickTransitions LifecycleTurn LifecycleTurnModel LifecycleAnswerRuleRec LifecycleUpper
 open LifecycleProperties (loopReading goodReturnClick goodReturnState goodReturnAction goodReturnRequest)
-open LifecycleTurn.Examples (state operatorClick base operatorResidual)
+open LifecycleTurn.Examples (state operatorClick base operatorHole)
 
 noncomputable section
 
@@ -407,10 +407,10 @@ private theorem represents (t : Fin 2) :
     · simp [clickRecord, hP]
   · refine ⟨(hₜ t.val).first.p, rowPrior _ _, ?_⟩
     simpa [clickRecord, facts, goodReturnClick, goodReturnAction, StateOf, state,
-      LifecycleAction.residual, holdsMass, incoming] using priorMarg t
+      LifecycleAction.holeId, holdsMass, incoming] using priorMarg t
   · refine ⟨obs_one (lowerRun t.val) (row_eq t.val 1), fun _ => ⟨uniform4, bothBeliefs t ret, ?_⟩⟩
     norm_num [clickRecord, uniform4, facts, goodReturnClick, goodReturnAction,
-      LifecycleAction.residual, state, afterQ]
+      LifecycleAction.holeId, state, afterQ]
 
 private theorem modelUpdate (t : Fin 2) :
     ∃ q, bayesUpdate (forwardModelD (clickModel t.val) (incoming t.val))
@@ -461,17 +461,17 @@ private theorem adapter (t : Fin 2) : ModelAdapterConsistentD ⟨facts t, clickM
       ClaimBeliefsBounded (facts t).after ∧ ModelClaimBeliefTransitionD ⟨facts t, clickModel t.val⟩ (incoming t.val)
     refine ⟨?_, before_bounded t, after_bounded t, ?_⟩
     · simp [OutcomeObligations, facts, goodReturnClick, goodReturnAction, goodReturnRequest,
-        goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state, operatorResidual]
+        goodReturnState, operatorClick, base, OperatorReturnValid, loopReading, state, operatorHole]
     · obtain ⟨q, hq, he⟩ := modelUpdate t
       refine ⟨?_, q, hq, ?_, ?_⟩
-      · simpa [facts, goodReturnClick, goodReturnAction, LifecycleAction.residual, state] using priorMarg t
+      · simpa [facts, goodReturnClick, goodReturnAction, LifecycleAction.holeId, state] using priorMarg t
       · norm_num [holdsMass, he, facts, goodReturnClick, goodReturnAction,
-          LifecycleAction.residual, state, afterQ]
+          LifecycleAction.holeId, state, afterQ]
       · intro id h
         have hn : id ≠ "r" := h
         simp [facts, state, hn]
   · simp [RuledClauses, facts, goodReturnClick, goodReturnAction, goodReturnState, operatorClick,
-      base, state, operatorResidual]
+      base, state, operatorHole]
 
 private def pointBoxes : ActionBoxes ActionN := by
   let p := fun u => if u = aRet then (1 : ℚ) else 0
@@ -513,7 +513,7 @@ abbrev trial : Trials concrete := fun t _ => Xₜ t.val
 
 def field : UpperField I Unit Unit where
   mission := fun _ => ()
-  residual := fun _ => "r"
+  holeId := fun _ => "r"
   benefit := fun _ => ()
   benefitLinkPath := fun _ => "prepared-benefit"
   benefitLinkHash := fun _ => "prepared-benefit-hash"
@@ -599,7 +599,7 @@ theorem stored_after (t : Fin 2) (ht : Active concrete t) :
 linked forecast, separately at each active upper slot. -/
 theorem before_from_descent (t : Fin 2) (ht : Active concrete t) :
     ((typedSteps.click t ht).record.facts.before.claimBelief
-      (typedSteps.click t ht).record.facts.selectedAction.residual : ℝ) = 773/1036 := by
+      (typedSteps.click t ht).record.facts.selectedAction.holeId : ℝ) = 773/1036 := by
   let d := fun o => forecast (concrete.whole o)
   have hd : concrete.handedFor t = some d := record_handed (fun _ => none) t
   obtain ⟨d', hd', he⟩ := typedSteps.handed_descent t ht
