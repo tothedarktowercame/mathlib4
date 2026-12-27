@@ -205,22 +205,48 @@ def ExistingFillFits : Prop :=
     BoundaryValid facts → StepCostValid facts → OutcomeObligations facts →
     ∃ after : Hole, FillClick.Valid ⟨Hole.ofFillItem place item, claim, facts, after⟩
 
-example : ¬ ExistingFillFits := by
-  let before := LifecycleTurn.Examples.state (1/2) 1
-  let facts := LifecycleTurn.Examples.base before before (.nothing .low)
-    (.fuelExhausted before) (.attemptFill "r") 3
-  let place : HolePlace := ⟨LifecycleTurn.Examples.reading, ⟨0, 4⟩⟩
-  intro hfits
-  obtain ⟨after, hvalid⟩ := hfits place LifecycleTurn.Examples.operatorResidual "claim" facts
-    rfl (by simp [facts, before, LifecycleTurn.Examples.base, LifecycleTurn.Examples.state]) rfl
-    (by
-      simp [facts, before, LifecycleTurn.Examples.base, LifecycleTurn.Examples.state, BoundaryValid]
-      exact LegalPhaseMove.stay _)
-    (by simp [facts, LifecycleTurn.Examples.base, StepCostValid])
-    (by
-      simp [facts, before, LifecycleTurn.Examples.base, OutcomeObligations,
-        BeliefsUnchanged, LifecycleTurn.Examples.state])
-  exact hvalid.2.2.2.2.2.2
+/-- The observed item of a valid click is the one the attempted fill named. -/
+private theorem observedIsAttempted (facts : LifecycleClickFacts) (id target : ResidualId)
+    (b : Breadcrumb) (hboundary : BoundaryValid facts)
+    (haction : facts.selectedAction = .attemptFill target)
+    (hobs : ObservedObligations facts id b) : id = target := by
+  obtain ⟨o, hreceived, hid, -⟩ := hobs
+  have hsel : facts.selectedAction = .attemptFill o.residual := by
+    have h := hboundary.2.2.2.2.2.2
+    rw [hreceived] at h
+    exact h.2.2.2.1
+  rw [haction] at hsel
+  injection hsel with hsame
+  rw [hid, hsame]
+
+theorem existingFillFits : ExistingFillFits := by
+  intro place item claim facts hkind hmem haction hboundary hcost houtcome
+  obtain ⟨id, kind, resolver⟩ := item
+  simp only at hkind
+  subst hkind
+  have hfacts := houtcome
+  unfold OutcomeObligations at houtcome
+  cases hfo : facts.outcome with
+  | residualResolved id' b =>
+      rw [hfo] at houtcome
+      have hid := observedIsAttempted facts id' id b hboundary haction houtcome.1
+      refine ⟨{ Hole.ofFillItem place ⟨id, .executableWitnessOrRecordedMismatch claim, resolver⟩
+                  with typing := .filled claim }, rfl, ⟨_, hmem, rfl⟩, haction, hboundary, hcost,
+              hfacts, ?_⟩
+      simp only [hfo]
+      exact ⟨hid, trivial⟩
+  | residualObserved id' b =>
+      rw [hfo] at houtcome
+      have hid := observedIsAttempted facts id' id b hboundary haction houtcome.1
+      refine ⟨Hole.ofFillItem place ⟨id, .executableWitnessOrRecordedMismatch claim, resolver⟩,
+              rfl, ⟨_, hmem, rfl⟩, haction, hboundary, hcost, hfacts, ?_⟩
+      simp only [hfo]
+      exact ⟨hid, trivial⟩
+  | operatorReturn id' request state =>
+      rw [hfo] at houtcome
+      have hsel := houtcome.2.1
+      rw [haction] at hsel
+      cases hsel
 
 theorem selfJudgedTypingRefused (b : TypingBreadcrumb)
     (same : b.observation.evidence.author = b.observation.evidence.judge) : ¬ b.Valid := by
