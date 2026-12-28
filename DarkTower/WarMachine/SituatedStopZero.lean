@@ -1,4 +1,5 @@
 import DarkTower.AIF.StoppedReading
+import DarkTower.WarMachine.ReturnEarlyExample
 
 /-!
 # Stop-zero constructors for situated runs
@@ -98,3 +99,58 @@ def stoppedReadingRunZero
     (stoppedReadingRunZero x obs sel test β hsettled hmet).halt.stop = 0 := rfl
 
 end DarkTower.AIF
+
+namespace DarkTower.WarMachine.SituatedStopZeroExample
+
+open DarkTower.AIF
+open DarkTower.AIF.PolicyPrecision
+open ReturnEarlyExample
+
+/-- The standalone return example also has a settled temperature at step
+zero; unlike the generic constructors, this theorem assumes no witness. -/
+theorem settledZero_exists :
+    ∃ β, trial.SettledFrom (trial.softBeliefUnder K hK ξ)
+      (trial.softFreeEnergy K hK ξ) β 0 := by
+  apply trial.exists_settledFrom (trial.softBeliefUnder K hK ξ)
+    (trial.softFreeEnergy K hK ξ) 0
+    (fun π => trial.softFreeEnergy_ne_bot K hK ξ π 0)
+  exact ⟨returnPolicy, returnHabit_positive, freeEnergy_zero_ne_top, g_zero_ne_top⟩
+
+noncomputable def settledZero : PolicyTemperature :=
+  Classical.choose settledZero_exists
+
+theorem settledZero_spec :
+    trial.SettledFrom (trial.softBeliefUnder K hK ξ)
+      (trial.softFreeEnergy K hK ξ) settledZero 0 :=
+  Classical.choose_spec settledZero_exists
+
+/-- A concrete test: the mass assigned to state zero is nonnegative. -/
+def nonnegativeAtZero (b : Two → ℝ) : Prop := 0 ≤ b 0
+
+private theorem nonnegativeAtZero_met :
+    nonnegativeAtZero
+      (trial.softStateEstimateUpTo K hK ξ settledZero 0 0) :=
+  trial.softStateEstimateUpTo_nonneg K hK ξ settledZero 0 0 0
+
+/-- Concrete ordinary stop-zero record for the standalone trial. -/
+noncomputable def stopped : trial.Stopped K hK ξ nonnegativeAtZero :=
+  trial.stoppedZero K hK ξ nonnegativeAtZero settledZero
+    settledZero_spec nonnegativeAtZero_met
+
+/-- Concrete last-index stop-zero record for the same trial. -/
+noncomputable def stoppedReading :
+    trial.StoppedReading K hK ξ id nonnegativeAtZero :=
+  trial.stoppedReadingZero K hK ξ id nonnegativeAtZero settledZero
+    settledZero_spec (by simpa using nonnegativeAtZero_met)
+
+/-- Concrete hard-observation run packaging the selected-index record. -/
+noncomputable def stoppedReadingRun :
+    StoppedReadingRun trial id nonnegativeAtZero :=
+  stoppedReadingRunZero trial obs id nonnegativeAtZero settledZero
+    settledZero_spec (by simpa [K, ξ] using nonnegativeAtZero_met)
+
+example : stopped.stop = 0 := rfl
+example : stoppedReading.stop = 0 := rfl
+example : stoppedReadingRun.halt.stop = 0 := rfl
+
+end DarkTower.WarMachine.SituatedStopZeroExample
