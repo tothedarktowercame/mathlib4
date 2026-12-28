@@ -101,4 +101,94 @@ theorem test_lastEstimate
 end StoppedReading
 end Trial
 
+section Hard
+
+variable {S O U : Type u} [Fintype S] [DecidableEq S]
+  [Fintype O] [DecidableEq O] [Fintype U] [DecidableEq U]
+  {T : ℕ}
+
+/-- A hard-observation run stopped by a test over the selected state index. -/
+structure StoppedReadingRun (x : Trial S O U T) (sel : ℕ → ℕ)
+    (test : (S → ℝ) → Prop) where
+  obs : ℕ → O
+  halt : x.StoppedReading x.gen.model.A x.gen.model.A_nonneg
+    (pointStream obs) sel test
+
+/-- Selector-zero hard runs convert to the existing hard stopped runs. -/
+def StoppedReadingRun.toStoppedRun
+    {x : Trial S O U T} {test : (S → ℝ) → Prop}
+    (r : StoppedReadingRun x (fun _ => 0) test) : StoppedRun x test :=
+  ⟨r.obs, r.halt.toStopped⟩
+
+/-- A complete trial run is a selected-index stopped run whenever its test
+fails at every turn before the full horizon. -/
+def TrialRun.toStoppedReading {x : Trial S O U T} (r : TrialRun x)
+    (sel : ℕ → ℕ) (test : (S → ℝ) → Prop)
+    (hnot : ∀ t (ht : t < T),
+      ¬ test (x.softStateEstimateUpTo x.gen.model.A x.gen.model.A_nonneg
+        (pointStream r.obs) (r.out ⟨t, ht⟩).temperature t (sel t))) :
+    StoppedReadingRun x sel test where
+  obs := r.obs
+  halt :=
+    { stop := T
+      stop_le := le_rfl
+      turn := fun t h => r.out ⟨t, h⟩
+      stopTemperature := x.betaPrior
+      yields := fun t h => (x.softYields_point r.obs t h _).mpr (r.yields ⟨t, h⟩)
+      settled := (x.settledFrom_last_iff _ _ _).mpr rfl
+      not_before := hnot
+      met := fun hlt => absurd hlt (lt_irrefl _) }
+
+variable [Nonempty S] [Nonempty O]
+
+/-- Learning reads only the observation stream, stopping temperature, and
+stopping index; the selected test index is not part of learning. -/
+noncomputable def Concentrations.learnFromStoppedReading
+    (c : Concentrations S O U T) {x : Trial S O U T}
+    {sel : ℕ → ℕ} {test : (S → ℝ) → Prop}
+    (η : ℝ) (hη : 0 ≤ η) (r : StoppedReadingRun x sel test) :
+    Concentrations S O U T :=
+  c.learnSoftUpTo x η hη x.gen.model.A x.gen.model.A_nonneg
+    (pointStream r.obs) (pointStream r.obs) (pointStream_nonneg r.obs)
+    r.halt.stopTemperature r.halt.stop
+
+theorem Concentrations.learnFromStoppedReading_eq_learnFromStopped
+    (c : Concentrations S O U T) {x : Trial S O U T}
+    {test : (S → ℝ) → Prop} (η : ℝ) (hη : 0 ≤ η)
+    (r : StoppedReadingRun x (fun _ => 0) test) :
+    c.learnFromStoppedReading η hη r =
+      c.learnFromStopped η hη r.toStoppedRun := rfl
+
+/-- A stopping trial whose test and upward estimate both read the state at the
+stopping index. -/
+noncomputable def Level.ofStoppingTrialLastTest
+    (β : PolicyTemperature) (hT : 0 < T) (η : ℝ) (hη : 0 ≤ η)
+    (test : (S → ℝ) → Prop) : Level S where
+  State := Concentrations S O U T
+  prior := fun c => initialBeliefAsBelief (c.trial β hT).gen.model
+  Run := fun c h =>
+    StoppedReadingRun ((c.trial β hT).withInitial
+      h.first.p h.first.nonneg h.first.sum_one) id test
+  estimate := fun r => r.halt.lastEstimate
+  estimate_nonneg := fun r s => r.halt.lastEstimate_nonneg s
+  steps := fun r => r.halt.stop + 1
+  totalSteps := fun r => r.halt.stop + 1
+  next := fun {c} {_} r => c.learnFromStoppedReading η hη r
+
+/-- Elaboration check: the generic stopped deep-run record accepts the new
+last-state-tested level without modification. -/
+example {S₂ O₂ U₂ S₁ O₁ U₁ Ω : Type u} {T₂ T₁ : ℕ}
+    [Fintype S₂] [DecidableEq S₂] [Fintype O₂] [DecidableEq O₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype S₁] [DecidableEq S₁]
+    [Fintype O₁] [DecidableEq O₁] [Fintype U₁] [DecidableEq U₁]
+    [Fintype Ω] [Nonempty S₁] [Nonempty O₁]
+    (β : PolicyTemperature) (hT : 0 < T₁) (η : ℝ) (hη : 0 ≤ η)
+    (lowerTest : (S₁ → ℝ) → Prop) (upperTest : (S₂ → ℝ) → Prop)
+    (J : Join O₂ S₁ S₂ Ω) (x₂ : Trial S₂ O₂ U₂ T₂)
+    (c₁ : Concentrations S₁ O₁ U₁ T₁) : Type u :=
+  StoppedDeepRunOver (Level.ofStoppingTrialLastTest β hT η hη lowerTest)
+    J x₂ c₁ upperTest
+
+end Hard
+
 end DarkTower.AIF
