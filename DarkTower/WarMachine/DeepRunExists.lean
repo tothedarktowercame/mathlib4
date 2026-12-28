@@ -135,9 +135,228 @@ def NonemptyDeepRunWithHabitStatement : Prop :=
       PredictedOutcomeIsDistribution L x₂ →
         DeepRunWithHabitExists L LE x₂ c₁ β₁ hT₁
 
+namespace DeepRunWithHabitExists
+
+/-- Total streams used while assembling a run from left to right. -/
+structure Streams (S₁ U₂ : Type u) (T₂ : ℕ) where
+  passed : ℕ → S₁ → ℝ
+  turns : Fin T₂ → TurnOutput U₂
+
+variable (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
+  (x₂ : Trial S₂ O₂ U₂ T₂) (c₁ : Concentrations S₁ O₁ U₁ T₁)
+  (β₁ : PolicyTemperature) (hT₁ : 0 < T₁)
+  (hUpper : UpperTurnExists L x₂)
+  (hLower : LowerRunExists (S₁ := S₁) (O₁ := O₁) (U₁ := U₁) L LE β₁ hT₁)
+  (hDist : PredictedOutcomeIsDistribution L x₂)
+
+private noncomputable def prediction (s : Streams S₁ U₂ T₂) (n : ℕ) : O₂ → ℝ :=
+  x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
+    (L.kernel_nonneg _ x₂.gen.model.A_nonneg) s.passed s.turns n
+
+private theorem prediction_nonneg
+    (hDist : PredictedOutcomeIsDistribution L x₂)
+    (s : Streams S₁ U₂ T₂) (n : ℕ) :
+    ∀ o, 0 ≤ prediction L x₂ s n o :=
+  (hDist s.passed s.turns n).1
+
+private theorem prediction_sum
+    (hDist : PredictedOutcomeIsDistribution L x₂)
+    (s : Streams S₁ U₂ T₂) (n : ℕ) :
+    ∑ o, prediction L x₂ s n o = 1 :=
+  (hDist s.passed s.turns n).2
+
+private noncomputable def lowerRunAt (s : Streams S₁ U₂ T₂) (n : ℕ) : TrialRun
+    ((L.lowerTrialFrom c₁ β₁ hT₁ (prediction L x₂ s n)
+      (prediction_nonneg (L := L) (x₂ := x₂) hDist s n)
+      (prediction_sum (L := L) (x₂ := x₂) hDist s n)).withHabit
+        (LE.descend (prediction L x₂ s n)
+          (prediction_nonneg (L := L) (x₂ := x₂) hDist s n))) :=
+  Classical.choice (hLower c₁ (prediction L x₂ s n)
+    (prediction_nonneg (L := L) (x₂ := x₂) hDist s n)
+    (prediction_sum (L := L) (x₂ := x₂) hDist s n))
+
+private noncomputable def lowerRunOfEq (s : Streams S₁ U₂ T₂) (n : ℕ)
+    (P' : O₂ → ℝ) (hP' : ∀ o, 0 ≤ P' o) (hPsum' : ∑ o, P' o = 1)
+    (heq : P' = prediction L x₂ s n) : TrialRun
+      ((L.lowerTrialFrom c₁ β₁ hT₁ P' hP' hPsum').withHabit (LE.descend P' hP')) := by
+  subst P'
+  exact lowerRunAt (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+    (hT₁ := hT₁) hLower hDist s n
+
+private theorem lowerRunOfEq_estimate (s : Streams S₁ U₂ T₂) (n : ℕ)
+    (P' : O₂ → ℝ) (hP' : ∀ o, 0 ≤ P' o) (hPsum' : ∑ o, P' o = 1)
+    (heq : P' = prediction L x₂ s n) :
+    (lowerRunOfEq L LE x₂ c₁ β₁ hT₁ hLower hDist s n P' hP' hPsum' heq).stateEstimate 0 =
+      (lowerRunAt (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+        (hT₁ := hT₁) hLower hDist s n).stateEstimate 0 := by
+  subst P'
+  rfl
+
+private noncomputable def advance (n : ℕ) (s : Streams S₁ U₂ T₂) : Streams S₁ U₂ T₂ :=
+  let ξ := Function.update s.passed n
+    ((lowerRunAt (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+      (hT₁ := hT₁) hLower hDist s n).stateEstimate 0)
+  let out := if hn : n < T₂ then
+    Function.update s.turns ⟨n, hn⟩
+      (Classical.choose (hUpper ξ ⟨n, hn⟩))
+  else s.turns
+  ⟨ξ, out⟩
+
+private noncomputable def stages
+    (hUpper : UpperTurnExists L x₂)
+    (hLower : LowerRunExists (S₁ := S₁) (O₁ := O₁) (U₁ := U₁) L LE β₁ hT₁)
+    (hDist : PredictedOutcomeIsDistribution L x₂) : ℕ → Streams S₁ U₂ T₂
+  | 0 =>
+      ⟨fun _ _ => 0,
+        fun _ => Classical.choice (UpperTurnExists.nonempty_turnOutput hUpper)⟩
+  | n + 1 => advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+      (hT₁ := hT₁) hUpper hLower hDist n
+      (stages hUpper hLower hDist n)
+
+private theorem advance_passed_of_ne (n k : ℕ) (s : Streams S₁ U₂ T₂) (h : k ≠ n) :
+    (advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+      (hT₁ := hT₁) hUpper hLower hDist n s).passed k = s.passed k := by
+  simp [advance, Function.update, h]
+
+private theorem advance_turns_of_ne (n : ℕ) (k : Fin T₂) (s : Streams S₁ U₂ T₂)
+    (h : k.val ≠ n) :
+    (advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+      (hT₁ := hT₁) hUpper hLower hDist n s).turns k = s.turns k := by
+  simp only [advance]
+  split_ifs with hn
+  · have hk : k ≠ (⟨n, hn⟩ : Fin T₂) := fun he => h (congrArg Fin.val he)
+    simp [Function.update, hk]
+  · rfl
+
+private theorem stages_passed_stable {m n k : ℕ} (hmn : m ≤ n) (hk : k < m) :
+    (stages L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist n).passed k =
+      (stages L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist m).passed k := by
+  induction n, hmn using Nat.le_induction with
+  | base => rfl
+  | succ n hmn ih =>
+      rw [stages, advance_passed_of_ne (L := L) (LE := LE) (x₂ := x₂)
+        (c₁ := c₁) (β₁ := β₁) (hT₁ := hT₁) hUpper hLower hDist]
+      · exact ih
+      · exact Nat.ne_of_lt (lt_of_lt_of_le hk hmn)
+
+private theorem stages_turns_stable {m n : ℕ} (k : Fin T₂) (hmn : m ≤ n) (hk : k.val < m) :
+    (stages L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist n).turns k =
+      (stages L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist m).turns k := by
+  induction n, hmn using Nat.le_induction with
+  | base => rfl
+  | succ n hmn ih =>
+      rw [stages, advance_turns_of_ne (L := L) (LE := LE) (x₂ := x₂)
+        (c₁ := c₁) (β₁ := β₁) (hT₁ := hT₁) hUpper hLower hDist]
+      · exact ih
+      · exact Nat.ne_of_lt (lt_of_lt_of_le hk hmn)
+
+private theorem advance_passed_eq (n : ℕ) (s : Streams S₁ U₂ T₂) :
+    (advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+      (hT₁ := hT₁) hUpper hLower hDist n s).passed n =
+      (lowerRunAt (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+        (hT₁ := hT₁) hLower hDist s n).stateEstimate 0 := by
+  simp [advance, Function.update]
+
+private theorem advance_yields (n : ℕ) (hn : n < T₂) (s : Streams S₁ U₂ T₂) :
+    x₂.SoftYields (L.kernel x₂.gen.model.A)
+      (L.kernel_nonneg _ x₂.gen.model.A_nonneg)
+      (advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+        (hT₁ := hT₁) hUpper hLower hDist n s).passed n hn
+      ((advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+        (hT₁ := hT₁) hUpper hLower hDist n s).turns ⟨n, hn⟩) := by
+  simpa only [advance, dif_pos hn, Function.update_self] using
+    Classical.choose_spec (hUpper
+      (Function.update s.passed n
+        ((lowerRunAt (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁) (β₁ := β₁)
+          (hT₁ := hT₁) hLower hDist s n).stateEstimate 0)) ⟨n, hn⟩)
+
+/-- Under local existence of every upper turn and descended lower run, and
+normalization of every canonical upper prediction, a full deep run with a
+descended habit exists. -/
+theorem nonemptyDeepRunWithHabit
+    (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
+    (x₂ : Trial S₂ O₂ U₂ T₂) (c₁ : Concentrations S₁ O₁ U₁ T₁)
+    (β₁ : PolicyTemperature) (hT₁ : 0 < T₁)
+    (hUpper : UpperTurnExists L x₂)
+    (hLower : LowerRunExists (S₁ := S₁) (O₁ := O₁) (U₁ := U₁) L LE β₁ hT₁)
+    (hDist : PredictedOutcomeIsDistribution L x₂) :
+    Nonempty (DeepRunWithHabit L LE x₂ c₁ β₁ hT₁) := by
+  let ss := stages L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
+  let final : Streams S₁ U₂ T₂ := ss (T₂ + 1)
+  let P : ℕ → O₂ → ℝ := fun t => prediction L x₂ final t
+  have hP : ∀ t o, 0 ≤ P t o := fun t => prediction_nonneg
+    (L := L) (x₂ := x₂) hDist final t
+  have hPsum : ∀ t, ∑ o, P t o = 1 := fun t => prediction_sum
+    (L := L) (x₂ := x₂) hDist final t
+  let getRun : ∀ t : Fin (T₂ + 1), TrialRun
+      ((L.lowerTrialFrom c₁ β₁ hT₁ (P t.val) (hP t.val) (hPsum t.val)).withHabit
+        (LE.descend (P t.val) (hP t.val))) := fun t => by
+    let st := ss t.val
+    have hp : prediction L x₂ st t.val = P t.val := by
+      funext o
+      exact linkedPredictedOutcome_congr_before L x₂ st.passed final.passed st.turns
+        final.turns t.val
+        (fun τ hτ => (stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
+          (m := t.val) (n := T₂ + 1) (Nat.le_of_lt t.isLt) hτ).symm)
+        (fun τ hτ => (stages_turns_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist τ
+          (m := t.val) (n := T₂ + 1) (Nat.le_of_lt t.isLt) hτ).symm) o
+    exact lowerRunOfEq L LE x₂ c₁ β₁ hT₁ hLower hDist st t.val (P t.val)
+      (hP t.val) (hPsum t.val) hp.symm
+  refine ⟨{
+    passedState := final.passed
+    out := final.turns
+    yields := ?_
+    predicted := P
+    predicted_nonneg := hP
+    predicted_sum := hPsum
+    predicted_eq := fun _ _ _ => rfl
+    lower := fun _ => c₁
+    lower_zero := rfl
+    run := getRun
+    ascended := ?_ }⟩
+  · intro t
+    let st := ss t.val
+    let next := ss (t.val + 1)
+    have hy := advance_yields L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist t.val t.isLt st
+    have hnext : next = advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁)
+        (β₁ := β₁) (hT₁ := hT₁) hUpper hLower hDist t.val st := by
+      rfl
+    rw [← hnext] at hy
+    have hturn : final.turns t = next.turns t :=
+      stages_turns_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist t
+        (Nat.succ_le_succ (Nat.le_of_lt t.isLt)) (Nat.lt_succ_self t.val)
+    rw [hturn]
+    apply softYields_of_congr_upTo x₂ _ _ next.passed final.passed t.val t.isLt _
+      (next.turns t) hy
+    intro τ hτ
+    exact (stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
+      (Nat.succ_le_succ (Nat.le_of_lt t.isLt)) (Nat.lt_succ_of_le hτ)).symm
+  · intro t
+    let st := ss t.val
+    have hfinal : final.passed t.val = (ss (t.val + 1)).passed t.val :=
+      stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
+        (Nat.succ_le_iff.mpr t.isLt) (Nat.lt_succ_self t.val)
+    rw [hfinal]
+    change (ss (t.val + 1)).passed t.val = (getRun t).stateEstimate 0
+    rw [show ss (t.val + 1) = advance (L := L) (LE := LE) (x₂ := x₂) (c₁ := c₁)
+      (β₁ := β₁) (hT₁ := hT₁) hUpper hLower hDist t.val st from rfl,
+      advance_passed_eq L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist]
+    exact (lowerRunOfEq_estimate L LE x₂ c₁ β₁ hT₁ hLower hDist st t.val
+      (P t.val) (hP t.val) (hPsum t.val) (by
+        funext o
+        exact (linkedPredictedOutcome_congr_before L x₂ st.passed final.passed st.turns
+          final.turns t.val
+          (fun τ hτ => (stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
+            (m := t.val) (n := T₂ + 1) (Nat.le_of_lt t.isLt) hτ).symm)
+          (fun τ hτ => (stages_turns_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist τ
+            (m := t.val) (n := T₂ + 1) (Nat.le_of_lt t.isLt) hτ).symm) o).symm)).symm
+
+end DeepRunWithHabitExists
+
 #print axioms linkedPredictedOutcome_congr_before
 #print axioms yieldsFrom_congr_at
 #print axioms softYields_congr_upTo
 #print axioms softYields_of_congr_upTo
+#print axioms DeepRunWithHabitExists.nonemptyDeepRunWithHabit
 
 end DarkTower.WarMachine
