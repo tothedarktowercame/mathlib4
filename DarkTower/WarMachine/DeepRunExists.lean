@@ -49,12 +49,14 @@ def LowerRunExists (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
     Nonempty (TrialRun
       ((L.lowerTrialFrom c β₁ hT₁ P hP hPsum).withHabit (LE.descend P hP)))
 
-/-- The canonical predicted outcome is a distribution for every possible
-prefix completion.  This is explicit because no such theorem is presently
-exported for `Trial.predictedOutcomeAt`. -/
+/-- The canonical predicted outcome is a distribution through the upper
+horizon.  Beyond `T₂`, `predictedStateAt` is zero by definition, so no
+normalization claim is made there.  This is explicit because no such theorem
+is presently exported for `Trial.predictedOutcomeAt`. -/
 def PredictedOutcomeIsDistribution (L : Link O₂ S₁)
     (x₂ : Trial S₂ O₂ U₂ T₂) : Prop :=
   ∀ (ξ : ℕ → S₁ → ℝ) (out : Fin T₂ → TurnOutput U₂) (t : ℕ),
+    t ≤ T₂ →
     (∀ o, 0 ≤ x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
       (L.kernel_nonneg _ x₂.gen.model.A_nonneg) ξ out t o) ∧
     (∑ o, x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
@@ -72,6 +74,15 @@ theorem linkedPredictedOutcome_congr_before
       x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
         (L.kernel_nonneg _ x₂.gen.model.A_nonneg) ξ' out' t o :=
   x₂.predictedOutcomeAt_congr_before _ _ ξ ξ' out out' t hξ hout o
+
+/-- One step beyond the upper horizon, the canonical predicted state and
+therefore every predicted outcome have zero mass. -/
+theorem predictedOutcomeAt_succ_horizon_eq_zero
+    (L : Link O₂ S₁) (x₂ : Trial S₂ O₂ U₂ T₂)
+    (ξ : ℕ → S₁ → ℝ) (out : Fin T₂ → TurnOutput U₂) (o : O₂) :
+    x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
+      (L.kernel_nonneg _ x₂.gen.model.A_nonneg) ξ out (T₂ + 1) o = 0 := by
+  simp [Trial.predictedOutcomeAt, Trial.predictedStateAt]
 
 /-- `YieldsFrom` reads the supplied belief and free-energy functions only at
 the turn index itself. -/
@@ -123,9 +134,10 @@ def DeepRunWithHabitExists (L : Link O₂ S₁)
     (hT₁ : 0 < T₁) : Prop :=
   Nonempty (DeepRunWithHabit L LE x₂ c₁ β₁ hT₁)
 
-/-- P-RUN-1's constructor statement.  Its hypotheses are local and
-satisfiable: upper and lower runs are supplied one step at a time, while the
-third hypothesis states the normalization currently missing from the API. -/
+/-- P-RUN-1's constructor statement.  Its hypotheses are local: upper and
+lower runs are supplied one step at a time, while the third states the
+normalization currently missing from the API, only through the upper horizon
+where the deep-run record requires agreement with the canonical prediction. -/
 def NonemptyDeepRunWithHabitStatement : Prop :=
   ∀ (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
     (x₂ : Trial S₂ O₂ U₂ T₂) (c₁ : Concentrations S₁ O₁ U₁ T₁)
@@ -151,19 +163,19 @@ variable (L : Link O₂ S₁) (LE : HabitLink O₂ (Policy U₁ T₁))
 
 private noncomputable def prediction (s : Streams S₁ U₂ T₂) (n : ℕ) : O₂ → ℝ :=
   x₂.predictedOutcomeAt (L.kernel x₂.gen.model.A)
-    (L.kernel_nonneg _ x₂.gen.model.A_nonneg) s.passed s.turns n
+    (L.kernel_nonneg _ x₂.gen.model.A_nonneg) s.passed s.turns (min n T₂)
 
 private theorem prediction_nonneg
     (hDist : PredictedOutcomeIsDistribution L x₂)
     (s : Streams S₁ U₂ T₂) (n : ℕ) :
     ∀ o, 0 ≤ prediction L x₂ s n o :=
-  (hDist s.passed s.turns n).1
+  (hDist s.passed s.turns (min n T₂) (Nat.min_le_right _ _)).1
 
 private theorem prediction_sum
     (hDist : PredictedOutcomeIsDistribution L x₂)
     (s : Streams S₁ U₂ T₂) (n : ℕ) :
     ∑ o, prediction L x₂ s n o = 1 :=
-  (hDist s.passed s.turns n).2
+  (hDist s.passed s.turns (min n T₂) (Nat.min_le_right _ _)).2
 
 private noncomputable def lowerRunAt (s : Streams S₁ U₂ T₂) (n : ℕ) : TrialRun
     ((L.lowerTrialFrom c₁ β₁ hT₁ (prediction L x₂ s n)
@@ -292,8 +304,11 @@ theorem nonemptyDeepRunWithHabit
       ((L.lowerTrialFrom c₁ β₁ hT₁ (P t.val) (hP t.val) (hPsum t.val)).withHabit
         (LE.descend (P t.val) (hP t.val))) := fun t => by
     let st := ss t.val
+    have ht : t.val ≤ T₂ := Nat.lt_succ_iff.mp t.isLt
     have hp : prediction L x₂ st t.val = P t.val := by
       funext o
+      change prediction L x₂ st t.val o = prediction L x₂ final t.val o
+      simp only [prediction, Nat.min_eq_left ht]
       exact linkedPredictedOutcome_congr_before L x₂ st.passed final.passed st.turns
         final.turns t.val
         (fun τ hτ => (stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
@@ -309,7 +324,7 @@ theorem nonemptyDeepRunWithHabit
     predicted := P
     predicted_nonneg := hP
     predicted_sum := hPsum
-    predicted_eq := fun _ _ _ => rfl
+    predicted_eq := fun t ht o => by simp [P, prediction, Nat.min_eq_left ht]
     lower := fun _ => c₁
     lower_zero := rfl
     run := getRun
@@ -344,6 +359,8 @@ theorem nonemptyDeepRunWithHabit
     exact (lowerRunOfEq_estimate L LE x₂ c₁ β₁ hT₁ hLower hDist st t.val
       (P t.val) (hP t.val) (hPsum t.val) (by
         funext o
+        change prediction L x₂ final t.val o = prediction L x₂ st t.val o
+        simp only [prediction, Nat.min_eq_left (Nat.lt_succ_iff.mp t.isLt)]
         exact (linkedPredictedOutcome_congr_before L x₂ st.passed final.passed st.turns
           final.turns t.val
           (fun τ hτ => (stages_passed_stable L LE x₂ c₁ β₁ hT₁ hUpper hLower hDist
@@ -354,6 +371,7 @@ theorem nonemptyDeepRunWithHabit
 end DeepRunWithHabitExists
 
 #print axioms linkedPredictedOutcome_congr_before
+#print axioms predictedOutcomeAt_succ_horizon_eq_zero
 #print axioms yieldsFrom_congr_at
 #print axioms softYields_congr_upTo
 #print axioms softYields_of_congr_upTo
