@@ -212,8 +212,13 @@ structure ActiveInferenceProfileDeep
   actionCounts : Concentrations (Finset V) O₁ (Finset I) T₁
   actionBeta : PolicyTemperature
   actionLengthPositive : 0 < T₁
-  actionTransition : (actionCounts.trial actionBeta actionLengthPositive).gen.model.B =
-    cascadeStep squares
+  /-- Positive pseudo-count added to every cascade-transition cell. Transition
+  learning follows Da Costa et al. 2020 (`dacosta2020.txt:1254-1258`); the
+  leak convention is the War Machine's, matching `LifecycleCountSlice`. -/
+  actionLeak : ℝ
+  actionLeak_pos : 0 < actionLeak
+  actionCounts_b : ∀ u s s', actionCounts.b u s s' =
+    cascadeStep squares u s s' + actionLeak
 
 namespace ActiveInferenceProfileDeep
 
@@ -292,9 +297,93 @@ theorem selectedOccurrenceSupported
   · intro π _
     split_ifs <;> exact bot_le
 
-/-- With a point prediction, the lower trial
-recovers the old profile's `IsUnitEnactmentOf` coupling. -/
-theorem certain_recovers_unitEnactment
+/-- The starting action transition is the cascade row plus leak, normalized. -/
+theorem actionTransition_formula
+    {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+    [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (u : Finset I) (s s' : Finset V) :
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' =
+      (cascadeStep p.squares u s s' + p.actionLeak) /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+  change p.actionCounts.model.B u s s' = _
+  rw [Concentrations.model_B, p.actionCounts_b]
+  congr 1
+  calc
+    (∑ z, p.actionCounts.b u s z) =
+        ∑ z, (cascadeStep p.squares u s z + p.actionLeak) := by
+      apply Finset.sum_congr rfl; intro z _; rw [p.actionCounts_b]
+    _ = (∑ z, cascadeStep p.squares u s z) + ∑ _z : Finset V, p.actionLeak := by
+      rw [Finset.sum_add_distrib]
+    _ = 1 + Fintype.card (Finset V) * p.actionLeak := by
+      rw [show (∑ z, cascadeStep p.squares u s z) = 1 by
+        exact Cascade.CoApplicationKernel.coApplyKernel_rowsum _ _ s]
+      simp
+
+theorem actionTransition_error_le
+    {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+    [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (u : Finset I) (s s' : Finset V) :
+    |(p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' -
+      cascadeStep p.squares u s s'| ≤
+      Fintype.card (Finset V) * p.actionLeak /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+  rw [p.actionTransition_formula]
+  have hp0 := Cascade.CoApplicationKernel.coApplyKernel_nonneg
+    (memberPattern p.squares u) (cascadeOrder p.squares u) s s'
+  change 0 ≤ cascadeStep p.squares u s s' at hp0
+  have hp1 : cascadeStep p.squares u s s' ≤ 1 := by
+    exact (Finset.single_le_sum (fun z _ => Cascade.CoApplicationKernel.coApplyKernel_nonneg
+      (memberPattern p.squares u) (cascadeOrder p.squares u) s z)
+      (Finset.mem_univ s')).trans_eq
+        (Cascade.CoApplicationKernel.coApplyKernel_rowsum _ _ s)
+  have hn : (1 : ℝ) ≤ Fintype.card (Finset V) := by exact_mod_cast Fintype.card_pos
+  have hc : (0 : ℝ) ≤ Fintype.card (Finset V) := by positivity
+  have hd : 0 < 1 + Fintype.card (Finset V) * p.actionLeak := by
+    nlinarith [p.actionLeak_pos]
+  have heq :
+      (cascadeStep p.squares u s s' + p.actionLeak) /
+          (1 + Fintype.card (Finset V) * p.actionLeak) - cascadeStep p.squares u s s' =
+      p.actionLeak * (1 - Fintype.card (Finset V) * cascadeStep p.squares u s s') /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+    rw [div_sub' (ne_of_gt hd)]; congr 1; ring
+  rw [heq, abs_div, abs_of_pos hd, abs_mul, abs_of_pos p.actionLeak_pos]
+  have ha : |1 - Fintype.card (Finset V) * cascadeStep p.squares u s s'| ≤
+      Fintype.card (Finset V) := by rw [abs_le]; constructor <;> nlinarith
+  apply div_le_div_of_nonneg_right _ (le_of_lt hd)
+  simpa [mul_comm] using mul_le_mul_of_nonneg_left ha (le_of_lt p.actionLeak_pos)
+
+theorem actionTransition_strict_max_of_deterministic
+    {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
+    [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
+    [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
+    [Fintype U₂] [DecidableEq U₂] [Fintype O₁] [DecidableEq O₁]
+    [Fintype V] [DecidableEq V] [Fintype I] [DecidableEq I]
+    [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
+    (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
+    (u : Finset I) (s win lose : Finset V)
+    (hw : cascadeStep p.squares u s win = 1)
+    (hl : cascadeStep p.squares u s lose = 0) :
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s lose <
+      (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s win := by
+  rw [p.actionTransition_formula, p.actionTransition_formula, hw, hl]
+  have hc : (0 : ℝ) ≤ Fintype.card (Finset V) := by positivity
+  have hd : 0 < 1 + Fintype.card (Finset V) * p.actionLeak := by nlinarith [p.actionLeak_pos]
+  exact (div_lt_div_iff_of_pos_right hd).2 (by norm_num)
+
+/-- The point hand-over still gives exactly the handed situation and generated
+unit habit; only the transition component of the former bundled theorem became
+leaky. -/
+theorem pointActionTrial_initial_habit
     {S₃ O₃ U₃ S₂ U₂ O₁ V I : Type*} {T₃ T₂ T₁ : ℕ}
     [Fintype S₃] [DecidableEq S₃] [Fintype O₃] [DecidableEq O₃]
     [Fintype U₃] [DecidableEq U₃] [Fintype S₂] [DecidableEq S₂]
@@ -303,20 +392,18 @@ theorem certain_recovers_unitEnactment
     [Nonempty S₂] [Nonempty (HandedOver V I)] [Nonempty (Finset V)] [Nonempty O₁]
     (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)
     (h : HandedOver V I) :
-    IsUnitEnactmentOf p.squares
-      (((p.constructionActionLink.lowerTrial
-        (p.actionCounts.trial p.actionBeta p.actionLengthPositive)
-        (fun h' => if h' = h then 1 else 0)
-        (fun h' => by split_ifs <;> norm_num) (by simp)).withHabit
-          (p.constructionActionHabit.descend
-            (fun h' => if h' = h then 1 else 0)
-            (fun h' => by split_ifs <;> norm_num))))
-      h.situation h.cascade := by
+    ((p.actionTrialAt (fun h' => if h' = h then 1 else 0)
+      (fun h' => by split_ifs <;> norm_num) (by simp)).gen.model.q₀ =
+        fun s => if s = h.situation then 1 else 0) ∧
+    ((p.actionTrialAt (fun h' => if h' = h then 1 else 0)
+      (fun h' => by split_ifs <;> norm_num) (by simp)).gen.E =
+        generatedUnitHabit p.squares p.baseHabit h.situation h.cascade) := by
   constructor
-  · simpa [constructionActionLink, Trial.withHabit, Link.lowerTrial,
-      Link.lowerTrialFrom, Trial.withInitial] using p.actionTransition
-  · refine ⟨p.baseHabit, ?_⟩
-    rw [Trial.withHabit_E]
+  · funext s
+    change situationLink.descend (fun h' => if h' = h then 1 else 0) s = _
+    rw [Link.descend_point]
+    rfl
+  · rw [actionTrialAt, Trial.withHabit_E]
     apply Habit.ext_weight
     funext π
     exact cascadeHabitLink_descend_point p.squares p.baseHabit h π
@@ -332,6 +419,6 @@ end DarkTower.WarMachine
 * `cascadeHabitLink_unsupported_zero`: `[propext, Classical.choice, Quot.sound]`
 * `ActiveInferenceProfileDeep.selectedOccurrenceSupported`:
   `[propext, Classical.choice, Quot.sound]`
-* `ActiveInferenceProfileDeep.certain_recovers_unitEnactment`:
-  `[propext, Classical.choice, Quot.sound]`
+* The transition formula, bound, and strict-maximum theorems use only
+  `[propext, Classical.choice, Quot.sound]`.
 -/

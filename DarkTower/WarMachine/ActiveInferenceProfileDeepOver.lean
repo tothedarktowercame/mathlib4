@@ -99,8 +99,10 @@ structure ActiveInferenceProfileDeepOver
   actionCounts : Concentrations (Finset V) O₁ (Finset I) T₁
   actionBeta : DarkTower.AIF.PolicyPrecision.PolicyTemperature
   actionLengthPositive : 0 < T₁
-  actionTransition : (actionCounts.trial actionBeta actionLengthPositive).gen.model.B =
-    cascadeStep squares
+  actionLeak : ℝ
+  actionLeak_pos : 0 < actionLeak
+  actionCounts_b : ∀ u s s', actionCounts.b u s s' =
+    cascadeStep squares u s s' + actionLeak
 
 namespace ActiveInferenceProfileDeepOver
 
@@ -170,27 +172,66 @@ theorem selectedOccurrenceSupported
     · simp at hπ
   · intro π _; split_ifs <;> exact bot_le
 
-theorem certain_recovers_unitEnactment
+theorem actionTransition_formula
     (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
-    (o : O₂) :
-    IsUnitEnactmentOf p.squares
-      (((p.constructionActionLink.lowerTrial
-        (p.actionCounts.trial p.actionBeta p.actionLengthPositive)
-        (fun o' => if o' = o then 1 else 0)
-        (fun o' => by split_ifs <;> norm_num) (by simp)).withHabit
-          (p.constructionActionHabit.descend
-            (fun o' => if o' = o then 1 else 0)
-            (fun o' => by split_ifs <;> norm_num))))
-      (p.handed o).situation (p.handed o).cascade := by
-  constructor
-  · simpa [constructionActionLink, situationLinkOver, Trial.withHabit, Link.lowerTrial,
-      Link.lowerTrialFrom, Trial.withInitial] using p.actionTransition
-  · refine ⟨p.baseHabit, ?_⟩
-    rw [Trial.withHabit_E]
-    apply habit_ext
-    funext π
-    rw [HabitLink.descend_point]
-    rfl
+    (u : Finset I) (s s' : Finset V) :
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' =
+      (cascadeStep p.squares u s s' + p.actionLeak) /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+  change p.actionCounts.model.B u s s' = _
+  rw [Concentrations.model_B, p.actionCounts_b]
+  congr 1
+  calc
+    (∑ z, p.actionCounts.b u s z) =
+        ∑ z, (cascadeStep p.squares u s z + p.actionLeak) := by
+      apply Finset.sum_congr rfl; intro z _; rw [p.actionCounts_b]
+    _ = (∑ z, cascadeStep p.squares u s z) + ∑ _z : Finset V, p.actionLeak := by
+      rw [Finset.sum_add_distrib]
+    _ = 1 + Fintype.card (Finset V) * p.actionLeak := by
+      rw [show (∑ z, cascadeStep p.squares u s z) = 1 by
+        exact Cascade.CoApplicationKernel.coApplyKernel_rowsum _ _ s]
+      simp
+
+theorem actionTransition_error_le
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
+    (u : Finset I) (s s' : Finset V) :
+    |(p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' -
+      cascadeStep p.squares u s s'| ≤
+      Fintype.card (Finset V) * p.actionLeak /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+  rw [p.actionTransition_formula]
+  have hp0 := Cascade.CoApplicationKernel.coApplyKernel_nonneg
+    (memberPattern p.squares u) (cascadeOrder p.squares u) s s'
+  change 0 ≤ cascadeStep p.squares u s s' at hp0
+  have hp1 : cascadeStep p.squares u s s' ≤ 1 := by
+    exact (Finset.single_le_sum (fun z _ => Cascade.CoApplicationKernel.coApplyKernel_nonneg
+      (memberPattern p.squares u) (cascadeOrder p.squares u) s z)
+      (Finset.mem_univ s')).trans_eq (Cascade.CoApplicationKernel.coApplyKernel_rowsum _ _ s)
+  have hn : (1 : ℝ) ≤ Fintype.card (Finset V) := by exact_mod_cast Fintype.card_pos
+  have hc : (0 : ℝ) ≤ Fintype.card (Finset V) := by positivity
+  have hd : 0 < 1 + Fintype.card (Finset V) * p.actionLeak := by nlinarith [p.actionLeak_pos]
+  have heq :
+      (cascadeStep p.squares u s s' + p.actionLeak) /
+          (1 + Fintype.card (Finset V) * p.actionLeak) - cascadeStep p.squares u s s' =
+      p.actionLeak * (1 - Fintype.card (Finset V) * cascadeStep p.squares u s s') /
+        (1 + Fintype.card (Finset V) * p.actionLeak) := by
+    rw [div_sub' (ne_of_gt hd)]; congr 1; ring
+  rw [heq, abs_div, abs_of_pos hd, abs_mul, abs_of_pos p.actionLeak_pos]
+  have ha : |1 - Fintype.card (Finset V) * cascadeStep p.squares u s s'| ≤
+      Fintype.card (Finset V) := by rw [abs_le]; constructor <;> nlinarith
+  apply div_le_div_of_nonneg_right _ (le_of_lt hd)
+  simpa [mul_comm] using mul_le_mul_of_nonneg_left ha (le_of_lt p.actionLeak_pos)
+
+theorem actionTransition_strict_max_of_deterministic
+    (p : ActiveInferenceProfileDeepOver S₃ O₃ U₃ S₂ O₂ U₂ O₁ V I T₃ T₂ T₁)
+    (u : Finset I) (s win lose : Finset V)
+    (hw : cascadeStep p.squares u s win = 1) (hl : cascadeStep p.squares u s lose = 0) :
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s lose <
+      (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s win := by
+  rw [p.actionTransition_formula, p.actionTransition_formula, hw, hl]
+  have hc : (0 : ℝ) ≤ Fintype.card (Finset V) := by positivity
+  have hd : 0 < 1 + Fintype.card (Finset V) * p.actionLeak := by nlinarith [p.actionLeak_pos]
+  exact (div_lt_div_iff_of_pos_right hd).2 (by norm_num)
 
 /-- Existing profile embedded by identity projection. -/
 def ofDeep
@@ -208,7 +249,9 @@ def ofDeep
   actionCounts := p.actionCounts
   actionBeta := p.actionBeta
   actionLengthPositive := p.actionLengthPositive
-  actionTransition := p.actionTransition
+  actionLeak := p.actionLeak
+  actionLeak_pos := p.actionLeak_pos
+  actionCounts_b := p.actionCounts_b
 
 /-- Identity-projection profile converted back to the existing profile. -/
 def toDeepId
@@ -226,7 +269,9 @@ def toDeepId
   actionCounts := p.actionCounts
   actionBeta := p.actionBeta
   actionLengthPositive := p.actionLengthPositive
-  actionTransition := p.actionTransition
+  actionLeak := p.actionLeak
+  actionLeak_pos := p.actionLeak_pos
+  actionCounts_b := p.actionCounts_b
 
 theorem actionTrialAt_ofDeep
     (p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁)

@@ -249,37 +249,45 @@ theorem nextActionTrial_depends_on_passedState
           (R.construction outer).passedState (R.construction outer).out (t + 1) h :=
   (R.construction outer).predicted_eq (t + 1) ht h
 
-/-- At any point-mass construction prediction—including the sole step when
-`T₂ = 1`—the action trial is the old unit-enactment special case. -/
-theorem pointActionTrial_isUnitEnactment
+/-- A point-mass hand-over preserves the profile's leaky cascade transition
+formula and its cellwise error bound. -/
+theorem pointActionTrial_leakyTransition
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ T₂ T₁}
-    (h : HandedOver V I) :
-    IsUnitEnactmentOf p.squares
-      (p.actionTrialAt (fun h' => if h' = h then 1 else 0)
-        (fun h' => by split_ifs <;> norm_num) (by simp)) h.situation h.cascade :=
-  p.certain_recovers_unitEnactment h
+    (h : HandedOver V I) (u : Finset I) (s s' : Finset V) :
+    let x := p.actionTrialAt (fun h' => if h' = h then 1 else 0)
+      (fun h' => by split_ifs <;> norm_num) (by simp)
+    x.gen.model.B u s s' =
+        (cascadeStep p.squares u s s' + p.actionLeak) /
+          (1 + Fintype.card (Finset V) * p.actionLeak) ∧
+      |x.gen.model.B u s s' - cascadeStep p.squares u s s'| ≤
+        Fintype.card (Finset V) * p.actionLeak /
+          (1 + Fintype.card (Finset V) * p.actionLeak) := by
+  dsimp
+  constructor
+  · simpa [ActiveInferenceProfileDeep.actionTrialAt, ActiveInferenceProfileDeep.constructionActionLink,
+      Trial.withHabit, Link.lowerTrial, Link.lowerTrialFrom, Trial.withInitial] using
+      p.actionTransition_formula u s s'
+  · simpa [ActiveInferenceProfileDeep.actionTrialAt, ActiveInferenceProfileDeep.constructionActionLink,
+      Trial.withHabit, Link.lowerTrial, Link.lowerTrialFrom, Trial.withInitial] using
+      p.actionTransition_error_le u s s'
 
-/-- The `T₂ = 1` point-prediction run has, at its included first
-construction step, exactly the old unit-enactment action trial. -/
-theorem oneStep_point_run_isUnitEnactment
+/-- The `T₂ = 1` point-prediction run has the same leaky transition formula
+and bound at its included first construction step. -/
+theorem oneStep_point_run_leakyTransition
     {p : ActiveInferenceProfileDeep S₃ O₃ U₃ S₂ U₂ O₁ V I T₃ 1 T₁}
     {η₁ η₂ : ℝ} {hη₁ : 0 ≤ η₁} {hη₂ : 0 ≤ η₂}
     (R : ThreeLevelRun p η₁ η₂ hη₁ hη₂) (outer : Fin (T₃ + 1))
     (h : HandedOver V I)
-    (hp : (R.construction outer).predicted 0 =
-      fun h' => if h' = h then 1 else 0) :
-    IsUnitEnactmentOf p.squares
-      (((p.constructionActionLink.lowerTrialFrom
-        ((R.construction outer).lower 0) p.actionBeta p.actionLengthPositive
-        ((R.construction outer).predicted 0)
-        ((R.construction outer).predicted_nonneg 0)
-        ((R.construction outer).predicted_sum 0)).withHabit
-          (p.constructionActionHabit.descend
-            ((R.construction outer).predicted 0)
-            ((R.construction outer).predicted_nonneg 0))))
-      h.situation h.cascade := by
-  rw [(R.construction outer).lower_zero]
-  simpa only [hp, Link.lowerTrialFrom] using p.certain_recovers_unitEnactment h
+    (_hp : (R.construction outer).predicted 0 = fun h' => if h' = h then 1 else 0)
+    (u : Finset I) (s s' : Finset V) :
+    (p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' =
+        (cascadeStep p.squares u s s' + p.actionLeak) /
+          (1 + Fintype.card (Finset V) * p.actionLeak) ∧
+      |(p.actionCounts.trial p.actionBeta p.actionLengthPositive).gen.model.B u s s' -
+        cascadeStep p.squares u s s'| ≤
+          Fintype.card (Finset V) * p.actionLeak /
+            (1 + Fintype.card (Finset V) * p.actionLeak) :=
+  ⟨p.actionTransition_formula u s s', p.actionTransition_error_le u s s'⟩
 
 /-! ## Carrying action counts between task steps -/
 
