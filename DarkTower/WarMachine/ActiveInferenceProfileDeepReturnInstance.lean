@@ -110,4 +110,128 @@ theorem sum_finset_bool (f : Finset Bool → ℝ) :
     Finset.sum_insert (by decide), Finset.sum_singleton]
   ring
 
+private theorem sum_fin3 (i : Fin 3) :
+    (∑ x : Fin 3, if x = i then (3 : ℝ) else 1) = 5 := by
+  rw [show (∑ x : Fin 3, if x = i then (3 : ℝ) else 1) =
+      ∑ x : Fin 3, (1 + if x = i then (2 : ℝ) else 0) by
+    apply Finset.sum_congr rfl
+    intro x _
+    by_cases h : x = i
+    · rw [if_pos h, if_pos h]
+      norm_num
+    · rw [if_neg h, if_neg h]
+      norm_num]
+  norm_num [Finset.sum_add_distrib, Finset.sum_ite_eq']
+
+private theorem fin_two_ne_zero : (2 : Fin 3) ≠ 0 := by decide
+private theorem fin_two_ne_one : (2 : Fin 3) ≠ 1 := by decide
+
+private theorem cascade_return (s' : Finset Bool) :
+    cascadeStep squares returnUnit ∅ s' =
+      Cascade.CascadeTransition.patternKernel (squares 1).applied ∅ s' :=
+  cascadeStep_of_single squares returnUnit actionNow_return s'
+
+private theorem cascade_attempt (s' : Finset Bool) :
+    cascadeStep squares attemptUnit ∅ s' =
+      Cascade.CascadeTransition.patternKernel (squares 0).applied ∅ s' :=
+  cascadeStep_of_single squares attemptUnit actionNow_attempt s'
+
+private theorem noActions : actionsNow squares (∅ : Finset (Fin 2)) ∅ = ∅ := by
+  apply Finset.Subset.antisymm
+  · exact actionsNow_subset squares ∅ ∅
+  · exact Finset.empty_subset _
+
+private theorem cascade_noop (s' : Finset Bool) :
+    cascadeStep squares ∅ ∅ s' = if s' = ∅ then 1 else 0 :=
+  cascadeStep_of_none squares ∅ noActions s'
+
+theorem predicted_return_two :
+    ActiveInferenceProfileDeep.predictedObservationOf
+      (profile.actionTrialAt Ou Ou_nonneg Ou_sum) q returnUnit 2 = 11 / 25 := by
+  unfold ActiveInferenceProfileDeep.predictedObservationOf
+  change ∑ s, q s * ∑ s', profile.actionCounts.model.B returnUnit s s' *
+    profile.actionCounts.model.A s' 2 = _
+  have houter : (∑ s, q s * ∑ s', profile.actionCounts.model.B returnUnit s s' *
+      profile.actionCounts.model.A s' 2) =
+      q ∅ * ∑ s', profile.actionCounts.model.B returnUnit ∅ s' *
+        profile.actionCounts.model.A s' 2 := by
+    apply Fintype.sum_eq_single
+    intro s hs
+    rw [q_eq]
+    simp [hs]
+  rw [houter, q_eq]
+  simp only [if_pos, one_mul]
+  have hc : ∀ s', cascadeStep squares {1} ∅ s' =
+      Cascade.CascadeTransition.patternKernel (squares 1).applied ∅ s' := by
+    intro s'
+    simpa [returnUnit] using cascade_return s'
+  have hcfun : cascadeStep squares {1} ∅ =
+      Cascade.CascadeTransition.patternKernel (squares 1).applied ∅ := funext hc
+  simp_rw [Concentrations.model_B, profile.actionCounts_b]
+  simp only [profile]
+  simp only [returnUnit]
+  rw [hcfun]
+  simp_rw [sum_finset_bool]
+  norm_num [profile, actionCounts, actionA, Concentrations.model, returnUnit, squares,
+    Cascade.CascadeTransition.patternKernel, DoubleSquare.applied, sum_fin3,
+    fin_two_ne_zero, fin_two_ne_one,
+    show ({false, true} : Finset Bool) ≠ {true} by decide]
+
+theorem predicted_attempt_two :
+    ActiveInferenceProfileDeep.predictedObservationOf
+      (profile.actionTrialAt Ou Ou_nonneg Ou_sum) q attemptUnit 2 = 9 / 25 := by
+  unfold ActiveInferenceProfileDeep.predictedObservationOf
+  change ∑ s, q s * ∑ s', profile.actionCounts.model.B attemptUnit s s' *
+    profile.actionCounts.model.A s' 2 = _
+  have houter : (∑ s, q s * ∑ s', profile.actionCounts.model.B attemptUnit s s' *
+      profile.actionCounts.model.A s' 2) =
+      q ∅ * ∑ s', profile.actionCounts.model.B attemptUnit ∅ s' *
+        profile.actionCounts.model.A s' 2 := by
+    apply Fintype.sum_eq_single
+    intro s hs
+    rw [q_eq]
+    simp [hs]
+  rw [houter, q_eq]
+  simp only [if_pos, one_mul]
+  have hc : ∀ s', cascadeStep squares {0} ∅ s' =
+      Cascade.CascadeTransition.patternKernel (squares 0).applied ∅ s' := by
+    intro s'
+    simpa [attemptUnit] using cascade_attempt s'
+  have hcfun : cascadeStep squares {0} ∅ =
+      Cascade.CascadeTransition.patternKernel (squares 0).applied ∅ := funext hc
+  simp_rw [Concentrations.model_B, profile.actionCounts_b]
+  simp only [profile]
+  simp only [attemptUnit]
+  rw [hcfun]
+  simp_rw [sum_finset_bool]
+  norm_num [profile, actionCounts, actionA, Concentrations.model, attemptUnit, squares,
+    Cascade.CascadeTransition.patternKernel, DoubleSquare.applied, sum_fin3,
+    fin_two_ne_zero, fin_two_ne_one,
+    show ({false, true} : Finset Bool) ≠ {false} by decide]
+
+theorem predicted_noop_two :
+    ActiveInferenceProfileDeep.predictedObservationOf
+      (profile.actionTrialAt Ou Ou_nonneg Ou_sum) q ∅ 2 = 9 / 25 := by
+  unfold ActiveInferenceProfileDeep.predictedObservationOf
+  change ∑ s, q s * ∑ s', profile.actionCounts.model.B ∅ s s' *
+    profile.actionCounts.model.A s' 2 = _
+  have houter : (∑ s, q s * ∑ s', profile.actionCounts.model.B ∅ s s' *
+      profile.actionCounts.model.A s' 2) =
+      q ∅ * ∑ s', profile.actionCounts.model.B ∅ ∅ s' *
+        profile.actionCounts.model.A s' 2 := by
+    apply Fintype.sum_eq_single
+    intro s hs
+    rw [q_eq]
+    simp [hs]
+  rw [houter, q_eq]
+  simp only [if_pos, one_mul]
+  have hcfun : cascadeStep squares ∅ ∅ = fun s' => if s' = ∅ then 1 else 0 :=
+    funext cascade_noop
+  simp_rw [Concentrations.model_B, profile.actionCounts_b]
+  simp only [profile]
+  rw [hcfun]
+  simp_rw [sum_finset_bool]
+  norm_num [profile, actionCounts, actionA, Concentrations.model, squares, sum_fin3,
+    fin_two_ne_zero, fin_two_ne_one]
+
 end DarkTower.WarMachine.ActiveInferenceProfileDeepReturnInstance
