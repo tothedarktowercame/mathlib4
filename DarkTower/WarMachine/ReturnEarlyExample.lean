@@ -8,7 +8,9 @@ This is a standalone two-state, two-observation trial, not the War Machine
 profile.  Through the profile's cascade habit link the all-empty policy always
 has support (`DarkTower/AIF/Construction.lean:450-460`), so that profile cannot
 have return-only support.  This file shows only that the stopping record can be
-met by a run whose supported first action is return.
+met by a run whose supported first action is return.  Its likelihood and
+transition are uniform, so it says nothing about what return is expected to
+cost or gain.
 -/
 
 namespace DarkTower.WarMachine.ReturnEarlyExample
@@ -113,7 +115,7 @@ theorem freeEnergy_one_ne_top :
 private noncomputable def policyEquiv : Fin 4 ≃ Policy Two 2 :=
   (Fintype.equivFin (Policy Two 2)).symm
 
-private theorem preference_pos (τ : ℕ) (hτ : τ ≤ 2) (o : Two) :
+private theorem preference_pos (τ : ℕ) (_hτ : τ ≤ 2) (o : Two) :
     0 < trial.gen.C.mass τ o := by
   norm_num [trial, Preference.constant]
 
@@ -146,5 +148,56 @@ theorem settled_one_exists :
     (trial.softFreeEnergy K hK ξ) 1
     (fun π => trial.softFreeEnergy_ne_bot K hK ξ π 1)
   exact ⟨returnPolicy, returnHabit_positive, freeEnergy_one_ne_top, g_one_ne_top⟩
+
+private theorem posterior_return_eq_one (β : PolicyTemperature) :
+    trial.posteriorFrom (trial.softBeliefUnder K hK ξ)
+      (trial.softFreeEnergy K hK ξ) β 0 returnPolicy = 1 := by
+  let bel := trial.softBeliefUnder K hK ξ
+  let F := trial.softFreeEnergy K hK ξ
+  let G := trial.gFrom bel
+  have hzero (π : Policy Two 2) (hne : π ≠ returnPolicy) :
+      trial.posteriorFrom bel F β 0 π = 0 := by
+    apply trial.posteriorFrom_eq_zero_of_habit_zero bel F β 0
+    simp [trial, returnHabit, hne]
+  have hsum : ∑ π, (trial.posteriorFrom bel F β 0 π).toReal = 1 := by
+    apply DarkTower.AIF.PrecisionExists.sum_toReal_posterior β trial.gen.E
+      (fun π => F π 0) (fun π => G π 0)
+      (fun π => trial.softFreeEnergy_ne_bot K hK ξ π 0)
+      (fun π => trial.gFrom_ne_bot bel π 0)
+    refine ⟨returnPolicy, (DarkTower.AIF.PrecisionExists.weightOf_ne_zero_iff
+      _ _ _).2 ⟨?_, freeEnergy_zero_ne_top, g_zero_ne_top⟩⟩
+    exact ne_of_gt returnHabit_positive
+  rw [Fintype.sum_eq_single returnPolicy (fun π hne => by
+    rw [hzero π hne]
+    simp)] at hsum
+  exact (ENNReal.toReal_eq_one_iff _).1 hsum
+
+theorem returnActionMass_pos (β : PolicyTemperature) :
+    0 < trial.actionMassFrom (trial.softBeliefUnder K hK ξ)
+      (trial.softFreeEnergy K hK ξ) β 0 (by norm_num) returnAction := by
+  let bel := trial.softBeliefUnder K hK ξ
+  let F := trial.softFreeEnergy K hK ξ
+  have hzero (π : Policy Two 2) (hne : π ≠ returnPolicy) :
+      trial.posteriorFrom bel F β 0 π = 0 := by
+    apply trial.posteriorFrom_eq_zero_of_habit_zero bel F β 0
+    simp [trial, returnHabit, hne]
+  unfold Trial.actionMassFrom
+  rw [Fintype.sum_eq_single returnPolicy]
+  · rw [posterior_return_eq_one β]
+    simp [returnPolicy, returnAction]
+  · intro π hne
+    change (if π ⟨0, by norm_num⟩ = returnAction then
+      trial.posteriorFrom bel F β 0 π else 0) = 0
+    rw [hzero π hne]
+    simp
+
+theorem softYields_zero_action (r : TurnOutput Two)
+    (h : trial.SoftYields K hK ξ 0 (by norm_num) r) :
+    r.action = returnAction := by
+  exact trial.selectsFrom_eq_of_unique_support
+    (trial.softBeliefUnder K hK ξ) (trial.softFreeEnergy K hK ξ)
+    r.temperature 0 (by norm_num) returnAction r.action
+    (fun π hπ => by rw [returnHabit_support hπ]; rfl)
+    (returnActionMass_pos r.temperature) h.2
 
 end DarkTower.WarMachine.ReturnEarlyExample
