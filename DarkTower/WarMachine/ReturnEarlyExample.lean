@@ -1,5 +1,6 @@
 import DarkTower.AIF.HabitSupport
 import DarkTower.AIF.SoftTurnRecord
+import DarkTower.WarMachine.ActiveInferenceProfileDeepReturn
 
 /-!
 # A standalone early-return trial
@@ -199,5 +200,75 @@ theorem softYields_zero_action (r : TurnOutput Two)
     r.temperature 0 (by norm_num) returnAction r.action
     (fun π hπ => by rw [returnHabit_support hπ]; rfl)
     (returnActionMass_pos r.temperature) h.2
+
+noncomputable def turnZero : TurnOutput Two :=
+  Classical.choose softYields_zero_exists
+
+theorem turnZero_yields :
+    trial.SoftYields K hK ξ 0 (by norm_num) turnZero :=
+  Classical.choose_spec softYields_zero_exists
+
+theorem turnZero_action : turnZero.action = returnAction :=
+  softYields_zero_action turnZero turnZero_yields
+
+noncomputable def settledOne : PolicyTemperature :=
+  Classical.choose settled_one_exists
+
+theorem settledOne_settled :
+    trial.SettledFrom (trial.softBeliefUnder K hK ξ)
+      (trial.softFreeEnergy K hK ξ) settledOne 1 :=
+  Classical.choose_spec settled_one_exists
+
+noncomputable def earlyTurn (_t : ℕ) (_h : _t < 1) : TurnOutput Two := turnZero
+
+/-- The trial stops at step one because its only preceding turn enacted the
+distinguished return.  The uncertainty test is constantly false. -/
+noncomputable def earlyReturn :
+    trial.ReturnStopped K hK ξ (fun _ => False) (fun u => u = returnAction) where
+  stop := 1
+  stop_le := by norm_num
+  turn := earlyTurn
+  stopTemperature := settledOne
+  yields := by
+    intro t ht
+    have ht0 : t = 0 := by omega
+    subst t
+    simpa [earlyTurn] using turnZero_yields
+  settled := settledOne_settled
+  not_before := by simp
+  ended := by
+    intro _
+    exact Or.inr ⟨0, by norm_num, rfl, by simpa [earlyTurn] using turnZero_action⟩
+  no_turn_after_return := by
+    intro t ht _
+    omega
+
+theorem earlyReturn_stop_lt : earlyReturn.stop < 2 := by norm_num [earlyReturn]
+
+theorem earlyReturn_returned : earlyReturn.Returned := by
+  exact ⟨0, by norm_num [earlyReturn], rfl, by
+    simpa [earlyReturn, earlyTurn] using turnZero_action⟩
+
+noncomputable def earlyReturnRun :
+    ReturnStoppedRun trial (fun _ => False) (fun u => u = returnAction) where
+  obs := obs
+  halt := earlyReturn
+
+theorem earlyReturnRun_stop_lt : earlyReturnRun.halt.stop < 2 :=
+  earlyReturn_stop_lt
+
+theorem earlyReturnRun_returned :
+    ActiveInferenceProfileDeep.Returned
+      (fun u : Two => u = returnAction) earlyReturnRun :=
+  earlyReturn_returned
+
+theorem earlyReturnRun_ending :
+    ActiveInferenceProfileDeep.deepActionEnding
+      (fun u : Two => u = returnAction) earlyReturnRun =
+      ActiveInferenceProfileDeep.DeepActionEnding.returned :=
+  (ActiveInferenceProfileDeep.deepActionEnding_returned_iff _ _).2
+    earlyReturnRun_returned
+
+example : ¬ (fun u : Two => u = returnAction) 0 := by decide
 
 end DarkTower.WarMachine.ReturnEarlyExample
