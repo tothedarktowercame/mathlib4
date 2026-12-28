@@ -105,4 +105,135 @@ noncomputable def actionRun : StoppedReadingRun actionTrial id lowerTest :=
 
 @[simp] theorem actionRun_stop : actionRun.halt.stop = 0 := rfl
 
+/-- The message supplied to the plan level.  Only index zero is reached; a
+constant continuation keeps the total stream defined without asserting that
+later construction steps exist. -/
+noncomputable def passedState (_ : ℕ) : Finset Bool → ℝ :=
+  actionRun.halt.lastEstimate
+
+/-- The upper soft-input stream obtained by applying the situated join's
+identity ascent to the lower last-state message. -/
+noncomputable def upperStream : ℕ → Finset Bool → ℝ := fun τ =>
+  (situatedJoin (V := Bool) (I := Fin 2) (J := Fin 2) (X := Bool)
+    (1 / 10) (by norm_num)).up (passedState τ)
+
+noncomputable def upperTemperature : PolicyTemperature :=
+  SituatedFixtureSettlesUpper.settledZero upperStream
+
+theorem upperTemperature_spec :
+    SituatedFixtureSettlesUpper.x.SettledFrom
+      (SituatedFixtureSettlesUpper.x.softBeliefUnder
+        SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+        upperStream)
+      (SituatedFixtureSettlesUpper.x.softFreeEnergy
+        SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+        upperStream) upperTemperature 0 :=
+  SituatedFixtureSettlesUpper.settledZero_spec _
+
+private theorem upperTest_met :
+    upperTest (SituatedFixtureSettlesUpper.x.softStateEstimateUpTo
+      SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+      upperStream upperTemperature 0 0) :=
+  SituatedFixtureSettlesUpper.x.softStateEstimateUpTo_nonneg
+    SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+    upperStream upperTemperature 0 0 upperState
+
+/-- The plan run stops immediately after reading the lower run's last-state
+estimate at index zero. -/
+noncomputable def upperHalt : SituatedFixtureSettlesUpper.x.Stopped
+    SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+    upperStream upperTest :=
+  SituatedFixtureSettlesUpper.x.stoppedZero
+    SituatedFixtureSettlesUpper.K SituatedFixtureSettlesUpper.hK
+    upperStream upperTest upperTemperature upperTemperature_spec
+    upperTest_met
+
+@[simp] theorem upperHalt_stop : upperHalt.stop = 0 := rfl
+
+/-- Counts at the reached index and their learned successor.  Values from
+index two onward repeat the learned counts because the stop-zero record never
+constrains them. -/
+noncomputable def lowerCounts : ℕ →
+    Concentrations (Finset Bool) (Fin 3) (Finset (Fin 2)) 1
+  | 0 => ActiveInferenceProfileDeepExample.actionCounts
+  | _ + 1 => ActiveInferenceProfileDeepExample.actionCounts.learnFromStoppedReading
+      0 (by norm_num) actionRun
+
+/-- The concrete preferences used by the fixture plan trial. -/
+noncomputable def planPreference : Preference PlanOutcome :=
+  Preference.constant (fun _ => 1) (fun _ => by norm_num)
+
+noncomputable def actionHabit : Habit (Policy (Finset (Fin 2)) 1) :=
+  Habit.uniform _
+
+noncomputable def buildHabit : Habit (Policy (Move (Fin 2) (Fin 2)) 1) :=
+  Habit.uniform _
+
+/-- The fully concrete two-level situated build record. -/
+noncomputable def run : SituatedModelBuildRun
+    (1 / 10) (by norm_num) ActiveInferenceProfileDeepExample.squares
+    actionHabit Readers.situatedReadersFixture EndPrediction.uniformFixture
+    ∅ SituatedFixtureSettlesUpper.hiddenMass
+    SituatedFixtureSettlesUpper.hiddenMass_nonneg
+    SituatedFixtureSettlesUpper.hiddenMass_sum planPreference buildHabit
+    ⟨1, by norm_num⟩ (by norm_num)
+    ActiveInferenceProfileDeepExample.actionCounts ⟨1, by norm_num⟩
+    (by norm_num) lowerTest upperTest 0 (by norm_num) where
+  passedState := passedState
+  halt := upperHalt
+  predicted := fun _ => predicted
+  predicted_nonneg := fun _ => predicted_nonneg
+  predicted_sum := fun _ => predicted_sum
+  predicted_eq := by
+    intro t ht out _ o
+    have ht0 : t = 0 := by simpa using ht
+    subst t
+    rw [Trial.predictedOutcomeAt_zero_eq]
+    unfold predicted planPreference buildHabit SituatedFixtureSettlesUpper.x
+    rfl
+  lower := lowerCounts
+  lower_zero := rfl
+  run := by
+    intro t ht
+    have ht0 : t = 0 := by simpa using ht
+    subst t
+    exact actionRun
+  ascended := by
+    intro t ht
+    have ht0 : t = 0 := by simpa using ht
+    subst t
+    rfl
+  carried := by
+    intro t ht
+    have ht0 : t = 0 := by simpa using ht
+    subst t
+    rfl
+
+@[simp] theorem run_halt_stop : run.halt.stop = 0 := rfl
+
+@[simp] theorem run_actionStepCount : run.actionStepCount = 0 := by
+  unfold StoppedReadingDeepRunWithHabit.actionStepCount
+  rw [Finset.sum_eq_zero]
+  intro i _
+  have hs : run.halt.stop = 0 := rfl
+  have hi : (i : ℕ) = 0 := by
+    have := i.isLt
+    omega
+  have : i = ⟨0, by simpa [hs]⟩ := Fin.ext hi
+  subst i
+  rfl
+
+/-- The exact requested situated fixture run type is inhabited without any
+premise supplying a run or settled precision. -/
+theorem situatedModelBuildRun_nonempty : Nonempty (SituatedModelBuildRun
+    (1 / 10) (by norm_num) ActiveInferenceProfileDeepExample.squares
+    actionHabit Readers.situatedReadersFixture EndPrediction.uniformFixture
+    ∅ SituatedFixtureSettlesUpper.hiddenMass
+    SituatedFixtureSettlesUpper.hiddenMass_nonneg
+    SituatedFixtureSettlesUpper.hiddenMass_sum planPreference buildHabit
+    ⟨1, by norm_num⟩ (by norm_num)
+    ActiveInferenceProfileDeepExample.actionCounts ⟨1, by norm_num⟩
+    (by norm_num) lowerTest upperTest 0 (by norm_num)) :=
+  ⟨run⟩
+
 end DarkTower.WarMachine.SituatedBuildRunExists
