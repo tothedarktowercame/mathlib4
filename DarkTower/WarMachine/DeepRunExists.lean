@@ -73,6 +73,47 @@ theorem linkedPredictedOutcome_congr_before
         (L.kernel_nonneg _ x₂.gen.model.A_nonneg) ξ' out' t o :=
   x₂.predictedOutcomeAt_congr_before _ _ ξ ξ' out out' t hξ hout o
 
+/-- `YieldsFrom` reads the supplied belief and free-energy functions only at
+the turn index itself. -/
+theorem yieldsFrom_congr_at
+    {S O U : Type u} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
+    [Fintype U] [DecidableEq U] {T : ℕ} (x : Trial S O U T)
+    (bel bel' : Policy U T → ℕ → Option (Belief S))
+    (F F' : Policy U T → ℕ → EReal) (t : ℕ) (ht : t < T)
+    (hb : ∀ π, bel π t = bel' π t) (hF : ∀ π, F π t = F' π t)
+    (r : TurnOutput U) :
+    x.YieldsFrom bel F t ht r ↔ x.YieldsFrom bel' F' t ht r := by
+  simp only [Trial.YieldsFrom, Trial.SettledFrom, Trial.SelectsFrom,
+    Trial.actionMassFrom, Trial.precisionErrorFrom, Trial.posteriorFrom,
+    Trial.priorFrom, Trial.gFrom, hb, hF]
+
+/-- A soft turn at step `t` reads the soft-input stream only through step
+`t`.  Later inputs cannot change either its settled precision or selected
+action. -/
+theorem softYields_congr_upTo
+    {S O U Ω : Type u} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
+    [Fintype U] [DecidableEq U] [Fintype Ω] {T : ℕ}
+    (x : Trial S O U T) (K : S → Ω → ℝ) (hK : ∀ s o, 0 ≤ K s o)
+    (ξ ξ' : ℕ → Ω → ℝ) (t : ℕ) (ht : t < T)
+    (h : ∀ τ ≤ t, ξ τ = ξ' τ) (r : TurnOutput U) :
+    x.SoftYields K hK ξ t ht r ↔ x.SoftYields K hK ξ' t ht r := by
+  apply yieldsFrom_congr_at x
+  · intro π
+    exact x.softBeliefUnder_congr_upTo K hK ξ ξ' π t h
+  · intro π
+    exact x.softFreeEnergy_congr_upTo K hK ξ ξ' π t h
+
+/-- Forward bound form used when extending a finite run prefix. -/
+theorem softYields_of_congr_upTo
+    {S O U Ω : Type u} [Fintype S] [DecidableEq S] [Fintype O] [DecidableEq O]
+    [Fintype U] [DecidableEq U] [Fintype Ω] {T : ℕ}
+    (x : Trial S O U T) (K : S → Ω → ℝ) (hK : ∀ s o, 0 ≤ K s o)
+    (ξ ξ' : ℕ → Ω → ℝ) (t : ℕ) (ht : t < T)
+    (h : ∀ τ ≤ t, ξ τ = ξ' τ) (r : TurnOutput U)
+    (hr : x.SoftYields K hK ξ t ht r) :
+    x.SoftYields K hK ξ' t ht r :=
+  (softYields_congr_upTo x K hK ξ ξ' t ht h r).mp hr
+
 /-- The precise existence claim to be discharged by finite prefix recursion.
 It is kept as a genuine proposition until that recursion is packaged without
 adding an inhabitance assumption for upper turn outputs. -/
@@ -95,5 +136,8 @@ def NonemptyDeepRunWithHabitStatement : Prop :=
         DeepRunWithHabitExists L LE x₂ c₁ β₁ hT₁
 
 #print axioms linkedPredictedOutcome_congr_before
+#print axioms yieldsFrom_congr_at
+#print axioms softYields_congr_upTo
+#print axioms softYields_of_congr_upTo
 
 end DarkTower.WarMachine
