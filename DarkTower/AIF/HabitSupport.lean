@@ -4,9 +4,11 @@ import DarkTower.AIF.PrecisionExists
 # Habit support of policy and action posteriors
 
 The posterior over policies is a softmax of variational and expected free
-energy, weighted by the prior habit.  Friston et al. describe policy
-expectations as a softmax of those free energies at
-`futon2/holes/labs/wm-contract/refs/friston2017deep.txt:129-132`.
+energy, weighted by the prior habit.  Friston et al. say that a policy is
+selected "using a softmax function of their expected free energies"
+(`futon2/holes/labs/wm-contract/refs/friston2017deep.txt:121`) and that
+"expected policies rest upon their variational and expected free energy"
+(same file, `:140`).
 
 The results below are consequences of that formula: zero prior habit gives
 zero posterior policy mass, and an action unsupported by every positive-habit
