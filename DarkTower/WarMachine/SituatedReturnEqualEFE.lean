@@ -113,7 +113,7 @@ private theorem noveltyFrom_eq_of_uniform
         (policySeq (Nat.sub_pos_of_lt (by norm_num)) (restOfPolicy π' 0)) (τ.val + 1) s * W := by
           rw [Finset.sum_mul]
 
-private theorem gFrom_zero_eq_of_uniform
+theorem gFrom_zero_eq_of_uniform
     (x : Trial S O U 1) {Ω : Type*} [Fintype Ω]
     (K : S → Ω → ℝ) (hK : ∀ s ω, 0 ≤ K s ω) (ξ : ℕ → Ω → ℝ)
     (a : O → ℝ) (w : O → ℝ)
