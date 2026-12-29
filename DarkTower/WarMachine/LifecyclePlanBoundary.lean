@@ -36,10 +36,10 @@ variable [Fintype I] [DecidableEq I] [Fintype J] [Fintype X]
 def StartsFrom (initial : Belief (SituatedBuildState V I J X)) : Prop :=
   ∀ s, 0 < initial.p s → s.start = startOf roster chosen
 
-/-- Aggregate the last plan state by its finish. Stopped.estimate instead
-estimates the first state at the stopping time. -/
-def ReportsUp (last : Belief (SituatedBuildState V I J X)) (up : Report → ℝ) : Prop :=
-  ∀ o, up o = ∑ s, if report roster chosen s.finish = o then last.p s else 0
+/-- Forecast reports from the last plan state's finish. The status sent up
+uses the start of the first state estimated by Stopped.estimate instead. -/
+def ForecastsReport (last : Belief (SituatedBuildState V I J X)) (forecast : Report → ℝ) : Prop :=
+  ∀ o, forecast o = ∑ s, if report roster chosen s.finish = o then last.p s else 0
 
 theorem wrongStart {other : M} (different : startOf roster chosen ≠ startOf roster other)
     {initial : Belief (SituatedBuildState V I J X)} (h : StartsFrom roster other initial) :
@@ -129,7 +129,7 @@ def last : Belief S where
 def up (o : Report) : ℝ :=
   (if o = .delivered then 1/2 else 0) + (if o = .«partial» {"A1"} then 1/2 else 0)
 
-theorem ascends : ReportsUp roster false last up := by
+theorem forecasts : ForecastsReport roster false last up := by
   intro o
   have one (x : S) : (∑ s : S, if report roster false s.finish = o then
       (if s = x then (1:ℝ)/2 else 0) else 0) = if report roster false x.finish = o then 1/2 else 0 := by
