@@ -17,19 +17,17 @@ structure Pinned (I : Type*) where
   owner : I → HoleId
 
 def Workable (rs : List Row) (r : Row) : Prop :=
-  r.scope = .inScope ∧ (∃ q, r.hole.typing = .typed q) ∧ ¬ Waiting rs r
-
+  r.scope = .inScope ∧ (∃ q, r.hole.typing = .typed q) ∧ ¬ Waiting rs r ∧
+  ∃ w, r.hole.resolver = .agent w ∧ w ≠ ""
 variable {I : Type*}
 abbrev Handed (I : Type*) := Habit (Policy (Finset I) 1)
 
 def Target (rs : List Row) (owner : Pinned I) (i : I) (r : Row) : Prop :=
   r ∈ rs ∧ r.hole.id = owner.owner i ∧ r.hole.place.reading = owner.reading ∧
   (∀ t ∈ rs, t.hole.id = owner.owner i → t = r) ∧ Workable rs r
-
 def Candidates [DecidableEq I] (rs : List Row) (owner : Pinned I) (handed : Handed I) : Set (Finset I) :=
   {u | u = ∅ ∨ 0 < handed.weight (fun _ => u) ∧
     ∃ i, u = {i} ∧ ∃ r, Target rs owner i r}
-
 def HandedMismatch [DecidableEq I] (rs : List Row) (owner : Pinned I) (handed : Handed I) (u : Finset I) : Prop :=
   0 < handed.weight (fun _ => u) ∧ u ∉ Candidates rs owner handed
 
@@ -49,6 +47,15 @@ theorem excluded {i : I} {r : Row} (hr : r ∈ rs) (id : r.hole.id = owner.owner
   have ij : i = j := by simpa using eq
   subst j
   exact bad (ht.2.2.2.1 r hr id ▸ ht.2.2.2.2)
+
+theorem reserved_unworkable {r : Row} (reserved : r.hole.resolver = .operator) :
+    ¬ Workable rs r := by
+  rintro ⟨_, _, _, _, agent, _⟩
+  cases reserved.symm.trans agent
+theorem reserved_mismatch {i : I} {r : Row} (hr : r ∈ rs) (id : r.hole.id = owner.owner i)
+    (reserved : r.hole.resolver = .operator) (pos : 0 < handed.weight (fun _ => {i})) :
+    HandedMismatch rs owner handed {i} :=
+  excluded hr id (reserved_unworkable reserved) pos
 
 theorem zero_excluded (nonempty : u ≠ ∅) (zero : handed.weight (fun _ => u) = 0) :
     u ∉ Candidates rs owner handed :=
@@ -73,15 +80,14 @@ def pin (k : String) : Pinned Index :=
   ⟨reading k, fun i => match i with
     | one => "A1" | two => "A2" | three => "A3"
     | four => "A4" | five => "A5" | nine => "A9"⟩
-
 def post (k : String) := table k (fill (a1 k))
-
 noncomputable def habit (support : Finset (Finset Index)) : Handed Index :=
   ⟨fun π => if π 0 ∈ support then 1 else 0, by intro π; split_ifs <;> norm_num⟩
 
 theorem workable (k : String) :
     Workable (post k) (a4 k) ∧ Workable (post k) (a9 k) :=
-  ⟨⟨rfl, ⟨_, rfl⟩, (ready k).2.2.1⟩, ⟨rfl, ⟨_, rfl⟩, (ready k).2.2.2⟩⟩
+  ⟨⟨rfl, ⟨_, rfl⟩, (ready k).2.2.1, _, rfl, by decide⟩,
+   ⟨rfl, ⟨_, rfl⟩, (ready k).2.2.2, _, rfl, by decide⟩⟩
 
 theorem targets (k : String) : Target (post k) (pin k) four (a4 k) ∧
     Target (post k) (pin k) nine (a9 k) := by
@@ -109,7 +115,7 @@ theorem concentrated (k : String) :
 theorem waiting_refused (k : String) :
     HandedMismatch (table k (a1 k)) (pin k) (Habit.uniform _) {nine} := by
   apply excluded (r := a9 k) (by simp [table]) rfl _ one_pos
-  exact fun w => w.2.2 ⟨"A1", (waits k).2.2.2.2.2.2⟩
+  exact fun w => w.2.2.1 ⟨"A1", (waits k).2.2.2.2.2.2⟩
 
 theorem wrong_pin (k l : String) (different : k ≠ l) :
     HandedMismatch (post k) (pin l) (Habit.uniform _) {four} := by
@@ -136,7 +142,7 @@ theorem controls (k : String) :
   · exact excluded (r := a2 k) (by simp [post, table]) rfl (by simp [Workable, a2, raw]) one_pos
   · exact excluded (r := a5 k) (by simp [post, table]) rfl (by simp [Workable, a5]) one_pos
   · exact excluded (r := a3 k) (by simp [post, table]) rfl
-      (fun w => w.2.2 ⟨"A2", (after_waits k).1⟩) one_pos
+      (fun w => w.2.2.1 ⟨"A2", (after_waits k).1⟩) one_pos
   · exact excluded (r := fill (a1 k)) (by simp [post, table]) rfl
       (by simp [Workable, fill, a1]) one_pos
 

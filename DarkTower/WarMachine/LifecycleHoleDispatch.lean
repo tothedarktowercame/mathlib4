@@ -51,21 +51,27 @@ theorem preferred {i : I} {w above : Identity} (candidate : {i} ∈ Candidates r
     DispatchOK rs pin handed a ∧ FromAbove a :=
   ⟨⟨rfl, candidate, .inr ⟨r, i, w, above, rfl, target, resolver, worker, rfl, rfl, rfl, outside⟩⟩, rfl⟩
 
+theorem dispatchable {u : Finset I} (candidate : u ∈ Candidates rs pin handed)
+    (nonempty : u ≠ ∅) (above : Identity)
+    (available : ∀ i r w, u = {i} → Target rs pin i r → r.hole.resolver = .agent w → ∃ j, Outside w j) :
+    ∃ a : Dispatch I, a.selected = u ∧ a.above = above ∧ DispatchOK rs pin handed a := by
+  obtain ⟨i, eq, r, target, _⟩ := unique_target candidate nonempty
+  obtain ⟨w, agent, named⟩ := target.2.2.2.2.2.2.2
+  obtain ⟨j, outside⟩ := available i r w eq target agent
+  exact ⟨⟨u, u, above, some w, some j, .worker w⟩, rfl, rfl, rfl, candidate,
+    .inr ⟨r, i, w, j, eq, target, agent, named, rfl, rfl, rfl, outside⟩⟩
 theorem independent (ok : DispatchOK rs pin handed d) (attempt : d.worker ≠ none) :
     d.judge ≠ d.worker := by
   rcases ok.2.2 with ret | ⟨_, _, _, _, _, _, _, _, worker, _, judge, outside⟩
   · exact (attempt ret.2.1).elim
   · simp [worker, judge, outside.2]
-
 theorem same_seat (ok : DispatchOK rs pin handed d) (same : d.worker = some d.above) :
     ¬ FromAbove d :=
   fun h => independent ok (by simp [same]) (h.trans same.symm)
-
 theorem fill_requires {seen} (h : FillByDispatch rs pin handed d seen r next) :
     WriteFill rs r next ∧ d.judge ≠ d.worker := by
   obtain ⟨_, _, _, _, _, _, _, eq, _⟩ := h.2.1
   exact ⟨h.2.2.1, independent h.1 (by simp [eq])⟩
-
 theorem no_fill {seen : Option HoleObservation} (bad : ∀ o, seen = some o → o.value ≠ .passingWitness) :
     ¬ FillByDispatch rs pin handed d seen r next := by
   intro h
@@ -114,18 +120,12 @@ def reserved : Row := ⟨LifecycleTurn.Examples.operatorHole, .inScope, some [],
 def reservation : Pinned Index := ⟨LifecycleTurn.Examples.reading, fun _ => "r"⟩
 
 theorem reserved_refused :
-    {nine} ∈ Candidates [reserved] reservation (Habit.uniform _) ∧
+    {nine} ∉ Candidates [reserved] reservation (Habit.uniform _) ∧
     ∀ a : Dispatch Index, a.unit = {nine} →
       ¬ DispatchOK [reserved] reservation (Habit.uniform _) a := by
-  refine ⟨.inr ⟨one_pos, nine, rfl, reserved, ?_⟩, ?_⟩
-  · simp [Target, Workable, LifecycleHoleContext.Waiting, LifecycleHoleContext.WaitingOn,
-      LifecycleHoleContext.Names, reserved, reservation, LifecycleTurn.Examples.operatorHole]
-    rfl
-  · rintro a unit ⟨_, _, ret | ⟨r, _, _, _, _, target, resolver, _⟩⟩
-    · simp [unit] at ret
-    · have eq : r = reserved := by simpa using target.1
-      subst r
-      cases resolver
+  have bad : HandedMismatch [reserved] reservation (Habit.uniform _) {nine} :=
+    reserved_mismatch (r := reserved) (by simp) rfl rfl one_pos
+  exact ⟨bad.2, fun _ eq ok => bad.2 (eq ▸ ok.2.1)⟩
 
 def returning : Dispatch Index := ⟨∅, ∅, "plan", none, none, .plan⟩
 
@@ -143,7 +143,7 @@ theorem passing (k : String) :
       ((post k).dropLast ++ [LifecycleHoleContext.fill (a9 k)]) := by
   refine ⟨(from_plan k).1, ⟨nine, "claude-67", "plan", rfl, (targets k).2, rfl,
     by decide, rfl, rfl, rfl, ⟨by decide, by decide⟩⟩, ?_, ?_, _, rfl, rfl, rfl⟩
-  · refine ⟨rfl, ⟨_, rfl⟩, (workable k).2.2.2, (post k).dropLast, [], rfl, rfl, ?_⟩
+  · refine ⟨rfl, ⟨_, rfl⟩, (workable k).2.2.2.1, (post k).dropLast, [], rfl, rfl, ?_⟩
     simp [post, table, a9, a2, a3, a4, a6, a7, a8, a1, a5, LifecycleHoleContext.fill, LifecycleHoleContextTable.raw]
   · simp [ReceiptOK, nineDispatch, LifecycleTurn.Examples.obs, JudgeIndependent]
 end Examples
