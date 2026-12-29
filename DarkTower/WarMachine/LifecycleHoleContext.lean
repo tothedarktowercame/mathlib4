@@ -80,8 +80,11 @@ theorem moved (scope : t.scope = .inScope) (typed : ∃ s, t.hole.typing = .type
   · exact hn hf
   · exact unique _ hu he
 
-/-- Provisional reading only: while the target remains set aside it cannot
-supply a fill. This leaves the policy for set-aside debt open. -/
+/-- Ruled by Joe, 2026-12-29 14:32Z ("a hole that needs a set-aside hole waits
+seems sensible to me so let's make that decision and record it"): while the
+target remains set aside it cannot supply a fill, so the dependent waits.
+Whether a set-aside row's want counts as owed stays the `aside` parameter of
+`Owed`; the ruling fixes the waiting, not the debt. -/
 theorem waits_while_aside (dep : Names r t.hole.id) (ht : t ∈ rs)
     (aside : ∃ reason, t.scope = .setAside reason) : Waiting rs r := by
   obtain ⟨reason, hs⟩ := aside
