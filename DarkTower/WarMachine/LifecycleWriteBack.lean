@@ -72,16 +72,17 @@ theorem nine_fill (k : String) (xs : Exits) :
   refine ⟨⟨rfl, ⟨_, rfl⟩, (ready k).1, [], _, rfl, rfl, ?_⟩, rfl⟩
   simp [a1, a2, a3, a4, a5, a6, a7, a8, a9, raw]
 
-theorem after_a1_blocked (k : String) (b : Bid) (e : Evidence) :
+theorem late_blocked (k : String) (b : Bid) (e : Evidence) (late : NeedsStatements b.phase) :
     ¬ Meets b e (table k (fill (a1 k))) := by
   intro met
-  exact met.2.2.1 (a2 k) (by simp [table]) rfl rfl
+  exact met.2.2.1 late (a2 k) (by simp [table]) rfl rfl
 
-theorem no_advance (k : String) {xs : Exits} {out : Exits × Option Stage}
+theorem late_stays (k : String) {xs : Exits} {out : Exits × Option Stage}
+    (late : NeedsStatements b.phase)
     (step : ExitStep live s (table k (fill (a1 k))) head xs e b j out) :
     out.2 = some b.phase := by
   by_contra changed
-  exact after_a1_blocked k b e (step.advance_requires_evidence changed)
+  exact late_blocked k b e late (step.advance_requires_evidence changed)
 
 def three (k : String) := LifecycleHoleContext.Example.updated k
 def exits : Exits := (order false).map fun p =>
@@ -97,23 +98,32 @@ def bid (k : String) : Bid :=
 def evidence : Evidence :=
   ⟨["implementable from DERIVE"], none, none, none, none, none, []⟩
 
-theorem judgments (k : String) :
-    let rs := three k
-    let m := model k rs (fun _ => 0) (fun _ => 0) ⟨"review", 3/4, by norm_num, by norm_num⟩ []
-    let check := fun v j => ExitWrite (rs, exits) (rs, (Update exits (bid k).phase v).1)
-      (reading k).source m false evidence (bid k) j
-    check .notMet (.refuse (bid k) "reader") ∧
-    check .met (.accept (bid k) "reader") ∧
-    (Update exits (bid k).phase .notMet).2 = some (.phase .derive) ∧
-    (Update exits (bid k).phase .met).2 = some (.phase .argue) := by
-  have ok : TableOK (model k (three k) (fun _ => 0) (fun _ => 0)
-      ⟨"review", 3/4, by norm_num, by norm_num⟩ []) (three k) := by
-    simp [TableOK, model, three, LifecycleHoleContext.Example.updated, fill, a1, a5, a9]
-    norm_num
+def prepared (k : String) (rs : List Row) : LifecycleState :=
+  model k rs (fun _ => 0) (fun _ => 0) ⟨"review", 3/4, by norm_num, by norm_num⟩ []
+
+def outcomes (k : String) (rs : List Row) : Prop :=
+  let check := fun v j => ExitWrite (rs, exits) (rs, (Update exits (bid k).phase v).1)
+    (reading k).source (prepared k rs) false evidence (bid k) j
+  check .notMet (.refuse (bid k) "reader") ∧
+  check .met (.accept (bid k) "reader") ∧
+  (Update exits (bid k).phase .notMet).2 = some (.phase .derive) ∧
+  (Update exits (bid k).phase .met).2 = some (.phase .argue)
+
+theorem judgments_on (k : String) (rs : List Row) (ok : TableOK (prepared k rs) rs) :
+    outcomes k rs := by
   refine ⟨⟨rfl, ok, rfl, ⟨rfl, rfl⟩, rfl, rfl, ?_, ?_, ?_, ?_, .notMet, ?_, by simp, rfl⟩,
     ⟨rfl, ok, rfl, ⟨rfl, rfl⟩, rfl, rfl, ?_, ?_, ?_, ?_, .met, ?_, ?_, rfl⟩, rfl, rfl⟩
-  all_goals simp [bid, Cited, DecideBid, Outside, Meets, evidence, three,
-    LifecycleHoleContext.Example.updated, fill, a1, a5, a9]
+  all_goals simp [bid, Cited, DecideBid, Outside, Meets, NeedsStatements, evidence]
+
+theorem judgments (k : String) : outcomes k (three k) := by
+  apply judgments_on
+  simp [TableOK, prepared, model, three, Example.updated, fill, a1, a5, a9]
+  norm_num
+
+theorem nine_judgments (k : String) : outcomes k (table k (fill (a1 k))) := by
+  apply judgments_on
+  simp [TableOK, prepared, model, table, fill, a1, a2, a3, a4, a5, a6, a7, a8, a9, raw]
+  norm_num
 
 theorem nine_moves (k : String) :
     let rs := table k (fill (a1 k))

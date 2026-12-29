@@ -10,6 +10,7 @@ spans must come from the mission reading. This check does not judge their substa
 namespace DarkTower.WarMachine.LifecycleExitEvidence
 
 open LifecycleExitBid (Bid)
+open LifecycleExitOrder (Stage)
 open LifecycleTurn (ReadingSpan)
 open LifecycleHole (HoleTyping)
 open LifecycleHoleRows (Row Scope)
@@ -27,9 +28,13 @@ def Cited (s : ReadingSpan) : Prop := s.startByte < s.endByte
 
 def Has (s : Option ReadingSpan) : Prop := ∃ x, s = some x ∧ Cited x
 
+-- Follow Joe's 2026-12-29 10:39Z ruling, not the earlier A9 sentence pinned at b995a10f.
+def NeedsStatements (p : Stage) : Prop :=
+  p = .phase .verify ∨ p = .phase .instantiate ∨ p = .phase .document
+
 def Meets (b : Bid) (e : Evidence) (rs : List Row) : Prop :=
   e.criteria ≠ [] ∧ (∀ c ∈ e.criteria, ∃ x, (c, x) ∈ b.claims) ∧
-  (∀ r ∈ rs, r.scope = .inScope → r.hole.typing ≠ .untyped) ∧
+  (NeedsStatements b.phase → ∀ r ∈ rs, r.scope = .inScope → r.hole.typing ≠ .untyped) ∧
   (b.phase = .phase .identify → e.gap = some b.construction ∧ Has e.existing ∧ Has e.missing ∧
     Has e.scope ∧ Has e.benefit) ∧
   (b.phase = .phase .instantiate →
@@ -66,7 +71,7 @@ local instance filledDecidable (t : HoleTyping) : Decidable (∃ q, t = .filled 
   | untyped | typed _ => exact isFalse (by simp)
 
 instance decidableMeets (b : Bid) (e : Evidence) (rs : List Row) : Decidable (Meets b e rs) := by
-  unfold Meets
+  unfold Meets NeedsStatements
   infer_instance
 
 namespace Examples
@@ -97,10 +102,26 @@ theorem empty_gap_span :
     ¬ Meets identifyBid { identifyEvidence with missing := some ⟨23, 23⟩ } [] := by decide
 
 theorem untyped_in_scope :
-    ¬ Meets identifyBid identifyEvidence [row .inScope .untyped] := by decide
+    Meets identifyBid identifyEvidence [row .inScope .untyped] := by decide
 
 theorem untyped_set_aside :
     Meets identifyBid identifyEvidence [row (.setAside "deferred") .untyped] := by decide
+
+theorem derive_untyped :
+    Meets { identifyBid with phase := .phase .derive } identifyEvidence
+      [row .inScope .untyped] := by decide
+
+def verifyBid : Bid :=
+  { identifyBid with phase := .phase .verify, construction := "Constraint check",
+                     claims := [("constraints", ⟨0, 22⟩)] }
+def verifyEvidence : Evidence := ⟨["constraints"], none, none, none, none, none, []⟩
+
+theorem verify_untyped_refused :
+    ¬ Meets verifyBid verifyEvidence [row .inScope .untyped] := by decide
+theorem verify_set_aside :
+    Meets verifyBid verifyEvidence [row (.setAside "deferred") .untyped] := by decide
+theorem verify_typed :
+    Meets verifyBid verifyEvidence [row .inScope (.typed "Check constraints")] := by decide
 
 def instantiateBid : Bid :=
   { identifyBid with

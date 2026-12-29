@@ -72,6 +72,15 @@ theorem identify_to_map :
   · simp [TableOK, state]
   · simp [identifyBid, Cited]
 
+theorem identify_with_untyped :
+    let rs := [row .inScope .untyped]
+    ExitStep pin (state .identify rs) rs false (start false) identifyEvidence identifyBid
+      (.takeMap identifyBid "reader") advance ∧ advance.2 = some (.phase .map) := by
+  refine ⟨⟨?_, rfl, ⟨rfl, rfl⟩, rfl, rfl, by decide, by decide, by decide, ?_,
+    .met, by decide, fun _ => LifecycleExitEvidence.Examples.untyped_in_scope, rfl⟩, rfl⟩
+  · simp [TableOK, state, row]
+  · simp [identifyBid, Cited]
+
 theorem stale_refused :
     ¬ ExitStep { pin with sha256 := "changed" } (state .identify []) [] false (start false)
       identifyEvidence identifyBid (.takeMap identifyBid "reader") advance := by
