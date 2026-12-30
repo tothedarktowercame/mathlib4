@@ -3,8 +3,12 @@ import DarkTower.WarMachine.LifecycleHoleRows
 
 /-! # Evidence for a lifecycle exit
 
-Check the cited material required for a Met verdict. The supplied criteria and
-spans must come from the mission reading. This check does not judge their substance.
+Check the cited material required for a Met verdict. The supplied spans must come
+from the mission reading. Each stage's criterion is the lifecycle document's exit
+criterion for that stage, read at a pinned commit; at INSTANTIATE the mission's own
+numbered completion list is supplied as well. That source is a rule of the command
+(mission apparatus hole A9), not a statement of this file. This check does not judge
+their substance.
 -/
 
 namespace DarkTower.WarMachine.LifecycleExitEvidence
