@@ -422,8 +422,8 @@ def yieldOf (i : Id) := (cat.get i).1.square.thenYields
 
 theorem eligible : EligibleIndex text two [] cat a (LifecycleStart.row input) ∧ EligibleIndex text two [] cat b (LifecycleStart.row input) := by
   have e := LifecycleFirstFit.Example.eligible0
-  refine ⟨⟨e.listed,e.unique,e.untyped,?_,e.work,?_,by simp [openQuestion]⟩,
-    ⟨e.listed,e.unique,e.untyped,e.fit,e.work,e.outstanding,by simp [openQuestion]⟩⟩
+  refine ⟨⟨e.listed,e.unique,e.untyped,?_,e.work,?_,by simp [openQuestion],?_⟩,
+    ⟨e.listed,e.unique,e.untyped,e.fit,e.work,e.outstanding,by simp [openQuestion],e.distinct⟩⟩
   · have fit := e.fit
     exact ⟨fit.1,fit.2.1,fit.2.2.1,fit.2.2.2.1,fit.2.2.2.2.1,
       fit.2.2.2.2.2.1,fit.2.2.2.2.2.2.1,fit.2.2.2.2.2.2.2.1,rfl⟩
@@ -431,6 +431,10 @@ theorem eligible : EligibleIndex text two [] cat a (LifecycleStart.row input) �
     have e' := LifecycleHoleContext.held.mp (h (show (0 : Fin 3) ∈ yieldOf a by decide +kernel))
     simp [two,LifecycleFirstFit.Example.ctx0,LifecycleFirstFit.Example.mission,
       LifecycleFirstFit.Example.other,LifecycleStart.row,LifecycleHoleContext.Filled] at e'
+  · intro t ht _ ne
+    rcases List.mem_cons.mp ht with h|h
+    · exact (ne (congrArg (·.hole.id) h)).elim
+    · rw [List.mem_singleton.mp h]; decide +kernel
 abbrev P := Partial Id Empty
 abbrev M := Move Id Empty
 abbrev Plan := Policy M 3

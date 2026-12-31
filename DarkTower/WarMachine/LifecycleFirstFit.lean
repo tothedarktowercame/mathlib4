@@ -9,6 +9,9 @@ fit verdict. LifecycleFirstStep records a separate adequacy judgment. The
 judging seat supplies its own receipt. The observation records the pattern
 identifier and hash separately. An eligible catalogue index can be added by
 CascadeBuild.step. The judgment writes the row and its goal after the move.
+The rule from a-split-does-not-repeat-an-ancestor applies here to typings:
+a proposed THEN must differ from every other in-scope goal. A plan must
+also avoid repeating a proposed goal across two indices.
 Joe’s S5 warning about trying exactly the same failed fill again concerns
 fills. Applying it to refused typing is claude-67’s extension. The last
 judgment on the same row, pattern and reading decides this condition.
@@ -158,6 +161,10 @@ theorem latest (p : FittedPattern V) (trail : List TypingBreadcrumb) (b : Typing
       if asked b = question p then b.observation.verdict ≠ .inadequate else openQuestion p trail := by
   by_cases h : asked b = question p <;> simp [openQuestion,h]
 
+def DistinctGoals (m : Mission V B) : Prop :=
+  ∀ t ∈ m.rows, t.scope = .inScope → ∀ u ∈ m.rows, u.scope = .inScope →
+    t ≠ u → m.wantOf t.hole.id ≠ m.wantOf u.hole.id
+
 structure EligibleIndex (text : String) (m : Mission V B) (trail : List TypingBreadcrumb) (cat : Catalogue V)
     (i : Index cat) (r : Row) : Prop where
   listed : r ∈ m.rows
@@ -167,6 +174,8 @@ structure EligibleIndex (text : String) (m : Mission V B) (trail : List TypingBr
   work : ∀ q, LifecycleHoleWork.CanWork m.rows r (.typeHole r.hole.id q)
   outstanding : ¬ (cat.get i).1.square.thenYields ⊆ (facts m).holds
   fresh : openQuestion (cat.get i).1 trail
+  distinct : ∀ t ∈ m.rows, t.scope = .inScope → t.hole.id ≠ r.hole.id →
+    (cat.get i).1.square.thenYields ≠ m.wantOf t.hole.id
 
 /-- StructuralMove.newPattern is available when no row has an eligible index. -/
 def NoEligibleIndex (text : String) (m : Mission V B) (trail : List TypingBreadcrumb)
@@ -182,13 +191,15 @@ theorem noCitedFit_implies {m : Mission V B} {cat : Catalogue V}
 theorem transfer {m : Mission V B} {trail : List TypingBreadcrumb} {cat other : Catalogue V}
     {i : Index cat} {j : Index other} (ok : EligibleIndex body m trail cat i r)
     (same : other.get j = cat.get i) : EligibleIndex body m trail other j r := by
-  refine ⟨ok.listed,ok.unique,ok.untyped,?_,ok.work,?_,?_⟩
+  refine ⟨ok.listed,ok.unique,ok.untyped,?_,ok.work,?_,?_,?_⟩
   · rw [same]
     exact ok.fit
   · rw [same]
     exact ok.outstanding
   · rw [same]
     exact ok.fresh
+  · rw [same]
+    exact ok.distinct
 
 def appended {additions : Catalogue V} (cat : Catalogue V) (j : Index additions) :
     Index (additions ++ cat) :=
@@ -217,7 +228,9 @@ theorem newPattern_then_fit {cat : Catalogue V} {m : Mission V B}
 def good {J : Type} (text : String) (m : Mission V B) (trail : List TypingBreadcrumb) (cat : Catalogue V)
     (sq : Finset (Index cat)) (_ : Finset J) : Prop :=
   (∀ i ∈ sq, ∃ t, EligibleIndex text m trail cat i t) ∧
-  ∀ i ∈ sq, ∀ j ∈ sq, (cat.get i).1.rowId = (cat.get j).1.rowId → i = j
+  ∀ i ∈ sq, ∀ j ∈ sq,
+    (cat.get i).1.rowId = (cat.get j).1.rowId ∨
+    (cat.get i).1.square.thenYields = (cat.get j).1.square.thenYields → i = j
 
 variable {m : Mission V B} {trail : List TypingBreadcrumb} {cat : Catalogue V} {i : Index cat}
   (ok : EligibleIndex body m trail cat i r)
@@ -337,8 +350,8 @@ theorem otherQuestion (j : Index cat) (different : question (cat.get j).1 ≠ qu
   rw [(rejectedWrite ok reader note).1]
   have same := latest (cat.get j).1 trail (breadcrumb r (cat.get i).1 reader note .inadequate)
   rw [refusalQuestion ok reader note,if_neg (Ne.symm different)] at same
-  exact ⟨fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mp h.fresh⟩,
-    fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mpr h.fresh⟩⟩
+  exact ⟨fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mp h.fresh,h.distinct⟩,
+    fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mpr h.fresh,h.distinct⟩⟩
 
 theorem acceptedWrite :
     let b := breadcrumb r (cat.get i).1 reader note .adequate
@@ -369,6 +382,23 @@ theorem others (t : Row) (ne : t.hole.id ≠ r.hole.id) :
       exact (ne h).elim
     · exact eq ▸ hu
   · exact fun h => ⟨t,h,by simp [replaceRow,ne]⟩
+
+theorem keepsGoals (wf : DistinctGoals m) (d : TypingVerdict) :
+    DistinctGoals (write ok reader note d).1 := by
+  cases d
+  · intro t ht st u hu su ne
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp ht
+    obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hu
+    by_cases ex : x.hole.id = r.hole.id <;> by_cases ey : y.hole.id = r.hole.id
+    · exact (ne (by simp [replaceRow,ex,ey])).elim
+    · simpa [write,replaceRow,ex,ey,breadcrumb,entryFor,proposal,Function.update_of_ne] using
+        ok.distinct y hy (by simpa [replaceRow,ey] using su) ey
+    · simpa [write,replaceRow,ex,ey,breadcrumb,entryFor,proposal,Function.update_of_ne] using
+        (ok.distinct x hx (by simpa [replaceRow,ex] using st) ex).symm
+    · simpa [write,replaceRow,ex,ey,breadcrumb,entryFor,proposal,Function.update_of_ne] using
+        wf x hx (by simpa [replaceRow,ex] using st) y hy
+          (by simpa [replaceRow,ey] using su) (fun e => ne (congrArg _ e))
+  · exact wf
 
 theorem sameHeld (d : TypingVerdict) :
     startOf (fun _ : Unit => (write ok reader note d).1) () = startOf (fun _ : Unit => m) () := by
@@ -494,7 +524,7 @@ theorem added :
     ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,
       openRow input cited outstanding joint,
       fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,
-      outstanding,by simp [openQuestion]⟩
+      outstanding,by simp [openQuestion],fun t ht _ ne => (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim⟩
   exact ⟨none,(newPattern_then_fit none ok).2.1⟩
 
 theorem typedCounterexample :
@@ -548,7 +578,7 @@ def i1 : Index catalogue := ⟨1,by decide⟩
 def i2 : Index catalogue := ⟨2,by decide⟩
 
 theorem eligible0 : EligibleIndex text two [] catalogue i0 (row input) := by
-  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,row],cited,rfl,?_,joint⟩,?_,?_,by simp [openQuestion]⟩
+  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,row],cited,rfl,?_,joint⟩,?_,?_,by simp [openQuestion],?_⟩
   · intro t h eq
     rcases List.mem_cons.mp h with e|e
     · exact e
@@ -562,13 +592,17 @@ theorem eligible0 : EligibleIndex text two [] catalogue i0 (row input) := by
   · intro h
     have e := held.mp (h (show (2 : Fin 3) ∈ (catalogue.get i0).1.square.thenYields by decide))
     simp [two,ctx0,mission,other,row,Filled] at e
+  · intro t ht _ ne
+    rcases List.mem_cons.mp ht with h|h
+    · exact (ne (congrArg (·.hole.id) h)).elim
+    · rw [List.mem_singleton.mp h]; decide +kernel
 
 theorem eligible1 : EligibleIndex text two [] catalogue i1 (row input) :=
-  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,by simp [openQuestion]⟩
+  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,by simp [openQuestion],eligible0.distinct⟩
 
 theorem eligible2 : EligibleIndex text two [] catalogue i2 other := by
   refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,other,row],
-    ⟨rfl,rfl,cited.2.2⟩,rfl,?_,joint⟩,?_,eligible0.outstanding,by simp [openQuestion]⟩
+    ⟨rfl,rfl,cited.2.2⟩,rfl,?_,joint⟩,?_,eligible0.outstanding,by simp [openQuestion],?_⟩
   · intro t h eq
     rcases List.mem_cons.mp h with e|e
     · rw [e] at eq
@@ -579,6 +613,10 @@ theorem eligible2 : EligibleIndex text two [] catalogue i2 other := by
     simp [two,ctx0,mission,other,row,Filled] at e
   · intro q
     exact ⟨⟨by simp [two],rfl⟩,by simp [other,row],rfl,rfl⟩
+  · intro t ht _ ne
+    rcases List.mem_cons.mp ht with h|h
+    · rw [h]; decide +kernel
+    · exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp h))).elim
 
 def accepted := write eligible0 readingThen judgmentReceipt .adequate
 def refused := write eligible0 readingThen judgmentReceipt .inadequate
@@ -602,6 +640,17 @@ theorem refusedValues :
 theorem alternativeBlocked (t : Row) : ¬ EligibleIndex text accepted.1 accepted.2 catalogue i1 t :=
   noRetyping eligible0 readingThen judgmentReceipt i1 rfl t
 
+theorem secondBlocked (t : Row) : ¬ EligibleIndex text accepted.1 accepted.2 catalogue i2 t := by
+  intro h
+  have id := h.fit.2.2.1.2.1
+  have first := (acceptedWrite eligible0 readingThen judgmentReceipt).1
+  have different := h.distinct _ first rfl (by rw [id]; decide)
+  exact different (acceptedValues.2.1.symm)
+
+theorem noPair : ¬ good text two [] catalogue {i0,i2} (∅ : Finset Empty) := by
+  intro h
+  exact (by decide : i0 ≠ i2) (h.2 i0 (by simp) i2 (by simp) (.inr rfl))
+
 theorem trailExample :
     ¬ EligibleIndex text two refused.2 catalogue i0 (row input) ∧
     EligibleIndex text two refused.2 catalogue i1 (row input) ∧
@@ -619,12 +668,12 @@ theorem duplicateBlocked :
     ¬ EligibleIndex text two refused.2 twins ⟨1,by decide⟩ (row input) := by
   let twins : Catalogue (Fin 3) := [(pattern,.fits),(pattern,.fits)]
   have ok : EligibleIndex text two [] twins ⟨0,by decide⟩ (row input) :=
-    ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,eligible0.fresh⟩
+    ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,eligible0.fresh,eligible0.distinct⟩
   exact refusedAgain ok readingThen judgmentReceipt ⟨1,by decide⟩ rfl _
 
 theorem laterAdequate : EligibleIndex text two (refused.2 ++ accepted.2) catalogue i0 (row input) :=
   ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,
-    trailExample.2.2.2⟩
+    trailExample.2.2.2,eligible0.distinct⟩
 
 def emptyThen : FittedPattern (Fin 3) :=
   { pattern with square := { pattern.square with thenYields := ∅ }, result := fun _ _ _ _ y => y = ∅ }
