@@ -142,7 +142,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
-  | .returned _ => []
+  | .returned _ _ => []
   | .conditions _ => []
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
@@ -168,12 +168,12 @@ def parentStatement (s : SavedOn V) (r : Row) : Option (JudgedList V) :=
     if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = l.textHash then some l else none
   | _ => none
 
-theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) :
-    (appendReturn s ds).trail.flatMap mentioned = s.trail.flatMap mentioned := by
+theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :
+    (appendReturn s ds heldResult).trail.flatMap mentioned = s.trail.flatMap mentioned := by
   simp [appendReturn,mentioned]
 
-theorem returnParent (s : SavedOn V) (ds : ReturnReasons) (r : Row) :
-    parentStatement (appendReturn s ds) r = parentStatement s r := by
+theorem returnParent (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) (r : Row) :
+    parentStatement (appendReturn s ds heldResult) r = parentStatement s r := by
   cases h : s.trail <;> simp [parentStatement,appendReturn,h]
 
 def parentQuote (s : SavedOn V) (r : Row) (place : ReadingSpan) : Option (QuotedCondition V) :=

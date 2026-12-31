@@ -226,9 +226,6 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
     have eq := (trace_id v WholeClick.plannedLength s c ps).1.trans same
     have saved : run.saved.mission.entry.id = row.id := by
       unfold WholeClick.TraceOn.saved
-      split <;> try exact eq
-      unfold LifecycleClick.saveReturn
-      split <;> try exact eq
       split <;> exact eq
     rw [List.take_of_length_le (WholeClick.bounded v _ _ _ ps).1,WholeClick.savedLast v _ s c _ _ ps]
     have last : ∀ t : Saved, t.mission.entry.id = row.id →

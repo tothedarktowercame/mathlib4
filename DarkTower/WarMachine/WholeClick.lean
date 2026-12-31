@@ -137,11 +137,18 @@ structure TraceOn (V : Type) [Fintype V] [DecidableEq V] where
 def TraceOn.planTies (t : TraceOn V) := (t.moves.filter fun m => !m.planTies.isEmpty).length
 def TraceOn.holeTies (t : TraceOn V) := (t.moves.filter fun m => !m.holeTies.isEmpty).length
 
+/-- An attempt always appends an entry. Inspect the saved outcome, since
+a worker report or fill in the reply may have been rejected. -/
+def MoveOn.heldResult (m : MoveOn V) : Bool :=
+  match m.action, m.after.trail.getLast? with
+  | .attemptFill _, some (.fill ..) | .attemptFill _, some (.notDone ..) => true
+  | _, _ => false
+
 /-- The last move's state precedes the final return entry, which can
 also be written when there are no moves. -/
 def TraceOn.saved (t : TraceOn V) :=
   match t.ending with
-  | .returned ds => LifecycleClick.saveReturn t.last ds
+  | .returned ds => LifecycleClick.appendReturn t.last ds (t.moves.any MoveOn.heldResult)
   | _ => t.last
 
 def drive (reply : ReplyOn V) : ℕ → SavedOn V → ViewOn V → (ps : Supply V := []) → TraceOn V
@@ -785,15 +792,15 @@ theorem writePlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
   rfl
 
 section Return
-open LifecycleClick (appendReturn ReturnReasons saveReturn)
-variable (s : SavedOn V) (c : ViewOn V) (ds : ReturnReasons)
+open LifecycleClick (appendReturn ReturnReasons)
+variable (s : SavedOn V) (c : ViewOn V) (ds : ReturnReasons) (heldResult : Bool)
 
-theorem returnOrdered : ordered c (appendReturn s ds) = ordered c s := by
+theorem returnOrdered : ordered c (appendReturn s ds heldResult) = ordered c s := by
   simp only [SituatedNextMove.ordered,LifecycleClick.returnOffers]
   rfl
 
 theorem returnCatalogue (ps : Supply V) :
-    SituatedMove.catalogue c (appendReturn s ds) ps = SituatedMove.catalogue c s ps := by
+    SituatedMove.catalogue c (appendReturn s ds heldResult) ps = SituatedMove.catalogue c s ps := by
   unfold SituatedMove.catalogue SituatedMove.names SituatedMove.test SituatedMove.matchesFit
   simp only [returnOrdered]
   congr 1
@@ -803,23 +810,23 @@ theorem returnCatalogue (ps : Supply V) :
   rfl
 
 theorem returnWinners (l : LifecycleFirstFit.Catalogue V)
-    (h : InHand c l (appendReturn s ds)) (h' : InHand c l s) :
-    winners c l (appendReturn s ds) (show 2 ≤ plannedLength by decide) h =
+    (h : InHand c l (appendReturn s ds heldResult)) (h' : InHand c l s) :
+    winners c l (appendReturn s ds heldResult) (show 2 ≤ plannedLength by decide) h =
     winners c l s (show 2 ≤ plannedLength by decide) h' := by
-  have req : requests c (appendReturn s ds) = requests c s := by
+  have req : requests c (appendReturn s ds heldResult) = requests c s := by
     simp only [requests,LifecycleClick.returnActions]
-  have atts : attempts c (appendReturn s ds) = attempts c s := by
+  have atts : attempts c (appendReturn s ds heldResult) = attempts c s := by
     simp only [attempts,LifecycleClick.returnActions]
     rfl
   have chance (rs : Finset String) :
-      SituatedFitRow.chanceOf l (appendReturn s ds) rs = SituatedFitRow.chanceOf l s rs := by
+      SituatedFitRow.chanceOf l (appendReturn s ds heldResult) rs = SituatedFitRow.chanceOf l s rs := by
     simp only [SituatedFitRow.chanceOf,SituatedFitRow.requestChance,LifecycleClick.returnBelief]
   have prediction (rs : Finset String) :
-      SituatedFitRow.prediction c l (appendReturn s ds) rs = SituatedFitRow.prediction c l s rs := by
+      SituatedFitRow.prediction c l (appendReturn s ds heldResult) rs = SituatedFitRow.prediction c l s rs := by
     unfold SituatedFitRow.prediction
-    generalize hb : SituatedFitRow.chanceBounds l (appendReturn s ds) rs = b
+    generalize hb : SituatedFitRow.chanceBounds l (appendReturn s ds heldResult) rs = b
     clear hb
-    generalize hc : SituatedHandOver.rateBounds (appendReturn s ds) = r
+    generalize hc : SituatedHandOver.rateBounds (appendReturn s ds heldResult) = r
     clear hc
     revert b r
     simp only [atts,chance]
@@ -827,21 +834,21 @@ theorem returnWinners (l : LifecycleFirstFit.Catalogue V)
     rfl
   unfold winners SituatedFitRow.trial
   rw [req]
-  have held : LifecycleClick.finish (appendReturn s ds) = LifecycleClick.finish s := rfl
-  have allowed (rs : Finset String) : SituatedFitRow.allowed c l (appendReturn s ds) rs =
+  have held : LifecycleClick.finish (appendReturn s ds heldResult) = LifecycleClick.finish s := rfl
+  have allowed (rs : Finset String) : SituatedFitRow.allowed c l (appendReturn s ds heldResult) rs =
       SituatedFitRow.allowed c l s rs := by
     funext sq j
     unfold SituatedFitRow.allowed
     simp only [SituatedMissionTrial.eligible,LifecycleClick.returnJudgments]
     rfl
-  have core : SituatedMissionTrial.allowed c l (appendReturn s ds) =
+  have core : SituatedMissionTrial.allowed c l (appendReturn s ds heldResult) =
       SituatedMissionTrial.allowed c l s := by
     unfold SituatedMissionTrial.allowed
     rw [LifecycleClick.returnJudgments]
     rfl
-  have q : SituatedHandOver.forecast c l (appendReturn s ds) = SituatedHandOver.forecast c l s := by
+  have q : SituatedHandOver.forecast c l (appendReturn s ds heldResult) = SituatedHandOver.forecast c l s := by
     unfold SituatedHandOver.forecast
-    generalize hb : SituatedHandOver.rateBounds (appendReturn s ds) = b
+    generalize hb : SituatedHandOver.rateBounds (appendReturn s ds heldResult) = b
     clear hb
     revert b
     simp only [atts]
@@ -853,42 +860,35 @@ theorem returnWinners (l : LifecycleFirstFit.Catalogue V)
   rfl
 
 theorem returnMove (l : LifecycleFirstFit.Catalogue V)
-    (h : InHand c l (appendReturn s ds)) (h' : InHand c l s) :
-    SituatedMove.move c (appendReturn s ds) (show 2 ≤ plannedLength by decide) h =
+    (h : InHand c l (appendReturn s ds heldResult)) (h' : InHand c l s) :
+    SituatedMove.move c (appendReturn s ds heldResult) (show 2 ≤ plannedLength by decide) h =
       SituatedMove.move c s (show 2 ≤ plannedLength by decide) h' := by
-  have hole : holeTies c (appendReturn s ds) = holeTies c s := by
-    have same : SituatedNextMove.holeMenu c (appendReturn s ds) = SituatedNextMove.holeMenu c s := by
+  have hole : holeTies c (appendReturn s ds heldResult) = holeTies c s := by
+    have same : SituatedNextMove.holeMenu c (appendReturn s ds heldResult) = SituatedNextMove.holeMenu c s := by
       simp only [SituatedNextMove.holeMenu,LifecycleClick.returnActions]
     unfold holeTies
     rw [same]
     rfl
-  simp only [SituatedMove.move,SituatedNextMove.choose,additions,returnWinners s c ds l h h',
+  simp only [SituatedMove.move,SituatedNextMove.choose,additions,returnWinners s c ds heldResult l h h',
     returnOrdered,SituatedNextMove.handOver,hole,SituatedNextMove.writes,LifecycleClick.returnActions]
   rfl
 
 theorem returnPlan (ps : Supply V) :
-    plan (appendReturn s ds) c ps = plan s c ps := by
+    plan (appendReturn s ds heldResult) c ps = plan s c ps := by
   unfold plan decideMove
   have same (x y : _ ⊕ LifecycleFirstFit.Catalogue V) (eq : x = y)
-      (f : ∀ l, x = .inr l → InHand c l (appendReturn s ds))
+      (f : ∀ l, x = .inr l → InHand c l (appendReturn s ds heldResult))
       (g : ∀ l, y = .inr l → InHand c l s) :
-      SituatedMove.finish c (appendReturn s ds) (show 2 ≤ plannedLength by decide) x f =
+      SituatedMove.finish c (appendReturn s ds heldResult) (show 2 ≤ plannedLength by decide) x f =
       SituatedMove.finish c s (show 2 ≤ plannedLength by decide) y g := by
     subst y
     cases x with
     | inl => rfl
-    | inr l => exact returnMove s c ds l _ _
+    | inr l => exact returnMove s c ds heldResult l _ _
   split
   · rw [if_pos (show LifecycleClick.delivered s = true from by assumption)]
   · rw [if_neg (show ¬ LifecycleClick.delivered s = true from by assumption)]
-    exact same _ _ (returnCatalogue s c ds ps) _ _
-
-theorem savedPlan (ps : Supply V) :
-    plan (saveReturn s ds) c ps = plan s c ps := by
-  unfold saveReturn
-  split
-  · split <;> first | rfl | exact returnPlan _ _ _ _
-  · exact returnPlan _ _ _ _
+    exact same _ _ (returnCatalogue s c ds heldResult ps) _ _
 
 end Return
 
@@ -1231,7 +1231,7 @@ theorem stoppedAt (s : Saved) (id : s.mission.entry.id = "a") (v : Reply)
     (ds : LifecycleClick.ReturnReasons) (h : plan s (fixtureView "a") [] = .returned ds) :
     click (atSave s) v = .work (run raw) "a" (.returned ds)
       ⟨[],s,fixtureView "a",.returned ds,some .noList,[]⟩ ∧
-    store' (atSave s) v "a" = some (LifecycleClick.saveReturn s ds) := by
+    store' (atSave s) v "a" = some (LifecycleClick.appendReturn s ds false) := by
   have eq : click (atSave s) v = .work (run raw) "a" (.returned ds)
       ⟨[],s,fixtureView "a",.returned ds,some .noList,[]⟩ := by
     rw [click,atSave,handoff _ s (by rw [Function.update_self]; exact same) id,complete,h]
@@ -1240,30 +1240,31 @@ theorem stoppedAt (s : Saved) (id : s.mission.entry.id = "a") (v : Reply)
   exact ⟨eq,by rw [store',eq]; rfl⟩
 
 theorem repeatedReturn :
-    let s := LifecycleClick.saveReturn tried reason
+    let s := LifecycleClick.appendReturn tried reason true
     store' i₁ misses "a" = some s ∧
     click (atSave s) misses = .work (run raw) "a" (.returned reason)
       ⟨[],s,fixtureView "a",.returned reason,some .noList,[]⟩ ∧
-    store' (atSave s) misses = (atSave s).saved := by
-  let s := LifecycleClick.saveReturn tried reason
+    store' (atSave s) misses "a" = some (LifecycleClick.appendReturn s reason false) := by
+  let s := LifecycleClick.appendReturn tried reason true
   have id : s.mission.entry.id = "a" := by
     have eq : tried.mission.entry.id = "a" := by rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]; rfl
-    unfold s LifecycleClick.saveReturn
-    split <;> try split
-    all_goals exact eq
+    exact eq
   have same : LifecycleClick.refresh x s = s := by
     apply LifecycleClick.refreshTyped
-    have typed : ∀ r ∈ tried.mission.rows, r.hole.typing ≠ .untyped := by
-      rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
-      simp [LifecycleClick.state]
-    unfold s LifecycleClick.saveReturn
-    split <;> try split
-    all_goals exact typed
-  have eq := stoppedAt s id misses same reason ((savedPlan tried _ _ _).trans (failedPlan _))
-  refine ⟨?_,eq.1,?_⟩
-  · rw [store',failedRun.1]; rfl
-  · rw [store',eq.1]
-    simp [storeAt,closeStore,TraceOn.saved,saveMoves,atSave,input3,s,LifecycleClick.once]
+    unfold s LifecycleClick.appendReturn
+    rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+    simp [LifecycleClick.state]
+  have eq := stoppedAt s id misses same reason ((returnPlan tried _ _ _ _).trans (failedPlan _))
+  refine ⟨?_,eq.1,eq.2⟩
+  rw [store',failedRun.1]
+  have result : (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad).heldResult = true := by
+    unfold MoveOn.heldResult
+    rw [show (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad).after =
+      tried by rw [tried,LifecycleClick.click,(LifecycleClick.run_two x q).2.2.2.2.1.1]; rfl]
+    rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+    rfl
+  simp [storeAt,closeStore,TraceOn.saved,plannedLength,result,show fitStep.heldResult = false from rfl,
+    show typeStep.heldResult = false from rfl]
 
 namespace WorkerReport
 open LifecycleClick (workerHistory prior state seen first pattern note judge Entry)
@@ -1277,7 +1278,7 @@ def reply : Reply := fun _ _ a => match a with
 
 def entry : Entry := .notDone "initial" q "worker" "The checker could not start." "worker receipt" (1/2) (1/10)
 def attempt := step (first x q) (seen x) (.attemptFill "initial") answer
-def saved := LifecycleClick.saveReturn attempt.after reason
+def saved := LifecycleClick.appendReturn attempt.after reason true
 
 theorem report :
     attempt.after = state x (.typed q) (1/10) ((first x q).trail ++ [entry]) ∧
@@ -1318,7 +1319,16 @@ theorem whole :
       nextPlan]
     rfl
   rw [eq,store',eq]
-  refine ⟨rfl,rfl,rfl,?_⟩
+  have result : attempt.heldResult = true := by
+    unfold MoveOn.heldResult
+    rw [report.1]
+    simp [state]
+    rfl
+  refine ⟨rfl,?_,?_,?_⟩
+  · simp [storeAt,closeStore,TraceOn.saved,result,show fitStep.heldResult = false from rfl,
+      show typeStep.heldResult = false from rfl,saved]
+  · simp [storeAt,closeStore,TraceOn.saved,plannedLength,result,show fitStep.heldResult = false from rfl,
+      show typeStep.heldResult = false from rfl,saved]
   simp only [replay,show (SituatedMove.step (seen x) (LifecycleClick.resume x none) fitStep.action v₀).1 =
       LifecycleClick.fitted x q from firstSteps.1,
     show (SituatedMove.step (seen x) (LifecycleClick.resume x none) fitStep.action v₀).2 = seen x from rfl,
@@ -1331,26 +1341,22 @@ theorem whole :
 theorem resumed :
     click (atSave saved) reply = .work (run raw) "a" (.returned reason)
       ⟨[],saved,fixtureView "a",.returned reason,some .noList,[]⟩ ∧
-    store' (atSave saved) reply = (atSave saved).saved ∧
+    store' (atSave saved) reply "a" = some (LifecycleClick.appendReturn saved reason false) ∧
     workerHistory saved {row x with hole := {(row x).hole with typing := .typed q}} = [entry] := by
   have id : saved.mission.entry.id = "a" := by
-    unfold saved LifecycleClick.saveReturn
-    split <;> try split
-    all_goals rw [report.1]; rfl
+    unfold saved LifecycleClick.appendReturn
+    rw [report.1]; rfl
   have same : LifecycleClick.refresh x saved = saved := by
     apply LifecycleClick.refreshTyped
-    unfold saved LifecycleClick.saveReturn
-    split <;> try split
-    all_goals rw [report.1]; simp [LifecycleClick.appendReturn,state]
-  have eq := stoppedAt saved id reply same reason ((savedPlan attempt.after _ _ _).trans (nextPlan _))
-  refine ⟨eq.1,?_,?_⟩
-  · rw [store',eq.1]
-    simp [storeAt,closeStore,TraceOn.saved,saveMoves,atSave,input3,saved,LifecycleClick.once]
-  · unfold saved LifecycleClick.saveReturn
-    split <;> try split
-    all_goals first | exact report.2.2 | rw [LifecycleClick.appendReturn,report.1,(LifecycleClick.run_two x q).2.1]
-    all_goals simp [workerHistory,state,entry,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
-      LifecycleFirstFit.proposal]
+    unfold saved LifecycleClick.appendReturn
+    rw [report.1]
+    simp [LifecycleClick.state]
+  have eq := stoppedAt saved id reply same reason ((returnPlan attempt.after _ _ _ _).trans (nextPlan _))
+  refine ⟨eq.1,eq.2,?_⟩
+  unfold saved
+  rw [LifecycleClick.appendReturn,report.1,(LifecycleClick.run_two x q).2.1]
+  simp [workerHistory,state,entry,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+    LifecycleFirstFit.proposal]
 
 theorem retryAtHalf :
     let start := state x (.typed q) (9/10) (first x q).trail
@@ -1386,7 +1392,7 @@ theorem operatorReturn :
     let ds : LifecycleClick.ReturnReasons := [("initial",[.operator])]
     click (atSave s) replies = .work (run raw) "a" (.returned ds)
       ⟨[],s,fixtureView "a",.returned ds,some .noList,[]⟩ ∧
-    store' (atSave s) replies "a" = some (LifecycleClick.saveReturn s ds) :=
+    store' (atSave s) replies "a" = some (LifecycleClick.appendReturn s ds false) :=
   stoppedAt _ rfl _ (LifecycleClick.refreshSame _ _ (by simp [SituatedMove.Example.operator,
     SituatedMove.Example.initial,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,
     LifecycleClick.freshFor,LifecycleStart.row,LifecycleStart.start])) _ (SituatedMove.Example.onlyOperator x (show 2 ≤ plannedLength by decide))

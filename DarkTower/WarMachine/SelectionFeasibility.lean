@@ -80,7 +80,7 @@ theorem focusedReading (i : I m) :
 /-- The click's own final store supplies the feasibility reading. -/
 theorem focusedRun (i : I m) :
     let next := SelectionRunRecord.menu {raw with pending := (· == "a")} account
-    WholeClick.store' i₁ misses "a" = some (LifecycleClick.saveReturn tried reason) ∧
+    WholeClick.store' i₁ misses "a" = some (LifecycleClick.appendReturn tried reason true) ∧
     ∃ g, (label next i).bind (fun (q,e,b,n) => score preference (chance (read tried)) q e b n) =
       some (.ok g) ∧ stop < g := by
   intro next

@@ -233,7 +233,7 @@ inductive Cause where
 abbrev ReturnReasons := List (String × List Cause)
 
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
-  | returned (reasons : ReturnReasons)
+  | returned (reasons : ReturnReasons) (heldResult : Bool)
   | conditions (list : JudgedList V)
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
       (found covered : Finset V := ∅)
@@ -303,24 +303,10 @@ structure SplitEntry (V : Type) [Fintype V] [DecidableEq V] where
 
 end
 
-/-- A return is a record of what was left open, not another judgment. -/
-def appendReturn (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
-  {s with trail := s.trail ++ [.returned ds]}
-
-def saveReturn (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
-  match s.trail.getLast? with
-  | some (.returned old) => if old = ds then s else appendReturn s ds
-  | _ => appendReturn s ds
-
-theorem once (s : SavedOn V) (ds : ReturnReasons) :
-    saveReturn (saveReturn s ds) ds = saveReturn s ds := by
-  have e : saveReturn s ds = s ∨ saveReturn s ds = appendReturn s ds := by
-    unfold saveReturn
-    split <;> try exact .inr rfl
-    split <;> first | exact .inl rfl | exact .inr rfl
-  rcases e with h|h
-  · rw [h]; exact h
-  · rw [h]; simp [saveReturn,appendReturn]
+/-- Each return records what was left open and whether this click saved
+an attempt result. A rejected reply is not a result. -/
+def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : SavedOn V :=
+  {s with trail := s.trail ++ [.returned ds heldResult]}
 
 abbrev Verdict := VerdictOn Unit
 abbrev Entry := EntryOn Unit
@@ -1412,46 +1398,46 @@ def heldFit (s : SavedOn V) (id : String) (p : FittedPattern V) (q : String) :=
     p.patternHash ∉ refused id c.textHash s
 
 section ReturnReaders
-variable (s : SavedOn V) (ds : ReturnReasons)
+variable (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool)
 
 @[simp] theorem returnJudgments :
-    judgments (appendReturn s ds).trail = judgments s.trail := by
+    judgments (appendReturn s ds heldResult).trail = judgments s.trail := by
   simp [appendReturn,judgments]
 
 @[simp] theorem returnBelief (id : String) :
-    typingBelief (appendReturn s ds) id = typingBelief s id := by
+    typingBelief (appendReturn s ds heldResult) id = typingBelief s id := by
   simp [appendReturn,typingBelief]
 
 @[simp] theorem returnRefused (id hash : String) :
-    refused id hash (appendReturn s ds) = refused id hash s := by
+    refused id hash (appendReturn s ds heldResult) = refused id hash s := by
   simp [appendReturn,refused]
 
 @[simp] theorem returnNarrow (r : Row) :
-    narrow c (appendReturn s ds) r = narrow c s r := by
+    narrow c (appendReturn s ds heldResult) r = narrow c s r := by
   simp [appendReturn,narrow]
 
 @[simp] theorem returnNeeds (id hash : String) :
-    needsWrite id hash (appendReturn s ds).trail.reverse = needsWrite id hash s.trail.reverse := by
+    needsWrite id hash (appendReturn s ds heldResult).trail.reverse = needsWrite id hash s.trail.reverse := by
   simp [appendReturn,needsWrite]
 
 @[simp] theorem returnFits (r : Row) :
-    fitsInHand c (appendReturn s ds) r = fitsInHand c s r := by
+    fitsInHand c (appendReturn s ds heldResult) r = fitsInHand c s r := by
   unfold fitsInHand
   rw [returnRefused,returnJudgments]
   simp [appendReturn]
 
 @[simp] theorem returnOffers (r : Row) :
-    offer c (appendReturn s ds) r = offer c s r := by
+    offer c (appendReturn s ds heldResult) r = offer c s r := by
   simp only [offer,returnFits,returnNeeds]
 
 @[simp] theorem returnActions :
-    actions c (appendReturn s ds) = actions c s := by
+    actions c (appendReturn s ds heldResult) = actions c s := by
   unfold actions
-  rw [show offer c (appendReturn s ds) = offer c s from funext (returnOffers c s ds)]
+  rw [show offer c (appendReturn s ds heldResult) = offer c s from funext (returnOffers c s ds heldResult)]
   rfl
 
 @[simp] theorem returnHeld (id : String) (p : FittedPattern V) (q : String) :
-    heldFit c (appendReturn s ds) id p q ↔ heldFit c s id p q := by
+    heldFit c (appendReturn s ds heldResult) id p q ↔ heldFit c s id p q := by
   simp [heldFit,appendReturn,refused]
 
 end ReturnReaders
