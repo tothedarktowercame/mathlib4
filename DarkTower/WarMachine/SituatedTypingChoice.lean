@@ -217,26 +217,28 @@ theorem ambiguity (σ : ℕ → M) (n : ℕ) :
   change (∑ a, ∑ b, mass f (a,b) * rowEntropy (model f nn total) (point (path σ n) (a,b))) = _
   simp_rw [row f nn total, ← Finset.sum_mul]
   rw [← Fintype.sum_prod_type (mass f), massSum f total, one_mul]
-theorem price (n : ℕ) (p : P) (d : D) : (preference wanted).mass n (visible p,d) = 1/46080 := by
+theorem wantedTotal : ∑ x : Finset (Fin 3), factWeight wanted x = 32 := by
+  rw [show (Finset.univ : Finset (Finset (Fin 3))) =
+    {∅,{0},{1},{2},{0,1},{0,2},{1,2},{0,1,2}} by decide +kernel]
+  simp (disch := decide) only [Finset.sum_insert, Finset.sum_singleton]
+  norm_num [factWeight, factBase, wanted, Finset.inter_insert, Finset.singleton_inter,
+    show (0 : Fin 3) ≠ 2 by decide, show (1 : Fin 3) ≠ 2 by decide]
+
+theorem price (n : ℕ) (p : P) (d : D) : (preference wanted).mass n (visible p,d) = 1/147456 := by
   have hp : Fintype.card P = 96 := by decide
   have hv : Fintype.card (Option Verdict) = 4 := by decide
-  have hw : (Finset.univ : Finset (Finset (Fin 3))).filter (wanted ⊆ ·) = {wanted,Finset.univ} := by
-    decide +kernel
-  have h : ∑ o, (PlanPreference (I := A) (J := Empty) wanted).mass n o = 15360 := by
+  have h : ∑ o, (PlanPreference (I := A) (J := Empty) wanted).mass n o = 49152 := by
     rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
-    simp only [PlanPreference,planPreferenceWith]
-    have eq (x : Finset (Fin 3)) : (if wanted ⊆ x then (2:ℝ) else 1) =
-        1 + (if wanted ⊆ x then 1 else 0) := by split <;> norm_num
-    simp_rw [eq]
-    simp only [Finset.sum_const,Finset.card_univ,hp,hv,Fintype.card_prod,nsmul_eq_mul,Nat.cast_ofNat]
-    rw [← Finset.mul_sum, ← Finset.mul_sum, Finset.sum_add_distrib, ← Finset.sum_filter, hw]
-    norm_num [show ({wanted,Finset.univ} : Finset (Finset (Fin 3))).card = 2 by decide +kernel]
+    simp only [PlanPreference, Finset.sum_const,Finset.card_univ,hp,hv,Fintype.card_prod,
+      nsmul_eq_mul,Nat.cast_ofNat]
+    rw [← Finset.mul_sum, ← Finset.mul_sum, wantedTotal]
+    norm_num
   simp only [preference,canonicalPlan,normalizePlan,h]
-  norm_num [PlanPreference,planPreferenceWith,visible,wanted]
+  norm_num [PlanPreference,factWeight,factBase,visible,wanted]
 
 theorem risk (σ : ℕ → M) (n : ℕ) :
     stepRisk (model f nn total) σ n ((preference wanted).mass n) =
-      ↑(if (path σ n).last = none then Real.log 46080 else Real.log (46080/2)) := by
+      ↑(if (path σ n).last = none then Real.log 147456 else Real.log (147456/2)) := by
   rw [stepRisk, if_neg]
   · simp_rw [predict f nn total]
     rw [Fintype.sum_prod_type]
@@ -285,8 +287,8 @@ def G (π : Plan) := expectedFreeEnergy (trial f nn total []).gen.model (trial f
 def hand : Plan := fun _ => .handOver
 def add (i : A) : Plan := LifecycleFirstFit.sequence i
 theorem scores (i : A) :
-    G f nn total hand = ↑(2 * Real.log 46080) ∧
-    G f nn total (add i) = ↑(Real.log (46080/2) + entropy + Real.log 46080) := by
+    G f nn total hand = ↑(2 * Real.log 147456) ∧
+    G f nn total (add i) = ↑(Real.log (147456/2) + entropy + Real.log 147456) := by
   simp only [G,trial,expectedFreeEnergy,horizonEFE,Fin.sum_univ_two,stepTerm,risk,ambiguity,
     Fin.val_zero,Fin.val_one,hand,add,policySeq,path,LifecycleFirstFit.sequence,step,start]
   norm_num [← EReal.coe_add, ← EReal.coe_mul]
@@ -376,7 +378,7 @@ theorem slot (p : Partial I J) (i : I) (h : p.phase = .justHanded) (one : p.squa
   have a : p.phase = .justHanded ∧ ∃ j, p.squares = {j} := ⟨h,i,one⟩
   have e := Finset.singleton_injective (one.symm.trans a.2.choose_spec)
   simp only [forecast,dif_pos a, e.symm]
-def grade (w s : Finset V) : ℝ := if w ⊆ s then 2 else 1
+abbrev grade := @factWeight V _
 def riskAt (w s u : Finset V) (q : ℝ) : ℝ :=
   ∑ z, mix q s u z * Real.log (mix q s u z / grade w z)
 theorem riskPair (w s u : Finset V) (q : ℝ) (h : s ∪ u ≠ s) :
@@ -399,14 +401,38 @@ theorem zeroFinish (w s u : Finset V) : riskAt w s u 0 = Real.log (1 / grade w s
 def score (base : ℝ) (w s u : Finset V) (fit a : ℝ) (b : ℚ) :=
   base + riskAt w s u (chance fit a b)
 
+omit [Fintype V] in
+theorem coverage (w s u : Finset V) :
+    (w ∩ (s ∪ u)).card = (w ∩ s).card + ((w \ s) ∩ u).card := by
+  have eq : w ∩ (s ∪ u) = (w ∩ s) ∪ ((w \ s) ∩ u) := by
+    ext x
+    simp
+    tauto
+  rw [eq, Finset.card_union_of_disjoint]
+  exact Finset.disjoint_left.mpr fun _ a b =>
+    (Finset.mem_sdiff.mp (Finset.mem_inter.mp b).1).2 (Finset.mem_inter.mp a).2
+
 theorem tie (base : ℝ) (w s u v : Finset V) (fit a : ℝ) (b : ℚ)
-    (same : w ⊆ s ∪ u ↔ w ⊆ s ∪ v) (change : s ∪ u = s ↔ s ∪ v = s) :
+    (same : ((w \ s) ∩ u).card = ((w \ s) ∩ v).card) (change : s ∪ u = s ↔ s ∪ v = s) :
     score base w s u fit a b = score base w s v fit a b := by
   unfold score
   by_cases h : s ∪ u = s
   · rw [riskPoint _ _ _ _ h,riskPoint _ _ _ _ (change.mp h)]
   · rw [riskPair _ _ _ _ h,riskPair _ _ _ _ (mt change.mpr h)]
-    simp [grade,same]
+    simp [grade, factWeight, coverage, same]
+
+theorem better (w s u v : Finset V) (q : ℝ) (hq : 0 < q) (_hl : q < 1)
+    (hu : s ∪ u ≠ s) (hv : s ∪ v ≠ s)
+    (more : ((w \ s) ∩ v).card < ((w \ s) ∩ u).card) :
+    riskAt w s u q < riskAt w s v q := by
+  rw [riskPair _ _ _ _ hu, riskPair _ _ _ _ hv]
+  have lt : grade w (s ∪ v) < grade w (s ∪ u) := by
+    apply weight_lt
+    rw [coverage,coverage]
+    exact Nat.add_lt_add_left more _
+  have pos := weight_pos w (s ∪ v)
+  exact add_lt_add_right (mul_lt_mul_of_pos_left
+    (Real.log_lt_log (div_pos hq (pos.trans lt)) (div_lt_div_of_pos_left hq pos lt)) hq) _
 
 /-! Two alternatives on the initial row of the two-row example. The other
 row is still outstanding. The wanted set is fixed before either typing. -/
@@ -473,24 +499,19 @@ def trial3 (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) : Trial S3 O3 M 3 where
   gen := ⟨model3 q h,preference wanted,buildHabit (good text two [] cat) (Habit.uniform _)⟩
   betaPrior := ⟨1,by norm_num⟩
   horizon_pos := by decide
-def scale : ℝ := 17280
+def scale : ℝ := 55296
 theorem price3 (n : ℕ) (o : O3) : (preference wanted).mass n o = grade wanted o.1.1.1 / scale := by
   have hp : Fintype.card P = 36 := by decide
   have hv : Fintype.card (Option Verdict) = 4 := by decide
-  have hw : (Finset.univ : Finset (Finset (Fin 3))).filter (wanted ⊆ ·) = {wanted,Finset.univ} := by
-    decide +kernel
-  have h : ∑ o, (PlanPreference (I := Id) (J := Empty) wanted).mass n o = 5760 := by
+  have h : ∑ o, (PlanPreference (I := Id) (J := Empty) wanted).mass n o = 18432 := by
     rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
-    simp only [PlanPreference,planPreferenceWith]
-    have eq (x : Finset (Fin 3)) : (if wanted ⊆ x then (2:ℝ) else 1) =
-        1 + (if wanted ⊆ x then 1 else 0) := by split <;> norm_num
-    simp_rw [eq]
-    simp only [Finset.sum_const,Finset.card_univ,hp,hv,Fintype.card_prod,nsmul_eq_mul,Nat.cast_ofNat]
-    rw [← Finset.mul_sum, ← Finset.mul_sum, Finset.sum_add_distrib, ← Finset.sum_filter, hw]
-    norm_num [show ({wanted,Finset.univ} : Finset (Finset (Fin 3))).card = 2 by decide +kernel]
+    simp only [PlanPreference, Finset.sum_const,Finset.card_univ,hp,hv,Fintype.card_prod,
+      nsmul_eq_mul,Nat.cast_ofNat]
+    rw [← Finset.mul_sum, ← Finset.mul_sum, wantedTotal]
+    norm_num
   simp only [preference,canonicalPlan,normalizePlan,h]
-  simp only [PlanPreference,planPreferenceWith,grade,scale]
-  split <;> norm_num
+  norm_num [PlanPreference,grade,scale]
+  ring
 theorem finishRisk (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     (∑ z, (Q q h).mass (handed i) ∅ z *
       Real.log ((Q q h).mass (handed i) ∅ z / (grade wanted z / scale))) =
@@ -503,7 +524,7 @@ theorem finishRisk (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     dsimp only
     by_cases hz : mix q ∅ (yieldOf i) z = 0
     · simp [hz]
-    have hg : grade wanted z ≠ 0 := by unfold grade; split <;> norm_num
+    have hg : grade wanted z ≠ 0 := (weight_pos _ _).ne'
     have hs : scale ≠ 0 := by norm_num [scale]
     rw [Real.log_div hz (div_ne_zero hg hs), Real.log_div hg hs, Real.log_div hz hg]
     ring
@@ -590,8 +611,7 @@ theorem riskThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     · simp
   · rintro ⟨o,_,ho⟩
     rw [price3] at ho
-    unfold grade scale at ho
-    split at ho <;> norm_num at ho
+    exact (div_pos (weight_pos _ _) (by norm_num [scale])).ne' ho
 theorem ambiguityThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     stepAmbiguity (model3 q h) (seq3 i) 3 = 0 := by
   unfold stepAmbiguity
@@ -616,31 +636,39 @@ theorem scored (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
 
 theorem scores :
     G a (chance 1 provisional.adequacy (1/2)) =
-      offset + (3/4 * Real.log (3/4) + 1/4 * Real.log (1/8)) ∧
+      offset + (3/4 * Real.log (3/4) + 1/4 * Real.log (1/36)) ∧
     G b (chance 1 provisional.adequacy (1/2)) =
       offset + (3/4 * Real.log (3/4) + 1/4 * Real.log (1/4)) := by
   rw [fresh]
   unfold G
   rw [riskPair _ _ _ _ (by decide +kernel),riskPair _ _ _ _ (by decide +kernel)]
-  norm_num [yieldOf,cat,a,b,grade,whole,alt,pattern,wanted,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel]
+  norm_num [show ({0,1} : Finset (Fin 3)) ∩ {2} = ∅ by decide +kernel, yieldOf,cat,a,b,grade,factWeight,factBase,whole,alt,pattern,wanted,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel]
 
 theorem strict : G a (chance 1 provisional.adequacy (1/2)) < G b (chance 1 provisional.adequacy (1/2)) := by
   rw [scores.1,scores.2]
-  linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 1/8) (by norm_num : (1:ℝ)/8 < 1/4)]
+  linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 1/36) (by norm_num : (1:ℝ)/36 < 1/4)]
 theorem failComparison (f : Bits A → ℝ) (nn : ∀ t, 0 ≤ f t) (total : ∑ t, f t = 1)
     (i : Id) (j : A) :
     G i 0 - handG = (SituatedTypingChoice.G f nn total (SituatedTypingChoice.add j)).toReal -
       (SituatedTypingChoice.G f nn total SituatedTypingChoice.hand).toReal := by
   rw [(SituatedTypingChoice.scores f nn total j).1,(SituatedTypingChoice.scores f nn total j).2]
   simp only [EReal.toReal_coe]
-  simp [G,zeroFinish,grade,wanted,offset,handG,Real.log_div (by norm_num : (46080:ℝ) ≠ 0) (by norm_num : (2:ℝ) ≠ 0)]
+  simp [G,zeroFinish,grade,factWeight,factBase,wanted,offset,handG,Real.log_div (by norm_num : (147456:ℝ) ≠ 0) (by norm_num : (2:ℝ) ≠ 0)]
   ring
 
-theorem partTies : offset + riskAt wanted ∅ {0} (1/4) = G b (1/4) := by
+theorem partBetter (q : ℝ) (hq : 0 < q) (hl : q < 1) :
+    G a q < offset + riskAt wanted ∅ {0} q ∧ offset + riskAt wanted ∅ {0} q < G b q := by
+  constructor <;> apply add_lt_add_right <;> apply better _ _ _ _ q hq hl <;>
+    decide +kernel
+
+/-- With finite weights the standard score can favour uncertainty over
+certainty. This is a property of the score, not a correction to the forecast. -/
+theorem uncertain : G a (9/10) < G a 1 := by
   unfold G
-  rw [riskPair _ _ _ _ (by decide +kernel),riskPair _ _ _ _ (by decide +kernel)]
-  norm_num [grade,wanted,yieldOf,cat,b,alt,pattern,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel,
-    show ({0,1} : Finset (Fin 3)) ≠ {0} by decide +kernel]
+  rw [riskPair _ _ _ _ (by decide +kernel), riskPair _ _ _ _ (by decide +kernel)]
+  norm_num [grade,factWeight,factBase,wanted,yieldOf,cat,a,whole,pattern]
+  linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 1/10) (by norm_num : (1:ℝ)/10 < 1/9)]
+
 /-! The first two terms of scored and the three terms of handG, evaluated
 on the same trial3 rollouts as riskThree. Finish is hidden at these steps. -/
 variable (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1)
@@ -745,7 +773,7 @@ theorem earlyTerm (σ : ℕ → M) (n : ℕ) (p : P) (d : F → ℝ) (sum : ∑ 
     rw [Fintype.sum_prod_type,Finset.sum_eq_single (seen p)]
     · have price (v : D) : (preference wanted).mass n (seen p,v) = 1/scale := by
         rw [price3]
-        norm_num [seen,grade,wanted]
+        norm_num [seen,grade,factWeight,factBase,wanted]
       simp [price,predicted]
       split <;> norm_num [noneDueMass,show Fintype.card TypingVerdict = 2 by decide, ← EReal.coe_mul,
         ← EReal.coe_add,scale]
@@ -754,8 +782,7 @@ theorem earlyTerm (σ : ℕ → M) (n : ℕ) (p : P) (d : F → ℝ) (sum : ∑ 
     · simp
   · rintro ⟨o,_,ho⟩
     rw [price3] at ho
-    unfold grade scale at ho
-    split at ho <;> norm_num at ho
+    exact (div_pos (weight_pos _ _) (by norm_num [scale])).ne' ho
 
 theorem firstTwo (i : Id) :
     stepTerm (trial3 q h).gen.model (seq3 i) 1 (trial3 q h).gen.C.mass +

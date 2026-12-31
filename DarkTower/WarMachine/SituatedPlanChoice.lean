@@ -105,10 +105,9 @@ theorem compare (C : Preference O) (hc : ∀ n o, 0 < C.mass n o)
   rw [h₂] at d; exact add_lt_add_right (by linarith only [a, d]) _
 theorem ranking : G trial π < G trial ρ := by
   apply compare trial.gen.C _ rfl rfl
-  · change 1 / _ ≤ (2 : ℝ) / _; exact div_le_div_of_nonneg_right (by norm_num) (Finset.sum_nonneg fun o _ => (PlanPreference W).nonneg 2 o)
-  · intro n o; have h (x : O) : 0 < (PlanPreference W).mass n x := by
-      simp only [PlanPreference, planPreferenceWith]; split_ifs <;> norm_num
-    exact div_pos (h o) (Finset.sum_pos' (fun x _ => (h x).le) ⟨o, Finset.mem_univ _, h o⟩)
+  · change factWeight W ∅ / _ ≤ factWeight W W / _
+    exact div_le_div_of_nonneg_right (complete_max W ∅ W (by decide) (fun _ h => h)).le (Finset.sum_nonneg fun o _ => (PlanPreference W).nonneg 2 o)
+  · exact canonicalPlan_pos W
 theorem rankedMass : ∃ b c, trial.softBeliefUnder K hK evidence π 0 = some b ∧
     trial.softBeliefUnder K hK evidence ρ 0 = some c ∧ mass ρ c < mass π b ∧ G trial π < G trial ρ := by
   obtain ⟨b, c, hb, hc, _, _, h⟩ := separation

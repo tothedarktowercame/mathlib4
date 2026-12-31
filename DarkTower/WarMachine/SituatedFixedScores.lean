@@ -126,15 +126,29 @@ theorem normalizedComparison (pair : Paired c x y) (wc : Finset C) (hw : wc ⊆ 
   rw [← Real.log_inv, inv_div] at h
   exact h
 
+omit [DecidableEq I] [DecidableEq J] in
+theorem singletonPlan (v : V) :
+    canonicalPlan (I := I) (J := J) {v} =
+      normalizePlan (planPreferenceWith {v} 3 1 (by norm_num) (by norm_num)) := by
+  have eq : PlanPreference (I := I) (J := J) {v} =
+      planPreferenceWith {v} 3 1 (by norm_num) (by norm_num) := by
+    suffices h : (PlanPreference (I := I) (J := J) {v}).mass =
+        (planPreferenceWith {v} 3 1 (by norm_num) (by norm_num) (I := I) (J := J)).mass by
+      unfold PlanPreference planPreferenceWith at h ⊢
+      congr
+    funext t o
+    by_cases h : v ∈ o.1.1 <;> simp [PlanPreference, planPreferenceWith, factWeight, factBase, h]
+  rw [canonicalPlan, eq]
+
 theorem onExample (o : ℕ → SituatedPlanSeparation.O) (β : PolicyTemperature) (t : ℕ)
     (π : SituatedPlanSeparation.P) :
-    let d := (2 - t : ℕ) * Real.log (Z (lift (∅ : Finset Unit) {()}) 2 1 (by norm_num) (by norm_num) Unit Empty /
-      Z {()} 2 1 (by norm_num) (by norm_num) Unit Empty)
+    let d := (2 - t : ℕ) * Real.log (Z (lift (∅ : Finset Unit) {()}) 3 1 (by norm_num) (by norm_num) Unit Empty /
+      Z {()} 3 1 (by norm_num) (by norm_num) Unit Empty)
     full.freeEnergy (obs {()} ∘ o) π t = SituatedPlanSeparation.trial.freeEnergy o π t ∧
     full.expectedFreeEnergy (obs {()} ∘ o) π t = SituatedPlanSeparation.trial.expectedFreeEnergy o π t + ↑d ∧
     full.policyPosterior (obs {()} ∘ o) β t π = SituatedPlanSeparation.trial.policyPosterior o β t π :=
-  normalizedComparison instancePair ∅ (Finset.empty_subset _) {()} 2 1 (by norm_num) (by norm_num)
-    (by rw [show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]]; rfl) rfl o β t π
+  normalizedComparison instancePair ∅ (Finset.empty_subset _) {()} 3 1 (by norm_num) (by norm_num)
+    (by rw [show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]]; exact singletonPlan _) (singletonPlan _) o β t π
 
 open PolicyHorizon in
 open EmbeddedPlanRisk.Example (point skew act noShift) in

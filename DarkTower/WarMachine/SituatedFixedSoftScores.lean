@@ -101,10 +101,10 @@ theorem onExample (p : P) (t : ℕ) (β : PolicyTemperature) :
     Results hl message (liftMsg {()} message) p t β full trial {()} 0
       ((2 - t : ℕ) * Real.log 2) := by
   have h := normalizedComparison hl message p t β instancePair ∅ (Finset.empty_subset _) {()}
-    2 1 (by norm_num) (by norm_num)
-    (by rw [show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]]; rfl) rfl
+    3 1 (by norm_num) (by norm_num)
+    (by rw [show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]]; exact singletonPlan _) (singletonPlan _)
   rw [SituatedFixedExample.normalizers.1, SituatedFixedExample.normalizers.2,
-    show (1152 : ℝ) / 576 = 2 by norm_num] at h
+    show (1536 : ℝ) / 768 = 2 by norm_num] at h
   exact h
 
 theorem control (w : ℝ) (_hw : 0 < w) (p : P) (t : ℕ) (β : PolicyTemperature) :
@@ -118,9 +118,11 @@ theorem control (w : ℝ) (_hw : 0 < w) (p : P) (t : ℕ) (β : PolicyTemperatur
   have h := compare hl message (extraMsg w) p t β instancePair (1/2) (by norm_num)
     (by
       have r := normalized (I := Unit) (J := Empty) {()} ∅ (Finset.empty_subset _) {()}
-        2 1 (by norm_num) (by norm_num)
+        3 1 (by norm_num) (by norm_num)
       rw [SituatedFixedExample.normalizers.1, SituatedFixedExample.normalizers.2,
-        show (576 : ℝ) / 1152 = 1/2 by norm_num, show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]] at r
+        show (768 : ℝ) / 1536 = 1/2 by norm_num, show lift (∅ : Finset Unit) {()} = {.inr ()} by simp [lift]] at r
+      rw [← singletonPlan (I := Unit) (J := Empty) (Sum.inr ()),
+        ← singletonPlan (I := Unit) (J := Empty) ()] at r
       exact r) d hp (fun n s => by
         rw [← show stateMap {()} s = state {()} s from rfl]
         rw [EmbeddedSoftEvidence.extra e _ _ _ (message n) _ s (kernel _ _ s)

@@ -21,8 +21,8 @@ noncomputable section
 theorem sizes : Fintype.card (Partial Unit Empty) = 12 ∧ Fintype.card (Option Verdict) = 4 := by decide
 
 theorem normalizers :
-    Z (lift (∅ : Finset Unit) {()}) 2 1 (by norm_num) (by norm_num) Unit Empty = 1152 ∧
-    Z {()} 2 1 (by norm_num) (by norm_num) Unit Empty = 576 := by
+    Z (lift (∅ : Finset Unit) {()}) 3 1 (by norm_num) (by norm_num) Unit Empty = 1536 ∧
+    Z {()} 3 1 (by norm_num) (by norm_num) Unit Empty = 768 := by
   let F := Unit ⊕ Unit
   have fullS : (Finset.univ : Finset (Finset F)) =
       {∅, {.inl ()}, {.inr ()}, {.inl (), .inr ()}} := by decide
@@ -46,7 +46,7 @@ def three (x : Plan Example.F Unit Empty Unit 2) (y : Plan Unit Unit Empty Unit 
 
 theorem shifts (o : ℕ → O) (β : PolicyTemperature) (p : P) : three full trial o β p := by
   have h (t : ℕ) := onExample o β t p
-  simp only [normalizers.1, normalizers.2, show (1152 : ℝ) / 576 = 2 by norm_num] at h
+  simp only [normalizers.1, normalizers.2, show (1536 : ℝ) / 768 = 2 by norm_num] at h
   exact ⟨by simpa [agrees] using h 0, by simpa [agrees] using h 1, by simpa [agrees] using h 2⟩
 
 open SituatedFixedBuildHabit.Example (withLeft reducedHabit)
@@ -77,27 +77,36 @@ theorem pointScore (p : P) : trial.expectedFreeEnergy seen p 0 = G trial p := by
   simp only [Trial.expectedFreeEnergy, G, Trial.gFrom, eq, hb]
 
 theorem reducedValues :
-    trial.expectedFreeEnergy seen π 0 = ↑(Real.log 576 + (Real.log 288 / 2 + Real.log 144 / 2)) ∧
-    trial.expectedFreeEnergy seen ρ 0 = ↑(Real.log 576 + Real.log 576) := by
+    trial.expectedFreeEnergy seen π 0 = ↑(Real.log 768 + (Real.log 384 / 2 + Real.log 128 / 2)) ∧
+    trial.expectedFreeEnergy seen ρ 0 = ↑(Real.log 768 + Real.log 768) := by
   have pos (n : ℕ) (z : O) : 0 < trial.gen.C.mass n z := by
-    change 0 < (if W ⊆ z.1.1 then (2:ℝ) else 1) / Z W 2 1 (by norm_num) (by norm_num) Unit Empty
-    rw [show Z W 2 1 (by norm_num) (by norm_num) Unit Empty = 576 from normalizers.2]
-    split_ifs <;> norm_num
+    exact canonicalPlan_pos W n z
   have h := SituatedPlanPreferenceDecides.values trial.gen.C pos rfl rfl
-  change G trial π = ↑(Real.log (1 / (1 / Z W 2 1 (by norm_num) (by norm_num) Unit Empty)) +
-    (Real.log (1 / 2 / (1 / Z W 2 1 (by norm_num) (by norm_num) Unit Empty)) / 2 +
-    Real.log (1 / 2 / (2 / Z W 2 1 (by norm_num) (by norm_num) Unit Empty)) / 2)) ∧
-    G trial ρ = ↑(Real.log (1 / (1 / Z W 2 1 (by norm_num) (by norm_num) Unit Empty)) +
-      Real.log (1 / (1 / Z W 2 1 (by norm_num) (by norm_num) Unit Empty))) at h
+  have total : Z W 3 1 (by norm_num) (by norm_num) Unit Empty = 768 := normalizers.2
+  have lo (t : ℕ) (u : O) (e : u.1.1 = ∅) : trial.gen.C.mass t u = 1/768 := by
+    change (canonicalPlan W).mass t u = _
+    rw [show canonicalPlan (I := Unit) (J := Empty) W =
+      normalizePlan (planPreferenceWith W 3 1 (by norm_num) (by norm_num)) from singletonPlan ()]
+    change (if W ⊆ u.1.1 then (3:ℝ) else 1) / Z W 3 1 (by norm_num) (by norm_num) Unit Empty = _
+    rw [e, total]
+    norm_num [W]
+  have hi : trial.gen.C.mass 2 SituatedPlanChoice.Z = 3/768 := by
+    change (canonicalPlan W).mass 2 _ = _
+    rw [show canonicalPlan (I := Unit) (J := Empty) W =
+      normalizePlan (planPreferenceWith W 3 1 (by norm_num) (by norm_num)) from singletonPlan ()]
+    change (if W ⊆ W then (3:ℝ) else 1) / Z W 3 1 (by norm_num) (by norm_num) Unit Empty = _
+    rw [total, if_pos (show W ⊆ W from fun _ a => a)]
+  dsimp only at h
+  rw [lo 1 _ rfl, lo 2 SituatedPlanChoice.Y rfl, hi] at h
   rw [pointScore, pointScore]
-  norm_num [W, normalizers.2] at h
+  norm_num at h
   exact h
 
 theorem fullValues :
     full.expectedFreeEnergy (obs {()} ∘ seen) π 0 =
-      ↑(Real.log 576 + (Real.log 288 / 2 + Real.log 144 / 2) + 2 * Real.log 2) ∧
+      ↑(Real.log 768 + (Real.log 384 / 2 + Real.log 128 / 2) + 2 * Real.log 2) ∧
     full.expectedFreeEnergy (obs {()} ∘ seen) ρ 0 =
-      ↑(Real.log 576 + Real.log 576 + 2 * Real.log 2) := by
+      ↑(Real.log 768 + Real.log 768 + 2 * Real.log 2) := by
   rw [(shifts seen ⟨1, one_pos⟩ π).1.2.1, (shifts seen ⟨1, one_pos⟩ ρ).1.2.1,
     reducedValues.1, reducedValues.2, EReal.coe_add, EReal.coe_add]
   exact ⟨rfl, rfl⟩
@@ -125,22 +134,26 @@ def absentPref : Preference (SituatedOpenOutcome Example.F Unit Empty) :=
   canonicalPlan {.inl (), .inr ()}
 
 theorem control (n : ℕ) (z : O) :
-    let k := 1 / Z ({.inl (), .inr ()} : Finset Example.F) 2 1 (by norm_num) (by norm_num) Unit Empty
-    0 < k ∧ absentPref.mass n (obs ∅ z) = k * flat.gen.C.mass n z ∧
-    (G trial ρ - G trial π) = (G flat ρ - G flat π) + ↑(Real.log 2 / 2) := by
-  refine ⟨div_pos one_pos (positiveZ _ _ _ _ _), ?_, ?_⟩
-  · have no : ¬ ({.inl (), .inr ()} : Finset Example.F) ⊆ lift ∅ z.1.1 :=
-      fun h => by simpa [lift] using h (Finset.mem_insert_self _ _)
-    change (if _ then (2:ℝ) else 1) / _ = _ * 1
-    change ¬ _ ⊆ (obs ∅ z).1.1 at no
-    rw [if_neg no, mul_one]
-    rfl
+    let k := 1 / ∑ o, (PlanPreference (I := Unit) (J := Empty) ({.inl (), .inr ()} : Finset Example.F)).mass n o
+    0 < k ∧ absentPref.mass n (obs ∅ z) = k * factWeight {()} z.1.1 ∧
+    (G trial ρ - G trial π) = (G flat ρ - G flat π) + ↑(Real.log 3 / 2) := by
+  refine ⟨div_pos one_pos (Finset.sum_pos' (fun _ _ => (weight_pos _ _).le)
+    ⟨((∅, start), none, none), Finset.mem_univ _, weight_pos _ _⟩), ?_, ?_⟩
+  · have eq : factWeight ({.inl (), .inr ()} : Finset Example.F) (lift ∅ z.1.1) = factWeight {()} z.1.1 := by
+      by_cases h : () ∈ z.1.1
+      · have e : z.1.1 = {()} := by ext x; cases x; simp [h]
+        simp [e, factWeight, lift]
+      · have e : z.1.1 = ∅ := by ext x; cases x; simp [h]
+        simp [e, factWeight, lift]
+    change factWeight _ (lift ∅ z.1.1) / _ = _
+    rw [eq]
+    ring
   · have h := SituatedPlanPreferenceDecides.difference flat.gen.C (fun _ _ => one_pos) rfl rfl
     change G flat ρ - G flat π = ↑(Real.log 2 + Real.log (1 / 1) / 2) at h
     rw [h, ← EReal.coe_add, ← pointScore, ← pointScore]
     rw [reducedValues.1, reducedValues.2, ← EReal.coe_sub]
     congr 1
-    rw [show (576:ℝ) = 2 * 288 by norm_num, show (288:ℝ) = 2 * 144 by norm_num]
+    rw [show (768:ℝ) = 2 * 384 by norm_num, show (384:ℝ) = 3 * 128 by norm_num]
     rw [Real.log_mul (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num)]
     norm_num
     ring

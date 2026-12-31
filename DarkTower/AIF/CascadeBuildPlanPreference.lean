@@ -10,9 +10,46 @@ noncomputable def planPreferenceWith (wanted : Finset V) (high low : ℝ)
   mass _ o := if wanted ⊆ o.1.1 then high else low
   nonneg _ _ := by split_ifs; exact (hlo.trans hhi).le; exact hlo.le
 
-/-- The weights 2 and 1 are example values, not mission values. -/
-noncomputable def PlanPreference (wanted : Finset V) : Preference (SituatedOpenOutcome V I J) :=
-  planPreferenceWith wanted 2 1 (by norm_num) (by norm_num)
+/-- Provisional. There is no source for 3 itself. Any base above 2 makes each
+further wanted fact worth more than log 2, the most one yes/no reading can
+tell. claude-67 adopted this order on 2026-12-31. Joe may change it. -/
+noncomputable def factBase : ℝ := 3
+
+theorem factBase_log : Real.log 2 < Real.log factBase :=
+  Real.log_lt_log (by norm_num) (by norm_num [factBase])
+
+noncomputable def factWeight (wanted visible : Finset V) : ℝ :=
+  factBase ^ (wanted ∩ visible).card
+
+theorem weight_pos (w s : Finset V) : 0 < factWeight w s :=
+  pow_pos (by norm_num [factBase]) _
+
+theorem weight_lt (w s t : Finset V) (h : (w ∩ s).card < (w ∩ t).card) :
+    factWeight w s < factWeight w t :=
+  pow_lt_pow_right₀ (by norm_num [factBase]) h
+
+theorem complete_max (w s t : Finset V) (h : ¬ w ⊆ s) (full : w ⊆ t) :
+    factWeight w s < factWeight w t := by
+  apply weight_lt
+  rw [Finset.inter_eq_left.mpr full]
+  exact Finset.card_lt_card ⟨Finset.inter_subset_left, fun e => h (e.trans Finset.inter_subset_right)⟩
+
+theorem irrelevant (w s u : Finset V) (h : Disjoint w u) :
+    factWeight w (s ∪ u) = factWeight w s := by
+  simp [factWeight, Finset.inter_union_distrib_left, Finset.disjoint_iff_inter_eq_empty.mp h]
+
+theorem further (w s t : Finset V) (h : (w ∩ t).card = (w ∩ s).card + 1) :
+    factWeight w t = factWeight w s * factBase := by
+  rw [factWeight, h, pow_succ]
+  rfl
+
+theorem single_order (v : V) (s t : Finset V) :
+    factWeight {v} s < factWeight {v} t ↔ ¬ v ∈ s ∧ v ∈ t := by
+  by_cases a : v ∈ s <;> by_cases b : v ∈ t <;> simp [factWeight, factBase, a, b]
+
+noncomputable def PlanPreference (wanted : Finset V) : Preference (SituatedOpenOutcome V I J) where
+  mass _ o := factWeight wanted o.1.1
+  nonneg _ _ := (weight_pos _ _).le
 
 variable [Fintype V] [Fintype I] [DecidableEq I] [Fintype J] [DecidableEq J]
 
@@ -49,7 +86,13 @@ noncomputable def canonicalPlan (wanted : Finset V) : Preference (SituatedOpenOu
 omit [DecidableEq I] [DecidableEq J] in
 theorem canonicalPlan_sum (wanted : Finset V) :
     (canonicalPlan (I := I) (J := J) wanted).IsCanonical :=
-  planPreferenceWith_sum wanted 2 1 (by norm_num) (by norm_num)
+  normalizePlan_sum _ fun _ _ => weight_pos _ _
+
+omit [DecidableEq I] [DecidableEq J] in
+theorem canonicalPlan_pos (w : Finset V) (n : ℕ) (o : SituatedOpenOutcome V I J) :
+    0 < (canonicalPlan w).mass n o :=
+  div_pos (weight_pos _ _) (Finset.sum_pos' (fun _ _ => (weight_pos _ _).le)
+    ⟨((∅, start), none, none), Finset.mem_univ _, weight_pos _ _⟩)
 
 namespace WantedFact
 
@@ -57,7 +100,7 @@ def absent : SituatedOpenOutcome Unit Unit Unit := ((∅, start), none, none)
 def present : SituatedOpenOutcome Unit Unit Unit := (({()}, start), none, none)
 
 theorem total (t : ℕ) :
-    ∑ o, (PlanPreference (I := Unit) (J := Unit) {()}).mass t o = 1152 := by
+    ∑ o, (PlanPreference (I := Unit) (J := Unit) {()}).mass t o = 1536 := by
   have hp : Fintype.card (Partial Unit Unit) = 24 := by decide
   have hv : Fintype.card (Option Verdict) = 4 := by decide
   have hu : (Finset.univ : Finset (Finset Unit)) = {∅, {()}} := by
@@ -67,14 +110,14 @@ theorem total (t : ℕ) :
     · right; ext x; cases x; simpa using h
     · left; ext x; cases x; simpa using h
   rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
-  simp [PlanPreference, planPreferenceWith, Finset.sum_const, hp, hv, hu]
+  simp [PlanPreference, factWeight, factBase, Finset.sum_const, hp, hv, hu]
   norm_num
 
 theorem values (t : ℕ) :
-    (canonicalPlan {()}).mass t absent = 1 / 1152 ∧
-    (canonicalPlan {()}).mass t present = 1 / 576 := by
+    (canonicalPlan {()}).mass t absent = 1 / 1536 ∧
+    (canonicalPlan {()}).mass t present = 1 / 512 := by
   simp only [canonicalPlan, normalizePlan, total]
-  norm_num [PlanPreference, planPreferenceWith, absent, present]
+  norm_num [PlanPreference, factWeight, factBase, absent, present]
 
 theorem strictly_preferred (t : ℕ) :
     (canonicalPlan {()}).mass t absent < (canonicalPlan {()}).mass t present := by
@@ -98,8 +141,8 @@ theorem distinct_finishes (t : ℕ) :
     let a : SituatedBuildState Unit Unit Unit Unit := (∅, ∅, (start, fun _ => false, ()))
     let b : SituatedBuildState Unit Unit Unit Unit := (∅, {()}, (start, fun _ => false, ()))
     a.finish ≠ b.finish ∧
-      (canonicalPlan {()}).mass t ((a.start, a.build.1), none, none) = 1 / 1152 ∧
-      (canonicalPlan {()}).mass t ((b.start, b.build.1), none, none) = 1 / 1152 := by
+      (canonicalPlan {()}).mass t ((a.start, a.build.1), none, none) = 1 / 1536 ∧
+      (canonicalPlan {()}).mass t ((b.start, b.build.1), none, none) = 1 / 1536 := by
   exact ⟨by simp [SituatedBuildState.finish], (values t).1, (values t).1⟩
 
 end WantedFact
