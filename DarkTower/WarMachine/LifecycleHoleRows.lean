@@ -2,8 +2,8 @@ import DarkTower.WarMachine.LifecycleCountSlice
 
 /-! # Mission-file rows alongside lifecycle holes
 
-No work or availability rule reads `needs` because Joe has not settled what the Needs line means.
-The table checks only that any named IDs occur in the same reading.
+The table checks that every named ID occurs in the same reading.
+LifecycleClick reads needs before an attempt. Availability alone checks scope and membership.
 -/
 
 namespace DarkTower.WarMachine.LifecycleHoleRows

@@ -282,9 +282,11 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
 
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
-    (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) :
     (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
   have beliefs := permPrior s t perm unique
+  unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have ids : attempts c s = attempts c t := by
     ext i
     rw [offered,offered,beats,beats,beliefs]

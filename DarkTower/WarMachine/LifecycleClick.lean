@@ -18,6 +18,13 @@ cap on fits returned or on repeated writes and refusals except run length.
 Fit, type and write use the same prior and score. Two typings for one row
 tie here. There is no draw. Entry 13 compares their THENs in the plan and
 must report a remaining tie by name.
+
+A need is met by a settled row, rather than only a filled one as in
+LifecycleHoleContext.Waiting. An earlier typed row in scope may be assumed.
+Other needs block attempts but leave typing open. A split removes the parent
+ID, so a dependent waits even after all parts finish until the caller reads
+the restored table. Delaying credit for assumptions belongs to the next unit:
+filling A9 still credits fact 1 before A1 supplies fact 0.
 -/
 namespace DarkTower.WarMachine.LifecycleClick
 open DarkTower.AIF PolicyRollout PolicyHorizon
@@ -201,9 +208,88 @@ theorem freshOpen (x : StartInput) (v : V) : delivered (fresh x v) = false := by
 theorem filledDone (s : SavedOn V) (r : Row) (h : LifecycleHoleContext.Filled r) :
     settled s r := .inl h
 
+def met (s : SavedOn V) (i : String) :=
+  ∃ t ∈ s.mission.rows, t.hole.id = i ∧ settled s t
+
+/-- The IDs to show the judge, in the order written in the Needs line. -/
+def assumed (s : SavedOn V) (r : Row) : List String :=
+  let ids := s.mission.rows.map (·.hole.id)
+  (r.needs.getD []).filter fun i => decide (¬ met s i ∧ ids.idxOf i < ids.idxOf r.hole.id ∧
+    ∃ t ∈ s.mission.rows, t.hole.id = i ∧ t.scope = .inScope ∧ ∃ q, t.hole.typing = .typed q)
+
+def waitingNeed (s : SavedOn V) (r : Row) :=
+  ∃ i ∈ r.needs.getD [], ¬ met s i ∧ i ∉ assumed s r
+
+/-- A settled row has no outstanding work to wait for. -/
+def waits (s : SavedOn V) (r : Row) := ¬ settled s r ∧ waitingNeed s r
+
 /-- A saved row without a scalar gets the same prior as a fresh row. -/
-def canFill (rs : List Row) (r : Row) (i : String) : Prop :=
-  Available rs r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧ ∃ q, r.hole.typing = .typed q
+def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
+  Available s.mission.rows r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧
+    (∃ q, r.hole.typing = .typed q) ∧ ¬ waitingNeed s r
+
+@[simp] theorem noNeeds (s : SavedOn V) (r : Row) (h : r.needs.getD [] = []) :
+    ¬ waitingNeed s r := by simp [waitingNeed,h]
+
+theorem waitsOld (s : SavedOn V) (r : Row) {table} (ok : TableOK table s.mission.rows)
+    (hr : r ∈ s.mission.rows) (w : waits s r) : LifecycleHoleContext.Waiting s.mission.rows r := by
+  obtain ⟨i,hi,missing,_⟩ := w.2
+  cases h : r.needs with
+  | none => simp [h] at hi
+  | some ids =>
+    rw [h] at hi
+    obtain ⟨t,ht,eq⟩ := (ok.2.2 r hr).2.1 ids h i hi
+    exact ⟨i,⟨ids,h,hi⟩,t,ht,eq,fun f => missing ⟨t,ht,eq,.inl f⟩⟩
+
+theorem sameWaiting (s t : SavedOn V) (_perm : s.mission.rows.Perm t.mission.rows)
+    (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
+    (free : ∀ r ∈ s.mission.rows, ¬ settled s r → r.needs.getD [] = []) :
+    ∀ r ∈ s.mission.rows, waits s r ↔ waits t r := by
+  intro r hr
+  have done : settled s r ↔ settled t r := by
+    unfold settled
+    unfold finish at held
+    rw [same,held]
+  by_cases h : settled s r
+  · simp [waits,h,done.mp h]
+  · simp [waits,waitingNeed,free r hr h]
+
+theorem blocked (s : SavedOn V) (r : Row) (i : String) (need : i ∈ r.needs.getD [])
+    (missing : ¬ met s i) (notAssumed : i ∉ assumed s r) : ¬ canFill s r r.hole.id :=
+  fun h => h.2.2.2.2 ⟨i,need,missing,notAssumed⟩
+
+theorem unavailableNeed (s : SavedOn V) (r t : Row) (ht : t ∈ s.mission.rows)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (need : t.hole.id ∈ r.needs.getD []) (missing : ¬ settled s t)
+    (bad : t.scope ≠ .inScope ∨ t.hole.typing = .untyped) : ¬ canFill s r r.hole.id := by
+  have eq (u : Row) (hu : u ∈ s.mission.rows) (id : u.hole.id = t.hole.id) :=
+    List.inj_on_of_nodup_map unique hu ht id
+  apply blocked s r _ need
+  · rintro ⟨u,hu,id,done⟩
+    exact missing (eq u hu id ▸ done)
+  · simp only [assumed,List.mem_filter,decide_eq_true_eq]
+    rintro ⟨_,_,_,u,hu,id,scope,q,typed⟩
+    have same := eq u hu id
+    subst u
+    rcases bad with aside|untyped
+    · exact aside scope
+    · cases untyped.symm.trans typed
+
+theorem laterNeed (s : SavedOn V) (r : Row) (i : String) (need : i ∈ r.needs.getD [])
+    (missing : ¬ met s i)
+    (later : (s.mission.rows.map (·.hole.id)).idxOf r.hole.id ≤
+      (s.mission.rows.map (·.hole.id)).idxOf i) : ¬ canFill s r r.hole.id := by
+  apply blocked s r i need missing
+  simp [assumed,not_lt_of_ge later]
+
+theorem mutualNeeds (s : SavedOn V) (r t : Row) (hr : t.hole.id ∈ r.needs.getD [])
+    (ht : r.hole.id ∈ t.needs.getD []) (mr : ¬ met s r.hole.id) (mt : ¬ met s t.hole.id) :
+    ¬ (canFill s r r.hole.id ∧ canFill s t t.hole.id) := by
+  rintro ⟨a,b⟩
+  rcases le_total ((s.mission.rows.map (·.hole.id)).idxOf r.hole.id)
+      ((s.mission.rows.map (·.hole.id)).idxOf t.hole.id) with h|h
+  · exact laterNeed s r _ hr mt h a
+  · exact laterNeed s t _ ht mr h b
 
 /-- The latest relevant answer decides. A write consumes the request, even
 when a later fit of the written pattern is refused. -/
@@ -319,9 +405,44 @@ def menu (s : SavedOn V) (skip : Row → Prop) (ask : Row → List Action := fun
   insert .stop (s.mission.rows.flatMap fun r =>
     if skip r then [] else
       (if CanWork s.mission.rows r (.typeHole r.hole.id "") then ask r else []) ++
-      (if canFill s.mission.rows r r.hole.id then [Action.attemptFill r.hole.id] else [])).toFinset
+      (if canFill s r r.hole.id then [Action.attemptFill r.hole.id] else [])).toFinset
 
 def actions (s : SavedOn V) := menu s (settled s) (offer c s)
+
+theorem freshMenu (x : StartInput) (v : V) :
+    actions c (fresh x v) = {.stop,.fitRow "initial"} := by
+  simp [actions,menu,offer,fresh,start,row,CanWork,canFill,Available,settled,needsWrite,
+    fitsInHand,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    Finset.subset_iff]
+
+namespace NeedsExample
+open LifecycleHoleRows.Apparatus LifecycleHoleContext.Example
+
+def startState (k : String) : SavedOn (Fin 3) :=
+  ⟨{LifecycleFirstFit.Example.two with rows := rows k, wantOf := wants, stated := statedFacts},[]⟩
+
+theorem orderConflict (view : ViewOn (Fin 3)) (k : String) :
+    let s := startState k
+    let t := {s with mission := {s.mission with rows := [a9 k,a5 k,a1 k]}}
+    s.mission.rows.Perm t.mission.rows ∧
+    assumed s (a9 k) = ["A1"] ∧
+    Action.attemptFill "A9" ∈ actions view s ∧ Action.attemptFill "A9" ∉ actions view t := by
+  dsimp only
+  simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,met,assumed,waitingNeed,canFill,Available,CanWork,
+    startState,rows,a1,a5,a9,statedFacts,wants,Finset.subset_iff,List.idxOf_cons]
+  exact List.perm_reverse.mpr (.refl _)
+
+theorem untypedA1 (view : ViewOn (Fin 3)) (k : String) :
+    let s := startState k
+    let r := {a1 k with hole := {(a1 k).hole with typing := .untyped}}
+    let t := {s with mission := {s.mission with rows := [r,a5 k,a9 k]}}
+    Action.attemptFill "A9" ∉ actions view t := by
+  simp [actions,menu,offer,fitsInHand,needsWrite,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,met,assumed,waitingNeed,canFill,Available,CanWork,
+    startState,rows,a1,a5,a9,statedFacts,wants,Finset.subset_iff]
+
+end NeedsExample
 
 theorem offers (s : SavedOn V) (r : Row) (work : CanWork s.mission.rows r (.typeHole r.hole.id ""))
     (openRow : ¬ settled s r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
@@ -613,7 +734,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
     match find i with
     | none => reject .wrongRow (.fill q o)
     | some r =>
-      if canFill s.mission.rows r i ∧ r.hole.typing = .typed q ∧
+      if canFill s r i ∧ r.hole.typing = .typed q ∧
           o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument then
         let b := r.belief.getD provisional.adequacy
         let next := update b o.value
@@ -1996,17 +2117,24 @@ theorem goalChanged :
 
 end TwoRows
 
-/-- The trial reads the rows and their settled flags, independently of fact type. -/
+/-- The trial reads the rows, their settled and waiting flags, and the offers independently of fact type. -/
 theorem sameTrial (d : View) (s : SavedOn V) (t : Saved) (h : s.mission.rows = t.mission.rows)
     (flags : ∀ r ∈ s.mission.rows, settled s r ↔ settled t r)
-    (offersAgree : ∀ r ∈ s.mission.rows, offer c s r = offer d t r) :
+    (offersAgree : ∀ r ∈ s.mission.rows, offer c s r = offer d t r)
+    (waiting : ∀ r ∈ s.mission.rows, waits s r ↔ waits t r) :
     choose c s = choose d t ∧ delivered s = delivered t ∧
     ∀ a : Work c s, ∀ b : Work d t, a.val = b.val → G c s a = G d t b := by
   have act : actions c s = actions d t := by
     unfold actions menu
     rw [← h]
     congr 2
-    exact List.flatMap_congr fun r hr => by simp [flags r hr, offersAgree r hr]
+    apply List.flatMap_congr
+    intro r hr
+    by_cases done : settled s r
+    · simp [done,(flags r hr).mp done]
+    have w : waitingNeed s r ↔ waitingNeed t r := by
+      simpa [waits,done,← flags r hr] using waiting r hr
+    simp [flags r hr,offersAgree r hr,canFill,Available,h,w]
   have del : delivered s = delivered t := by
     unfold delivered
     rw [← h]

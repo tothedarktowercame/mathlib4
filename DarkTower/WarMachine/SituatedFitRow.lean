@@ -139,7 +139,7 @@ theorem eligibility (cat : Catalogue V) (i : I cat) (r) :
     | simpa [perm.mem_iff,same] using e.distinct
 
 include perm same held trail in
-theorem sameMenu : actions c s = actions c t := by
+theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) : actions c s = actions c t := by
   have eq (r) : LifecycleClick.fitsInHand c s r = LifecycleClick.fitsInHand c t r := by
     unfold LifecycleClick.fitsInHand
     have eq (cat : Catalogue V) (i : I cat) (u) :
@@ -160,16 +160,19 @@ theorem sameMenu : actions c s = actions c t := by
     · rfl
     · rfl
   have facts : (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds := held
+  unfold LifecycleClick.waits LifecycleClick.settled at waiting
   ext a
   simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
     LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,LifecycleClick.settled,
     eq,trail,same,facts,perm.mem_iff]
+  grind
 
 include perm same held trail in
-theorem order (first : InHand c fits s) (second : InHand c fits t)
+theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     trial c fits s ht first ≍ trial c fits t ht second := by
-  have menu := sameMenu c s t perm same held trail
+  have menu := sameMenu c s t perm same held trail waiting
   have ids : requests c s = requests c t := by simp [requests,menu]
   have wants : wanted s = wanted t := by
     ext x
