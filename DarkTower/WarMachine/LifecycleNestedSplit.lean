@@ -86,7 +86,7 @@ def start : Ledger F :=
   ⟨{s with mission := {s.mission with rows := [root], wantOf := fun _ => Finset.univ}}, []⟩
 
 def part (i : String) (g : Finset F) (b : ℚ) : Part F :=
-  ⟨i,i,.agent "agent",g,b,some (ballot i i),Example.reading i⟩
+  ⟨i,i,.agent "agent",g,b,some (ballot i i),Example.reading i,none⟩
 def a := part "A" {0,1} (1/10)
 def b := part "B" {2} (1/10)
 def x := part "X" {0} (3/4)
@@ -106,7 +106,7 @@ theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p
 theorem first : accepts start outer := by
   apply ready
   · refine ⟨⟨by simp [start,outer,plan],rfl⟩,rfl,?_,by decide,by decide,by simp [start],
-      by decide,by decide,by decide,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_⟩
     · norm_num [outer,plan,before,root,Example.whole,a,b,part]
     · simp [outer,plan,start,used,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
         fresh,a,b,part]
@@ -123,6 +123,7 @@ theorem first : accepts start outer := by
         simp [start,root,Example.whole,Filled,fresh] at h
       · intro v _
         fin_cases v <;> simp [outer,plan,a,b,part]
+    · simp [outer,plan,a,b,part,BuiltOK]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,outer,plan,voteOK,observedBy,a,b,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,outer,plan,a,b,part,Example.reading,evidence]
@@ -138,7 +139,7 @@ theorem oneRows :
 theorem second : accepts one inner := by
   apply ready
   · refine ⟨⟨by simp [oneRows.1,inner,plan],rfl⟩,rfl,?_,by decide,by decide,?_,
-      by decide,by decide,by decide,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_⟩
     · norm_num [inner,plan,child,before,a,x,y,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
     · rw [oneRows.1]; decide
@@ -156,16 +157,17 @@ theorem second : accepts one inner := by
     · rw [show before inner = 1/2 by norm_num [before,inner,plan,x,y,part],
         show inner.parts.length = 2 from rfl,Example.halfShares]
       rfl
-    · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [inner,plan,child,Filled]) ?_ ?_ oneRows.2.1
+    · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1
       · change ¬ one.saved.mission.wantOf "A" ⊆ _
         rw [oneRows.2.1]
         intro sub
         have h := held.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
-        simp [oneRows.1,child,Filled] at h
+        simp [oneRows.1,child,Filled,a,b,part] at h
         rw [one,split,if_pos first] at h
         simp [install,start,fresh] at h
       · intro v hv
         fin_cases v <;> simp_all [inner,plan,x,y,part]
+    · simp [inner,plan,x,y,part,BuiltOK]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,inner,plan,voteOK,observedBy,x,y,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,inner,plan,x,y,part,Example.reading,evidence]

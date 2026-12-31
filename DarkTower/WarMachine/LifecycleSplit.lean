@@ -25,6 +25,8 @@ structure Part (V : Type) where
   vote : Option TypingObservation
   /-- Can this part be done as stated? -/
   feasibility : Option HoleObservation
+  /-- A separate fill of this exact statement, kept in the split record. -/
+  built : Option (HoleStatement × HoleObservation)
 
 structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
   parent : Row
@@ -121,8 +123,18 @@ def before (p : Proposal V) := (p.parts.map Part.share).prod
 def after (p : Proposal V) :=
   if p.review.isSome then (p.parts.map Part.posterior).prod else before p
 
+/-- Only feasibility enters the rise test. The separate fill updates the installed
+belief once, from the feasibility posterior, and never enters that test again. -/
 def child (p : Proposal V) (a : Part V) : Row :=
-  ⟨⟨a.id, p.parent.hole.place, a.resolver, .typed a.statement⟩, .inScope, some [], some a.posterior⟩
+  let t : Row := ⟨⟨a.id, p.parent.hole.place, a.resolver, .typed a.statement⟩,
+    .inScope, some [], some a.posterior⟩
+  {t with
+    hole := {t.hole with typing := if a.built.isSome then (fill t).hole.typing else t.hole.typing}
+    belief := some (a.built.elim a.posterior fun e => update a.posterior e.2.value)}
+
+def BuiltOK (a : Part V) :=
+  ∀ q o, a.built = some (q,o) → a.resolver ≠ .operator ∧ q = a.statement ∧
+    o.holeId = a.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ o.value = .passingWitness
 
 def replace (p : Proposal V) (r : Row) :=
   if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [r]
@@ -192,6 +204,7 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal
   allocation : p.parts.map Part.share = shares (before p) p.parts.length
   fitted : Fitted l p
+  built : ∀ a ∈ p.parts, BuiltOK a
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
@@ -373,7 +386,8 @@ theorem part_statements (view : ViewOn V) (ok : Valid l p) (vs : List (VerdictOn
     ∃ r ∈ ts, r.hole.id = a.id ∧ claim r = some a.statement := by
   have mem : child p a ∈ (install l.saved p).mission.rows :=
     List.mem_flatMap.mpr ⟨p.parent,ok.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
-  exact (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok)).1.2 _ mem _ rfl
+  apply (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok)).1.2 _ mem
+  cases h : a.built <;> simp [child,claim,fill,h]
 
 theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.mission.rows.map Row.hole = s.holes)
     (same : ∀ a ∈ p.parts, a.resolver = p.parent.hole.resolver) :
@@ -610,7 +624,9 @@ theorem citedSplit (ok : accepts l p) :
         ∃ e ∈ (split l p).splits, e.proposal = p ∧ e.accepted = true := by
   obtain ⟨q,v,fit,author,cited,_⟩ := ok.1.fitted
   obtain ⟨r,review,_,vote,_⟩ := ok.2.1
-  refine ⟨q,v,fit,cited,author ▸ LifecycleFirstFit.judge_differs cited,r,review,?_,⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
+  refine ⟨q,v,fit,cited,author ▸ LifecycleFirstFit.judge_differs cited,r,review,?_,
+    ⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior
+      else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
   · rw [vote.2.2.2,patternName,fit]; rfl
   · simp [split,ok]
 
@@ -641,6 +657,52 @@ theorem outsideText (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     exact LifecycleFirstFit.past_end x hx bad cited
   exact ⟨refuse,(rejected refuse).1⟩
 
+theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
+    (q : HoleStatement) (o : HoleObservation) (built : a.built = some (q,o)) :
+    let s := (split l p).saved
+    Filled (child p a) ∧ (child p a).belief = some (update a.posterior .passingWitness) ∧
+      a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds := by
+  have pass := (ok.1.built a ha q o built).2.2.2.2.2
+  have done : Filled (child p a) := by simp [Filled,child,built,fill]
+  refine ⟨done,by simp [child,built,pass],fun v hv => held.mpr (.inr ⟨child p a,?_,done,?_⟩)⟩
+  · rw [split,if_pos ok]
+    exact List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+  · rw [split,if_pos ok]
+    change v ∈ goals p l.saved a.id
+    rw [listed ok.1 a ha]; exact hv
+
+theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
+    (q : HoleStatement) (o : HoleObservation) (built : a.built = some (q,o)) (view : ViewOn V) :
+    ∀ act ∈ actions view (split l p).saved, selected act ≠ some a.id := by
+  have done := (builtFacts ok a ha q o built).1
+  rw [split,if_pos ok]
+  have mem : child p a ∈ (install l.saved p).mission.rows :=
+    List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+  have no := noWork view (install l.saved p) _ mem (install_unique ok.1) (.inl done)
+  intro act h
+  cases act <;> simp [selected] <;> rintro rfl
+  · exact no.1 h
+  · exact no.2.2 h
+  · exact no.2.1 h
+
+/-- An open sibling keeps its own statement and posterior, independent of
+any fill evidence on the other parts. -/
+theorem openSibling (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) (openPart : a.built = none) :
+    child p a ∈ (split l p).saved.mission.rows ∧
+    (child p a).hole.typing = .typed a.statement ∧ (child p a).belief = some a.posterior := by
+  rw [split,if_pos ok]
+  refine ⟨List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,?_⟩,by simp [child,openPart]⟩
+  simp only [replace,if_true]
+  exact List.mem_map_of_mem ha
+
+theorem badBuild (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o : HoleObservation)
+    (built : a.built = some (q,o)) (bad : o.value = .recordedMismatch) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := fun ok =>
+    (by decide : ObservationValue.recordedMismatch ≠ .passingWitness)
+      (bad.symm.trans (ok.1.built a ha q o built).2.2.2.2.2)
+  exact ⟨refuse,(rejected refuse).1⟩
+
 namespace Example
 
 open LifecycleFirstStep (typeG stopG)
@@ -656,8 +718,8 @@ def ballot (i q : String) (d : TypingVerdict := .adequate) : TypingObservation :
 def reading (i : String) (v : ObservationValue := .passingWitness) :=
   some {evidence v with holeId := i}
 
-def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A"⟩
-def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B"⟩
+def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A",none⟩
+def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B",none⟩
 def pattern (r : Row) (x : V) (goal : Finset V) : FittedPattern V where
   patternId := "split"
   patternHash := "split-v1"
@@ -696,7 +758,7 @@ def plan : Proposal Bool :=
 def openParts := (split initial plan).saved
 
 theorem acceptedPlan : accepts initial plan := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · exact ⟨by simp [initial,plan],rfl⟩
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
@@ -714,6 +776,7 @@ theorem acceptedPlan : accepts initial plan := by
     · simp [initial,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
     · intro v _
       cases v <;> simp [plan,a,b]
+  · simp [plan,a,b,BuiltOK]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
       voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   · norm_num [after,before,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
@@ -761,7 +824,7 @@ theorem retry :
     after restated = 4131/17018 ∧ accepts (split lowStart lowPlan) restated := by
   have bad : ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved = lowStart.saved :=
     mismatch _ (List.mem_cons_self ..) _ rfl rfl
-  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_⟩,?_,?_⟩⟩
+  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
   rotate_left 4
   · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
   · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
@@ -796,6 +859,7 @@ theorem retry :
     · intro v _
       cases v <;> simp [restated,lowPlan,plan,a,b]
     · rw [bad.2]; rfl
+  · simp [restated,lowPlan,plan,a,b,BuiltOK]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
       a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
@@ -997,6 +1061,121 @@ theorem deliveredBoth :
       child,a,b,filled,fill,Part.posterior,reading,update,provisional,
       LifecycleTurn.Examples.instrument]
     norm_num
+def readyPart (v : ObservationValue) :=
+  {a with built := some (a.statement,{evidence v with holeId := a.id, author := "worker", artifactRevision := "built"})}
+def partialPlan (v : ObservationValue) := {plan with parts := [readyPart v,b]}
+def operatorPart := {b with resolver := .operator}
+def reservedPlan := {plan with parts := [a,operatorPart]}
+
+theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accepts initial reservedPlan := by
+  constructor
+  all_goals
+    refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_},?_,acceptedPlan.2.2⟩
+    · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,used,initial,whole,
+        LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
+      norm_num
+      decide
+    · intro v _
+      cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
+    · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [partialPlan,reservedPlan,plan,whole,Filled]) ?_ ?_ rfl
+      · simp [initial,partialPlan,reservedPlan,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+      · intro v _
+        cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
+    · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,
+        LifecycleTurn.Examples.obs,provisional]
+    · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,partialPlan,readyPart,
+        reservedPlan,operatorPart,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
+        voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+
+theorem refusesBuiltMismatch : (split initial (partialPlan .recordedMismatch)).saved = initial.saved :=
+  (badBuild _ (List.mem_cons_self ..) _ _ rfl rfl).2
+
+def partialStart := (split initial (partialPlan .passingWitness)).saved
+def reservedStart := (split initial reservedPlan).saved
+
+theorem startingRows :
+    partialStart.mission.rows = [filled a,child plan b] ∧
+    reservedStart.mission.rows = [child plan a,child plan operatorPart] := by
+  rw [partialStart,reservedStart,split,split,if_pos acceptedCases.1,if_pos acceptedCases.2]
+  simp [install,replace,initial,partialPlan,readyPart,reservedPlan,plan,whole,LifecycleStart.row,
+    child,filled,fill,a,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem startingGoals :
+    partialStart.mission.wantOf "A" = {true} ∧ partialStart.mission.wantOf "B" = {false} ∧
+    partialStart.mission.stated.holds = ∅ ∧
+    reservedStart.mission.wantOf "A" = {true} ∧ reservedStart.mission.wantOf "B" = {false} ∧
+    reservedStart.mission.stated.holds = ∅ := by
+  rw [partialStart,reservedStart,split,split,if_pos acceptedCases.1,if_pos acceptedCases.2]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+theorem starts :
+    choose library partialStart = .attemptFill b.id ∧ choose library reservedStart = .attemptFill a.id := by
+  have wins (s : SavedOn Bool) (i : String) (openRow : delivered s = false)
+      (act : actions library s = {.attemptFill i, .stop}) (hp : prior s (.attemptFill i) = 1/2) :
+      choose library s = .attemptFill i :=
+    (two library s (.attemptFill i) openRow act rfl hp).1
+  constructor
+  · apply wins
+    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.1,
+        startingGoals,child,filled,fill,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.1,
+        startingGoals,child,filled,fill,a,b,
+        LifecycleHoleWork.CanWork,canFill,Available]
+      exact Finset.pair_comm _ _
+    · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,startingRows.1,child,filled,fill,a,b,
+        Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+  · apply wins
+    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.2,
+        startingGoals,operatorPart,child,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.2,
+        startingGoals,operatorPart,child,a,b,
+        LifecycleHoleWork.CanWork,canFill,Available]
+      exact Finset.pair_comm _ _
+    · norm_num [prior,List.find?_cons,startingRows.2,child,a,Part.posterior,reading,evidence,update,
+        provisional,LifecycleTurn.Examples.instrument]
+
+def partialEnd := click library partialStart (pass b)
+def reservedEnd := click library reservedStart (pass a)
+
+theorem partialDelivery :
+    before (partialPlan .passingWitness) = 1/100 ∧ after (partialPlan .passingWitness) = 1/4 ∧
+    belief partialStart (partialPlan .passingWitness) = 9/20 ∧
+    belief partialEnd (partialPlan .passingWitness) = 81/100 ∧ delivered partialEnd = true ∧
+    (restored partialEnd (partialPlan .passingWitness)).mission.rows = [{fill whole with belief := some (81/100)}] := by
+  rw [partialEnd,click,starts.1]
+  simp [apply,writeFill,pass,List.find?_cons,startingRows.1,canFill,Available,JudgeIndependent,evidence,
+    LifecycleTurn.Examples.obs,delivered,settled,restored,parentNow,complete,Filled,belief,prior,plan,
+    partialPlan,readyPart,child,a,b,filled,fill,Part.posterior,reading,update,provisional,
+    LifecycleTurn.Examples.instrument,after,before]
+  norm_num
+
+theorem reservedStop :
+    delivered reservedEnd = false ∧ choose library reservedEnd = .stop ∧
+    click library reservedEnd .nothing = reservedEnd := by
+  have rows' : reservedEnd.mission.rows = [filled a,child plan operatorPart] := by
+    rw [reservedEnd,click,starts.2]
+    simp [apply,writeFill,pass,startingRows.2,child,operatorPart,b,a,filled,fill,canFill,Available,
+      JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,
+      update,provisional,LifecycleTurn.Examples.instrument]
+    norm_num
+  have goals' : reservedEnd.mission.wantOf "A" = {true} ∧ reservedEnd.mission.wantOf "B" = {false} ∧
+      reservedEnd.mission.stated.holds = ∅ := by
+    rw [reservedEnd,click,starts.2]
+    simp [apply,writeFill,pass,startingRows.2,child,a,canFill,Available,JudgeIndependent,evidence,
+      LifecycleTurn.Examples.obs,provisional]
+    exact startingGoals.2.2.2
+  have openRow : delivered reservedEnd = false := by
+    simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows',goals',
+      operatorPart,child,filled,fill,a,b]
+  have only : actions library reservedEnd = {Action.stop} := by
+    simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows',goals',
+      operatorPart,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+  have stop : choose library reservedEnd = .stop := by
+    rw [choose_eq,if_neg (by simp [openRow])]
+    simpa [only] using (best library reservedEnd).property
+  exact ⟨openRow,stop,by rw [click,stop]; rfl⟩
+
 end Example
 end
 end DarkTower.WarMachine.LifecycleSplit
