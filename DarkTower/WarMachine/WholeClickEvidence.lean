@@ -24,15 +24,15 @@ theorem sameFeed (st : Store) (r : Raw) (id : String) (s t : Saved)
   · funext k; split <;> simp [hp]
 
 theorem refusedTyping (st : Store) (r : Raw) (id : String) (s : Saved)
-    {text : String} {cat : Catalogue Unit} {i : Index cat} {t : LifecycleHoleRows.Row}
-    (ok : EligibleIndex text s.mission (judgments s.trail) cat i t)
-    (named : resolve ⟨text,cat⟩ (cat.get i).1.patternId = some i)
-    (chosen : choose ⟨text,cat⟩ s = .typeHole t.hole.id) (reader : Finset Unit → String) (note : String) :
-    feed (Function.update st id (some (LifecycleClick.click ⟨text,cat⟩ s (.typing (cat.get i).1.patternId reader note .inadequate)))) r =
+    {c : View} {p : LifecyclePatternInput.FittedPattern Unit} {t : LifecycleHoleRows.Row}
+    (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
+    (named : askable c s t.hole.id p)
+    (chosen : choose c s = .typeHole t.hole.id) (statement note : String) :
+    feed (Function.update st id (some (LifecycleClick.click c s (.typing p statement note .inadequate)))) r =
       feed (Function.update st id (some s)) r := by
   rw [clickTyping _ named ok chosen]
   apply sameFeed
-  · rw [(rejectedWrite ok reader note).1]; rfl
+  · rw [(rejectedWrite ok (fun _ => statement) note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]
 
 theorem failedFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (q : String)

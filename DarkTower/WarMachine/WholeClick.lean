@@ -491,12 +491,12 @@ theorem fixture_click1 :
     dsimp only
     rw [t.1.1,if_neg (by decide),show replies (LifecycleClick.resume x none) (LifecycleClick.seen x) (.typeHole "initial") = v₁ by simp [replies],first,
       show LifecycleClick.next (LifecycleClick.seen x) (LifecycleClick.resume x none) v₁ = LifecycleClick.seen x by
-        simp [LifecycleClick.next,t.1.1,LifecycleClick.proposed]]
+        simp [LifecycleClick.next,t.1.1,LifecycleClick.proposed,LifecycleClick.keys]]
     rw [drive,if_neg (by simp [t.2.2.2.1])]
     dsimp only
     rw [t.2.2.2.2.1.1,if_neg (by decide),show replies (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") = v₂ by simp [replies],second,
       show LifecycleClick.next (LifecycleClick.seen x) (LifecycleClick.first x q) v₂ = LifecycleClick.seen x by
-        simp [LifecycleClick.next,t.2.2.2.2.1.1,LifecycleClick.proposed]]
+        simp [LifecycleClick.next,t.2.2.2.2.1.1,LifecycleClick.proposed,LifecycleClick.keys]]
     rw [drive,if_pos t.2.2.2.2.2.2]
     rfl
   refine ⟨eq,?_,?_⟩
@@ -576,15 +576,16 @@ theorem failedRun :
       retried := by rw [retried,LifecycleClick.click,retry]; rfl
   simp only [show plannedLength = 3 from rfl,drive,openRow,Bool.false_eq_true,if_false,t.1.1,
     show Action.typeHole "initial" ≠ .stop by decide,misses,if_true,first,LifecycleClick.next,
-    LifecycleClick.proposed,List.nil_append,t.2.2.2.1,t.2.2.2.2.1.1,
+    LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append,t.2.2.2.1,t.2.2.2.2.1.1,
     show Action.attemptFill "initial" ≠ .stop by decide,
     show Action.attemptFill "initial" ≠ .typeHole "initial" by decide,second,again,retry,third,finish.1]
   rfl
 
-def emptyView : LifecycleClick.View := ⟨"",[]⟩
+def emptyView : LifecycleClick.View := ⟨"",x.text.contentHash,[]⟩
 def emptyReply : Reply := fun _ _ _ => .supply []
 
-theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry) :
+theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry)
+    (asked : LifecycleClick.needsWrite "initial" emptyView.textHash l.reverse = true) :
     let t := drive emptyReply n (LifecycleClick.state x .untyped (1/2) l) emptyView
     t.moves.map Move.action = List.replicate n (.writePattern "initial") ∧
     t.ending = .lengthReached n ∧ t.last.trail.length = l.length + n := by
@@ -597,15 +598,79 @@ theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry) :
     have choose : LifecycleClick.choose emptyView (LifecycleClick.state x .untyped (1/2) l) =
         .writePattern "initial" := by
       rw [(LifecycleClick.askChoice emptyView x l).1,LifecycleClick.offer]
-      exact if_neg (by rintro ⟨i,_⟩; exact Fin.elim0 i)
+      exact if_pos asked
     simp only [drive,openRow l,Bool.false_eq_true,if_false,choose,show Action.writePattern "initial" ≠ .stop by decide,
       emptyReply,step,LifecycleClick.apply,LifecycleClick.additions,List.filterMap_nil,if_true,
-      LifecycleClick.next,LifecycleClick.proposed,List.nil_append]
+      LifecycleClick.next,LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append]
     have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
+      (by simpa [LifecycleClick.needsWrite] using asked)
     dsimp only at t
     rw [List.length_append,List.length_singleton] at t
     refine ⟨by rw [List.map_cons,List.replicate_succ]; exact congrArg (List.cons _) t.1,congrArg Ending.advance t.2.1,?_⟩
     exact t.2.2.trans (by omega)
+
+def declines : Reply := fun s _ _ =>
+  if s.trail.isEmpty then .refusedFit (LifecycleClick.pattern x) .doesNot
+  else if s.trail.length = 1 then .refusedFit (LifecycleClick.alternative x) .doesNot
+  else LifecycleClick.noneAnswer x
+
+theorem refusedRun :
+    let t := drive declines plannedLength (LifecycleClick.resume x none) (LifecycleClick.enlarged x)
+    t.moves.map Move.action = List.replicate 3 (.typeHole "initial") ∧
+    t.moves.map Move.verdict = [.refusedFit (LifecycleClick.pattern x) .doesNot,
+      .refusedFit (LifecycleClick.alternative x) .doesNot, LifecycleClick.noneAnswer x] ∧
+    LifecycleClick.refused "initial" x.text.contentHash t.last = ["name-v1","name-v2"] ∧
+    t.ending = .lengthReached plannedLength := by
+  let c := LifecycleClick.enlarged x
+  let a := LifecycleClick.resume x none
+  let l : List LifecycleClick.Entry := [.rejected (.typeHole "initial") .doesNotFit
+    (.fit (LifecycleClick.citation (LifecycleClick.pattern x)) "author" "judge" .doesNot)]
+  let m := l ++ [.rejected (.typeHole "initial") .doesNotFit
+    (.fit (LifecycleClick.citation (LifecycleClick.alternative x)) "author" "judge" .doesNot)]
+  let b := LifecycleClick.state x .untyped (1/2) l
+  let d := LifecycleClick.state x .untyped (1/2) m
+  have openRow (l : List LifecycleClick.Entry) : LifecycleClick.delivered (LifecycleClick.state x .untyped (1/2) l) = false := by
+    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start]
+  have first : LifecycleClick.apply c a (.typeHole "initial")
+      (.refusedFit (LifecycleClick.pattern x) .doesNot) = b := by
+    simp [LifecycleClick.apply,LifecycleClick.listedPattern,LifecycleClick.refused,LifecycleClick.describe,
+      LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.enlarged,LifecycleClick.seen,LifecycleClick.keys,
+      a,b,c,l,LifecycleClick.state,LifecycleClick.resume,LifecycleStart.initial,LifecycleStart.start,LifecycleStart.row]
+  have second : LifecycleClick.apply c b (.typeHole "initial")
+      (.refusedFit (LifecycleClick.alternative x) .doesNot) = d := by
+    simp [LifecycleClick.apply,LifecycleClick.listedPattern,LifecycleClick.refused,LifecycleClick.describe,
+      LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.enlarged,
+      LifecycleClick.seen,LifecycleClick.keys,b,c,d,l,m,LifecycleClick.state,LifecycleClick.citation]
+  have third : LifecycleClick.apply c d (.typeHole "initial") (LifecycleClick.noneAnswer x) =
+      LifecycleClick.state x .untyped (1/2) (m ++ [.noneFits "initial" x.text.contentHash "author" "no matching tension"]) := by
+    simp [LifecycleClick.apply,LifecycleClick.noneAnswer,LifecycleClick.enlarged,LifecycleClick.seen,c,d,LifecycleClick.state]
+  have choice (l : List LifecycleClick.Entry) (h : LifecycleClick.needsWrite "initial" c.textHash l.reverse = false) :
+      LifecycleClick.choose c (LifecycleClick.state x .untyped (1/2) l) = .typeHole "initial" := by
+    rw [(LifecycleClick.askChoice c x l).1,LifecycleClick.offer]
+    exact if_neg (fun e => Bool.false_ne_true (h.symm.trans e))
+  have pick₁ := (LifecycleClick.freshTyping c x).1
+  have pick₂ : LifecycleClick.choose c b = .typeHole "initial" := choice l rfl
+  have pick₃ : LifecycleClick.choose c d = .typeHole "initial" := choice m rfl
+  have openA : LifecycleClick.delivered a = false := LifecycleClick.freshOpen x ()
+  have openB : LifecycleClick.delivered b = false := openRow l
+  have openD : LifecycleClick.delivered d = false := openRow m
+  have r₁ : declines a c (.typeHole "initial") = .refusedFit (LifecycleClick.pattern x) .doesNot := rfl
+  have r₂ : declines b c (.typeHole "initial") = .refusedFit (LifecycleClick.alternative x) .doesNot := rfl
+  have r₃ : declines d c (.typeHole "initial") = LifecycleClick.noneAnswer x := rfl
+  dsimp only
+  rw [show plannedLength = 3 from rfl]
+  change (drive declines 3 a c).moves.map Move.action = _ ∧
+    (drive declines 3 a c).moves.map Move.verdict = _ ∧
+    LifecycleClick.refused "initial" x.text.contentHash (drive declines 3 a c).last = _ ∧
+    (drive declines 3 a c).ending = _
+  change LifecycleClick.choose c a = _ at pick₁
+  simp only [drive,openA,openB,openD,Bool.false_eq_true,if_false,pick₁,pick₂,pick₃,
+    show Action.typeHole "initial" ≠ .stop by decide,r₁,r₂,r₃,step,first,second,third,
+    LifecycleClick.next,LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append,
+    List.map_cons,List.map_nil,List.replicate_succ,List.replicate_zero,openRow]
+  simp [LifecycleClick.refused,LifecycleClick.state,LifecycleClick.citation,LifecycleClick.pattern,
+    LifecycleClick.patternOn,LifecycleClick.alternative,m,l,Ending.advance]
 
 theorem no_benefit_today (st : Store) :
     SelectionBenefitRequired.revise b .candidate = .noBenefitStated ∧

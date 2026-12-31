@@ -143,10 +143,11 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ => [o.holeId]
+  | .noneFits id .. | .written id .. => [id]
   | .rejected a _ v =>
     (match a with | .typeHole i | .writePattern i | .attemptFill i => [i] | _ => []) ++
     (match v with
-     | .typing p .. => [p.row]
+     | .typing p .. | .fit p .. | .unjudged p .. => [p.row]
      | .fill _ o => [o.holeId]
      | .supply ps => ps.map Citation.row
      | _ => [])
@@ -293,24 +294,25 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
   cases a <;> cases v <;> dsimp only [apply] <;> try exact same _ _
   · rename_i _ _ _ _ d
     split
-    · exact same _ _
-    · split
-      · rename_i h
-        cases d
-        · refine changeOne h.choose _ h.choose_spec.2.symm _ ?_ ?_ ?_
-          · intro r ne
-            simp [LifecycleFirstFit.replaceRow,ne]
-          · intro r
-            by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
-              LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
-          · intro r hr q hc
-            have diff : r.hole.id ≠ h.choose.hole.id := by
-              intro eq
-              rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
-              contradiction
-            simpa [LifecycleFirstFit.replaceRow,diff] using hc
-        · exact same _ _
+    · rename_i h
+      cases d
+      · refine changeOne h.choose _ h.choose_spec.2.1.symm _ ?_ ?_ ?_
+        · intro r ne
+          simp [LifecycleFirstFit.replaceRow,ne]
+        · intro r
+          by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
+            LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
+        · intro r hr q hc
+          have diff : r.hole.id ≠ h.choose.hole.id := by
+            intro eq
+            rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
+            contradiction
+          simpa [LifecycleFirstFit.replaceRow,diff] using hc
       · exact same _ _
+    · split <;> exact same _ _
+  · split <;> try exact same _ _
+    split <;> exact same _ _
+  · split <;> exact same _ _
   · split <;> exact same _ _
   · split
     · exact same _ _
@@ -704,7 +706,7 @@ theorem refusedReadings :
     cases ho
     simp [observedBy,changedReading,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
 
-def library : ViewOn Bool := ⟨"",[]⟩
+def library : ViewOn Bool := ⟨"","",[]⟩
 def pass (t : Part Bool) : VerdictOn Bool :=
   .fill t.statement {evidence .passingWitness with holeId := t.id}
 def filled (t : Part Bool) : Row :=

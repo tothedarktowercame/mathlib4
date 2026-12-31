@@ -79,7 +79,7 @@ theorem nestedProduct (s : SavedOn V) (outer inner : Entry V)
 namespace Nested
 open Example (ballot)
 abbrev F := Fin 3
-def library : ViewOn F := ⟨"",[]⟩
+def library : ViewOn F := ⟨"","",[]⟩
 def root : Row := Example.whole
 def start : Ledger F :=
   let s := fresh LifecycleStart.Example.single (0 : F)

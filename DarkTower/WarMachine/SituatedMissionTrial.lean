@@ -7,6 +7,9 @@ This completes `SituatedTypingChoice.extend`, `Forecast.model3`,
 `Forecast.trial3` and `LifecycleFirstFit.good` at the click's view.
 Each click starts a fresh build from the facts now held. The caller
 supplies the end prediction.
+The caller supplies the judged fits in hand as a separate catalogue.
+With none in hand the plan can only hand over.
+A library entry is not a fit.
 
 The settings are provisional. The fit and adequacy bits are independent
 within and across entries. Two patterns for one row are never built
@@ -15,7 +18,7 @@ together anyway. As in model3 the fit reader reports fits for either bit.
 namespace DarkTower.WarMachine.SituatedMissionTrial
 open DarkTower.AIF DarkTower.AIF.CascadeBuild PolicyPrecision PolicyRollout
 open LifecycleClick (ViewOn SavedOn finish judgments)
-open LifecycleFirstFit (Index EligibleIndex NoEligibleIndex good)
+open LifecycleFirstFit (Catalogue Index EligibleIndex NoEligibleIndex good)
 open LifecycleFirstStep.Defaults (provisional)
 open LifecycleHole (TypingVerdict)
 open LifecycleHoleRows (Row)
@@ -28,12 +31,12 @@ local instance : Fintype TypingVerdict :=
     ⟨fun b => if b then .adequate else .inadequate, fun v => decide (v = .adequate),
       by intro b; cases b <;> rfl, by intro v; cases v <;> rfl⟩
 
-variable {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V) (s : SavedOn V)
+variable {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V) (fits : Catalogue V) (s : SavedOn V)
 
-abbrev I := Index c.cat
-abbrev Plan (T : ℕ) := Policy (Move (I c) Empty) T
-abbrev State := S V (I c) Empty
-abbrev Outcome := O V (I c) Empty
+abbrev I := Index fits
+abbrev Plan (T : ℕ) := Policy (Move (I fits) Empty) T
+abbrev State := S V (I fits) Empty
+abbrev Outcome := O V (I fits) Empty
 
 def wanted := (s.mission.rows.filter fun r => r.scope = .inScope).toFinset.biUnion
   fun r => s.mission.wantOf r.hole.id
@@ -42,10 +45,10 @@ theorem wants (v : V) : v ∈ wanted s ↔
     ∃ r ∈ s.mission.rows, r.scope = .inScope ∧ v ∈ s.mission.wantOf r.hole.id := by
   simp [wanted, and_assoc]
 
-abbrev eligible := EligibleIndex c.text s.mission (judgments s.trail) c.cat
-abbrev allowed := good c.text s.mission (judgments s.trail) c.cat (J := Empty)
+abbrev eligible := EligibleIndex c.text s.mission (judgments s.trail) fits
+abbrev allowed := good c.text s.mission (judgments s.trail) fits (J := Empty)
 
-def initial : Outcome c := (((finish s,start),none,none),none)
+def initial : Outcome fits := (((finish s,start),none,none),none)
 
 namespace Provisional
 variable {A : Type} [Fintype A] [DecidableEq A]
@@ -78,35 +81,35 @@ theorem total : ∑ h : Hidden A (Bits A), hidden h = 1 := by
   simp only [hidden,Finset.sum_const,Finset.card_univ,nsmul_eq_mul]
   rw [mul_one_div,div_self pos.ne']
 
-def habit (T : ℕ) : Habit (Plan c T) := buildHabit (allowed c s) (Habit.uniform _)
-def pref : Preference (Outcome c) := preference (wanted s)
+def habit (T : ℕ) : Habit (Plan fits T) := buildHabit (allowed c fits s) (Habit.uniform _)
+def pref : Preference (Outcome fits) := preference (wanted s)
 def temperature : PolicyTemperature := ⟨1,by norm_num⟩
 end Provisional
 
 open Provisional (reader habit pref temperature total)
 
-variable (Q : EndPrediction V (I c) Empty) {T : ℕ} (ht : 2 ≤ T)
+variable (Q : EndPrediction V (I fits) Empty) {T : ℕ} (ht : 2 ≤ T)
 
-def model : ForwardModel (State c) (Outcome c) (Move (I c) Empty) :=
+def model : ForwardModel (State fits) (Outcome fits) (Move (I fits) Empty) :=
   let m := extend reader (finish s) Provisional.hidden
     (fun _ => by unfold Provisional.hidden; positivity) total
   { m with B := situatedBuildKernel Q
            B_nonneg := situatedBuildKernel_nonneg _
            B_rowsum := situatedBuildKernel_rowsum _ }
 
-def trial (horizon : 2 ≤ T) : Trial (State c) (Outcome c) (Move (I c) Empty) T where
-  gen := ⟨model c s Q,pref c s,habit c s T⟩
+def trial (horizon : 2 ≤ T) : Trial (State fits) (Outcome fits) (Move (I fits) Empty) T where
+  gen := ⟨model fits s Q,pref fits s,habit c fits s T⟩
   betaPrior := temperature
   horizon_pos := lt_of_lt_of_le (by decide : 0 < 2) horizon
 
-theorem lawful : (∑ z, (trial c s Q ht).gen.model.q₀ z) = 1 ∧
-    (∀ z, ∑ o, (trial c s Q ht).gen.model.A z o = 1) ∧
-    (∀ u z, ∑ y, (trial c s Q ht).gen.model.B u z y = 1) ∧
-    (trial c s Q ht).gen.C.IsCanonical :=
-  ⟨(model c s Q).q₀_sum,(model c s Q).A_colsum,(model c s Q).B_rowsum,
+theorem lawful : (∑ z, (trial c fits s Q ht).gen.model.q₀ z) = 1 ∧
+    (∀ z, ∑ o, (trial c fits s Q ht).gen.model.A z o = 1) ∧
+    (∀ u z, ∑ y, (trial c fits s Q ht).gen.model.B u z y = 1) ∧
+    (trial c fits s Q ht).gen.C.IsCanonical :=
+  ⟨(model fits s Q).q₀_sum,(model fits s Q).A_colsum,(model fits s Q).B_rowsum,
     preferenceSum (wanted s)⟩
 
-theorem startsAt (z : State c) (h : 0 < (model c s Q).q₀ z) :
+theorem startsAt (z : State fits) (h : 0 < (model fits s Q).q₀ z) :
     z.1 = finish s ∧ z.2.1 = finish s ∧ z.2.2.1 = start := by
   change 0 < (if z.1 = finish s ∧ z.2.2.1 = start then
     SituatedTypingChoice.stay.mass start (finish s) z.2.1 * Provisional.hidden z.2.2.2 else 0) at h
@@ -118,38 +121,38 @@ theorem startsAt (z : State c) (h : 0 < (model c s Q).q₀ z) :
   · exact (lt_irrefl 0 h).elim
 
 theorem firstReading :
-    ExactBeliefTrajectory.observationProbability (model c s Q).A noTransition
-      (initial c s) (model c s Q).q₀ = 1 := by
+    ExactBeliefTrajectory.observationProbability (model fits s Q).A noTransition
+      (initial fits s) (model fits s Q).q₀ = 1 := by
   rw [ExactBeliefTrajectory.observationProbability,predictedState_noTransition]
-  have law (z : State c) :
-      (model c s Q).A z (initial c s) * (model c s Q).q₀ z = (model c s Q).q₀ z := by
-    by_cases h : 0 < (model c s Q).q₀ z
-    · obtain ⟨hs,_,hp⟩ := startsAt c s Q z h
-      have read : (model c s Q).A z (initial c s) = 1 := by
+  have law (z : State fits) :
+      (model fits s Q).A z (initial fits s) * (model fits s Q).q₀ z = (model fits s Q).q₀ z := by
+    by_cases h : 0 < (model fits s Q).q₀ z
+    · obtain ⟨hs,_,hp⟩ := startsAt fits s Q z h
+      have read : (model fits s Q).A z (initial fits s) = 1 := by
         simp [model,extend,SituatedTypingChoice.likelihood,Readers.situatedOpenA,Readers.fitA,
           Readers.reviewA,initial,SituatedTypingChoice.adequacy,start,noneDueMass,
           SituatedBuildState.start,SituatedBuildState.build,hs,hp]
       rw [read,one_mul]
-    · rw [le_antisymm (not_lt.mp h) ((model c s Q).q₀_nonneg z),mul_zero]
+    · rw [le_antisymm (not_lt.mp h) ((model fits s Q).q₀_nonneg z),mul_zero]
   simp_rw [law]
-  exact (model c s Q).q₀_sum
+  exact (model fits s Q).q₀_sum
 
-theorem turnZero (o : ℕ → Outcome c) (obs : o 0 = initial c s) (π : Plan c T) :
-    (trial c s Q ht).freeEnergy o π 0 = 0 := by
-  cases e : (trial c s Q ht).beliefUnder o π 0 with
+theorem turnZero (o : ℕ → Outcome fits) (obs : o 0 = initial fits s) (π : Plan fits T) :
+    (trial c fits s Q ht).freeEnergy o π 0 = 0 := by
+  cases e : (trial c fits s Q ht).beliefUnder o π 0 with
   | none =>
     rw [Trial.beliefUnder,obs,bayesUpdate_eq_none_iff] at e
-    exact (one_ne_zero ((firstReading c s Q).symm.trans e)).elim
+    exact (one_ne_zero ((firstReading fits s Q).symm.trans e)).elim
   | some b =>
     rw [Trial.freeEnergy,Trial.stepFreeEnergy_zero _ _ _ e,obs]
-    change (↑(-Real.log (ExactBeliefTrajectory.observationProbability (model c s Q).A
-      noTransition (initial c s) (model c s Q).q₀)) : EReal) = 0
+    change (↑(-Real.log (ExactBeliefTrajectory.observationProbability (model fits s Q).A
+      noTransition (initial fits s) (model fits s Q).q₀)) : EReal) = 0
     rw [firstReading]; simp
 
-theorem supported (π : Plan c T) :
-    0 < (trial c s Q ht).gen.E.weight π ↔ Allowable (allowed c s) π := by
-  change 0 < (habit c s T).weight π ↔ _
-  by_cases ok : Allowable (allowed c s) π <;> simp [habit,buildHabit,Habit.uniform,ok]
+theorem supported (π : Plan fits T) :
+    0 < (trial c fits s Q ht).gen.E.weight π ↔ Allowable (allowed c fits s) π := by
+  change 0 < (habit c fits s T).weight π ↔ _
+  by_cases ok : Allowable (allowed c fits s) π <;> simp [habit,buildHabit,Habit.uniform,ok]
 
 /-- Every square added in a tidy build is still present when it hands over. -/
 private theorem retained {A : Type} [DecidableEq A] (l : List (Move A Empty))
@@ -170,21 +173,21 @@ private theorem retained {A : Type} [DecidableEq A] (l : List (Move A Empty))
       · apply hs; rw [step_addSquare stepOK.1]; simp
       · exact hi i e
 
-theorem square (π : Plan c T) (h : 0 < (trial c s Q ht).gen.E.weight π)
-    (k : Fin T) (i : I c) (move : π k = .addSquare i) :
-    ∃! r, eligible c s i r := by
-  have ok := (supported c s Q ht π).mp h
+theorem square (π : Plan fits T) (h : 0 < (trial c fits s Q ht).gen.E.weight π)
+    (k : Fin T) (i : I fits) (move : π k = .addSquare i) :
+    ∃! r, eligible c fits s i r := by
+  have ok := (supported c fits s Q ht π).mp h
   have kept := (retained _ _ ok.2.1).2 i (List.mem_ofFn.mpr ⟨k,move⟩)
   obtain ⟨r,e⟩ := ok.2.2.1 i kept
   exact ⟨r,e,fun t f => e.unique t f.listed (f.fit.2.2.1.2.1.trans e.fit.2.2.1.2.1.symm)⟩
 
-abbrev hand (T : ℕ) : Plan c T := fun _ => .handOver
+abbrev hand (T : ℕ) : Plan fits T := fun _ => .handOver
 
-theorem handAllowed (horizon : 2 ≤ T) : Allowable (allowed c s) (hand c T) := by
+theorem handAllowed (horizon : 2 ≤ T) : Allowable (allowed c fits s) (hand fits T) := by
   obtain ⟨n,rfl⟩ : ∃ n, T = n + 2 := ⟨T-2,by omega⟩
-  let p := step (.handOver : Move (I c) Empty) start
+  let p := step (.handOver : Move (I fits) Empty) start
   have h := run_of_not_building (List.replicate (n+1) .handOver) p (by simp [p,step,start])
-  have eq : stateOf (hand c (n+2)) = run (List.replicate (n+1) .handOver) p := by
+  have eq : stateOf (hand fits (n+2)) = run (List.replicate (n+1) .handOver) p := by
     rw [stateOf,List.ofFn_succ,run_cons,List.ofFn_const]
   refine ⟨by rw [HandsOver,eq]; exact h.2.2,?_,?_⟩
   · rw [List.ofFn_const]
@@ -192,8 +195,8 @@ theorem handAllowed (horizon : 2 ≤ T) : Allowable (allowed c s) (hand c T) := 
   · rw [built,eq,h.1]
     simp [p,step,start,allowed,good]
 
-theorem handOnly (none : NoEligibleIndex c.text s.mission (judgments s.trail) c.cat)
-    (π : Plan c T) : 0 < (trial c s Q ht).gen.E.weight π ↔ π = hand c T := by
+theorem handOnly (none : NoEligibleIndex c.text s.mission (judgments s.trail) fits)
+    (π : Plan fits T) : 0 < (trial c fits s Q ht).gen.E.weight π ↔ π = hand fits T := by
   constructor
   · intro h
     funext k
@@ -201,21 +204,21 @@ theorem handOnly (none : NoEligibleIndex c.text s.mission (judgments s.trail) c.
     | handOver => rfl
     | addJoining j => exact j.elim
     | addSquare i =>
-      obtain ⟨r,ok,_⟩ := square c s Q ht π h k i e
+      obtain ⟨r,ok,_⟩ := square c fits s Q ht π h k i e
       exact (none i r ok).elim
   · rintro rfl
-    exact (supported c s Q ht _).mpr (handAllowed c s ht)
+    exact (supported c fits s Q ht _).mpr (handAllowed c fits s ht)
 
-theorem emptyCatalogue (empty : c.cat = []) (π : Plan c T) :
-    0 < (trial c s Q ht).gen.E.weight π ↔ π = hand c T := by
-  apply handOnly c s Q ht
+theorem emptyCatalogue (empty : fits = []) (π : Plan fits T) :
+    0 < (trial c fits s Q ht).gen.E.weight π ↔ π = hand fits T := by
+  apply handOnly c fits s Q ht
   intro i
   exact (Nat.not_lt_zero i.val (by simpa [empty] using i.isLt)).elim
 
 theorem noOpenRow (closed : ∀ r ∈ s.mission.rows,
-    r.hole.typing ≠ .untyped ∨ LifecycleClick.settled s r) (π : Plan c T) :
-    0 < (trial c s Q ht).gen.E.weight π ↔ π = hand c T := by
-  apply handOnly c s Q ht
+    r.hole.typing ≠ .untyped ∨ LifecycleClick.settled s r) (π : Plan fits T) :
+    0 < (trial c fits s Q ht).gen.E.weight π ↔ π = hand fits T := by
+  apply handOnly c fits s Q ht
   intro i r e
   rcases closed r e.listed with typed|filled|held
   · exact typed e.untyped
@@ -227,11 +230,11 @@ open LifecycleFirstFit.Example (text two input other alt ctx0 mission)
 open SituatedTypingChoice.Forecast (cat Id trial3 model3)
 open LifecycleHoleContext (Filled held)
 
-def view : ViewOn (Fin 3) := ⟨text,cat⟩
+def view : ViewOn (Fin 3) := ⟨text,input.text.contentHash,[]⟩
 def saved : SavedOn (Fin 3) := ⟨two,[]⟩
 
 theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
-    trial view saved (SituatedTypingChoice.Forecast.Q q h) (by decide : 2 ≤ 3) = trial3 q h := by
+    trial view cat saved (SituatedTypingChoice.Forecast.Q q h) (by decide : 2 ≤ 3) = trial3 q h := by
   have startEq : finish saved = ∅ := by
     ext x
     simp [finish,saved,LifecycleFirstFit.facts,held,two,ctx0,mission,other,LifecycleStart.row,Filled]
@@ -240,13 +243,13 @@ theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
   simp only [trial,trial3,model,model3,pref,wantedEq,startEq]
   rfl
 
-def one : ViewOn (Fin 3) := ⟨text,[(alt,.fits)]⟩
+def one : Catalogue (Fin 3) := [(alt,.fits)]
 def partialMission : SavedOn (Fin 3) :=
   ⟨{ two with stated := ⟨{1},fun _ _ => "Jobs clash."⟩ },[]⟩
 
 theorem partialStart : initial one partialMission = ((({1},start),none,none),none) ∧
     wanted partialMission = {0,1} ∧
-    eligible one partialMission ⟨0,by decide⟩ (LifecycleStart.row input) := by
+    eligible view one partialMission ⟨0,by decide⟩ (LifecycleStart.row input) := by
   have startEq : finish partialMission = {1} := by
     ext x
     simp [finish,partialMission,LifecycleFirstFit.facts,held,two,other,LifecycleStart.row,Filled]
