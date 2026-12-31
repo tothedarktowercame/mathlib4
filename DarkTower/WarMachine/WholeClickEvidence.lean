@@ -149,7 +149,7 @@ theorem evaluated (q : ℝ) :
     evaluate pref (some (q,.notYetEvaluated,true,1)) = some (.ok (value q)) := by
   have good : ∀ d, predictMass q .notYetEvaluated true d ≠ 0 → 0 < (pref 0).mass () d :=
     fun d _ => SelectionBenefitScore.positive d
-  simp only [evaluate,termsOf,Option.map_some,assess,if_pos good,Nat.cast_one,one_mul]
+  simp only [evaluate,termsOf,Option.map_some,SelectionFeasibility.certain,assess,if_pos good,Nat.cast_one,one_mul]
   rw [show (Finset.univ : Finset EndingClass) = {.focused,.related,.unrelated,.stopTheLine,.notYetEvaluated} by decide]
   simp [predictMass,pref,classKernel,classPreference,terminalPreference,value,riskTwo,klTerm]
   by_cases h : q = 0
@@ -199,9 +199,9 @@ theorem scoreAt (r : Raw) (i : Fin 2) (id : String)
     (v : R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
     (read : (m r).reading (id,.inl "x") = some v)
     (ending : pickEnding (m r).focus (m r).rel (some ⟨i.val+1,0⟩) = .notYetEvaluated)
-    (hc : (m r).C = pref) :
+    (hc : (m r).C = pref) (certain : (m r).feasible (i.val+1) = certainChance) :
     score (expand (m r)) (ix r i) = some (.ok (value (belowMass v))) := by
-  rw [scoredBy,hc,label,atPair]
+  rw [scoredBy,hc,label,chanceAt,atPair,certain]
   dsimp only
   rw [link]
   dsimp only
@@ -213,7 +213,8 @@ theorem scoreAt (r : Raw) (i : Fin 2) (id : String)
       some (belowMass v,.notYetEvaluated,true,1) := by
     have e : firing policy {SelectionToken.ready} = {0} := by ext j; fin_cases j; decide
     simp [shape,e,SelectionBenefitScore.pat,policy,interpret,mkPattern]
-  rw [shape',evaluated]
+  rw [shape']
+  exact evaluated _
 
 theorem scores :
     (∀ i : Fin 2, score (expand (m base)) (ix base i) = some (.ok (value (3/5)))) ∧
@@ -222,12 +223,12 @@ theorem scores :
   refine ⟨fun i => ?_,?_,?_⟩
   · rw [← SelectionMissionReading.priorQ]
     fin_cases i
-    · exact scoreAt _ _ "a" rfl _ rfl rfl rfl
-    · exact scoreAt _ _ "f" rfl _ rfl rfl rfl
+    · exact scoreAt _ _ "a" rfl _ rfl rfl rfl rfl
+    · exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl
   · rw [← SelectionMissionReading.pendingQ]
-    exact scoreAt _ _ "a" rfl _ (SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl) rfl rfl
+    exact scoreAt _ _ "a" rfl _ (SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl) rfl rfl rfl
   · rw [← SelectionMissionReading.priorQ]
-    exact scoreAt _ _ "f" rfl _ rfl rfl rfl
+    exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl
 
 theorem tiedMass (ok : Admitted (expand (m base))) :
     letI : NeZero (N (m base)) := ⟨by rw [show N (m base) = 2 from congrArg List.length (pairList base)]; decide⟩

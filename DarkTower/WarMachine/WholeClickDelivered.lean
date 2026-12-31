@@ -307,6 +307,7 @@ theorem scoreSingle (r : Raw) (acc : Account) (id benefit : String)
     (pair : (pairs (menu r acc)).map (fun z => (z.1.val,z.2)) = [(0,1)])
     (link : (some 1).bind (menu r acc).link = some (id,.inl benefit))
     (base : SelectionGOverCascades.initialTokens ((menu r acc).facts 1) = {SelectionGOverCascades.SelectionToken.ready})
+    (certain : (menu r acc).feasible 1 = SelectionLumped.certainChance)
     (j : Fin (N (menu r acc))) : SelectionCascadeTrial.score (expand (menu r acc)) j =
     some (.ok (SelectionR1.riskTwo (SelectionR1.belowMass v) (11/23) (1/23) - 1/4)) := by
   rw [SelectionCascadeTrial.score, scoreAt]
@@ -316,7 +317,7 @@ theorem scoreSingle (r : Raw) (acc : Account) (id benefit : String)
   have p := congrFun (SelectionRunRecord.Example.polEq acc shape) ((pairs (menu r acc)).get j).1
   unfold SelectionSurvivors.atTarget targetPolicy
   rw [show (menu r acc).policies ((pairs (menu r acc)).get j).1 = SelectionBenefitScore.policy from p, (Prod.mk.inj h).2]
-  unfold SelectionCascadeScores.scorePolicy
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t h; cases h; exact certain)]
   dsimp only
   rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl,
     link]
@@ -380,7 +381,7 @@ theorem score4 (j : Fin (N m₄)) : SelectionCascadeTrial.score (expand m₄) j 
     simp only [m₄,menu,SelectionMissionEvidence.missionMenu,SelectionMissionEvidence.missionInputs,
       SelectionMissionEvidence.readFor,SelectionMissionReading.decode]
     simp only [SelectionMissionReading.readAt,e]; rfl
-  simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle _ after "d" "w" _ read rfl rfl (by decide +kernel) pair4 rfl rfl j
+  simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle _ after "d" "w" _ read rfl rfl (by decide +kernel) pair4 rfl rfl rfl j
 
 theorem selected4 : selected (run (ready next).raw) = some 1 :=
   selectSingle _ _ SelectionLiveInputs.Example.lower released.2 (by decide +kernel) (SelectionRunRecord.Example.stopOk _ _ rfl)
@@ -489,7 +490,7 @@ theorem selectedPeer : selected (run (ready peerNext).raw) = some 1 :=
         simp only [mPeer,menu,SelectionMissionEvidence.missionMenu,SelectionMissionEvidence.missionInputs,
       SelectionMissionEvidence.readFor,SelectionMissionReading.decode]
         simp only [SelectionMissionReading.readAt,e]; rfl
-      simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle _ peerAfter "f" "x" _ read rfl rfl (by decide +kernel) pairPeer rfl rfl j)
+      simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle _ peerAfter "f" "x" _ read rfl rfl (by decide +kernel) pairPeer rfl rfl rfl j)
 
 def xd := LifecycleStart.fromRow d (next.text "d") (by decide)
 
@@ -563,7 +564,7 @@ theorem preChoice : selected (run raw4) = some 1 := by
   apply selectSingle raw4 before SelectionLiveInputs.Example.lower waiting (by decide +kernel)
     (SelectionRunRecord.Example.stopOk _ _ rfl) rfl rfl rfl pair (costBefore _ pair) (List.cons_ne_nil _ _)
   intro j
-  simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle raw4 before "a" "x" R1ThreeAxesWitness.uniform rfl rfl rfl (by decide +kernel) pair rfl rfl j
+  simpa only [SelectionMissionReading.priorQ,SelectionExplanation.Example.G,SelectionBenefitRequired.Example.G] using scoreSingle raw4 before "a" "x" R1ThreeAxesWitness.uniform rfl rfl rfl (by decide +kernel) pair rfl rfl rfl j
 
 def afterTyping := {raw4 with pending := typedRaw.pending}
 theorem typedChoice (r : Raw) (acc : Account) (h : dispose r = .ok acc)
@@ -576,14 +577,15 @@ theorem typedChoice (r : Raw) (acc : Account) (h : dispose r = .ok acc)
     (base : SelectionGOverCascades.initialTokens ((menu r acc).facts 1) = {SelectionGOverCascades.SelectionToken.ready})
     (ending : SelectionGOverCascades.pickEnding r.focus (numbered r acc) (some ⟨1,0⟩) = .focused)
     (e : obs r "a" = [true]) (empty : r.store "a" = none)
-    (absent : r.promised "a" = false) (channel : r.A = R1ThreeAxesWitness.pendingReading) :
+    (absent : r.promised "a" = false) (channel : r.A = R1ThreeAxesWitness.pendingReading)
+    (certain : (menu r acc).feasible 1 = SelectionLumped.certainChance) :
     selected (run r) = some 1 := by
   apply selectSingle r acc (SelectionExpandedExplanation.Example.lower.trans SelectionLiveInputs.Example.lower)
     h noConflict (SelectionRunRecord.Example.stopOk _ _ hc) tempEq draw budget pair cost field
   intro j
   simp only [SelectionExpandedExplanation.Example.g,if_false, one_ne_zero,SelectionBenefitObservations.numbers.2.1]
   rw [← SelectionMissionReading.pendingQ]
-  refine scoreSingle _ acc "a" "x" _ ?_ ending hc shape pair link base j
+  refine scoreSingle _ acc "a" "x" _ ?_ ending hc shape pair link base certain j
   change (SelectionMissionEvidence.readFor r.store (obs r) r.A r.promised "a" (.single "x")).toOption.bind _ = _
   rw [channel]
   exact SelectionMissionEvidence.singlePending _ _ _ _ _ e empty absent
@@ -595,7 +597,7 @@ theorem chosen2 : selected (run typedRaw) = some 1 := by
         have h := cost3
         rw [SelectionRunRecord.Example.workEq, work, show (pairs m).length = 1 by simpa using congrArg List.length pairs3] at h
         exact h)
-    (List.cons_ne_nil _ _) rfl rfl rfl (by decide +kernel) rfl rfl rfl
+    (List.cons_ne_nil _ _) rfl rfl rfl (by decide +kernel) rfl rfl rfl rfl
 
 theorem clicks_1_2_same :
     click i₁ replies = WholeClick.click i₁ replies ∧

@@ -868,7 +868,7 @@ theorem score3 (j : Fin (N m)) : SelectionCascadeTrial.score y j = some (.ok G) 
   rw [show m.policies ((pairs m).get j).1 = SelectionBenefitScore.policy from p, (Prod.mk.inj h).2]
   have read : m.reading ("a",.inl "x") = some R1ThreeAxesWitness.uniform := by
     rfl
-  unfold SelectionCascadeScores.scorePolicy
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t h; cases h; rfl)]
   dsimp only
   rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl]
   rw [show (some 1).bind m.link = some ("a",.inl "x") from rfl]

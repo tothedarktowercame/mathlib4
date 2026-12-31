@@ -183,10 +183,11 @@ def alternative (j : Fin (N (menu r a))) : SelectionExpandedExplanation.Alternat
     let .ok _ ← score (y r a) j | none
     let c ← SelectionCascadeTrial.source (y r a) j
     let p := SelectionBenefitScore.pat ((y r a).policies j)
-    let law := CascadeEFE.push (CascadeEFE.prediction c.initial (CascadeCoApplyG.coKernel p) 1) c.observation
-    return (∑ z, CascadeEFE.klTerm (law.mass () z) (((y r a).C 0).mass () z),
+    let law := SelectionCascadeTrial.forecastOf (y r a) j c
+    return (∑ z, CascadeEFE.klTerm (law z) (((y r a).C 0).mass () z),
       CascadeCoApplyGNovelty.expectedNovelty p c.counts c.initial 0)
-  ⟨u,k,read,parts.map Prod.fst,parts.map Prod.snd,score (y r a) j⟩
+  ⟨u,k,read,parts.map Prod.fst,parts.map Prod.snd,score (y r a) j,
+    SelectionLumped.chanceAt (menu r a) j,SelectionLumped.label (menu r a) j,(menu r a).C⟩
 
 def explain : Explanation String (cs a).length (N (menu r a)) :=
   let m := menu r a
@@ -449,12 +450,16 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
     (ht : ((pairs (menu r a)).get j).2 = t) (hk : kind (intake a) t = .none)
     (hf : initialTokens ((menu r a).facts t) = {undetermined})
     (hp : ((menu r a).policies ((pairs (menu r a)).get j).1).patterns = [.findOutBeforeBuilding])
-    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨t,0⟩) = .focused) :
+    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨t,0⟩) = .focused)
+    (certain : (menu r a).feasible t = SelectionLumped.certainChance) :
     score (y r a) j = some (.ok (stopG - 1/4)) := by
   rw [SelectionCascadeTrial.score,scoreAt]
   unfold SelectionSurvivors.atTarget targetPolicy
   rw [ht]
-  unfold SelectionCascadeScores.scorePolicy
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by
+    intro u h
+    simp [R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep] at h
+    exact h ▸ certain)]
   dsimp only
   rw [show R20Step.cascadePick _ _ _ = some ⟨t,0⟩ by simp [R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep],
     Option.map_some, show (some t).bind (menu r a).link = some ("",.inr []) from (prior r a t hk).1]
@@ -483,7 +488,7 @@ theorem scoreWith (os : String → Bool) (v : R1ThreeAxes.Belief R1ThreeAxes.Ben
     unfold SelectionSurvivors.atTarget targetPolicy
     rw [ht]
 
-    unfold SelectionCascadeScores.scorePolicy
+    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t h; cases h; rfl)]
     dsimp only
     rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl,
       show (some 1).bind m.link = some ("a",.inl "x") from rfl]
@@ -496,7 +501,7 @@ theorem scoreWith (os : String → Bool) (v : R1ThreeAxes.Belief R1ThreeAxes.Ben
       (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _
     rw [SelectionBenefitScore.score]
   · rw [if_neg (by rw [(Prod.mk.inj h).2]; decide)]
-    exact scoreB {mixed with pending := os} both j 2 (Prod.mk.inj h).2 rfl rfl (by rw [pat,if_neg (by rw [(Prod.mk.inj h).1]; decide)]) rfl rfl
+    exact scoreB {mixed with pending := os} both j 2 (Prod.mk.inj h).2 rfl rfl (by rw [pat,if_neg (by rw [(Prod.mk.inj h).1]; decide)]) rfl rfl rfl
 
 theorem scoreMixed (j : Fin (N m)) : score (y mixed both) j =
     some (.ok (if ((pairs m).get j).2 = 1 then G else stopG - 1/4)) := by
@@ -507,10 +512,11 @@ theorem scoreOne (r : Raw) (a : Account) (h : (pairs (menu r a)).map (fun z => (
     (hk : kind (intake a) 1 = .none) (hf : initialTokens ((menu r a).facts 1) = {undetermined})
     (hs : (cs a).map (fun c => c.units.image (·.pattern)) = [{3}])
     (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨1,0⟩) = .focused)
+    (certain : (menu r a).feasible 1 = SelectionLumped.certainChance)
     (j : Fin (N (menu r a))) : score (y r a) j = some (.ok (stopG - 1/4)) := by
   have t := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs (menu r a)) j)
   rw [h,List.mem_singleton] at t
-  apply scoreB r a j 1 (Prod.mk.inj t).2 hk hf _ hc he
+  apply scoreB r a j 1 (Prod.mk.inj t).2 hk hf _ hc he certain
   have e := List.mem_map_of_mem (f := fun c => c.units.image (·.pattern))
     (List.get_mem (cs a) ((pairs (menu r a)).get j).1)
   rw [hs,List.mem_singleton] at e
@@ -622,11 +628,11 @@ theorem resultOne (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure 
 
 theorem resultLone : selected (run onlyB) = some 1 ∧ WholeClick.Example.used (run onlyB) = none :=
   resultOne _ _ accounts.2.1 (by decide +kernel) rfl (costs.2.1.trans_le (by decide)) (List.cons_ne_nil _ _)
-    pairLone (scoreOne _ _ pairLone rfl rfl (by decide +kernel) rfl rfl)
+    pairLone (scoreOne _ _ pairLone rfl rfl (by decide +kernel) rfl rfl rfl)
 
 theorem resultLast : selected (run after) = some 1 ∧ WholeClick.Example.used (run after) = none :=
   resultOne _ _ accounts.2.2 (by decide +kernel) rfl (costs.2.2.trans_le (by decide)) (List.cons_ne_nil _ _)
-    pairLast (scoreOne _ _ pairLast rfl rfl (by decide +kernel) rfl rfl)
+    pairLast (scoreOne _ _ pairLast rfl rfl (by decide +kernel) rfl rfl rfl)
 
 def i1 := { WholeClick.Example.i₁ with raw := mixed }
 def i2 := { i1 with saved := WholeClick.storeAt i1.saved (click i1 replies) 2 }
