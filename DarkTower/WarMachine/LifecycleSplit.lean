@@ -242,8 +242,35 @@ def Fitted (l : Ledger V) (p : Proposal V) :=
     (∀ x ∈ l.saved.mission.wantOf p.parent.hole.id,
       x ∉ (LifecycleFirstFit.facts l.saved.mission).holds → x ∈ q.square.thenYields)
 
+def namesPresent (s : SavedOn V) :=
+  ∀ r ∈ s.mission.rows, ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i
+
+/-- The list itself stays in the original save. Its words in order give
+the parent's statement for restoration. The proposed parent takes its
+belief from the existing row, using the same prior as the hole trial. -/
+def fromList (r : Row) (list : JudgedList V) : Row :=
+  let words := String.intercalate "\n" (list.conditions.map (·.words))
+  {r with hole := {r.hole with typing := .typed words}, belief := some (r.belief.getD provisional.adequacy)}
+
+def parentOn (s : SavedOn V) (r parent : Row) :=
+  r = parent ∨
+    (r.hole.typing = .untyped ∧ ∃ list, parentStatement s r = some list ∧
+      list.issue r.hole.place.reading.contentHash = none ∧
+      list.goals = s.mission.wantOf r.hole.id ∧ parent = fromList r list)
+
+def availableParent (s : SavedOn V) (parent : Row) :=
+  (∃ r, Available s.mission.rows r ∧ parentOn s r parent) ∧ namesPresent s
+
+theorem typedParent (s : SavedOn V) (r : Row) (ok : Available s.mission.rows r)
+    (names : namesPresent s) : availableParent s r :=
+  ⟨⟨r,ok,.inl rfl⟩,names⟩
+
+theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) :
+    r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
+  rcases h with rfl|⟨_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
+
 structure Valid (l : Ledger V) (p : Proposal V) : Prop where
-  available : Available l.saved.mission.rows p.parent
+  available : availableParent l.saved p.parent
   typed : p.parent.hole.fillClaim.isSome
   prior : p.parent.belief = some (before p)
   assembly : p.assembly ≠ ""
@@ -265,6 +292,48 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   parentNotSelf : p.parent.hole.id ∉ p.parent.needs.getD []
   earlier : ∀ a ∈ p.parts, ∀ i ∈ a.needs,
     i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id
+
+theorem Valid.located {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    ∃ r ∈ l.saved.mission.rows, r.hole.id = p.parent.hole.id ∧ r.needs = p.parent.needs := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  have h := parentFields _ _ _ matchRow
+  exact ⟨r,here.1,h.1,h.2.2⟩
+
+theorem Valid.scope {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    p.parent.scope = .inScope := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  exact (parentFields _ _ _ matchRow).2.1.symm.trans here.2
+
+theorem Valid.installed {l : Ledger V} {p : Proposal V} (ok : Valid l p)
+    (a : Part V) (ha : a ∈ p.parts) : child p a ∈ (install l.saved p).mission.rows := by
+  obtain ⟨r,hr,id,_⟩ := ok.located
+  exact List.mem_flatMap.mpr ⟨r,hr,by simp only [replace,id,if_true]; exact List.mem_map_of_mem ha⟩
+
+theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  have id := (parentFields _ _ _ matchRow).1
+  have found : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) = some r := by
+    cases h : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) with
+    | none => exact (by simpa [id] using List.find?_eq_none.mp h r here.1)
+    | some u =>
+      have same := List.inj_on_of_nodup_map ok.unique (List.mem_of_find?_eq_some h) here.1
+        ((beq_iff_eq.mp (List.find?_some (p := fun (t : Row) => t.hole.id == p.parent.hole.id) h)).trans id.symm)
+      rw [same]
+  rw [LifecycleClick.prior,found]
+  have b := ok.prior
+  rcases matchRow with rfl|⟨_,_,_,_,_,same⟩
+  · simp [b]
+  · rw [same] at b
+    simp [fromList] at b
+    simpa using b.symm
+
+theorem dangling {l : Ledger V} {p : Proposal V} {r : Row} (hr : r ∈ l.saved.mission.rows)
+    {i : String} (hi : i ∈ r.needs.getD []) (bad : ∀ t ∈ l.saved.mission.rows, t.hole.id ≠ i) :
+    ¬ Valid l p := by
+  intro ok
+  obtain ⟨t,ht,eq⟩ := ok.available.2 r hr i hi
+  exact bad t ht eq
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
@@ -658,7 +727,7 @@ theorem part_statements (view : ViewOn V) (ok : Valid l p) (vs : List (VerdictOn
     let ts := (vs.foldl (work view) {l with saved := install l.saved p}).saved.mission.rows
     ∃ r ∈ ts, r.hole.id = a.id ∧ claim r = some a.statement := by
   have mem : child p a ∈ (install l.saved p).mission.rows :=
-    List.mem_flatMap.mpr ⟨p.parent,ok.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+    ok.installed a ha
   apply (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok)).2.1 _ mem
   cases h : a.built <;> simp [child,claim,fill,h]
 
@@ -673,12 +742,17 @@ theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.miss
   apply List.flatMap_congr
   intro r hr
   by_cases h : r.hole.id = p.parent.hole.id
-  · have e := List.inj_on_of_nodup_map ok.unique hr ok.available.1 h
-    subst r
-    simp only [replace, if_true, List.map_map]
+  · have resolver : p.parent.hole.resolver = r.hole.resolver := by
+      obtain ⟨parent,here,matchRow⟩ := ok.available.1
+      have e := List.inj_on_of_nodup_map ok.unique hr here.1 (h.trans (parentFields _ _ _ matchRow).1.symm)
+      subst r
+      rcases matchRow with rfl|⟨_,_,_,_,_,sameParent⟩
+      · rfl
+      · rw [sameParent]; rfl
+    simp only [replace, h, if_true, List.map_map]
     apply List.map_congr_left
     intro a ha
-    simp [child, same a ha]
+    simp [child, same a ha,resolver]
   · simp [replace, h, route]
 
 theorem listed (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) :
@@ -778,7 +852,7 @@ theorem filled_iff (ok : Valid l p) (s : SavedOn V) :
   have typed := ok.typed
   unfold parentNow
   cases h : p.parent.hole.typing <;> simp [Hole.fillClaim, h] at typed
-  split <;> simp [Filled, fill, ok.available.2, *]
+  split <;> simp [Filled, fill, ok.scope, *]
 
 theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
     (same : ∀ a ∈ p.parts, s.mission.wantOf a.id = a.goal) :
@@ -1013,7 +1087,7 @@ theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   have done : Filled (child p a) := by simp [Filled,child,built,fill]
   refine ⟨done,by simp [child,built,pass],fun ready v hv => released _ (child p a) ?_ done ready ?_⟩
   · rw [split,if_pos ok]
-    exact List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+    exact ok.1.installed a ha
   · rw [split,if_pos ok]
     change v ∈ goals p l.saved a.id
     rw [listed ok.1 a ha]; exact hv
@@ -1024,7 +1098,7 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   have done := (builtFacts ok a ha q o built).1
   rw [split,if_pos ok]
   have mem : child p a ∈ (install l.saved p).mission.rows :=
-    List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+    ok.1.installed a ha
   have no := filledIdle view (install l.saved p) _ mem (install_unique ok.1) done
   intro act h
   cases act <;> simp [selected] <;> rintro rfl
@@ -1039,9 +1113,7 @@ theorem openSibling (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) (openPa
     child p a ∈ (split l p).saved.mission.rows ∧
     (child p a).hole.typing = .typed a.statement ∧ (child p a).belief = some a.posterior := by
   rw [split,if_pos ok]
-  refine ⟨List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,?_⟩,by simp [child,openPart]⟩
-  simp only [replace,if_true]
-  exact List.mem_map_of_mem ha
+  exact ⟨ok.1.installed a ha,by simp [child,openPart]⟩
 
 theorem badBuild (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o : HoleObservation)
     (built : a.built = some (q,o)) (bad : o.value = .recordedMismatch) :
@@ -1058,9 +1130,6 @@ theorem sameRevision (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o v 
   have refuse : ¬ accepts l p := fun ok =>
     (ok.1.built a ha q o built).2.2.2.2.2.2 v feasible same
   exact ⟨refuse,(rejected refuse).1⟩
-
-def namesPresent (s : SavedOn V) :=
-  ∀ r ∈ s.mission.rows, ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i
 
 /-- For the current lower click a fresh mission has no needs. Fits, typing
 and filling retain that property; introducing needs requires a split. -/
@@ -1145,8 +1214,7 @@ theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved) :
   have part (i : LifecycleHole.HoleId) (hi : i ∈ p.parts.map Part.id) :
       ∃ t ∈ (install l.saved p).mission.rows, t.hole.id = i := by
     obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hi
-    exact ⟨child p a,List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,
-      by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩,rfl⟩
+    exact ⟨child p a,ok.1.installed a ha,rfl⟩
   have keep (r : Row) (hr : r ∈ l.saved.mission.rows) (i : LifecycleHole.HoleId) (hi : i ∈ r.needs.getD [])
       (ne : i ≠ p.parent.hole.id) :
       ∃ t ∈ (install l.saved p).mission.rows, t.hole.id = i := by
@@ -1161,7 +1229,8 @@ theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved) :
     rcases hi with h|h
     · by_cases eq : i = p.parent.hole.id
       · exact (ok.1.parentNotSelf (eq ▸ h)).elim
-      exact keep p.parent ok.1.available.1 _ h eq
+      obtain ⟨r,hr,_,needs⟩ := ok.1.located
+      exact keep r hr _ (by rw [needs]; exact h) eq
     · exact part i (ok.1.earlier a ha i h).1
   · rw [List.mem_singleton.mp h] at hi
     rcases (routed r i).mp hi with ⟨h,ne⟩|⟨_,h⟩
@@ -1477,11 +1546,29 @@ theorem oldWords : ¬ Fitted ⟨click view fitted (.typing narrowPattern "One fa
   simp only [proposal,sourceText,refusalText,show (click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false})).trail = _ from h]
   simp [leavesOut,LifecycleFirstFit.breadcrumb,
     LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,patternOn,LifecycleStart.row]
+def conditions : JudgedList Bool :=
+  ⟨input.text.contentHash,"lister","reviewer","list receipt",
+    [⟨"Name",⟨0,4⟩,false,true⟩,⟨"required.",⟨5,14⟩,false,false⟩]⟩
+def listedStart := resumeOn input true none (some conditions)
+theorem listedParent : availableParent listedStart (fromList parent conditions) ∧
+    (fromList parent conditions).belief = some (prior listedStart (.attemptFill parent.hole.id)) := by
+  have ok : conditions.issue input.text.contentHash = none := by
+    simp [conditions,JudgedList.issue,JudgedList.goals]
+  have atStart : listedStart = {freshFor input conditions.goals with trail := [.conditions conditions]} := by
+    simp [listedStart,resumeOn,ok]
+  rw [atStart]
+  refine ⟨⟨⟨parent,⟨by simp [LifecycleStart.start,parent],rfl⟩,.inr
+    ⟨rfl,conditions,?_,ok,?_,rfl⟩⟩,?_⟩,?_⟩
+  · simp [parentStatement,parent,LifecycleStart.row,conditions]
+  · simp [parent]
+  · simp [namesPresent,LifecycleStart.start,LifecycleStart.row]
+  · simp [fromList,prior,LifecycleStart.start,parent,LifecycleStart.row]
+
 end Refusal
 
 theorem acceptedPlan : accepts initial plan := by
   refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
-  · exact ⟨by simp [initial,plan],rfl⟩
+  · exact typedParent _ _ ⟨by simp [initial,plan],rfl⟩ (by simp [namesPresent,initial,whole,LifecycleStart.row])
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
   · simp [plan,a,b,used,initial,whole,LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
@@ -1550,7 +1637,9 @@ theorem retry :
     mismatch _ (List.mem_cons_self ..) _ rfl rfl
   refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
   rotate_left 4
-  · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
+  · apply typedParent
+    · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
+    · unfold namesPresent; rw [bad.2]; simp [lowStart,initial,lowParent,whole,LifecycleStart.row]
   · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
   · rw [bad.2]; simp [lowStart,initial]
   · have es : (split lowStart lowPlan).splits = [⟨lowStart.saved,lowPlan,false,lowPlan.parts.map Part.posterior⟩] := by rw [split,decide_eq_false bad.1]; rfl

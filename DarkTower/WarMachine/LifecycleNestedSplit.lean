@@ -184,7 +184,7 @@ theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p
 
 theorem first : accepts start outer := by
   apply ready
-  · refine ⟨⟨by simp [start,outer,plan],rfl⟩,rfl,?_,by decide,by decide,by simp [start],
+  · refine ⟨typedParent _ _ ⟨by simp [start,outer,plan],rfl⟩ (by simp [namesPresent,start,rootNeeds]),rfl,?_,by decide,by decide,by simp [start],
       by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [outer,plan,before,root,Example.whole,a,b,part]
     · simp [outer,plan,start,used,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
@@ -219,7 +219,7 @@ theorem oneRows :
 
 theorem second : accepts one inner := by
   apply ready
-  · refine ⟨⟨by simp [oneRows.1,inner,plan],rfl⟩,rfl,?_,by decide,by decide,?_,
+  · refine ⟨typedParent _ _ ⟨by simp [oneRows.1,inner,plan],rfl⟩ (by simp [namesPresent,oneRows.1,child,outer,plan,a,b,part]),rfl,?_,by decide,by decide,?_,
       by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [inner,plan,child,before,a,x,y,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
@@ -624,7 +624,8 @@ def priorRows : Ledger F :=
 theorem dependentOK : accepts priorRows dependentPlan := by
   have original := second.1
   refine ⟨{original with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,second.2.2⟩
-  · exact ⟨by simp [priorRows,dependentPlan,inner,plan],rfl⟩
+  · exact typedParent _ _ ⟨by simp [priorRows,dependentPlan,inner,plan],rfl⟩
+      (by simp [namesPresent,priorRows,outside,child,outer,plan,a,b,part])
   · simp [priorRows,outside,child,part,a,b]
   · have h : one.saved.trail = [] := by rw [one,split,if_pos first]; rfl
     have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
@@ -706,7 +707,7 @@ theorem rejoined :
   have covered : canRejoin afterY dependentPlan := by
     rw [canRejoin,goals,installed,split,if_pos dependentOK]
     have ga : (install priorRows.saved dependentPlan).mission.wantOf dependentPlan.parent.hole.id = {0,1} :=
-      (unchanged dependentOK.1 _ dependentOK.1.available.1).trans oneRows.2.1
+      (unchanged dependentOK.1 (child outer a) (by simp [priorRows])).trans oneRows.2.1
     change ((install priorRows.saved dependentPlan).mission.wantOf dependentPlan.parent.hole.id).Nonempty ∧
       ∀ v ∈ (install priorRows.saved dependentPlan).mission.wantOf dependentPlan.parent.hole.id,
         ∃ i ∈ dependentPlan.parts.map Part.id, v ∈ (install priorRows.saved dependentPlan).mission.wantOf i
@@ -891,7 +892,7 @@ def pass4 (t : Part Four) : VerdictOn Four := .fill t.statement {evidence .passi
 def filled4 (p : Proposal Four) (t : Part Four) (v : ℚ) : Row := {fill (child p t) with belief := some v}
 
 theorem allowed4 : accepts start4 outer4 := by
-  refine ⟨⟨⟨by simp [start4,outer4],rfl⟩,rfl,?_,by decide,by decide,by simp [start4,c4,root,Example.whole,LifecycleStart.row],
+  refine ⟨⟨typedParent _ _ ⟨by simp [start4,outer4],rfl⟩ (by simp [namesPresent,start4,c4,rootNeeds]),rfl,?_,by decide,by decide,by simp [start4,c4,root,Example.whole,LifecycleStart.row],
       by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · norm_num [outer4,before,root,Example.whole,a4,b4]
   · simp [outer4,start4,used,c4,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
