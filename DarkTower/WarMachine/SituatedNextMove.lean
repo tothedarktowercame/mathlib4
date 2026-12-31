@@ -398,7 +398,7 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
       LifecycleStart.row,LifecycleStart.start,LifecycleHoleWork.CanWork,
       LifecycleHoleRows.Available] at single ⊢
     exact (congrArg (fun z => insert Action.stop z.toFinset) single).trans (Finset.pair_comm _ _)
-  constructor
+  refine ⟨?_,?_,?_,?_⟩
   · intro j
     fin_cases j
     exact ⟨LifecycleStart.row x,ok,by rw [menu]; simp [LifecycleClick.catalogue,LifecycleClick.single,LifecycleStart.row]⟩
@@ -407,6 +407,11 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
     simp at h
     obtain ⟨rfl,rfl⟩ := h
     exact ⟨⟨0,by simp [LifecycleClick.catalogue,LifecycleClick.single]⟩,rfl,rfl⟩
+  · intro i
+    fin_cases i
+    exact ⟨q,named⟩
+  · intro i j _
+    fin_cases i; fin_cases j; rfl
 
 end Example
 end

@@ -38,12 +38,16 @@ theorem offered (i : String) : i ∈ requests c s ↔ Action.fitRow i ∈ action
   · exact fun h => Finset.mem_biUnion.mpr ⟨_,h,by simp⟩
 
 /-- The caller supplies the judged catalogue, as in SituatedMissionTrial.
-Its entries must be the named typings in the current menu. -/
+Each offered typing must be represented once, with its accepted note.
+The note fixes the cited facts, spans and THEN. The caller still supplies
+the predicates, as in LifecycleClick.sameEligibility. -/
 def InHand :=
   (∀ i, ∃ r, eligible c fits s i r ∧
     Action.typeHole r.hole.id (LifecycleClick.key (fits.get i).1) ∈ actions c s) ∧
   (∀ id k, Action.typeHole id k ∈ actions c s →
-    ∃ i : I fits, (fits.get i).1.rowId = id ∧ LifecycleClick.key (fits.get i).1 = k)
+    ∃ i : I fits, (fits.get i).1.rowId = id ∧ LifecycleClick.key (fits.get i).1 = k) ∧
+  (∀ i, ∃ q, LifecycleClick.heldFit c s (fits.get i).1.rowId (fits.get i).1 q) ∧
+  Function.Injective (fun i : I fits => ((fits.get i).1.rowId, LifecycleClick.key (fits.get i).1))
 
 theorem separate (hand : InHand c fits s) (i : I fits)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) : (fits.get i).1.rowId ∉ requests c s := by
@@ -273,7 +277,7 @@ theorem freshRequest : requests view fresh = {"initial"} := by
     fresh,LifecycleClick.fresh,LifecycleStart.start,row,Finset.subset_iff]
 
 theorem freshFits : InHand view noneYet fresh := by
-  refine ⟨fun i => Fin.elim0 i,?_⟩
+  refine ⟨fun i => Fin.elim0 i,?_,fun i => Fin.elim0 i,fun i => Fin.elim0 i⟩
   intro id k h
   simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
     LifecycleClick.needsWrite,LifecycleClick.canFill,fresh,LifecycleClick.fresh,LifecycleStart.start,row] at h
@@ -399,7 +403,7 @@ theorem twoEntries :
   ⟨by simp [requests,mixedMenu],by simp [mixedMenu]⟩
 
 theorem mixedFits : InHand view catalogue mixed := by
-  constructor
+  refine ⟨?_,?_,?_,?_⟩
   · intro i
     fin_cases i
     exact ⟨row input,mixedEligible,twoEntries.2⟩
@@ -407,6 +411,45 @@ theorem mixedFits : InHand view catalogue mixed := by
     simp [mixedMenu] at h
     obtain ⟨rfl,rfl⟩ := h
     exact ⟨⟨0,by decide⟩,rfl,rfl⟩
+
+  · intro i
+    fin_cases i
+    exact ⟨"Separate jobs",⟨rfl,rfl,by simp [view,LifecycleClick.key,catalogue]⟩,
+      by simp [mixed,catalogue,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern],by simp [LifecycleClick.refused,mixed,catalogue]⟩
+  · intro i j _
+    fin_cases i; fin_cases j; rfl
+
+/-- V-LEAN-78: the substituted square retains the key and passes the
+eligibility check, but promises a different fact from the saved note. -/
+def fake := { alt with
+  square := { alt.square with thenYields := {0} }
+  result := fun _ _ _ _ y => y = {0} }
+
+theorem fakeEligible : EligibleIndex text mixed.mission (judgments mixed.trail)
+    (LifecycleClick.single fake) (LifecycleClick.only fake) (row input) := by
+  have e := mixedEligible
+  refine ⟨e.listed,e.unique,e.untyped,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,
+    e.fit.2.2.2.2.1,⟨e.fit.2.2.2.2.2.1,e.fit.2.2.2.2.2.2.1,e.fit.2.2.2.2.2.2.2.1,rfl⟩⟩,
+    e.work,?_,e.fresh,?_⟩
+  · simp [mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
+      other,row,Finset.subset_iff,LifecycleClick.single,LifecycleClick.only,fake]
+  · intro t ht _ ne
+    rcases List.mem_cons.mp ht with eq|eq
+    · exact (ne (congrArg (·.hole.id) eq)).elim
+    · rw [List.mem_singleton.mp eq]; decide +kernel
+
+theorem substituted : ¬ InHand view (LifecycleClick.single fake) mixed := by
+  intro hand
+  obtain ⟨q,_,⟨j,d,mem,_⟩,_⟩ := hand.2.2.1 (LifecycleClick.only fake)
+  have eq := (LifecycleClick.EntryOn.fitted.inj (List.mem_singleton.mp mem)).1
+  have yields := congrArg LifecycleClick.FitNote.thenFacts eq
+  exact (by decide : ({0} : Finset (Fin 3)) ≠ {2}) yields
+
+theorem doubled : ¬ InHand view (catalogue ++ catalogue) mixed := by
+  intro hand
+  have eq := hand.2.2.2 (a₁ := ⟨0,by decide⟩) (a₂ := ⟨1,by decide⟩) rfl
+  exact (by decide : (0 : ℕ) ≠ 1) (congrArg Fin.val eq)
 
 theorem noFills : attempts view fresh = ∅ ∧ attempts view mixed = ∅ := by
   constructor <;> ext i <;> rw [SituatedHandOver.offered]

@@ -457,13 +457,21 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
   have menu := LifecycleClick.offers view s r (eligibleRow.work "")
     (by rintro (done|held); exact eligibleRow.fit.2.1 (LifecyclePlanBoundary.creditFilled _ _ done); exact eligibleRow.fit.2.2.2.2.1 held.2)
     (by simp [rows])
-  constructor
+  refine ⟨?_,?_,?_,?_⟩
   · intro i
     fin_cases i
     exact ⟨r,eligibleRow,(menu.1 _).mpr (by rw [namedFit]; exact List.mem_singleton.mpr rfl)⟩
   · intro id key h
     simp [LifecycleClick.actions,LifecycleClick.menu,rows,LifecycleClick.offer,namedFit] at h
     exact ⟨⟨0,by decide⟩,h.2.2.1.symm,h.2.2.2.symm⟩
+  · intro i
+    fin_cases i
+    refine ⟨"Both",⟨rfl,rfl,by simp [view,LifecycleClick.key,cat]⟩,?_,?_⟩
+    · rcases hs with rfl|rfl <;> simp [cat,startSave,afterRefusal,LifecycleClick.note,other,pattern]
+    · rcases hs with rfl|rfl <;> simp [LifecycleClick.refused,cat,startSave,afterRefusal,
+        LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,other,narrow]
+  · intro i j _
+    fin_cases i; fin_cases j; rfl
 
 theorem options (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
     let rs := requests view s
