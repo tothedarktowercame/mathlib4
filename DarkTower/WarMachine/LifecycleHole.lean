@@ -38,6 +38,7 @@ structure TypingObservation where
   proposal : HoleStatement
   verdict : TypingVerdict
   evidence : HoleObservation
+  pattern : Option (String × String)
 
 def TypingObservation.ValidFor (o : TypingObservation) (h : Hole) : Prop :=
   JudgeIndependent o.evidence ∧ o.evidence.holeId = h.id ∧
@@ -165,7 +166,7 @@ def ExistingFillFits : Prop :=
 
 /-- The observed item of a valid click is the one the attempted fill named. -/
 private theorem observedIsAttempted (facts : LifecycleClickFacts) (id target : HoleId)
-    (b : Breadcrumb) (hboundary : BoundaryValid facts)
+    (b : Breadcrumb) (_hboundary : BoundaryValid facts)
     (haction : facts.selectedAction = .attemptFill target)
     (hobs : ObservedObligations facts id b) : id = target := by
   obtain ⟨o, hreceived, hid, _, _, _, _, _, hsel⟩ := hobs
@@ -256,7 +257,7 @@ def initialHole : Hole := ⟨"r", ⟨reading, ⟨0, 4⟩⟩, .agent "builder", .
 
 def firstTyping : TypingBreadcrumb :=
   let proposal := "Give a derivation of the stated identity."
-  ⟨initialHole, ⟨proposal, .adequate, obs (9/10) (by norm_num) (by norm_num)⟩,
+  ⟨initialHole, ⟨proposal, .adequate, obs (9/10) (by norm_num) (by norm_num), none⟩,
     1/2, 9/10, threshold, { initialHole with typing := .typed proposal }⟩
 
 def exampleTypingAccepted : Prop :=

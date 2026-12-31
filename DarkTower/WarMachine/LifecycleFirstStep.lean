@@ -277,7 +277,7 @@ theorem no_absent_input (saved : Option State) (x : StartInput) :
 /-- Both verdicts use the same independent reader on each of the three starts. -/
 def exampleVerdict (v : TypingVerdict) : TypingObservation :=
   ⟨"proposal", v, { LifecycleTurn.Examples.obs (9/10) (by norm_num) (by norm_num) with
-    holeId := "initial", value := v.asObservationValue }⟩
+    holeId := "initial", value := v.asObservationValue }, none⟩
 
 theorem exampleValid (x : StartInput) (v : TypingVerdict) : (entry x (exampleVerdict v)).Valid :=
   judged x _ ⟨by simp [JudgeIndependent, exampleVerdict, LifecycleTurn.Examples.obs], rfl, rfl⟩ rfl

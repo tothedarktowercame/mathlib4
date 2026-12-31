@@ -320,7 +320,7 @@ def evidence (v : ObservationValue) : HoleObservation :=
   { LifecycleTurn.Examples.obs (9/10) (by norm_num) (by norm_num) with holeId := "initial", value := v }
 
 def proposal (q : String) (v : TypingVerdict) : TypingObservation :=
-  ⟨q, v, evidence v.asObservationValue⟩
+  ⟨q, v, evidence v.asObservationValue, none⟩
 
 def judge (x : StartInput) (q : String) (v : TypingVerdict) :=
   LifecycleFirstStep.entry x (proposal q v)
