@@ -37,6 +37,51 @@ its credit waits for the least closure of its needs. Only settlement counts
 toward delivery. The answer names the assumptions in Needs order. The
 record checks that list, not the wording of the free-form statement.
 -/
+namespace DarkTower.WarMachine.LifecycleSplit
+open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleHoleContext
+open LifecyclePatternInput (FittedPattern)
+structure Part (V : Type) where
+  id : LifecycleHole.HoleId
+  statement : HoleStatement
+  resolver : Resolver
+  goal : Finset V
+  share : ℚ
+  /-- Review of this statement. The assembly carries the single parent fit. -/
+  vote : Option TypingObservation
+  /-- Can this part be done as stated? -/
+  feasibility : Option HoleObservation
+  /-- A separate fill of this exact statement, kept in the split record. -/
+  built : Option (HoleStatement × HoleObservation)
+  needs : List LifecycleHole.HoleId := []
+
+/-- Places in the saved trail are zero-based. The condition index is
+relative to the judged list at the given trail entry. -/
+inductive SplitSource where
+  | mission
+  | statement (entry : Nat)
+  | words (entry : Nat)
+  | condition (entry item : Nat)
+  | reason (entry : Nat)
+  deriving DecidableEq
+
+structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
+  parent : Row
+  proposer : Identity
+  assembly : String
+  review : Option TypingObservation
+  parts : List (Part V)
+  text : String
+  fit : Option (FittedPattern V × DarkTower.AIF.CascadeBuild.Verdict)
+  source : V → SplitSource := fun _ => .mission
+  /-- The name on the row's draft. Earlier split records predate named drafts. -/
+  name : String := ""
+  /-- Reading supplied with the question and the judge's words about it.
+  Neither affects the trial or acceptance. -/
+  blueprints : List String := []
+  failures : String := ""
+
+end DarkTower.WarMachine.LifecycleSplit
+
 namespace DarkTower.WarMachine.LifecycleClick
 open DarkTower.AIF PolicyRollout PolicyHorizon
 open LifecycleStart LifecycleHole LifecycleHoleRows LifecycleHoleWork LifecycleTurn
@@ -109,6 +154,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | supply (moves : List (MoveFor V))
   | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
+  | proposals (drafts : List (LifecycleSplit.Proposal V))
   | nothing
 
 /-- Only the rendered answer survives a rejection. -/
@@ -185,6 +231,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | supply (cited : List Citation)
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
+  | proposals (drafts : List (LifecycleSplit.Proposal V))
   | nothing
 
 structure QuotedCondition (V : Type) where
@@ -237,6 +284,7 @@ abbrev ReturnReasons := List (String × List Cause)
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
   | conditions (list : JudgedList V)
+  | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
       (found covered : Finset V := ∅) (words : String := "")
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
@@ -249,45 +297,6 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
 
 end
 end DarkTower.WarMachine.LifecycleClick
-
-namespace DarkTower.WarMachine.LifecycleSplit
-open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
-open LifecyclePatternInput (FittedPattern)
-structure Part (V : Type) where
-  id : LifecycleHole.HoleId
-  statement : HoleStatement
-  resolver : Resolver
-  goal : Finset V
-  share : ℚ
-  /-- Review of this statement. The assembly carries the single parent fit. -/
-  vote : Option TypingObservation
-  /-- Can this part be done as stated? -/
-  feasibility : Option HoleObservation
-  /-- A separate fill of this exact statement, kept in the split record. -/
-  built : Option (HoleStatement × HoleObservation)
-  needs : List LifecycleHole.HoleId := []
-
-/-- Places in the saved trail are zero-based. The condition index is
-relative to the judged list at the given trail entry. -/
-inductive SplitSource where
-  | mission
-  | statement (entry : Nat)
-  | words (entry : Nat)
-  | condition (entry item : Nat)
-  | reason (entry : Nat)
-  deriving DecidableEq
-
-structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
-  parent : Row
-  proposer : Identity
-  assembly : String
-  review : Option TypingObservation
-  parts : List (Part V)
-  text : String
-  fit : Option (FittedPattern V × DarkTower.AIF.CascadeBuild.Verdict)
-  source : V → SplitSource := fun _ => .mission
-
-end DarkTower.WarMachine.LifecycleSplit
 
 namespace DarkTower.WarMachine.LifecycleClick
 open DarkTower.AIF PolicyRollout PolicyHorizon
@@ -1464,6 +1473,7 @@ def describe : VerdictOn V → Answer V
   | .supply moves => supplied moves
   | .fill q o ids => .fill q o ids
   | .notDone id q worker reason receipt ids => .notDone id q worker reason receipt ids
+  | .proposals drafts => .proposals drafts
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)

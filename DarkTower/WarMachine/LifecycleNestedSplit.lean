@@ -164,7 +164,7 @@ def x := part "X" {0} (3/4)
 def y := part "Y" {1} (2/3)
 def plan (r : Row) (ps : List (Part F)) (goal : Finset F) : Proposal F :=
   ⟨r,"author","Combine the facts",some (Example.reviewed r 0 goal "Combine the facts"),ps,
-    "Both",some (Example.pattern r 0 goal,.fits),fun _ => .mission⟩
+    "Both",some (Example.pattern r 0 goal,.fits),fun _ => .mission,"",[],""⟩
 def outer := plan root [a,b] Finset.univ
 def inner := plan (child outer a) [x,y] {0,1}
 @[local simp] theorem rootNeeds : root.needs = some [] := rfl
@@ -886,7 +886,7 @@ def b4 : Part Four := ⟨"B","B",.agent "agent",{3},1/10,
   some (Example.ballot "B" "B"),Example.reading "B",none,[]⟩
 def outer4 : Proposal Four :=
   ⟨root,"author","Combine the facts",some (Example.reviewed root (0:Four) Finset.univ "Combine the facts"),
-    [a4,b4],"Both",some (Example.pattern root (0:Four) Finset.univ,.fits),fun _ => .mission⟩
+    [a4,b4],"Both",some (Example.pattern root (0:Four) Finset.univ,.fits),fun _ => .mission,"",[],""⟩
 def view4 : ViewOn Four := ⟨"","",[]⟩
 def pass4 (t : Part Four) : VerdictOn Four := .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 def filled4 (p : Proposal Four) (t : Part Four) (v : ℚ) : Row := {fill (child p t) with belief := some v}

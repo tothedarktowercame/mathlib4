@@ -144,6 +144,7 @@ abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .returned _ _ => []
   | .conditions _ => []
+  | .proposals id _ _ => [id]
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
   | .notDone id _ _ _ _ _ _ ids _ => id :: ids
@@ -401,6 +402,75 @@ def split (l : Ledger V) (p : Proposal V) : Ledger V :=
   let next := if accepts l p then install l.saved p else l.saved
   ⟨{next with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
      if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}⟩
+
+/-- The proposal was judged only once. A name belongs to one row; a
+later answer about that row cannot reopen a reviewed proposal. -/
+def reviewedName (s : SavedOn V) (id name : String) :=
+  ∃ e ∈ s.splits, e.proposal.parent.hole.id = id ∧ e.proposal.name = name
+
+def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
+  s.trail.flatMap fun
+    | .proposals row pin drafts =>
+      if row = id ∧ pin = c.textHash then
+        drafts.filter fun p => decide (¬ reviewedName s id p.name)
+      else []
+    | _ => []
+
+def askNow (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  canAsk c s r ∧ pending c s r.hole.id = []
+
+def unreviewed (p : Proposal V) :=
+  p.review = none ∧ ∀ a ∈ p.parts, a.vote = none ∧ a.feasibility = none
+
+def draftOK (c : ViewOn V) (s : SavedOn V) (r : Row) (p : Proposal V) :=
+  p.name ≠ "" ∧ p.parent.hole.id = r.hole.id ∧ unreviewed p ∧
+  ¬ reviewedName s r.hole.id p.name ∧ listedSplit c p ∧ Valid ⟨s⟩ p
+
+def draftBatch (c : ViewOn V) (s : SavedOn V) (r : Row) (ds : List (Proposal V)) :=
+  askNow c s r ∧ ds ≠ [] ∧ (ds.map Proposal.name).Nodup ∧ ∀ p ∈ ds, draftOK c s r p
+
+/-- Only the review fields may change. In particular no part, fitted
+pattern, citation or starting share comes from the judgment. -/
+def Proposal.draft (p : Proposal V) :=
+  {p with
+    review := none, failures := "",
+    parts := p.parts.map fun (a : Part V) => {a with vote := none, feasibility := none}}
+
+theorem sameDraft (p : Proposal V) : p.draft.parts.map Part.share = p.parts.map Part.share := by
+  simp [Proposal.draft,List.map_map,Function.comp_def]
+
+theorem pendingOnly {c : ViewOn V} {s : SavedOn V} {id : String} {p : Proposal V}
+    (h : p ∈ pending c s id) :
+    (∃ ds, EntryOn.proposals id c.textHash ds ∈ s.trail ∧ p ∈ ds) ∧ ¬ reviewedName s id p.name := by
+  obtain ⟨e,he,hp⟩ := List.mem_flatMap.mp h
+  cases e <;> try simp at hp
+  rename_i row pin ds
+  obtain ⟨⟨rfl,rfl⟩,mem,openName⟩ := hp
+  exact ⟨⟨ds,he,mem⟩,openName⟩
+
+theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
+    (ok : draftBatch c s r ds) :
+    pending c {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} r.hole.id = ds := by
+  unfold pending
+  rw [List.flatMap_append]
+  change pending c s r.hole.id ++ _ = ds
+  rw [ok.1.2]
+  simp only [List.nil_append,List.flatMap_cons,List.flatMap_nil,List.append_nil]
+  exact List.filter_eq_self.mpr fun p hp => decide_eq_true (ok.2.2.2 p hp).2.2.2.1
+
+theorem noSecondAsk {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
+    (ok : draftBatch c s r ds) :
+    ¬ askNow c {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} r := by
+  intro h
+  exact ok.2.1 ((pendingAfter ok).symm.trans h.2)
+
+theorem closed (c : ViewOn V) (l : Ledger V) (p : Proposal V) (ds : Proposal V)
+    (same : ds.name = p.name) : ds ∉ pending c (split l p).saved p.parent.hole.id := by
+  intro h
+  apply (pendingOnly h).2
+  rw [same]
+  unfold split
+  exact ⟨_,List.mem_append_right _ (List.mem_singleton_self _),rfl,rfl⟩
 
 theorem restoredFields (s : SavedOn V) (p : Proposal V) :
     (restored s p).mission.wantOf = s.mission.wantOf ∧ (restored s p).trail = s.trail := by
@@ -1520,10 +1590,23 @@ theorem exampleFit (l : Ledger V) (p : Proposal V) (x : V) (goal : Finset V)
 def plan : Proposal Bool :=
   let text := "Together the two facts exhaust Bool"
   ⟨whole,"author",text,some (reviewed whole true Finset.univ text),[a,b],
-    "Both",some (pattern whole true Finset.univ,.fits),fun _ => .mission⟩
+    "Both",some (pattern whole true Finset.univ,.fits),fun _ => .mission,"",[],""⟩
 @[local simp] theorem wholeNeeds : whole.needs = some [] := rfl
 @[local simp] theorem planNeeds : plan.parent.needs = some [] := rfl
 def openParts := (split initial plan).saved
+
+theorem halfShares : shares (1/2) 2 = [3/4,2/3] := by
+  have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
+    rintro ⟨q,h,e⟩
+    apply irrational_sqrt_two
+    refine ⟨2*q,?_⟩
+    have eq : (q:ℝ)^2 = 1/2 := by simpa using congrArg (fun z : ℚ => (z:ℝ)) e
+    push_cast
+    rw [← Real.sqrt_sq (show 0 ≤ 2*(q:ℝ) by positivity)]
+    congr 1
+    nlinarith
+  rw [shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
+  norm_num [ratios,cut]
 
 namespace Refusal
 open LifecycleClick.OmissionExample
@@ -1609,7 +1692,12 @@ def onList := apply view listedStart (.fitRow "initial") (.fit [(narrowPattern,"
 def refusedOnList := apply view onList (.typeHole parent.hole.id (key narrowPattern))
   (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
 
-theorem askOnList : canAsk view refusedOnList parent := by
+theorem refusalOnList :
+    refusedOnList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+      .typing (LifecycleFirstFit.breadcrumb parent narrowPattern (fun _ => "One fact") "receipt" .inadequate)
+        {false} .inadequate {false} {true} words] ∧
+    refusedOnList.mission = (freshFor input conditions.goals).mission ∧
+    canAsk view refusedOnList parent := by
   have ok : conditions.issue input.text.contentHash = none := by
     simp [conditions,JudgedList.issue,JudgedList.goals]
   have base : listedStart = {freshFor input conditions.goals with trail := [.conditions conditions]} := by
@@ -1643,11 +1731,17 @@ theorem askOnList : canAsk view refusedOnList parent := by
   rw [refusedOnList,applyTypingWith view "One fact" "receipt" .inadequate {false} (r := parent) held fit words,if_pos covers]
   simp only [LifecycleFirstFit.write,typingRead,show TypingVerdict.inadequate ≠ .adequate by decide]
   rw [first]
+  refine ⟨?_,?_,?_⟩
+  · simp [base,missing,partFacts,finish,contextOf,conditions,JudgedList.goals,parent,LifecycleStart.row,LifecycleStart.start,narrowPattern,patternOn,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled]
+    exact ⟨rfl,by decide⟩
+  · simp [base]
   simp [canAsk,maySplit,LifecycleHoleWork.CanWork,Available,parentStatement,base,
     conditions,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,settled,LifecycleFirstFit.facts,
     LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff,narrow,leavesOut,
     LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
     single,only,missing,partFacts,narrowPattern,patternOn,oneView,view,finish,contextOf,JudgedList.issue,Finset.disjoint_left]
+
+theorem askOnList : canAsk view refusedOnList parent := refusalOnList.2.2
 
 theorem missingList : maySplit view saved parent ∧ ¬ canAsk view saved parent := by
   refine ⟨(narrowTyping input "One fact" "receipt" words).2.2.1, noList _ _ _ ?_⟩
@@ -1658,6 +1752,76 @@ theorem needsLibrary : ¬ listedSplit view proposal ∧
     listedSplit {view with library := key q :: view.library} proposal := by
   refine ⟨unlisted rfl ?_,rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩
   simp [view,oneView,keys,key,q,pattern,patternOn]
+
+def offeredDraft := {proposal with
+  parent := fromList parent conditions
+  name := "two facts"
+  review := none
+  parts := [{a with share := 3/4, vote := none, feasibility := none},
+            {b with share := 2/3, vote := none, feasibility := none}]
+  source := fun _ => .words 2}
+
+def writtenView : ViewOn Bool := {view with library := key q :: view.library}
+
+theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] := by
+  have noRecord : refusedOnList.splits = [] := by
+    rw [refusedOnList,applySplits,onList,applySplits]
+    simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
+  have base := refusalOnList.2.1
+  refine ⟨⟨askOnList,by simp [pending,refusalOnList.1]⟩,by simp,by simp,?_⟩
+  intro p hp
+  rw [List.mem_singleton.mp hp]
+  refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft],by simp [reviewedName,noRecord],
+    ⟨rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩,?_⟩
+  refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+  · have eq : refusedOnList.mission = listedStart.mission := by
+      have ok : conditions.issue input.text.contentHash = none := by
+        simp [conditions,JudgedList.issue,JudgedList.goals]
+      rw [base]
+      simp [listedStart,resumeOn,ok]
+    refine ⟨⟨parent,askOnList.2.1.1,.inr ⟨rfl,conditions,?_,?_,?_,rfl⟩⟩,?_⟩
+    · simp [parentStatement,refusalOnList.1,parent,LifecycleStart.row,conditions]
+    · simp [conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
+    · rw [eq]
+      simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
+    · simp [namesPresent,eq,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,LifecycleStart.row]
+  · norm_num [offeredDraft,fromList,before,a,b,parent,LifecycleStart.row,provisional]
+  · simp [base,LifecycleStart.start]
+  · simp [offeredDraft,a,b,used,refusalOnList.1,base,Ledger.splits,noRecord,fromList,note,citation,LifecycleStart.start,parent,LifecycleStart.row,
+      conditions,JudgedList.goals,mentioned,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+      LifecycleFirstFit.proposal,narrowPattern,patternOn]
+    norm_num
+    decide
+  · intro v _
+    cases v <;> simp [offeredDraft,a,b]
+  · rw [show before offeredDraft = 1/2 by norm_num [before,offeredDraft,a,b],
+      show offeredDraft.parts.length = 2 from rfl,halfShares]
+    rfl
+  · refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_⟩,?_,?_⟩
+    · intro i hi
+      refine ⟨words,?_,rfl,by simp [offeredDraft,fromList,Filled],
+        ⟨rfl,rfl,?_,by simp [q,pattern],by simp [q,pattern],by simp [q,pattern]⟩,
+        rfl,?_,⟨⟨true,by simp [q,pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
+      · simp [offeredDraft,fromList,sourceText,refusalText,refusalOnList.1,leavesOut,
+          LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+          parent,narrowPattern,patternOn,LifecycleStart.row]
+      · intro _ _; exact (by decide : 15 < 21 ∧ 21 ≤ words.utf8ByteSize)
+      · simp [base,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleStart.start,conditions,
+          JudgedList.goals,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
+    · intro i _
+      cases i <;> simp [offeredDraft,a,b]
+    · intro i _ _
+      simp [q,pattern]
+  · simp [offeredDraft,BuiltOK,a,b]
+  · simp [offeredDraft,fromList,parent,LifecycleStart.row]
+  · simp [offeredDraft,a,b]
+
+def proposedOnList : SavedOn Bool := {refusedOnList with
+  trail := refusedOnList.trail ++ [.proposals "initial" view.textHash [offeredDraft]]}
+
+theorem oneDraft :
+    pending writtenView proposedOnList "initial" = [offeredDraft] ∧
+    ¬ askNow writtenView proposedOnList parent := ⟨pendingAfter draftFits,noSecondAsk draftFits⟩
 
 end Refusal
 
@@ -1775,19 +1939,6 @@ theorem retry :
       a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
-
-theorem halfShares : shares (1/2) 2 = [3/4,2/3] := by
-  have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
-    rintro ⟨q,h,e⟩
-    apply irrational_sqrt_two
-    refine ⟨2*q,?_⟩
-    have eq : (q:ℝ)^2 = 1/2 := by simpa using congrArg (fun z : ℚ => (z:ℝ)) e
-    push_cast
-    rw [← Real.sqrt_sq (show 0 ≤ 2*(q:ℝ) by positivity)]
-    congr 1
-    nlinarith
-  rw [shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
-  norm_num [ratios,cut]
 
 def halfParent := {whole with belief := some (1/2)}
 def halfStart := {initial with saved := {initial.saved with mission :=
