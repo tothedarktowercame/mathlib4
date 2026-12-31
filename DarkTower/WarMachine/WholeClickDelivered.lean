@@ -103,7 +103,7 @@ theorem delivered_never_chosen (i : WholeClick.ClickInputOn V) (v : WholeClick.R
 
 theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) {r id a trace}
     (h : clickOn i v = .work r id a trace) (done : trace.ending = .delivered) :
-    storeOn i v id = some trace.last ∧ ∀ u r' a' t',
+    storeOn i v id = (if trace.moves.isEmpty then i.saved id else some trace.last) ∧ ∀ u r' a' t',
       clickOn {i with saved := storeOn i v} u ≠ .work r' id a' t' := by
   unfold clickOn WholeClick.click at h
   cases d : WholeClick.decide (readyOn i) with
@@ -113,21 +113,27 @@ theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V
     cases h
     have bound := WholeClick.bounded v WholeClick.plannedLength s c ps
     have hd := bound.2.1.mp done
-    have saved : storeOn i v row.id = some (WholeClick.drive v WholeClick.plannedLength s c ps).last := by
+    let t := WholeClick.drive v WholeClick.plannedLength s c ps
+    have saved : storeOn i v row.id = (if t.moves.isEmpty then i.saved row.id else some t.last) := by
       rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
           List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps]
       have ending : (WholeClick.drive v WholeClick.plannedLength s c ps).ending = .delivered := done
       simp only [WholeClick.closeStore,if_pos bound.1,ending]
-      split
-      · rename_i h
-        rw [WholeClick.emptyLast _ _ _ _ ps h] at hd ⊢
-        have start := (WholeClick.chosen_is_layer1 _ d).2.2.2.2.1
-        rw [start] at hd ⊢
-        cases e : (readyOn i).saved row.id with
-        | none => rw [e] at hd; exact (Bool.false_ne_true ((LifecycleClick.resumeOpen x ((readyOn i).fact row.id) ((readyOn i).conditions row.id)).symm.trans hd)).elim
-        | some z => rfl
-      · exact Function.update_self _ _ _
-    exact ⟨saved,fun u => delivered_never_chosen _ u _ _ saved hd⟩
+      unfold t
+      split <;> first | rfl | exact Function.update_self _ _ _
+    refine ⟨saved,fun u => ?_⟩
+    split at saved
+    · rename_i h
+      rw [WholeClick.emptyLast _ _ _ _ ps h,(WholeClick.chosen_is_layer1 _ d).2.2.2.2.1] at hd
+      cases e : (readyOn i).saved row.id with
+      | none =>
+        rw [e] at hd
+        exact (Bool.false_ne_true ((LifecycleClick.resumeOpen x ((readyOn i).fact row.id)
+          ((readyOn i).conditions row.id)).symm.trans hd)).elim
+      | some z =>
+        rw [e] at hd
+        exact delivered_never_chosen _ u _ z (saved.trans e) ((LifecycleClick.refreshDelivered x z).symm.trans hd)
+    · exact delivered_never_chosen _ u _ _ saved hd
 
 theorem available (st : WholeClick.StoreOn V) (r : Raw) (x : Row String) (hx : x ∈ r.roster)
     (b : String) (hb : x.mission.link = some b) (s : LifecycleClick.SavedOn V)

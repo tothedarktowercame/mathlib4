@@ -145,6 +145,22 @@ theorem readList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
   · have e := LifecycleClick.resumeOpen x v (some l)
     simpa [resumeOn,ok] using e
 
+/-- An old list cannot justify a split by quotation of the new untyped
+parent. Its original goal stays in force. A typed parent retains its old
+place and can still be read against the original list. -/
+theorem oldList (x : LifecycleStart.StartInput) (v : V) (s : SavedOn V) (l : JudgedList V)
+    (r : LifecycleHoleRows.Row) (untyped : r.hole.typing = .untyped)
+    (changed : r.hole.place.reading.contentHash ≠ x.text.contentHash)
+    (old : s.trail.head? = some (.conditions l)) (stale : x.text.contentHash ≠ l.textHash) :
+    LifecycleSplit.parentStatement (resumeOn x v (some s)) (LifecycleClick.reanchor x r) = none ∧
+    (resumeOn x v (some s) (some l)).mission.wantOf = s.mission.wantOf := by
+  simp [LifecycleSplit.parentStatement,resumeOn,LifecycleClick.refresh,old,
+    LifecycleClick.reanchorChanged _ _ untyped changed,LifecycleStart.row,stale]
+
+theorem alreadySaved (i : ClickInputOn V) (id : MissionId) (s : SavedOn V) (l : JudgedList V)
+    (saved : i.saved id = some s) (new : i.conditions id = some l) :
+    startIssue i id = some .alreadySaved := by simp [startIssue,new,saved]
+
 theorem readers (s : SavedOn V) (l : JudgedList V) (c : LifecycleClick.ViewOn V)
     (r : LifecycleHoleRows.Row) (i h : String) :
     let t := {s with trail := .conditions l :: s.trail}

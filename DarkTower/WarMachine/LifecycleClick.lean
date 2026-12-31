@@ -306,12 +306,61 @@ theorem freshGoal (x : StartInput) (fact : V) :
     LifecycleFirstFit.DistinctGoals (fresh x fact).mission := by
   simp [fresh,LifecycleFirstFit.DistinctGoals,start]
 
-/-- A list arriving after the first save cannot change the goal. Entry 11
-will handle changed text. A list is judged outside the click. -/
+/-- Re-anchor only an untyped row on a different content hash. Its old
+span is in the old file, so use the starting hole's empty span. A typed or
+filled row retains its statement and its reading. -/
+def reanchor (x : StartInput) (r : Row) : Row :=
+  if r.hole.typing = .untyped ∧ r.hole.place.reading.contentHash ≠ x.text.contentHash then
+    {r with hole := {r.hole with place := (row x).hole.place}}
+  else r
+
+def refresh (x : StartInput) (s : SavedOn V) : SavedOn V :=
+  {s with mission := {s.mission with rows := s.mission.rows.map (reanchor x)}}
+
+theorem reanchorSame (x : StartInput) (r : Row)
+    (h : r.hole.place.reading.contentHash = x.text.contentHash) :
+    reanchor x r = r := by simp [reanchor,h]
+
+theorem reanchorTyped (x : StartInput) (r : Row) (h : r.hole.typing ≠ .untyped) :
+    reanchor x r = r := by simp [reanchor,h]
+
+theorem reanchorChanged (x : StartInput) (r : Row) (h : r.hole.typing = .untyped)
+    (new : r.hole.place.reading.contentHash ≠ x.text.contentHash) :
+    (reanchor x r).hole.place = (row x).hole.place := by simp [reanchor,h,new]
+
+theorem reanchorFields (x : StartInput) (r : Row) :
+    (reanchor x r).hole.id = r.hole.id ∧ (reanchor x r).hole.typing = r.hole.typing ∧
+    (reanchor x r).hole.resolver = r.hole.resolver ∧ (reanchor x r).scope = r.scope ∧
+    (reanchor x r).needs = r.needs ∧ (reanchor x r).belief = r.belief := by
+  unfold reanchor
+  split <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+theorem refreshSame (x : StartInput) (s : SavedOn V)
+    (h : ∀ r ∈ s.mission.rows, r.hole.place.reading.contentHash = x.text.contentHash) :
+    refresh x s = s := by
+  have eq := List.map_congr_left (g := id) fun r hr => reanchorSame x r (h r hr)
+  unfold refresh
+  rw [eq,List.map_id]
+
+theorem refreshIdem (x : StartInput) (s : SavedOn V) : refresh x (refresh x s) = refresh x s := by
+  unfold refresh
+  simp only [List.map_map]
+  have eq : reanchor x ∘ reanchor x = reanchor x := by
+    funext r
+    simp only [Function.comp_apply]
+    unfold reanchor
+    split
+    · simp [row]
+    · rfl
+  rw [eq]
+
+/-- The trail is kept, including the last typing belief even when its
+judgment came from the old text. A new list cannot replace the original
+goal. Old quotations no longer give the new parent's statement. -/
 def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V))
     (list : Option (JudgedList V) := none) : SavedOn V :=
   match saved, list with
-  | some s, _ => s
+  | some s, _ => refresh x s
   | none, none => fresh x fact
   | none, some l =>
     if l.issue x.text.contentHash = none then
@@ -426,6 +475,112 @@ def prior (s : SavedOn V) : Action → ℚ
   | .attemptFill i => ((s.mission.rows.find? (fun r => r.hole.id == i)).bind Row.belief).getD provisional.adequacy
   | _ => provisional.adequacy
 
+section Resume
+variable (x : StartInput) (s : SavedOn V)
+
+theorem refreshFields :
+    (refresh x s).mission.entry = s.mission.entry ∧
+    (refresh x s).mission.wantOf = s.mission.wantOf ∧
+    (refresh x s).mission.stated = s.mission.stated ∧
+    (refresh x s).trail = s.trail ∧ typingBelief (refresh x s) = typingBelief s :=
+  ⟨rfl,rfl,rfl,rfl,rfl⟩
+
+theorem refreshTyped (h : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) :
+    refresh x s = s := by
+  have eq := List.map_congr_left (g := id) fun r hr => reanchorTyped x r (h r hr)
+  unfold refresh
+  rw [eq,List.map_id]
+
+theorem mappedExists (rs : List Row) (p : Row → Prop) :
+    (∃ t ∈ rs.map (reanchor x), p t) ↔ ∃ t ∈ rs, p (reanchor x t) := by
+  constructor
+  · rintro ⟨t,ht,ok⟩
+    obtain ⟨u,hu,rfl⟩ := List.mem_map.mp ht
+    exact ⟨u,hu,ok⟩
+  · rintro ⟨t,ht,ok⟩
+    exact ⟨_,List.mem_map_of_mem ht,ok⟩
+
+theorem refreshCredit (r : Row) : credited (refresh x s).mission r ↔ credited s.mission r := by
+  have keep (u : Row) (h : LifecycleHoleContext.Filled u) : reanchor x u = u := by
+    obtain ⟨_,q,e⟩ := h
+    exact reanchorTyped _ _ (by simp [e])
+  have supportsEq (p : Row → Prop) (closed : ∀ u, p u → LifecycleHoleContext.Filled u)
+      (u : Row) : supports (refresh x s).mission p u ↔ supports s.mission p u := by
+    have same (t : Row) : p (reanchor x t) ↔ p t := by
+      by_cases h : reanchor x t = t
+      · rw [h]
+      have f : ¬ LifecycleHoleContext.Filled t := fun v => h (keep t v)
+      have g : ¬ LifecycleHoleContext.Filled (reanchor x t) := by
+        simpa [LifecycleHoleContext.Filled,(reanchorFields x t).2.2.2.1,(reanchorFields x t).2.1] using f
+      exact iff_of_false (fun z => g (closed _ z)) (fun z => f (closed _ z))
+    simp only [supports,refresh,mappedExists,
+      (reanchorFields x _).1,same]
+  constructor
+  · intro h
+    apply h (credited s.mission)
+    intro u f supp
+    exact creditRule _ _ f ((supportsEq _ (creditFilled _) u).mp supp)
+  · intro h
+    apply h (credited (refresh x s).mission)
+    intro u f supp
+    exact creditRule _ _ f ((supportsEq _ (creditFilled _) u).mpr supp)
+
+theorem refreshFacts : finish (refresh x s) = finish s := by
+  ext v
+  rw [finish,finish,factsHeld,factsHeld]
+  apply or_congr Iff.rfl
+  constructor
+  · rintro ⟨u,hu,ok,goal⟩
+    obtain ⟨t,ht,rfl⟩ := List.mem_map.mp hu
+    have id := (reanchorFields x t).1
+    rw [id] at goal
+    have filled := creditFilled _ _ ok
+    have keep := reanchorTyped x t (by
+      obtain ⟨_,q,e⟩ := filled
+      rw [(reanchorFields x t).2.1] at e
+      simp [e])
+    rw [keep] at ok
+    exact ⟨t,ht,(refreshCredit x s t).mp ok,goal⟩
+  · rintro ⟨u,hu,ok,goal⟩
+    have filled := creditFilled _ _ ok
+    have keep := reanchorTyped x u (by obtain ⟨_,q,e⟩ := filled; simp [e])
+    exact ⟨u,List.mem_map.mpr ⟨u,hu,keep⟩,(refreshCredit x s u).mpr ok,goal⟩
+
+theorem refreshSettled (r : Row) : settled (refresh x s) (reanchor x r) ↔ settled s r := by
+  have eq : credited (refresh x s).mission (reanchor x r) ↔ credited s.mission r := by
+    rw [refreshCredit]
+    by_cases h : reanchor x r = r
+    · rw [h]
+    have f : ¬ LifecycleHoleContext.Filled r := by
+      rintro ⟨_,q,e⟩
+      exact h (reanchorTyped _ _ (by simp [e]))
+    have g : ¬ LifecycleHoleContext.Filled (reanchor x r) := by
+      simpa [LifecycleHoleContext.Filled,(reanchorFields x r).2.2.2.1,(reanchorFields x r).2.1] using f
+    exact iff_of_false (fun z => g (creditFilled _ _ z)) (fun z => f (creditFilled _ _ z))
+  unfold settled
+  rw [eq,(reanchorFields x r).1,show (LifecycleFirstFit.facts (refresh x s).mission).holds =
+    (LifecycleFirstFit.facts s.mission).holds from refreshFacts x s]
+  rfl
+
+theorem refreshDelivered : delivered (refresh x s) = delivered s := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [delivered,List.all_eq_true,decide_eq_true_eq,show (refresh x s).mission.rows =
+    s.mission.rows.map (reanchor x) from rfl,List.forall_mem_map,(reanchorFields x _).2.2.2.1,refreshSettled]
+
+theorem refreshMet (i : String) : met (refresh x s) i ↔ met s i := by
+  simp only [met,show (refresh x s).mission.rows = s.mission.rows.map (reanchor x) from rfl,
+    mappedExists,(reanchorFields x _).1,refreshSettled]
+
+theorem refreshPrior (a : Action) : prior (refresh x s) a = prior s a := by
+  cases a <;> try rfl
+  simp only [prior,refresh,List.find?_map,Function.comp_def,(reanchorFields x _).1,Option.bind_map]
+  rename_i i
+  cases s.mission.rows.find? (fun r => r.hole.id == i) with
+  | none => rfl
+  | some r => simp [(reanchorFields x r).2.2.2.2.2]
+
+end Resume
+
 def direct (b : ℚ) :=
   base { provisional with
     adequacy := max 0 (min 1 b)
@@ -473,6 +628,38 @@ def waits (s : SavedOn V) (r : Row) := ¬ settled s r ∧ waitingNeed s r
 def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
   Available s.mission.rows r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧
     (∃ q, r.hole.typing = .typed q) ∧ ¬ waitingNeed s r
+
+theorem refreshAssumed (x : StartInput) (s : SavedOn V) (r : Row) :
+    assumed (refresh x s) (reanchor x r) = assumed s r := by
+  unfold assumed
+  dsimp only
+  rw [show (refresh x s).mission.rows = s.mission.rows.map (reanchor x) from rfl,
+    List.map_map,(reanchorFields x r).1,(reanchorFields x r).2.2.2.2.1]
+  rw [show (fun t : Row => t.hole.id) ∘ reanchor x = fun t => t.hole.id from
+    funext fun t => (reanchorFields x t).1]
+  apply List.filter_congr
+  intro i _
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq,refreshMet,(reanchorFields x _).1,
+    mappedExists,(reanchorFields x _).2.2.2.1,
+    (reanchorFields x _).2.1,LifecycleHoleContext.Filled,beats,refreshPrior]
+
+theorem refreshCanFill (x : StartInput) (s : SavedOn V) (r : Row) (i : String)
+    (ht : r.hole.typing ≠ .untyped) :
+    canFill (refresh x s) r i ↔ canFill s r i := by
+  have mem : r ∈ (refresh x s).mission.rows ↔ r ∈ s.mission.rows := by
+    constructor
+    · intro h
+      obtain ⟨t,ht',e⟩ := List.mem_map.mp h
+      have typed : t.hole.typing ≠ .untyped := by
+        rw [← e,(reanchorFields x t).2.1] at ht
+        exact ht
+      rw [reanchorTyped x t typed] at e
+      exact e ▸ ht'
+    · exact fun h => List.mem_map.mpr ⟨r,h,reanchorTyped x r ht⟩
+  have ids := refreshAssumed x s r
+  rw [reanchorTyped x r ht] at ids
+  simp only [canFill,Available,mem,waitingNeed,refreshMet,ids]
 
 @[simp] theorem noNeeds (s : SavedOn V) (r : Row) (h : r.needs.getD [] = []) :
     ¬ waitingNeed s r := by simp [waitingNeed,h]
@@ -719,6 +906,36 @@ def menu (s : SavedOn V) (skip : Row → Prop) (ask : Row → List Action := fun
       (if canFill s r r.hole.id then [Action.attemptFill r.hole.id] else [])).toFinset
 
 def actions (s : SavedOn V) := menu s (settled s) (offer c s)
+
+theorem refreshAttempts (x : StartInput) (s : SavedOn V) (i : String) :
+    Action.attemptFill i ∈ actions c (refresh x s) ↔ Action.attemptFill i ∈ actions c s := by
+  have shape (t : SavedOn V) : Action.attemptFill i ∈ actions c t ↔
+      ∃ r ∈ t.mission.rows, ¬ settled t r ∧ canFill t r i := by
+    simp only [actions,menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
+    have noAsk (r : Row) : Action.attemptFill i ∉ offer c t r := by
+      unfold offer
+      dsimp only
+      split
+      · split <;> simp
+      · simp
+    simp only [reduceCtorEq,false_or]
+    apply exists_congr
+    intro r
+    by_cases done : settled t r
+    · simp [done]
+    by_cases work : CanWork t.mission.rows r (.typeHole r.hole.id "")
+    · simp [done,work,noAsk,canFill]
+      grind
+    · simp [done,work,canFill]
+      grind
+  rw [shape,shape,show (refresh x s).mission.rows = s.mission.rows.map (reanchor x) from rfl,
+    mappedExists]
+  apply exists_congr
+  intro r
+  rw [refreshSettled]
+  by_cases u : r.hole.typing = .untyped
+  · simp [canFill,(reanchorFields x r).2.1,u]
+  · rw [reanchorTyped x r u,refreshCanFill x s r i u]
 
 theorem freshMenu (x : StartInput) (v : V) :
     actions c (fresh x v) = {.stop,.fitRow "initial"} := by
@@ -2381,6 +2598,50 @@ theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
   rw [offer,noFits,clear s.trail.reverse (by simpa using different)]
   rfl
 
+/-- Old typing and fit judgments do not bar a new reading. The prior typing
+belief still follows the row id, even if the last verdict was inadequate. -/
+theorem priorRefusal (x y : StartInput) (q : String) :
+    let t := state x .untyped (1/2) [.typing (judge x q .inadequate)]
+    typingBelief (resume y (some t)) "initial" = 1/10 := by
+  norm_num [typingBelief,resume,resumeOn,refresh,state,judge,LifecycleFirstFit.breadcrumb,
+    LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,
+    LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
+
+theorem resetQuestion (p : FittedPattern V) (s : SavedOn V)
+    (new : ∀ b ∈ judgments s.trail, b.observation.evidence.artifactRevision ≠ p.reading.contentHash) :
+    LifecycleFirstFit.openQuestion p (judgments s.trail) := by
+  unfold LifecycleFirstFit.openQuestion
+  rw [List.find?_eq_none.mpr]
+  · simp
+  intro b hb
+  simp only [decide_eq_true_eq]
+  exact fun eq => new b (List.mem_reverse.mp hb) (congrArg Prod.snd (congrArg Prod.snd eq))
+
+theorem resetRefusal (s : SavedOn V) (id hash : String)
+    (old : ∀ b ∈ judgments s.trail, b.observation.evidence.artifactRevision ≠ hash)
+    (fits : ∀ f d, EntryOn.fitted f d ∈ s.trail → f.cited.textHash ≠ hash) :
+    answered id hash s = [] := by
+  unfold answered refused
+  rw [List.filterMap_eq_nil_iff.mpr, List.filterMap_eq_nil_iff.mpr]
+  · rfl
+  · intro e he
+    cases e <;> try rfl
+    rename_i f d
+    cases d <;> try rfl
+    simp [fits f _ he]
+  · intro e he
+    cases e <;> try rfl
+    · rename_i b omitted said found covered
+      have h := old b (List.mem_filterMap.mpr ⟨_,he,rfl⟩)
+      simp [h]
+    · rename_i f d
+      simp [fits f d he]
+
+theorem oldFitExcluded (c : ViewOn V) (s : SavedOn V) (r : Row) (p : FittedPattern V)
+    (changed : r.hole.place.reading.contentHash ≠ p.reading.contentHash) :
+    ¬ EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r :=
+  fun ok => changed (congrArg (·.contentHash) ok.fit.2.2.1.1)
+
 theorem askChoice (c : View) (x : StartInput) (l : List Entry) (a : Action)
     (one : offer c (state x .untyped (1/2) l) (row x) = [a])
     (channelA : channel a = .attempt) (priorA : prior (state x .untyped (1/2) l) a = 1/2) :
@@ -2518,7 +2779,7 @@ theorem separateJudges (x : StartInput) (q : String) :
   have chosen : choose (seen x) (fitted x q) = .typeHole "initial" (key u) := (typedChoice x q).1
   have h := clickTyping (seen x) (s := fitted x q) (p := u) (r := row x) q "receipt" .adequate named ok chosen
   refine ⟨?_,rfl,rfl⟩
-  change (click (seen x) (fitted x q) (.typing u q "receipt" .adequate)).trail = _
+  rw [resume,resumeOn,refreshSame x (fitted x q) (by rw [fittedOne]; simp [state,row])]
   rw [h]
   simp only [LifecycleFirstFit.write,fittedOne]
   rfl
@@ -2536,6 +2797,7 @@ theorem selfJudged (x : StartInput) (q : String) :
   have clear : u.patternHash ∉ refused "initial" (seen x).textHash (fitted x q) := by
     rw [fittedOne]
     simp [refused,state]
+  rw [resume,resumeOn,refreshSame x (fitted x q) (by rw [fittedOne]; simp [state,row])]
   change click (seen x) (fitted x q) (.typing u q "receipt" .adequate) = _
   rw [click,(typedChoice x q).1]
   simp only [apply,dif_neg bad,if_neg clear]
@@ -3891,7 +4153,9 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
       row,state,a,fresh,start,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,delivered,update,LifecycleTurn.Examples.instrument] <;> norm_num
 
 theorem resume_run (x : StartInput) (q : String) :
-    click (seen x) (resume x (some (first x q))) (.fill q (evidence .passingWitness)) = second x q := rfl
+    click (seen x) (resume x (some (first x q))) (.fill q (evidence .passingWitness)) = second x q := by
+  rw [resume,resumeOn,refreshTyped x (first x q) (by rw [(run_two x q).2.1]; simp [state])]
+  rfl
 
 end
 

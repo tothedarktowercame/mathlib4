@@ -144,7 +144,7 @@ theorem resume_id (i : ClickInput) (h : Consistent i) (x : LifecycleStart.StartI
     | some l =>
       simp only [LifecycleClick.resumeOn]
       split <;> rfl
-  | some s => exact h.2 _ _ e
+  | some s => exact h.2 _ s e
 
 theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
     (WholeClickDelivered.click i v).kind = .noMission ∨
