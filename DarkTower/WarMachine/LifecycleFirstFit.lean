@@ -132,35 +132,6 @@ theorem citedRecord :
     LifecycleHoleWork.StrictStep (.typeHole "initial" (readThen p.square.thenYields)) (row x).hole b.after (some b) :=
   ⟨rfl,rfl,rfl,rfl,rfl,LifecycleFirstStep.strict x _ (judged x h readThen receipt d)⟩
 
-/-- The gap preceding StructuralMove.newPattern. The catalogue pairs each
-candidate with the verdict supplied for its citations on the same text. -/
-def NoCitedFit (text : String) (catalogue : List (FittedPattern V × Verdict)) (m : LifecyclePlanBoundary.Mission V B) : Prop :=
-  ∀ a ∈ catalogue, ∀ t ∈ m.rows, t.scope = .inScope → t.hole.typing = .untyped →
-    ¬ CitedFit text (contextOf m.stated m.wantOf m.rows) (m.wantOf t.hole.id) t a.1 a.2
-
-theorem newPattern_then_fit {catalogue : List (FittedPattern V × Verdict)}
-    {m : LifecyclePlanBoundary.Mission V B} (none : NoCitedFit body catalogue m)
-    (hr : r ∈ m.rows) (scope : r.scope = .inScope) (untyped : r.hole.typing = .untyped)
-    (c : Cited body r p) (outstanding : ¬ m.wantOf r.hole.id ⊆ (contextOf m.stated m.wantOf m.rows).holds)
-    (joint : JointFit p.tension p.ground p.result r.hole p.square) :
-    (p,.fits) ∉ catalogue ∧ ¬ NoCitedFit body ((p,.fits) :: catalogue) m ∧
-    CitedFit body (contextOf m.stated m.wantOf m.rows) (m.wantOf r.hole.id) r p .fits := by
-  have fit : CitedFit body (contextOf m.stated m.wantOf m.rows) (m.wantOf r.hole.id) r p .fits :=
-    ⟨scope,by simp [Filled,untyped],c,rfl,outstanding,joint⟩
-  exact ⟨fun old => none _ old _ hr scope untyped fit,
-    fun absent => absent _ List.mem_cons_self _ hr scope untyped fit,fit⟩
-
-theorem newPatterns_then_fit {catalogue additions : List (FittedPattern V × Verdict)}
-    {m : LifecyclePlanBoundary.Mission V B} (none : NoCitedFit body catalogue m)
-    (member : (p,.fits) ∈ additions)
-    (hr : r ∈ m.rows) (scope : r.scope = .inScope) (untyped : r.hole.typing = .untyped)
-    (c : Cited body r p) (outstanding : ¬ m.wantOf r.hole.id ⊆ (contextOf m.stated m.wantOf m.rows).holds)
-    (joint : JointFit p.tension p.ground p.result r.hole p.square) :
-    (p,.fits) ∉ catalogue ∧ ¬ NoCitedFit body (additions ++ catalogue) m ∧
-    CitedFit body (contextOf m.stated m.wantOf m.rows) (m.wantOf r.hole.id) r p .fits := by
-  obtain ⟨fresh,_,fit⟩ := newPattern_then_fit none hr scope untyped c outstanding joint
-  exact ⟨fresh,fun absent => absent _ (List.mem_append_left _ member) _ hr scope untyped fit,fit⟩
-
 section Plan
 open LifecyclePlanBoundary
 open DarkTower.AIF.CascadeBuild (Move Partial step step_addSquare step_handOver Tidy tidy_cons
@@ -196,6 +167,52 @@ structure EligibleIndex (text : String) (m : Mission V B) (trail : List TypingBr
   work : ∀ q, LifecycleHoleWork.CanWork m.rows r (.typeHole r.hole.id q)
   outstanding : ¬ (cat.get i).1.square.thenYields ⊆ (facts m).holds
   fresh : openQuestion (cat.get i).1 trail
+
+/-- StructuralMove.newPattern is available when no row has an eligible index. -/
+def NoEligibleIndex (text : String) (m : Mission V B) (trail : List TypingBreadcrumb)
+    (cat : Catalogue V) : Prop :=
+  ∀ i r, ¬ EligibleIndex text m trail cat i r
+
+theorem noCitedFit_implies {m : Mission V B} {cat : Catalogue V}
+    (old : ∀ a ∈ cat, ∀ t ∈ m.rows, t.scope = .inScope → t.hole.typing = .untyped →
+      ¬ CitedFit body (contextOf m.stated m.wantOf m.rows) (m.wantOf t.hole.id) t a.1 a.2)
+    (trail : List TypingBreadcrumb) : NoEligibleIndex body m trail cat :=
+  fun i r ok => old _ (List.get_mem cat i) r ok.listed ok.fit.1 ok.untyped ok.fit
+
+theorem transfer {m : Mission V B} {trail : List TypingBreadcrumb} {cat other : Catalogue V}
+    {i : Index cat} {j : Index other} (ok : EligibleIndex body m trail cat i r)
+    (same : other.get j = cat.get i) : EligibleIndex body m trail other j r := by
+  refine ⟨ok.listed,ok.unique,ok.untyped,?_,ok.work,?_,?_⟩
+  · rw [same]
+    exact ok.fit
+  · rw [same]
+    exact ok.outstanding
+  · rw [same]
+    exact ok.fresh
+
+def appended {additions : Catalogue V} (cat : Catalogue V) (j : Index additions) :
+    Index (additions ++ cat) :=
+  ⟨j.val, by rw [List.length_append]; exact Nat.lt_of_lt_of_le j.isLt (Nat.le_add_right _ _)⟩
+
+theorem newPatterns_then_fit {cat additions : Catalogue V} {m : Mission V B}
+    {trail : List TypingBreadcrumb} (none : NoEligibleIndex body m trail cat)
+    (j : Index additions) (ok : EligibleIndex body m trail additions j r) :
+    additions.get j ∉ cat ∧ ¬ NoEligibleIndex body m trail (additions ++ cat) ∧
+    EligibleIndex body m trail (additions ++ cat) (appended cat j) r := by
+  have fit : EligibleIndex body m trail (additions ++ cat) (appended cat j) r := by
+    apply transfer ok
+    simp [appended,List.get_eq_getElem,List.getElem_append_left j.isLt]
+  refine ⟨?_,fun gap => gap _ _ fit,fit⟩
+  intro old
+  obtain ⟨i,eq⟩ := List.mem_iff_get.mp old
+  exact none i r (transfer ok eq)
+
+theorem newPattern_then_fit {cat : Catalogue V} {m : Mission V B}
+    {trail : List TypingBreadcrumb} (none : NoEligibleIndex body m trail cat)
+    (ok : EligibleIndex body m trail [(p,.fits)] ⟨0,by simp⟩ r) :
+    (p,.fits) ∉ cat ∧ ¬ NoEligibleIndex body m trail ((p,.fits) :: cat) ∧
+    EligibleIndex body m trail ((p,.fits) :: cat) ⟨0,by simp⟩ r :=
+  newPatterns_then_fit none _ ok
 
 def good {J : Type} (text : String) (m : Mission V B) (trail : List TypingBreadcrumb) (cat : Catalogue V)
     (sq : Finset (Index cat)) (_ : Finset J) : Prop :=
@@ -466,15 +483,19 @@ def mission : LifecyclePlanBoundary.Mission (Fin 3) (SelectionMissionReading.Key
   ⟨(start input).entry,(start input).rows,ctx0,fun _ => goal⟩
 
 theorem added :
-    NoCitedFit text [] mission ∧ ¬ NoCitedFit text [(pattern,.fits)] mission := by
-  have none : NoCitedFit text [] mission := by simp [NoCitedFit]
+    NoEligibleIndex text mission [] [] ∧ ¬ NoEligibleIndex text mission [] [(pattern,.fits)] := by
+  have none : NoEligibleIndex text mission [] [] := fun i => Fin.elim0 i
   have outstanding : ¬ mission.wantOf (row input).hole.id ⊆
       (contextOf mission.stated mission.wantOf mission.rows).holds := by
     intro h
     have e := held.mp (h (show (2 : Fin 3) ∈ mission.wantOf (row input).hole.id by decide))
     simp [mission,ctx0,start,row,Filled] at e
-  exact ⟨none,(newPattern_then_fit none (r := row input) (by simp [mission,start])
-    rfl rfl cited outstanding joint).2.1⟩
+  have ok : EligibleIndex text mission [] [(pattern,.fits)] ⟨0,by decide⟩ (row input) :=
+    ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,
+      openRow input cited outstanding joint,
+      fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,
+      outstanding,by simp [openQuestion]⟩
+  exact ⟨none,(newPattern_then_fit none ok).2.1⟩
 
 theorem typedCounterexample :
     let t := { row input with hole := { (row input).hole with typing := .typed (readingThen goal) } }

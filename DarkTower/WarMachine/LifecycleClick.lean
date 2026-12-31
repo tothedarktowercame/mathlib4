@@ -532,23 +532,47 @@ theorem exhausted (x : StartInput) (q : String) (extra : List Entry) (h : judgme
     let v := proposal x q .adequate
     choose a = .typeHole "initial" ∧
     click a v = {a with trail := a.trail ++ [.rejected (.typeHole "initial") v]} ∧
-    ¬ LifecycleFirstFit.NoCitedFit passage (catalogue x) a.mission := by
+    LifecycleFirstFit.NoEligibleIndex passage a.mission (judgments a.trail) (catalogue x) ∧
+    LifecycleFirstFit.CitedFit passage (LifecycleFirstFit.facts a.mission)
+      (a.mission.wantOf (row x).hole.id) (row x) (pattern x) .fits := by
+  let a := state x .untyped (1/2) (.typing (judge x q .inadequate) :: extra)
   have ok := eligible x [] (by simp [LifecycleFirstFit.openQuestion,judgments])
-  refine ⟨(typingChoice _ _).1,clickRefused (typingChoice _ _).1 ?_ _ _ _,?_⟩
-  · rintro ⟨r,e,_⟩
-    have eq : judgments (.typing (judge x q .inadequate) :: extra) = [judge x q .inadequate] := by
+  have gap : LifecycleFirstFit.NoEligibleIndex passage a.mission (judgments a.trail) (catalogue x) := by
+    intro i r e
+    have zero : i = ⟨0,by simp [catalogue]⟩ := Fin.ext (Nat.lt_one_iff.mp i.isLt)
+    subst i
+    have eq : judgments a.trail = [judge x q .inadequate] := by
       change _ :: judgments extra = _
       rw [h]
-    change EligibleIndex passage (start x) (judgments (.typing (judge x q .inadequate) :: extra))
-      (catalogue x) ⟨0,by simp [catalogue]⟩ r at e
     rw [eq] at e
     exact LifecycleFirstFit.refusedAgain ok (fun _ => q) "adequacy-review" _ rfl r e
-  · intro no
-    exact no _ (List.mem_singleton_self _) _ ok.listed rfl rfl ok.fit
+  exact ⟨(typingChoice _ _).1,clickRefused (typingChoice _ _).1
+    (by rintro ⟨r,e,_⟩; exact gap _ r e) _ _ _,gap,ok.fit⟩
 
 def alternative (x : StartInput) := { pattern x with patternId := "name-alt" }
 def retry (x : StartInput) (q : String) :=
-  Verdict.typing passage [(alternative x,.fits)] ⟨0,by simp⟩ (fun _ => q) "adequacy-review" .adequate
+  Verdict.typing passage ((alternative x,.fits) :: catalogue x) ⟨0,by simp⟩
+    (fun _ => q) "adequacy-review" .adequate
+
+theorem reopened (x : StartInput) (q : String) (extra : List Entry) (h : judgments extra = []) :
+    let l : List Entry := .typing (judge x q .inadequate) :: extra
+    let a := state x .untyped (1/2) l
+    let cat : Catalogue Unit := (alternative x,.fits) :: catalogue x
+    EligibleIndex passage a.mission (judgments a.trail) cat ⟨0,by simp [cat]⟩ (row x) ∧
+    click a (retry x q) = state x (.typed q) (1/2) (l ++ [.typing (LifecycleFirstFit.breadcrumb
+      (row x) (alternative x) (fun _ => q) "adequacy-review" .adequate)]) := by
+  let l : List Entry := .typing (judge x q .inadequate) :: extra
+  let a := state x .untyped (1/2) l
+  have ok := eligible x [] (by simp [LifecycleFirstFit.openQuestion,judgments])
+  have other : EligibleIndex passage a.mission (judgments a.trail) [(alternative x,.fits)] ⟨0,by simp⟩ (row x) :=
+    ⟨ok.listed,ok.unique,ok.untyped,ok.fit,ok.work,ok.outstanding,by
+      change LifecycleFirstFit.openQuestion (alternative x) (judge x q .inadequate :: judgments extra)
+      rw [h]
+      simp [LifecycleFirstFit.openQuestion,judge,LifecycleFirstFit.asked,
+        LifecycleFirstFit.question,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+        LifecycleFirstFit.proposal,alternative,pattern]⟩
+  have result := (LifecycleFirstFit.newPattern_then_fit (exhausted x q extra h).2.2.1 other).2.2
+  exact ⟨result,(clickTyping (s := a) result (typingChoice x l).1 _ _ _).trans rfl⟩
 
 theorem run_rejected (x : StartInput) (q : String) :
     let a := click (resume x none) (proposal x q .inadequate)
@@ -558,21 +582,9 @@ theorem run_rejected (x : StartInput) (q : String) :
   dsimp only
   rw [show resume x none = state x .untyped (1/2) [] from rfl]
   rw [typeClick x q [] .inadequate (by simp [LifecycleFirstFit.openQuestion,judgments])]
-  simp only [show TypingVerdict.inadequate ≠ .adequate by decide, if_false]
-  rw [List.nil_append]
-  let l : List Entry := [.typing (judge x q .inadequate)]
-  have ok := eligible x [] (by simp [LifecycleFirstFit.openQuestion,judgments])
-  have other : EligibleIndex passage (start x) (judgments l) [(alternative x,.fits)] ⟨0,by simp⟩ (row x) :=
-    ⟨ok.listed,ok.unique,ok.untyped,ok.fit,ok.work,ok.outstanding,by
-      simp [LifecycleFirstFit.openQuestion,judgments,l,judge,LifecycleFirstFit.asked,
-        LifecycleFirstFit.question,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
-        LifecycleFirstFit.proposal,alternative,pattern]⟩
-  have next : click (state x .untyped (1/2) l) (retry x q) =
-      state x (.typed q) (1/2) (l ++ [.typing (LifecycleFirstFit.breadcrumb (row x)
-        (alternative x) (fun _ => q) "adequacy-review" .adequate)]) :=
-    (clickTyping (s := state x .untyped (1/2) l) other (typingChoice x l).1 _ _ _).trans rfl
-  rw [next,fillClick,(typingChoice _ _).1]
-  simp [delivered, state, row, l]
+  simp only [show TypingVerdict.inadequate ≠ .adequate by decide, if_false,List.nil_append]
+  rw [(reopened x q [] (by simp [judgments])).2,fillClick,(typingChoice _ _).1]
+  simp [delivered, state, row]
 
 theorem run_failed_fill (x : StartInput) (q : String) :
     let f := click (first x q) (.fill q (evidence .recordedMismatch))
