@@ -54,7 +54,7 @@ theorem feed_only_delivered (st : Store) (r : Raw) :
       pending := fun id => r.pending id || (st id).any pending } := rfl
 
 def ready (i : ClickInput) : ClickInput := { i with raw := feed i.saved i.raw }
-def click (i : ClickInput) (v : WholeClick.Reply) := WholeClick.click (ready i) v
+def click (i : ClickInput) (v : WholeClick.Reply) : ClickRecord := WholeClick.click (ready i) v
 def store' (i : ClickInput) (v : WholeClick.Reply) := WholeClick.store' (ready i) v
 
 theorem candidate (r : Raw) (t : R20Step.Target) (x : Row String)
@@ -508,7 +508,7 @@ theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply)
       else WholeClick.Decision.work (run (ready i).raw) 1 z start (LifecycleClick.resume start none) (i.view z.id)
         (LifecycleClick.choose ((ready i).view z.id) (LifecycleClick.resume start none))) = _
     rw [library,h]
-    simp [LifecycleClick.resume,LifecycleStart.initial,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
+    simp [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
   rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
   rfl
 

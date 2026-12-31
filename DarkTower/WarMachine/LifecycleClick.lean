@@ -166,8 +166,10 @@ theorem freshGoal (x : StartInput) (fact : V) :
     LifecycleFirstFit.DistinctGoals (fresh x fact).mission := by
   simp [fresh,LifecycleFirstFit.DistinctGoals,start]
 
-def resume (x : StartInput) (saved : Option Saved) : Saved :=
-  saved.getD ⟨LifecycleStart.initial none x, []⟩
+def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V)) : SavedOn V :=
+  saved.getD (fresh x fact)
+
+abbrev resume (x : StartInput) := resumeOn x ()
 
 /-- A filled row needs no work. Otherwise its goal must be nonempty and held.
 An empty goal says nothing was stated. It cannot deliver an untouched mission. -/
@@ -1385,8 +1387,8 @@ theorem freshFitting (c : View) (x : StartInput) :
     (∀ k, Action.typeHole "initial" k ∉ actions c (resume x none)) ∧
     Action.writePattern "initial" ∉ actions c (resume x none) := by
   have h := askChoice c x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
-  exact ⟨by simpa [state,row,resume,LifecycleStart.initial,start] using h.1,by
-    simp [actions,menu,offer,needsWrite,fitsInHand,resume,LifecycleStart.initial,start,row,CanWork,canFill,Available]⟩
+  exact ⟨by simpa [state,row,resume,resumeOn,fresh,start] using h.1,by
+    simp [actions,menu,offer,needsWrite,fitsInHand,resume,resumeOn,fresh,start,row,CanWork,canFill,Available]⟩
 
 theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v : ObservationValue) :
     click c (state x (.typed q) (1/2) l) (.fill q (evidence v)) =
@@ -1407,7 +1409,7 @@ theorem fittedOne (x : StartInput) (q : String) :
   rw [fitted,click,(freshFitting _ _).1]
   simp only [fitReply,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil,recordFit]
   simp only [if_neg (show (pattern x).patternHash ∉ answered "initial" (seen x).textHash (resume x none) from
-    by simp [answered,refused,resume]),if_neg (not_not.mpr named)]
+    by simp [answered,refused,resume,resumeOn,fresh]),if_neg (not_not.mpr named)]
   rfl
 
 theorem badFitJudges (x : StartInput) (q : String) (j : String)
@@ -1530,7 +1532,7 @@ theorem run_two (x : StartInput) (q : String) :
     norm_num [update,provisional,LifecycleTurn.Examples.instrument]
   rw [one,two]
   refine ⟨?_,rfl,?_,?_,?_,rfl,?_⟩
-  · simpa [state,row,resume,LifecycleStart.initial,start] using
+  · simpa [state,row,resume,resumeOn,fresh,start] using
       askChoice (seen x) x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
   · norm_num [typingBelief,state,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
       LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,LifecycleTurn.Examples.instrument]
@@ -1588,7 +1590,7 @@ theorem writtenFit (x : StartInput) (q : String) :
   let a := state x .untyped (1/2) l
   have first : click (seen x) (resume x none) (noneAnswer x) = a := by
     rw [click,(freshFitting _ _).1]
-    simp [apply,noneAnswer,seen,a,l,state,resume,LifecycleStart.initial,start,row]
+    simp [apply,noneAnswer,seen,a,l,state,resume,resumeOn,fresh,start,row]
   have choice : choose (seen x) a = .writePattern "initial" :=
     (askChoice (seen x) x l _ (by simp [offer,state,row,l,needsWrite,seen,fitsInHand]) rfl rfl).1
   have added : additions (seen x) a "initial" [.newPattern (alternative x)] = [alternative x] := by
@@ -1640,8 +1642,8 @@ theorem twoFits (x : StartInput) (q : String) :
   have fit : click c (resume x none) (both x q) = a := by
     rw [click,(freshFitting _ _).1]
     simp only [both,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit c (resume x none) "initial" (pattern x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,pattern,patternOn]) rfl]
-    rw [acceptedFit c ({resume x none with trail := (resume x none).trail ++ [.fitted (note (pattern x) q) .fits]}) "initial" (alternative x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,
+    rw [acceptedFit c (resume x none) "initial" (pattern x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,resumeOn,fresh,pattern,patternOn]) rfl]
+    rw [acceptedFit c ({resume x none with trail := (resume x none).trail ++ [.fitted (note (pattern x) q) .fits]}) "initial" (alternative x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,resumeOn,fresh,
       alternative,pattern,patternOn,note,citation]) rfl]
     rfl
   have ok := eligible x l (by simp [judgments,l,altNote,LifecycleFirstFit.openQuestion])
