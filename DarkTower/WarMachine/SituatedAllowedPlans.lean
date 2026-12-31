@@ -266,13 +266,19 @@ theorem tiedEq (x : SituatedFitRow.ModelTrial V A T) :
     tiedOnly s ht x = tied s ht x := by rw [tiedOnly, selectEq]; rfl
 
 def winnersOnly (hand : InHand c fits s) : Finset (Option Action) :=
-  match SituatedFitRow.trial c fits s ht hand with
+  if extra c s ≠ [] then
+    (tiedOnly s ht (SituatedSplitRow.trial c s fits ht hand (extra c s))).image
+      (translate (extendedAction fits (requests c s) (extra c s).toFinset))
+  else match SituatedFitRow.trial c fits s ht hand with
   | .inl t => (tiedOnly s ht t).image (translate (typing fits))
   | .inr t => (tiedOnly s ht t).image (translate (Sum.elim (typing fits) (fun i => .fitRow i.val)))
 
 theorem winnersEq (hand : InHand c fits s) :
     winnersOnly c fits s ht hand = winners c fits s ht hand := by
-  unfold winnersOnly winners
+  unfold winnersOnly winners ordinaryWinners
+  by_cases plain : extra c s = []
+  case neg => simp only [if_neg plain,if_pos (show extra c s ≠ [] from plain),tiedEq]
+  rw [if_neg (not_not.mpr plain),if_pos plain]
   cases SituatedFitRow.trial c fits s ht hand <;> simp only [winnersFor, tiedEq]
 
 def chooseOnly (hand : InHand c fits s) : Action :=

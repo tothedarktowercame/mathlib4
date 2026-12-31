@@ -170,14 +170,6 @@ theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
 
 private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v : Verdict) :
     (LifecycleClick.apply c s a v).mission.entry.id = s.mission.entry.id := by
-  cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
-  all_goals split <;> try rfl
-  all_goals try rw [LifecycleClick.fitKeeps]
-  all_goals try split <;> try rfl
-  all_goals try simp only [apply_ite, LifecycleFirstFit.write, ite_self]
-  all_goals split <;> try rfl
-  all_goals split <;> try rfl
-  unfold LifecycleSplit.restoreCompleted
   have keep (es : List (LifecycleClick.SplitEntry Unit)) (t : Saved) :
       (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) t).mission.entry.id = t.mission.entry.id := by
     induction es with
@@ -187,6 +179,23 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
       split
       · unfold LifecycleSplit.restored; split <;> exact ih
       · exact ih
+  have restore (t : Saved) : (LifecycleSplit.restoreCompleted t).mission.entry.id = t.mission.entry.id := keep _ _
+  have splitId (p : LifecycleSplit.Proposal Unit) : (LifecycleSplit.split ⟨s⟩ p).saved.mission.entry.id = s.mission.entry.id := by
+    dsimp only [LifecycleSplit.split]
+    split
+    · rw [restore]; rfl
+    · rfl
+  cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
+  all_goals try
+    unfold LifecycleSplit.reviewReply
+    split_ifs <;> first | rfl | exact splitId _
+  all_goals split <;> try rfl
+  all_goals try rw [LifecycleClick.fitKeeps]
+  all_goals try split <;> try rfl
+  all_goals try simp only [apply_ite, LifecycleFirstFit.write, ite_self]
+  all_goals split <;> try rfl
+  all_goals split <;> try rfl
+  unfold LifecycleSplit.restoreCompleted
   rw [keep]; rfl
 
 theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) :

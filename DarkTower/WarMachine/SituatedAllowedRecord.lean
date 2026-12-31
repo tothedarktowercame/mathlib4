@@ -351,7 +351,12 @@ theorem bothTiesEq :
 
 def bothWinners :=
   let rs := requests c s
-  if rs = ∅ then
+  if SituatedNextMove.extra c s ≠ [] then
+    (bothTies s (SituatedSplitRow.prediction c s fits rs (SituatedNextMove.extra c s).toFinset)
+      (SituatedFitRow.buildTrial s (SituatedSplitRow.prediction c s fits rs (SituatedNextMove.extra c s).toFinset)
+      (SituatedSplitRow.allowed c s fits rs (SituatedNextMove.extra c s).toFinset) ht)).image
+      (SituatedNextMove.translate (SituatedNextMove.extendedAction fits rs (SituatedNextMove.extra c s).toFinset))
+  else if rs = ∅ then
     (bothTies s (SituatedHandOver.forecast c fits s)
       (SituatedMissionTrial.trial c fits s (SituatedHandOver.forecast c fits s) ht)).image
         (SituatedNextMove.translate (SituatedNextMove.typing fits))

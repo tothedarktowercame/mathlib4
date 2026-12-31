@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.SituatedSplitRow
 import DarkTower.WarMachine.SituatedFitRow
 
 /-! # The next move of a situated mission
@@ -61,17 +62,78 @@ def winnersFor (rs : Finset String) :
   | .inl t => (tied s ht t).image (translate (typing fits))
   | .inr t => (tied s ht t).image (translate (Sum.elim (typing fits) (fun i => .fitRow i.val)))
 
-def winners (hand : InHand c fits s) :=
+/-- The extra entries follow ordinary moves, in row order and then saved
+draft order. The ordinary request therefore wins an exact tie. -/
+def extra := s.mission.rows.flatMap fun r =>
+  if LifecycleSplit.askNow c s r then [Sum.inl r.hole.id]
+  else if LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then
+    (LifecycleSplit.pending c s r.hole.id).map Sum.inr
+  else ([] : List (SituatedSplitRow.Candidate V))
+
+def splitAction : SituatedSplitRow.Candidate V → Action
+  | .inl id => .askSplit id
+  | .inr p => .splitBy p.parent.hole.id p.name
+
+def planMenu := actions c s ∪ ((extra c s).map splitAction).toFinset
+
+theorem noExtra (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.maySplit c s r) :
+    extra c s = [] := by
+  apply List.flatMap_eq_nil_iff.mpr
+  intro r hr
+  have no : ¬ LifecycleSplit.canAsk c s r := fun t => h r hr t.1
+  simp [LifecycleSplit.askNow,no]
+
+theorem noTextList (h : ∀ r ∈ s.mission.rows, LifecycleSplit.parentStatement s r = none) :
+    extra c s = [] := by
+  apply List.flatMap_eq_nil_iff.mpr
+  intro r hr
+  have no := LifecycleSplit.noList c s r (h r hr)
+  simp [LifecycleSplit.askNow,no]
+
+theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k)) :
+    extra c s = [] := by
+  apply List.flatMap_eq_nil_iff.mpr
+  intro r hr
+  have no : ¬ (LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false) := by
+    rintro ⟨ok,write⟩
+    have each (a : Action) (mem : a ∈ LifecycleClick.offer c s r) : a ∈ actions c s := by
+      simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
+      exact .inr ⟨r,hr,by simp [ok.1.2.2.2.1,ok.2.1,mem]⟩
+    cases e : LifecycleClick.fitsInHand c s r with
+    | nil =>
+      exact (h _ (each (.fitRow r.hole.id) (by simp [LifecycleClick.offer,e,write]))).1 _ rfl
+    | cons k ks =>
+      exact (h _ (each (.typeHole r.hole.id k) (by simp [LifecycleClick.offer,e]))).2 _ _ rfl
+  have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2⟩
+  simp [ask,no]
+
+theorem ordinaryMenu (h : extra c s = []) : planMenu c s = actions c s := by
+  simp [planMenu,h]
+
+def ordinaryWinners (hand : InHand c fits s) :=
   winnersFor fits s ht (requests c s) (SituatedFitRow.trial c fits s ht hand)
+
+def extendedAction (rs : Finset String) (ps : Finset (SituatedSplitRow.Candidate V)) :
+    SituatedSplitRow.Entry fits rs ps → Action :=
+  Sum.elim (Sum.elim (typing fits) (fun i => .fitRow i.val)) (fun i => splitAction i.val)
+
+def winners (hand : InHand c fits s) :=
+  if extra c s = [] then ordinaryWinners c fits s ht hand
+  else (tied s ht (SituatedSplitRow.trial c s fits ht hand (extra c s))).image
+    (translate (extendedAction fits (requests c s) (extra c s).toFinset))
+
+theorem ordinaryTrial (hand : InHand c fits s) (h : extra c s = []) :
+    winners c fits s ht hand = winnersFor fits s ht (requests c s) (SituatedFitRow.trial c fits s ht hand) :=
+  if_pos h
 
 theorem named (hand : InHand c fits s) (i : SituatedMissionTrial.I fits) :
     typing fits i ∈ actions c s := by
   obtain ⟨r,e,h⟩ := hand.1 i
   simpa [typing, e.fit.2.2.1.2.1] using h
 
-theorem planOffered (hand : InHand c fits s) {a : Action}
-    (h : some a ∈ winners c fits s ht hand) : a ∈ actions c s := by
-  unfold winners at h
+theorem ordinaryOffered (hand : InHand c fits s) {a : Action}
+    (h : some a ∈ ordinaryWinners c fits s ht hand) : a ∈ actions c s := by
+  unfold ordinaryWinners at h
   cases e : SituatedFitRow.trial c fits s ht hand with
   | inl t =>
     rw [e,winnersFor] at h
@@ -91,17 +153,47 @@ theorem planOffered (hand : InHand c fits s) {a : Action}
     | addJoining j => exact j.elim
     | handOver => contradiction
 
+theorem planOffered (hand : InHand c fits s) {a : Action}
+    (h : some a ∈ winners c fits s ht hand) : a ∈ planMenu c s := by
+  unfold winners at h
+  split at h
+  · exact Finset.mem_union_left _ (ordinaryOffered c fits s ht hand h)
+  obtain ⟨u,_,eq⟩ := Finset.mem_image.mp h
+  cases u with
+  | addJoining j => exact j.elim
+  | handOver => contradiction
+  | addSquare i =>
+    cases i with
+    | inl i =>
+      cases i with
+      | inl j => cases eq; exact Finset.mem_union_left _ (named c fits s hand j)
+      | inr j => cases eq; exact Finset.mem_union_left _ ((SituatedFitRow.offered c s _).mp j.property)
+    | inr i =>
+      cases eq
+      exact Finset.mem_union_right _ (List.mem_toFinset.mpr (List.mem_map_of_mem (List.mem_toFinset.mp i.property)))
+
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) (first : InHand c fits s) (second : InHand c fits t)
-    (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) (extraEq : extra c s = extra c t) :
     winners c fits s ht first = winners c fits t ht second := by
   have ids : requests c s = requests c t := by
     simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting credit]
   have eq := SituatedFitRow.order c fits s ht t perm same held trail waiting credit first second unique
-  unfold winners SituatedFitRow.trial
+  unfold winners
+  rw [extraEq]
+  by_cases empty : extra c t = []
+  case neg =>
+    rw [if_neg empty,if_neg empty]
+    have ext := SituatedSplitRow.order c s fits ht t perm same held trail waiting credit unique first second (extra c t)
+    unfold SituatedSplitRow.trial at ext ⊢
+    rw [ids] at ext ⊢
+    rw [eq_of_heq ext]
+    simp only [tied,held]
+  rw [if_pos empty,if_pos empty]
+  unfold ordinaryWinners SituatedFitRow.trial
   generalize hs : requests c s = rs
   generalize hrt : requests c t = rt
   rw [hs,hrt] at ids
@@ -184,15 +276,25 @@ theorem noAttempt (h : Action.stop ∈ holeTies c s) : SituatedHandOver.attempts
   rw [idleEq] at least
   exact (not_lt_of_ge least) ((SituatedHandOver.comparison c s i mem).mp win)
 
-def ordered := s.mission.rows.flatMap fun r =>
+def ordered := (s.mission.rows.flatMap fun r =>
   if LifecycleClick.settled s r then [] else
     (if LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") then
       LifecycleClick.offer c s r else []) ++
-    (if LifecycleClick.canFill s r r.hole.id then [.attemptFill r.hole.id] else [])
+    (if LifecycleClick.canFill s r r.hole.id then [.attemptFill r.hole.id] else [])) ++ (extra c s).map splitAction
 
 theorem covers {a : Action} (h : a ∈ actions c s) (ne : a ≠ .stop) :
     a ∈ ordered c s := by
-  simpa [actions,LifecycleClick.menu,ordered,ne] using h
+  exact List.mem_append_left _ (by simpa [actions,LifecycleClick.menu,ne] using h)
+
+theorem covered {a : Action} (h : a ∈ planMenu c s) (ne : a ≠ .stop) : a ∈ ordered c s := by
+  rcases Finset.mem_union.mp h with old|new
+  · exact covers c s old ne
+  · exact List.mem_append_right _ (List.mem_toFinset.mp new)
+
+theorem ordinaryOnly (h : extra c s = []) {a : Action} (mem : a ∈ ordered c s) :
+    a ∈ actions c s := by
+  simp only [ordered,h,List.map_nil,List.append_nil] at mem
+  exact Finset.mem_insert_of_mem (List.mem_toFinset.mpr mem)
 
 def first (xs : List Action) (set : Finset Action) :=
   xs.find? fun a => decide (a ∈ set)
@@ -234,13 +336,16 @@ theorem firstMiss {xs : List Action} {set : Finset Action} (h : first xs set = n
 
 theorem planNonempty (hand : InHand c fits s) : (winners c fits s ht hand).Nonempty := by
   unfold winners
+  split
+  case isFalse => exact (someMove s ht _).image _
+  unfold ordinaryWinners
   cases SituatedFitRow.trial c fits s ht hand with
   | inl t => exact (someMove s ht t).image _
   | inr t => exact (someMove s ht t).image _
 
-theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c fits s ht hand) :
+theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c fits s ht hand) (plain : extra c s = []) :
     (∃ i, a = .fitRow i) ∨ ∃ i : SituatedMissionTrial.I fits, a = typing fits i := by
-  unfold winners at h
+  rw [ordinaryTrial c fits s ht hand plain] at h
   cases e : SituatedFitRow.trial c fits s ht hand <;>
     rw [e,winnersFor] at h <;> obtain ⟨u,_,eq⟩ := Finset.mem_image.mp h <;>
     cases u <;> try contradiction
@@ -250,6 +355,21 @@ theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c
     | inl j => exact Or.inr ⟨j,Option.some.inj eq.symm⟩
     | inr j => exact Or.inl ⟨j.val,Option.some.inj eq.symm⟩
 
+theorem winnerWorks (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c fits s ht hand) :
+    a ≠ .stop ∧ ∀ i, a ≠ .attemptFill i := by
+  by_cases plain : extra c s = []
+  · rcases planKind c fits s ht hand h plain with ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing]
+  · rw [winners,if_neg plain] at h
+    obtain ⟨u,_,eq⟩ := Finset.mem_image.mp h
+    cases u with
+    | handOver => contradiction
+    | addJoining j => exact j.elim
+    | addSquare i =>
+      cases eq
+      cases i with
+      | inl i => cases i <;> simp [extendedAction,typing]
+      | inr i => obtain ⟨i,hi⟩ := i; cases i <;> simp [extendedAction,splitAction]
+
 theorem handChosen (hand : InHand c fits s)
     (miss : first (ordered c s) (additions c fits s ht hand) = none) :
     winners c fits s ht hand = {none} := by
@@ -257,9 +377,8 @@ theorem handChosen (hand : InHand c fits s)
     cases u with
     | none => rfl
     | some a =>
-      have ne : a ≠ .stop := by
-        rcases planKind c fits s ht hand h with ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing]
-      exact (firstMiss miss (covers c s (planOffered c fits s ht hand h) ne)
+      have ne := (winnerWorks c fits s ht hand h).1
+      exact (firstMiss miss (covered c s (planOffered c fits s ht hand h) ne)
         ((addition c fits s ht hand a).mpr h)).elim
   obtain ⟨u,h⟩ := planNonempty c fits s ht hand
   exact Finset.eq_singleton_iff_unique_mem.mpr ⟨only u h ▸ h,only⟩
@@ -288,8 +407,7 @@ theorem returns (hand : InHand c fits s) (h : choose c fits s ht hand = .stop) :
   | none => exact ⟨handChosen c fits s ht hand e,handReturns c s (by simpa [e] using h)⟩
   | some a =>
     have eq : a = .stop := by simpa [e] using h
-    rcases planKind c fits s ht hand ((addition c fits s ht hand a).mp (member e)) with
-      ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing] at eq
+    exact ((winnerWorks _ _ _ _ hand ((addition c fits s ht hand a).mp (member e))).1 eq).elim
 
 theorem handOffered : handOver c s ∈ actions c s := by
   have stop : Action.stop ∈ actions c s := (Finset.mem_filter.mp (idle c s)).1
@@ -311,17 +429,17 @@ theorem handOffered : handOver c s ∈ actions c s := by
       exact (Finset.mem_filter.mp u.property).1
 
 theorem offered (hand : InHand c fits s) :
-    choose c fits s ht hand = .done ∨ choose c fits s ht hand ∈ actions c s := by
+    choose c fits s ht hand = .done ∨ choose c fits s ht hand ∈ planMenu c s := by
   unfold choose
   split
   · exact Or.inl rfl
   · right
     cases e : first (ordered c s) (additions c fits s ht hand) with
-    | none => exact handOffered c s
+    | none => exact Finset.mem_union_left _ (handOffered c s)
     | some a => exact planOffered c fits s ht hand ((addition c fits s ht hand a).mp (member e))
 
 theorem oneFit (hand : InHand c fits s) (i : SituatedMissionTrial.I fits)
-    (one : ∀ j, j = i) (noRequests : requests c s = ∅)
+    (one : ∀ j, j = i) (noRequests : requests c s = ∅) (plain : extra c s = [])
     (openMission : delivered s = false) (work : typing fits i ∈ additions c fits s ht hand) :
     choose c fits s ht hand = typing fits i := by
   unfold choose
@@ -331,10 +449,10 @@ theorem oneFit (hand : InHand c fits s) (i : SituatedMissionTrial.I fits)
     have h := (addition c fits s ht hand _).mp work
     simp [handChosen c fits s ht hand e] at h
   | some a =>
-    rcases planKind c fits s ht hand ((addition c fits s ht hand a).mp (member e)) with
+    rcases planKind c fits s ht hand ((addition c fits s ht hand a).mp (member e)) plain with
       ⟨k,rfl⟩|⟨j,rfl⟩
     · have h := (SituatedFitRow.offered c s k).mpr
-        (planOffered c fits s ht hand ((addition c fits s ht hand _).mp (member e)))
+        (by simpa [ordinaryMenu c s plain] using planOffered c fits s ht hand ((addition c fits s ht hand _).mp (member e)))
       simp [noRequests] at h
     · rw [one j]; rfl
 
@@ -363,9 +481,10 @@ theorem freshShape (work : Action.fitRow "initial" ∈ additions view noneYet fr
     simp [handChosen view noneYet fresh ht freshFits e] at h
   | some a =>
     have h := (addition view noneYet fresh ht freshFits _).mp (member e)
-    rcases planKind view noneYet fresh ht freshFits h with ⟨k,rfl⟩|⟨i,rfl⟩
+    have plain : extra view fresh = [] := noExtra _ _ (fun r _ => LifecycleClick.noSplitAtStart _ _ _ _)
+    rcases planKind view noneYet fresh ht freshFits h plain with ⟨k,rfl⟩|⟨i,rfl⟩
     · have p := (SituatedFitRow.offered view fresh k).mpr
-        (planOffered view noneYet fresh ht freshFits h)
+        (by simpa [ordinaryMenu view fresh plain] using planOffered view noneYet fresh ht freshFits h)
       simp [freshRequest] at p
       rw [p]; rfl
     · exact Fin.elim0 i

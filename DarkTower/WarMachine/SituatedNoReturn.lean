@@ -615,11 +615,68 @@ theorem ScoreOrder :
   rw [evaluated _ _ Q rfl rfl,evaluated _ _ Q rfl rfl]
   exact score ht (LifecycleClick.finish s) Q empty (SituatedMissionTrial.wanted s) i pos
 
+theorem expandedNoHand (h : SituatedFitRow.InHand c fits s)
+    (noneLeft : SituatedHandOver.attempts c s = ∅)
+    (work : Nonempty (SituatedMissionTrial.I fits) ∨ (SituatedFitRow.requests c s).Nonempty)
+    (more : SituatedNextMove.extra c s ≠ []) :
+    none ∉ SituatedNextMove.winners c fits s ht h := by
+  let rs := SituatedFitRow.requests c s
+  let ps := (SituatedNextMove.extra c s).toFinset
+  let g := SituatedSplitRow.allowed c s fits rs ps
+  let q := SituatedSplitRow.prediction c s fits rs ps
+  have candidate : ∃ i, g {i} ∅ := by
+    rcases work with ⟨⟨i⟩⟩|⟨i,hi⟩
+    · obtain ⟨r,e,_⟩ := h.1 i
+      refine ⟨.inl (.inl i),?_⟩
+      simp [g,SituatedSplitRow.allowed]
+      exact ⟨r,e⟩
+    · refine ⟨.inl (.inr ⟨i,hi⟩),?_⟩
+      simp [g,SituatedSplitRow.allowed]
+  obtain ⟨i,one⟩ := candidate
+  have idle (d : Partial (SituatedSplitRow.Entry fits rs ps) Empty) (y z : Finset V)
+      (hp : d.phase ≠ .justHanded ∨ d.squares = ∅) : q.mass d y z = if z = y then 1 else 0 := by
+    rcases hp with a|a
+    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+        SituatedSplitRow.project,a]
+    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+        SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,noneLeft,a,
+        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
+  have pos (d : Partial (SituatedSplitRow.Entry fits rs ps) Empty) (y z : Finset V)
+      (hp : 0 < q.mass d y z) : y ⊆ z := by
+    simp only [q,SituatedSplitRow.prediction] at hp
+    split at hp
+    · exact preserves _ _ _ _ _ _ _ _ _ _ hp
+    · by_contra bad
+      apply lt_irrefl (0:ℝ)
+      apply hp.trans_le
+      apply le_of_eq
+      apply Finset.sum_eq_zero
+      intro gains _
+      have zero : (SituatedSplitRow.ordinary s fits rs (SituatedSplitRow.remaining c s fits rs ps d)).mass
+          (SituatedSplitRow.project fits rs ps d) (y ∪ Finset.univ.biUnion gains) z = 0 := by
+        apply le_antisymm _ (EndPrediction.nonneg _ _ _ _)
+        apply le_of_not_gt
+        intro hit
+        exact bad (Finset.subset_union_left.trans (preserves _ _ _ _ _ _ _ _ _ _ hit))
+      rw [zero,mul_zero]
+  have strict := comparison ht s g q i (by simp [g,SituatedSplitRow.allowed]) one
+    (ScoreOrder ht s g q idle pos i)
+  rw [SituatedNextMove.winners,if_neg more]
+  intro mem
+  obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
+  cases u with
+  | handOver => exact strict hu
+  | addJoining j => exact j.elim
+  | addSquare _ => cases eq
+
+set_option maxHeartbeats 1000000 in
 theorem noHand (h : SituatedFitRow.InHand c fits s)
     (noneLeft : SituatedHandOver.attempts c s = ∅)
     (work : Nonempty (SituatedMissionTrial.I fits) ∨ (SituatedFitRow.requests c s).Nonempty) :
     none ∉ SituatedNextMove.winners c fits s ht h := by
-  unfold SituatedNextMove.winners
+  by_cases plain : SituatedNextMove.extra c s = []
+  case neg => exact expandedNoHand ht c fits s h noneLeft work plain
+  rw [SituatedNextMove.ordinaryTrial c fits s ht h plain]
   by_cases empty : SituatedFitRow.requests c s = ∅
   · rw [SituatedFitRow.noRequests _ _ _ _ _ empty,SituatedNextMove.winnersFor]
     obtain ⟨i⟩ := work.resolve_right (by simp [empty])

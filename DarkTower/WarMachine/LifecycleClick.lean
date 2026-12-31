@@ -99,6 +99,8 @@ inductive Action where
   | typeHole (i : String) (key : String × String)
   | writePattern (i : String)
   | attemptFill (i : String)
+  | askSplit (i : String)
+  | splitBy (i name : String)
   | stop
   | done
   deriving DecidableEq
@@ -155,6 +157,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
+  | review (proposal : LifecycleSplit.Proposal V)
   | nothing
 
 /-- Only the rendered answer survives a rejection. -/
@@ -220,6 +223,7 @@ def key (p : FittedPattern V) :=
 
 inductive Rejection where
   | wrongAction | outsideLibrary | noUsablePattern | wrongRow | invalidFill | reusedRevision
+  | invalidDrafts | sharedPartIds | wrongDraft | noDraft | invalidSplit | splitReview | noRise
   | refusedBefore | invalidReading | noFitInHand | emptyFit | invalidFitJudge | invalidOmission
 
 inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
@@ -232,6 +236,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
+  | review (proposal : LifecycleSplit.Proposal V)
   | nothing
 
 structure QuotedCondition (V : Type) where
@@ -276,6 +281,7 @@ inductive Cause where
   | operator
   | waiting (need : String)
   | notBetter
+  | noJudgedList
   | nothingToAsk
   deriving DecidableEq, Repr
 
@@ -1424,6 +1430,462 @@ def restoreCompleted (s : SavedOn V) :=
 @[simp] theorem noRepeated (s : SavedOn V) (i : String) (o : HoleObservation) (h : s.splits = []) :
     ¬ repeatedRevision s i o := by simp [repeatedRevision,h]
 
+open LifecycleFirstFit (CitedFit)
+open LifecyclePatternInput (FittedPattern)
+open LifecycleFirstStep.Defaults (provisional)
+
+def Part.posterior (a : Part V) : ℚ :=
+  match a.feasibility with
+  | none => a.share
+  | some v => update a.share v.value
+
+/-- The points from one to the parent belief, in equal steps. -/
+def cut (b : ℚ) (n i : ℕ) := 1 - (i:ℚ) * (1-b) / n
+
+def ratios (b : ℚ) (n : ℕ) : ℕ → List ℚ
+  | 0 => []
+  | i+1 => ratios b n i ++ [cut b n (i+1) / cut b n i]
+
+/-- Equal rational shares when exact, otherwise consecutive ratios of the cuts.
+Negative inputs are outside Valid and retain their product by convention. -/
+def shares (b : ℚ) (n : ℕ) : List ℚ :=
+  if n = 0 then [] else
+  if h : ∃ q : ℚ, 0 ≤ q ∧ q ^ n = b then List.replicate n h.choose
+  else if b < 0 then b :: List.replicate (n - 1) 1 else ratios b n n
+
+def before (p : Proposal V) := (p.parts.map Part.share).prod
+def after (p : Proposal V) :=
+  if p.review.isSome then (p.parts.map Part.posterior).prod else before p
+
+/-- Only feasibility enters the rise test. The separate fill updates the installed
+belief once, from the feasibility posterior, and never enters that test again. -/
+def child (p : Proposal V) (a : Part V) : Row :=
+  let t : Row := ⟨⟨a.id, p.parent.hole.place, a.resolver, .typed a.statement⟩,
+    .inScope, some (p.parent.needs.getD [] ++ a.needs), some a.posterior⟩
+  {t with
+    hole := {t.hole with typing := if a.built.isSome then (fill t).hole.typing else t.hole.typing}
+    belief := some (a.built.elim a.posterior fun e => update a.posterior e.2.value)}
+
+def BuiltOK (a : Part V) :=
+  ∀ q o, a.built = some (q,o) → a.resolver ≠ .operator ∧ q = a.statement ∧
+    o.holeId = a.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧
+    o.value = .passingWitness ∧
+    ∀ v, a.feasibility = some v → v.artifactRevision ≠ o.artifactRevision
+
+def route (p : Proposal V) (r : Row) : Row :=
+  {r with needs := r.needs.map fun ids => ids.flatMap fun i =>
+    if i = p.parent.hole.id then p.parts.map Part.id else [i]}
+
+def replace (p : Proposal V) (r : Row) :=
+  if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [route p r]
+
+def goals (p : Proposal V) (s : SavedOn V) (i : LifecycleHole.HoleId) :=
+  ((p.parts.find? fun a => a.id == i).map Part.goal).getD (s.mission.wantOf i)
+
+def install (s : SavedOn V) (p : Proposal V) : SavedOn V :=
+  {s with mission := {s.mission with rows := s.mission.rows.flatMap (replace p), wantOf := goals p s}}
+
+abbrev Entry := LifecycleClick.SplitEntry
+
+structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
+  saved : SavedOn V
+
+abbrev Ledger.splits (l : Ledger V) := l.saved.splits
+
+def mentioned : EntryOn V → List LifecycleHole.HoleId
+  | .returned _ _ => []
+  | .conditions _ => []
+  | .proposals id _ _ => [id]
+  | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
+  | .fill _ o _ _ ids => o.holeId :: ids
+  | .notDone id _ _ _ _ _ _ ids _ => id :: ids
+  | .noneFits id .. | .written id .. => [id]
+  | .fitted f _ => [f.cited.row]
+  | .rejected a _ v =>
+    (match a with | .fitRow i | .typeHole i _ | .writePattern i | .attemptFill i | .askSplit i | .splitBy i _ => [i] | _ => []) ++
+    (match v with
+     | .typing p .. | .unjudged p .. => [p.row]
+     | .fit f .. => [f.cited.row]
+     | .batch fs => fs.map fun z => z.1.cited.row
+     | .fill _ o ids => o.holeId :: ids
+     | .notDone id _ _ _ _ ids => id :: ids
+     | .supply ps => ps.map Citation.row
+     | _ => [])
+
+/-- The initial parent's statement is the judged list in the first
+entry. A citation into it uses the original place, including the tick. -/
+def parentStatement (s : SavedOn V) (r : Row) : Option (JudgedList V) :=
+  match s.trail.head? with
+  | some (.conditions l) =>
+    if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = l.textHash then some l else none
+  | _ => none
+
+def parentQuote (s : SavedOn V) (r : Row) (place : ReadingSpan) : Option (QuotedCondition V) :=
+  (parentStatement s r).bind fun l => l.conditions.find? fun q => q.place == place
+
+def used (l : Ledger V) :=
+  l.saved.mission.rows.map (·.hole.id) ++ l.saved.trail.flatMap mentioned ++
+    l.splits.flatMap fun e => e.proposal.parent.hole.id :: e.proposal.parts.map Part.id
+
+def ancestor (l : Ledger V) (i j : LifecycleHole.HoleId) :=
+  Relation.TransGen (fun x y => ∃ e ∈ l.splits, e.accepted = true ∧
+    e.proposal.parent.hole.id = x ∧ y ∈ e.proposal.parts.map Part.id) i j
+
+def refusalText (s : SavedOn V) (r : Row) (i : Nat) (explanation : Bool) : Option String :=
+  match s.trail[i]? with
+  | some (.typing b omitted _ found covered words) =>
+    if b.before.id = r.hole.id ∧ b.observation.evidence.artifactRevision = r.hole.place.reading.contentHash ∧
+        leavesOut b (omitted ∪ found) covered then
+      some (if explanation then words else b.observation.proposal)
+    else none
+  | _ => none
+
+/-- The caller supplies the mission text named by the pin. A refusal
+or a worker's report must belong to this row and this reading. A list is
+the initial row's own list. Rejected answers have no citable text. -/
+def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Option String
+  | .mission => some text
+  | .statement i => refusalText s r i false
+  | .words i => refusalText s r i true
+  | .condition i j =>
+    match s.trail[i]? with
+    | some (.conditions l) =>
+      if i = 0 ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
+        l.conditions[j]?.map (·.words)
+      else none
+    | _ => none
+  | .reason i =>
+    match s.trail[i]? with
+    | some (.notDone id _ _ reason _ _ _ _ pin) =>
+      if id = r.hole.id ∧ pin ≠ "" ∧ pin = r.hole.place.reading.contentHash then some reason else none
+    | _ => none
+
+/-- Check each citation with the ordinary fit on its own source. The
+square and all three judgments stay the same. Repeating the one span
+inside this check lets Cited check precisely that span against that text. -/
+def citedAt (l : Ledger V) (p : Proposal V) (q : FittedPattern V) (v : DarkTower.AIF.CascadeBuild.Verdict)
+    (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds) :=
+  ∃ text, sourceText l.saved p.parent p.text (p.source x) = some text ∧
+    CitedFit text (LifecycleFirstFit.facts l.saved.mission)
+      (l.saved.mission.wantOf p.parent.hole.id) p.parent {q with cite := fun _ _ => q.cite x hx} v
+
+def splitFit (l : Ledger V) (p : Proposal V) (q : FittedPattern V) (v : DarkTower.AIF.CascadeBuild.Verdict) :=
+  q.square.howeverHolds.Nonempty ∧ ∀ x hx, citedAt l p q v x hx
+
+/-- THEN gives the facts the parts together deliver, including every outstanding want.
+A refused split can be restated with the same pattern, so openQuestion does not apply. -/
+def Fitted (l : Ledger V) (p : Proposal V) :=
+  ∃ q v, p.fit = some (q,v) ∧ q.fitter = p.proposer ∧ splitFit l p q v ∧
+    (∀ x ∈ q.square.thenYields, ∃ a ∈ p.parts, x ∈ a.goal) ∧
+    (∀ x ∈ l.saved.mission.wantOf p.parent.hole.id,
+      x ∉ (LifecycleFirstFit.facts l.saved.mission).holds → x ∈ q.square.thenYields)
+
+def namesPresent (s : SavedOn V) :=
+  ∀ r ∈ s.mission.rows, ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i
+
+/-- The list itself stays in the original save. Its words in order give
+the parent's statement for restoration. The proposed parent takes its
+belief from the existing row, using the same prior as the hole trial. -/
+def fromList (r : Row) (list : JudgedList V) : Row :=
+  let words := String.intercalate "\n" (list.conditions.map (·.words))
+  {r with hole := {r.hole with typing := .typed words}, belief := some (r.belief.getD provisional.adequacy)}
+
+def parentOn (s : SavedOn V) (r parent : Row) :=
+  r = parent ∨
+    (r.hole.typing = .untyped ∧ ∃ list, parentStatement s r = some list ∧
+      list.issue r.hole.place.reading.contentHash = none ∧
+      list.goals = s.mission.wantOf r.hole.id ∧ parent = fromList r list)
+
+def availableParent (s : SavedOn V) (parent : Row) :=
+  (∃ r, Available s.mission.rows r ∧ parentOn s r parent) ∧ namesPresent s
+
+/-- The click can ask for a split of an untyped row only when it can
+supply the parent's statement from its judged list. A narrow refusal
+alone does not supply that statement. -/
+def canAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  maySplit c s r ∧ LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
+    ∃ list, parentStatement s r = some list ∧ list.issue c.textHash = none ∧
+      list.goals = s.mission.wantOf r.hole.id
+
+/-- At the click boundary the fit must name the actual mission text and
+a pattern already in this view. This is the ordinary library lookup;
+the split's own citation check still reads each named source separately. -/
+def listedSplit (c : ViewOn V) (p : Proposal V) :=
+  p.text = c.text ∧ ∃ q v, p.fit = some (q,v) ∧ listedPattern c p.parent.hole.id q
+
+structure Valid (l : Ledger V) (p : Proposal V) : Prop where
+  available : availableParent l.saved p.parent
+  typed : p.parent.hole.fillClaim.isSome
+  prior : p.parent.belief = some (before p)
+  assembly : p.assembly ≠ ""
+  proposer : p.proposer ≠ ""
+  unique : (l.saved.mission.rows.map (·.hole.id)).Nodup
+  size : 2 ≤ p.parts.length
+  ids : (p.parts.map Part.id).Nodup
+  distinct : (p.parts.map Part.goal).Nodup
+  parts : ∀ a ∈ p.parts, a.id ≠ "" ∧ a.id ∉ used l ∧ a.statement ≠ "" ∧
+    0 ≤ a.share ∧ a.share ≤ 1 ∧ a.goal.Nonempty ∧
+    (p.parent.hole.resolver = .operator → a.resolver = .operator) ∧
+    (∀ r ∈ l.saved.mission.rows, a.goal ≠ l.saved.mission.wantOf r.hole.id) ∧
+    ∀ e ∈ l.splits, ancestor l e.proposal.parent.hole.id p.parent.hole.id →
+      a.goal ≠ e.original.mission.wantOf e.proposal.parent.hole.id
+  covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal
+  allocation : p.parts.map Part.share = shares (before p) p.parts.length
+  fitted : Fitted l p
+  built : ∀ a ∈ p.parts, BuiltOK a
+  parentNotSelf : p.parent.hole.id ∉ p.parent.needs.getD []
+  earlier : ∀ a ∈ p.parts, ∀ i ∈ a.needs,
+    i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id
+
+def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
+  o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
+  JudgeIndependent o ∧ o.instrument = provisional.instrument
+
+def patternName (p : Proposal V) :=
+  p.fit.map fun x => (x.1.patternId,x.1.patternHash)
+
+def voteOK (p : Proposal V) (id text : String) (v : TypingObservation)
+    (name : Option (String × String) := none) :=
+  v.proposal = text ∧ observedBy p id v.evidence ∧
+  v.evidence.value = v.verdict.asObservationValue ∧ v.pattern = name
+
+def approved (p : Proposal V) :=
+  ∃ v, p.review = some v ∧ v.verdict = .adequate ∧ voteOK p p.parent.hole.id p.assembly v (patternName p) ∧
+    ∀ a ∈ p.parts, ∃ t o, a.vote = some t ∧ t.verdict = .adequate ∧ voteOK p a.id a.statement t ∧
+      a.feasibility = some o ∧ observedBy p a.id o ∧ o.judge = t.evidence.judge ∧
+      o.artifactRevision = t.evidence.artifactRevision ∧ o.value = .passingWitness
+
+def accepts (l : Ledger V) (p : Proposal V) :=
+  Valid l p ∧ approved p ∧ before p < after p
+
+def split (l : Ledger V) (p : Proposal V) : Ledger V :=
+  let entries := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]
+  if accepts l p then ⟨restoreCompleted {install l.saved p with splits := entries}⟩
+  else ⟨{l.saved with splits := entries}⟩
+
+/-- The proposal was judged only once. A name belongs to one row; a
+later answer about that row cannot reopen a reviewed proposal. -/
+def reviewedName (s : SavedOn V) (id name : String) :=
+  (∃ e ∈ s.splits, e.proposal.parent.hole.id = id ∧ e.proposal.name = name) ∨
+    ∃ reason reply, EntryOn.rejected (.splitBy id name) reason (.review reply) ∈ s.trail
+
+def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
+  s.trail.flatMap fun
+    | .proposals row pin drafts =>
+      if row = id ∧ pin = c.textHash then
+        drafts.filter fun p => decide (¬ reviewedName s id p.name)
+      else []
+    | _ => []
+
+def askNow (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  canAsk c s r ∧ pending c s r.hole.id = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false
+
+def unreviewed (p : Proposal V) :=
+  p.review = none ∧ ∀ a ∈ p.parts, a.vote = none ∧ a.feasibility = none
+
+def draftOK (c : ViewOn V) (s : SavedOn V) (r : Row) (p : Proposal V) :=
+  p.name ≠ "" ∧ p.parent.hole.id = r.hole.id ∧ unreviewed p ∧
+  ¬ reviewedName s r.hole.id p.name ∧ listedSplit c p ∧ Valid ⟨s⟩ p
+
+def draftBatch (c : ViewOn V) (s : SavedOn V) (r : Row) (ds : List (Proposal V)) :=
+  askNow c s r ∧ ds ≠ [] ∧ (ds.map Proposal.name).Nodup ∧
+    (ds.flatMap fun p => p.parts.map Part.id).Nodup ∧ ∀ p ∈ ds, draftOK c s r p
+
+/-- Only the review fields may change. In particular no part, fitted
+pattern, citation or starting share comes from the judgment. -/
+def Proposal.draft (p : Proposal V) :=
+  {p with
+    review := none, failures := "",
+    parts := p.parts.map fun (a : Part V) => {a with vote := none, feasibility := none}}
+
+/-- The same row's split question and its named reviews are plan moves.
+After a negative search the ordinary pattern write comes first. -/
+def splitOffers (c : ViewOn V) (s : SavedOn V) (r : Row) : List Action :=
+  if askNow c s r then [.askSplit r.hole.id]
+  else if canAsk c s r then (pending c s r.hole.id).map fun d => .splitBy r.hole.id d.name
+  else []
+
+def draftIds (ds : List (Proposal V)) := ds.flatMap fun p => p.parts.map Part.id
+
+def askReply (c : ViewOn V) (s : SavedOn V) (id : String) (ds : List (Proposal V)) :=
+  if ∃ r, r.hole.id = id ∧ draftBatch c s r ds then
+    EntryOn.proposals id c.textHash ds
+  else .rejected (.askSplit id) (if (draftIds ds).Nodup then .invalidDrafts else .sharedPartIds) (.proposals ds)
+
+def reviewReply (c : ViewOn V) (s : SavedOn V) (id name : String) (p : Proposal V) : SavedOn V :=
+  let refuse := fun (t : SavedOn V) why =>
+    {t with trail := t.trail ++ [.rejected (.splitBy id name) why (.review p)]}
+  if ¬ (∃ r, r.hole.id = id ∧ canAsk c s r) ∨ ¬ (∃ d ∈ pending c s id, d.name = name) then
+    refuse s .noDraft
+  else if ¬ (∃ d ∈ pending c s id, d.name = name ∧ p.draft = d) then refuse s .wrongDraft
+  else if ¬ listedSplit c p then refuse s .outsideLibrary
+  else
+    let t := (split ⟨s⟩ p).saved
+    if accepts ⟨s⟩ p then t
+    else refuse t (if ¬ Valid ⟨s⟩ p then .invalidSplit else if ¬ approved p then .splitReview else .noRise)
+
+theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) :
+    r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
+  rcases h with rfl|⟨_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
+
+theorem Valid.located {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    ∃ r ∈ l.saved.mission.rows, r.hole.id = p.parent.hole.id ∧ r.needs = p.parent.needs := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  have h := parentFields _ _ _ matchRow
+  exact ⟨r,here.1,h.1,h.2.2⟩
+
+theorem Valid.scope {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    p.parent.scope = .inScope := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  exact (parentFields _ _ _ matchRow).2.1.symm.trans here.2
+
+theorem Valid.installed {l : Ledger V} {p : Proposal V} (ok : Valid l p)
+    (a : Part V) (ha : a ∈ p.parts) : child p a ∈ (install l.saved p).mission.rows := by
+  obtain ⟨r,hr,id,_⟩ := ok.located
+  exact List.mem_flatMap.mpr ⟨r,hr,by simp only [replace,id,if_true]; exact List.mem_map_of_mem ha⟩
+
+theorem restoredFields (s : SavedOn V) (p : Proposal V) :
+    (restored s p).mission.wantOf = s.mission.wantOf ∧ (restored s p).trail = s.trail := by
+  unfold restored
+  split <;> exact ⟨rfl,rfl⟩
+
+theorem parentId (s : SavedOn V) (p : Proposal V) :
+    (parentNow s p).hole.id = p.parent.hole.id := by
+  unfold parentNow fill
+  split
+  · split <;> rfl
+  · rfl
+
+theorem joinedFields (s : SavedOn V) (p : Proposal V) (r : Row) :
+    (joined s p r).hole = r.hole ∧ (joined s p r).scope = r.scope ∧
+    (joined s p r).belief = r.belief := by
+  unfold joined
+  split <;> exact ⟨rfl,rfl,rfl⟩
+
+theorem restoreGoals (s : SavedOn V) :
+    (restoreCompleted s).mission.wantOf = s.mission.wantOf := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · exact (restoredFields _ _).1.trans ih
+    · exact ih
+
+theorem restoreRow (s : SavedOn V) (r : Row) (hr : r ∈ s.mission.rows) :
+    ∃ t ∈ (restoreCompleted s).mission.rows, t.hole = r.hole ∧ t.scope = r.scope ∧ t.belief = r.belief := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => exact ⟨r,hr,rfl,rfl,rfl⟩
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · obtain ⟨t,ht,eq,sc,b⟩ := ih
+      unfold restored
+      split
+      · exact ⟨_,List.mem_cons_of_mem _ (List.mem_map_of_mem ht),
+          (joinedFields _ _ t).1.trans eq,(joinedFields _ _ t).2.1.trans sc,(joinedFields _ _ t).2.2.trans b⟩
+      · exact ⟨t,ht,eq,sc,b⟩
+    · exact ih
+
+theorem restoreMember (s : SavedOn V) (p : Proposal V) (r : Row) (hr : r ∈ s.mission.rows)
+    (h : complete s p ∧ absent s p) : joined s p r ∈ (restored s p).mission.rows := by
+  rw [restored,if_pos h]
+  exact List.mem_cons_of_mem _ (List.mem_map_of_mem hr)
+
+open LifecyclePlanBoundary in
+theorem restoredCredit (s : SavedOn V) (p : Proposal V) (h : complete s p ∧ absent s p)
+    (r : Row) (cr : credited s.mission r) : credited (restored s p).mission (joined s p r) := by
+  let t := restored s p
+  let q := fun a => credited t.mission (joined s p a)
+  apply cr q
+  intro a filled supp
+  apply creditRule
+  have fields := joinedFields s p a
+  · simpa only [Filled,fields.1,fields.2] using filled
+  have source (i : String) (hi : i ∈ a.needs.getD []) :
+      ∃ b ∈ t.mission.rows, b.hole.id = i ∧
+        (credited t.mission b ∨ (t.mission.wantOf i).Nonempty ∧ ∀ v ∈ t.mission.wantOf i,
+          v ∈ t.mission.stated.holds ∨ ∃ u ∈ t.mission.rows, credited t.mission u ∧ v ∈ t.mission.wantOf u.hole.id) := by
+    obtain ⟨b,hb,id,ok⟩ := supp i hi
+    refine ⟨joined s p b,restoreMember s p b hb h,(congrArg Hole.id (joinedFields s p b).1).trans id,?_⟩
+    rcases ok with c|⟨ne,all⟩
+    · exact .inl c
+    · refine .inr ⟨(restoredFields s p).1.symm ▸ ne,fun v hv => ?_⟩
+      rw [show t.mission.wantOf = _ from (restoredFields s p).1] at hv
+      rcases all v hv with st|⟨u,hu,cu,vu⟩
+      · exact .inl (by simpa [t,restored,h] using st)
+      · exact .inr ⟨joined s p u,restoreMember s p u hu h,cu,by simp [t,(restoredFields s p).1,(joinedFields s p u).1,vu]⟩
+  intro i hi
+  unfold joined at hi
+  split at hi
+  · rename_i link
+    cases hn : a.needs with
+    | none => simp [back,hn] at hi
+    | some ns =>
+      simp only [back,hn,Option.map_some,Option.getD_some,List.mem_eraseDups,List.mem_map] at hi
+      obtain ⟨k,hk,rfl⟩ := hi
+      split
+      · refine ⟨parentNow s p,by simp [t,restored,h],parentId s p,.inr ⟨?_,?_⟩⟩
+        · simpa [t,(restoredFields s p).1] using link.2.2.1
+        · intro v hv
+          rw [show t.mission.wantOf = _ from (restoredFields s p).1] at hv
+          obtain ⟨j,hj,hv⟩ := link.2.2.2 v hv
+          obtain ⟨b,hb,id,cb⟩ := source j (link.2.1 hj)
+          have val : v ∈ t.mission.wantOf j := by simpa [t,(restoredFields s p).1] using hv
+          rcases cb with c|⟨_,all⟩
+          · exact .inr ⟨b,hb,c,id.symm ▸ val⟩
+          · exact all v val
+      · exact source k (by simp [hn,hk])
+  · exact source i hi
+
+open LifecyclePlanBoundary in
+theorem keptFacts (s : SavedOn V) (p : Proposal V) : finish s ⊆ finish (restored s p) := by
+  by_cases h : complete s p ∧ absent s p
+  · intro v hv
+    apply LifecycleFirstFit.factsHeld.mpr
+    rcases LifecycleFirstFit.factsHeld.mp hv with st|⟨r,hr,cr,vr⟩
+    · exact .inl (by simpa [restored,h] using st)
+    · exact .inr ⟨joined s p r,restoreMember s p r hr h,restoredCredit s p h r cr,
+        by simpa [(restoredFields s p).1,(joinedFields s p r).1] using vr⟩
+  · simp [restored,h]
+
+theorem keptSettled (s : SavedOn V) (p : Proposal V) (r : Row) (done : settled s r) :
+    settled (restored s p) (if complete s p ∧ absent s p then joined s p r else r) := by
+  split
+  · rename_i h
+    rcases done with c|⟨ne,sub⟩
+    · exact .inl (restoredCredit s p h r c)
+    · right
+      rw [(restoredFields s p).1,(joinedFields s p r).1]
+      exact ⟨ne,sub.trans (keptFacts s p)⟩
+  · simp [restored, *]
+
+variable {l : Ledger V} {p : Proposal V}
+
+theorem listed (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) :
+    goals p l.saved a.id = a.goal := by
+  have f : p.parts.find? (fun b => b.id == a.id) = some a := by
+    cases h : p.parts.find? (fun b => b.id == a.id) with
+    | none => have bad := List.find?_eq_none.mp h a ha; simp at bad
+    | some b =>
+      have hb := List.mem_of_find?_eq_some h
+      have same : b.id = a.id := by simpa using List.find?_some h
+      rw [List.inj_on_of_nodup_map ok.ids hb ha same]
+  simp [goals, f]
+
+theorem unchanged (ok : Valid l p) (r : Row) (hr : r ∈ l.saved.mission.rows) :
+    goals p l.saved r.hole.id = l.saved.mission.wantOf r.hole.id := by
+  unfold goals
+  rw [List.find?_eq_none.mpr]
+  · rfl
+  intro a ha
+  have fresh := (ok.parts a ha).2.1
+  simp only [used, List.mem_append, List.mem_map] at fresh
+  simp [show a.id ≠ r.hole.id from fun e => fresh (.inl (.inl ⟨r, hr, e.symm⟩))]
+
 end
 end DarkTower.WarMachine.LifecycleSplit
 
@@ -1474,6 +1936,7 @@ def describe : VerdictOn V → Answer V
   | .fill q o ids => .fill q o ids
   | .notDone id q worker reason receipt ids => .notDone id q worker reason receipt ids
   | .proposals drafts => .proposals drafts
+  | .review p => .review p
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)
@@ -1584,10 +2047,20 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
         let next := update b .recordedMismatch
         writeFill s { r with belief := some next } (.notDone id q worker reason receipt b next ids r.hole.place.reading.contentHash)
       else reject (if id = i then .invalidFill else .wrongRow) (describe v)
+  | .askSplit id, .proposals ds => {s with trail := s.trail ++ [LifecycleSplit.askReply c s id ds]}
+  | .askSplit id, .noneFits t f h =>
+    if (∃ r, r.hole.id = id ∧ LifecycleSplit.askNow c s r) ∧ h = c.textHash ∧ t ≠ "" ∧ f ≠ "" then
+      {s with trail := s.trail ++ [.noneFits id h f t]}
+    else reject .invalidReading (describe v)
+  | .splitBy id name, .review p => LifecycleSplit.reviewReply c s id name p
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
 
-theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) :
+def reviewMove : Action → VerdictOn V → Prop
+  | .splitBy .., .review _ => True
+  | _, _ => False
+
+theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) (ordinary : ¬ reviewMove a v := by simp [reviewMove]) :
     (apply c s a v).splits = s.splits := by
   have batch (id : String) (xs : List (FittedPattern V × String × FitReply)) (t : SavedOn V) :
       (xs.foldl (recordFit c id) t).splits = t.splits := by
@@ -1595,6 +2068,7 @@ theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) :
     | nil => rfl
     | cons x xs ih => rw [List.foldl_cons,ih]; rfl
   cases a <;> cases v <;> dsimp only [apply] <;> try rfl
+  all_goals try exact (ordinary trivial).elim
   · split
     · rfl
     · exact batch _ _ _
@@ -1615,6 +2089,23 @@ theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) :
   · split
     · rfl
     · split <;> rfl
+
+  · split <;> rfl
+
+theorem applyHistory (s : SavedOn V) (a : Action) (v : VerdictOn V) :
+    s.splits <+: (apply c s a v).splits := by
+  by_cases h : reviewMove a v
+  · cases a <;> cases v <;> try contradiction
+    simp only [apply,LifecycleSplit.reviewReply]
+    split
+    · exact List.prefix_rfl
+    split
+    · exact List.prefix_rfl
+    split
+    · exact List.prefix_rfl
+    split <;> simp only [LifecycleSplit.split] <;> split <;>
+      simp only [LifecycleSplit.restoreSplits] <;> exact List.prefix_append _ _
+  · rw [applySplits _ _ _ _ h]
 
 /-- All recorded answers are appended. A citation can keep its original
 index even when the same receipt is used more than once. -/
@@ -1648,6 +2139,17 @@ theorem applyPrefix (s : SavedOn V) (a : Action) (v : VerdictOn V) :
   · split
     · exact List.prefix_append _ _
     · split <;> exact List.prefix_append _ _
+
+  · split <;> exact List.prefix_append _ _
+  · unfold LifecycleSplit.reviewReply
+    split
+    · exact List.prefix_append _ _
+    split
+    · exact List.prefix_append _ _
+    split
+    · exact List.prefix_append _ _
+    split <;> simp only [LifecycleSplit.split] <;> split <;>
+      simp only [LifecycleSplit.restoreTrail] <;> first | exact List.prefix_rfl | exact List.prefix_append _ _
 
 theorem indexKept (s t : SavedOn V) (h : s.trail <+: t.trail)
     (i : Nat) (e : EntryOn V) (old : s.trail[i]? = some e) : t.trail[i]? = some e := by
@@ -2293,16 +2795,8 @@ theorem answeredAfter (s : SavedOn V) (id hash : String) (a : Action) (v : Verdi
       rw [List.foldl_cons]
       apply ih
       exact answeredPersists c t id hash _ h
-  cases a <;> cases v <;> simp only [apply] <;> try exact old
-  all_goals try exact more _ _ rfl
-  all_goals split <;> try exact more _ _ rfl
-  all_goals try exact batch _ _ _ old
-  all_goals split <;> try exact more _ _ rfl
-  all_goals split <;> try exact more _ _ rfl
-  all_goals split
-  · exact more _ _ (LifecycleSplit.restoreTrail _)
-  · exact more _ _ rfl
-
+  obtain ⟨suffix,eq⟩ := applyPrefix c s a v
+  exact more _ suffix eq.symm
 theorem batchAnswered (s : SavedOn V) (id : String) (p : FittedPattern V)
     (q : String) (d : FitReply) (named : askable c s id p) (good : (note p q p.judge d).independent)
     (xs : List (FittedPattern V × String × FitReply)) :
@@ -2326,10 +2820,12 @@ theorem fitKeeps (s : SavedOn V) (id : String) (xs : List (FittedPattern V × St
   | cons a xs ih => rw [List.foldl_cons,ih]; rfl
 
 theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
+    (ordinary : ¬ reviewMove a v)
     (no : ¬ ∃ b omitted said found covered words, (apply c s a v).trail = s.trail ++ [.typing b omitted said found covered words] ∧
       b.before.id = i ∧ b.observation.verdict = .adequate) :
     (apply c s a v).mission.wantOf i = s.mission.wantOf i := by
   cases a <;> cases v <;> dsimp only [apply] at no ⊢ <;> try rfl
+  all_goals try exact (ordinary trivial).elim
   · split
     · rfl
     · rw [fitKeeps]
@@ -2374,6 +2870,8 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
   · split
     · rfl
     · split <;> rfl
+
+  · split <;> rfl
 
 def click (s : SavedOn V) (v : VerdictOn V) : SavedOn V := apply c s (choose c s) v
 
@@ -2489,11 +2987,24 @@ theorem fillKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missio
   · simp [f,ex,ey] at ne ⊢
     exact wf x hx (by simpa [f,ex] using st) y hy (by simpa [f,ey] using su) ne
 
+theorem choiceDoesNotReview (s : SavedOn V) (v : VerdictOn V) :
+    ¬ reviewMove (choose c s) v := by
+  rw [choose_eq]
+  split
+  · cases v <;> simp [reviewMove]
+  · have mem := (best c s).property
+    generalize (best c s).val = a at mem ⊢
+    cases a <;> cases v <;> try simp [reviewMove]
+    simp [actions,menu,offer] at mem
+    grind
+
 theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.mission) (empty : s.splits = [])
     (v : VerdictOn V) : LifecycleFirstFit.DistinctGoals (click c s v).mission := by
   unfold click
-  generalize choose c s = act
+  have allowed := choiceDoesNotReview c s v
+  generalize choose c s = act at allowed ⊢
   cases act <;> cases v <;> simp only [apply, LifecycleSplit.noRepeated _ _ _ empty, and_false, if_false] <;> try exact wf
+  all_goals try exact (allowed trivial).elim
   · split
     · exact wf
     · rename_i h
@@ -2523,6 +3034,8 @@ theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missi
       · rename_i r hr ok
         exact fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2 rfl
       · exact wf
+
+  · split <;> exact wf
 
 /-- A typing can drop a wanted fact only if it was held. An outstanding
 untyped row could not have been the settled witness for an earlier credit. -/
@@ -2588,6 +3101,52 @@ theorem dueIff (s : SavedOn V) (v : V) :
       · exact .inr ⟨r,hr,(creditFilled _ _ cr).1,w⟩
     · exact .inr h
   · exact Or.imp (fun h => factsHeld.mpr (.inl h)) id
+
+theorem _root_.DarkTower.WarMachine.LifecycleSplit.restoredDue (s : SavedOn V) (p : LifecycleSplit.Proposal V) (x : V)
+    (old : due s x) : due (LifecycleSplit.restored s p) x := by
+  rcases old with h|⟨r,hr,sc,w⟩
+  · exact .inl (LifecycleSplit.keptFacts s p h)
+  · unfold LifecycleSplit.restored
+    split
+    · refine .inr ⟨LifecycleSplit.joined s p r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
+      · unfold LifecycleSplit.joined; split <;> exact sc
+      · unfold LifecycleSplit.joined; split <;> exact w
+    · exact .inr ⟨r,hr,sc,w⟩
+
+open LifecycleSplit (Ledger Proposal split restoreCompleted restoredDue install goals child replace route listed unchanged) in
+theorem _root_.DarkTower.WarMachine.LifecycleSplit.restoreDue (s : SavedOn V) (x : V) (old : due s x) :
+    due (restoreCompleted s) x := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => exact old
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · exact restoredDue _ _ _ ih
+    · exact ih
+
+open LifecycleSplit (Ledger Proposal split restoreCompleted restoreDue install goals child replace route listed unchanged) in
+theorem _root_.DarkTower.WarMachine.LifecycleSplit.splitDue (l : Ledger V) (p : Proposal V) (x : V)
+    (old : LifecycleClick.due l.saved x) : LifecycleClick.due (split l p).saved x := by
+  rw [split]
+  split
+  · rename_i ok
+    apply restoreDue
+    rw [LifecycleClick.dueIff] at old ⊢
+    rcases old with h|⟨r,hr,sc,w⟩
+    · exact .inl h
+    · by_cases eq : r.hole.id = p.parent.hole.id
+      · obtain ⟨a,ha,goal⟩ := ok.1.covers x (eq ▸ w)
+        refine .inr ⟨child p a,List.mem_flatMap.mpr ⟨r,hr,by
+          simp only [replace,if_pos eq]; exact List.mem_map_of_mem ha⟩,rfl,?_⟩
+        change x ∈ goals p l.saved a.id
+        rw [listed ok.1 a ha]
+        exact goal
+      · refine .inr ⟨route p r,List.mem_flatMap.mpr ⟨r,hr,by simp [replace,eq]⟩,sc,?_⟩
+        change x ∈ goals p l.saved r.hole.id
+        rw [LifecycleSplit.unchanged ok.1 r hr]
+        exact w
+  · exact old
 
 theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
     (before : due s x) : due (apply c s a v) x := by
@@ -2673,6 +3232,18 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
             · exact sc
           · simp [writeFill]; split <;> simp_all
       · exact before
+
+  · split <;> exact before
+  · rename_i id name p
+    unfold LifecycleSplit.reviewReply
+    split
+    · exact before
+    split
+    · exact before
+    split
+    · exact before
+    have h := (dueIff _ _).mp (LifecycleSplit.splitDue ⟨s⟩ p x ((dueIff _ _).mpr before))
+    split <;> exact h
 
 theorem deliveredDue (s : SavedOn V) (h : delivered s = true) (x : V) (d : due s x) :
     x ∈ finish s := by

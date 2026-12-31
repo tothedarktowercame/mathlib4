@@ -872,8 +872,8 @@ theorem stagesWithNeeds :
     fillFields _ _ _ _ _ _
   have yg : waitingY.mission.wantOf = installed.mission.wantOf ∧ waitingY.mission.stated = installed.mission.stated :=
     fillFields _ _ _ _ _ _
-  have xs : afterX.splits = installed.splits := applySplits _ _ _ _
-  have ys : waitingY.splits = installed.splits := applySplits _ _ _ _
+  have xs : afterX.splits = installed.splits := applySplits _ _ (.attemptFill "X") (pass x)
+  have ys : waitingY.splits = installed.splits := applySplits _ _ (.attemptFill "Y") _
   have xe : afterX.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
   have ye : waitingY.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
   let parent := {fill (child outer a) with belief := some (19683/19886)}
@@ -995,7 +995,7 @@ def routedC := route outer4 c4
     ¬ repeatedRevision s i o := by
   simp [repeatedRevision,known,outer4,a4,b4,Example.reading,evidence,LifecycleTurn.Examples.obs,fresh]
 
-@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ _ _
+@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _
 
 theorem fourMission : parts.mission = (install start4.saved outer4).mission := by
   apply splitOpen _ _ allowed4 _ (by simp [Ledger.splits,start4,fresh])
@@ -1175,7 +1175,7 @@ def other := apply view4 firstB (.attemptFill a4.id) (pass4 a4)
 theorem otherFields : other.mission = both.mission := by
   have goal := goalsB
   have g := goalsAfter
-  have entry : firstB.splits = parts.splits := applySplits _ _ _ _
+  have entry : firstB.splits = parts.splits := applySplits _ _ (.attemptFill "B") _
   simp [other,both,apply,writeFill,pass4,rowsB,afterFill,entry,child,outer4,root,Example.whole,a4,b4,canFill,Available,restoreCompleted,restored,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,routedC,route,c4,filled4,fill,goal,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,settled,Filled,held,

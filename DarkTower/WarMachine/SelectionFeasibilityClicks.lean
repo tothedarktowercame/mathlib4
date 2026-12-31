@@ -351,9 +351,17 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
   have table : SituatedMove.catalogue view finish [] = .inr [] := by rw [SituatedMove.catalogue,no]; rfl
   refine ⟨openRow,?_⟩
   rw [plan,SituatedMove.resolved _ _ _ _ openRow table,SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu])]
+  have lack : ¬ SituatedMove.lackingList finish op := by
+    rintro ⟨_,c,h⟩
+    apply h.2.2.2.2
+    simp [LifecycleClick.narrow,finish,step,pass,action,WholeClick.Example.TwoFacts.reply,SituatedMove.step,
+      LifecycleClick.apply,LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,
+      canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection]
   simp [SituatedMove.reasons,SituatedMove.why,ds,settled,eq,op,start,WholeClick.Example.TwoFacts.initial,other,row,b,LifecycleHoleContext.fill,
     LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,waitingNeed,canFill]
+  simpa [op,row,div_eq_mul_inv] using lack
 
 theorem pick (s : SavedOn Bool) (chosen : selected (run (input s).fed) = some 1)
     (accountOk : dispose (input s).fed = .ok account) (same : LifecycleClick.refresh x s = s)

@@ -143,7 +143,32 @@ theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a)) :
 open LifecycleFirstFit (Catalogue)
 open SituatedMissionTrial (I eligible)
 open SituatedFitRow (requests)
-variable (fits : Catalogue V) (rs : Finset String) (ps : Finset (Proposal V))
+/-- The extra entries are a question about a row or a named answer awaiting
+review. A question uses the starting chance for typing this row. -/
+abbrev Candidate (V : Type) [Fintype V] [DecidableEq V] := String ⊕ Proposal V
+def rowId : Candidate V → String := Sum.elim id parent
+def chanceFor : Candidate V → Finset V → ℝ
+  | .inl id => SituatedTypingChoice.Forecast.mix added ∅ (s.mission.wantOf id)
+  | .inr p => forecast c s p
+
+theorem chancePositive (i : Candidate V) (z : Finset V) : 0 ≤ chanceFor c s i z := by
+  cases i with
+  | inl id =>
+    simp only [chanceFor,SituatedTypingChoice.Forecast.mix]
+    split <;> split <;> norm_num [added,SituatedTypingChoice.Forecast.fresh]
+  | inr p => exact nonneg c s p z
+
+theorem chanceTotal (i : Candidate V) : ∑ z, chanceFor c s i z = 1 := by
+  cases i with
+  | inl id =>
+    simp [chanceFor,SituatedTypingChoice.Forecast.mix,Finset.sum_add_distrib]
+  | inr p => exact total c s p
+
+def readyEntry (s : SavedOn V) : Candidate V → Prop
+  | .inl _ => True
+  | .inr p => sharesMatch s p
+
+variable (fits : Catalogue V) (rs : Finset String) (ps : Finset (Candidate V))
 abbrev Base := SituatedFitRow.Entry fits rs
 abbrev Entry := Base fits rs ⊕ ↥ps
 
@@ -167,10 +192,10 @@ def project (d : Partial (Entry fits rs ps) Empty) : Partial (Base fits rs) Empt
   ⟨Finset.univ.filter (fun i => .inl i ∈ d.squares),d.joinings,d.phase,d.last.bind (Sum.elim some (fun _ => none))⟩
 def active (d : Partial (Entry fits rs ps) Empty) := Finset.univ.filter (fun i : ↥ps => .inr i ∈ d.squares)
 def remaining (d : Partial (Entry fits rs ps) Empty) :=
-  attempts c s \ (active fits rs ps d).image (fun i => parent i.val)
+  attempts c s \ (active fits rs ps d).image (fun i => rowId i.val)
 
 theorem replaces (d : Partial (Entry fits rs ps) Empty) (i : ↥ps) (h : Sum.inr i ∈ d.squares) :
-    parent i.val ∉ remaining c s fits rs ps d :=
+    rowId i.val ∉ remaining c s fits rs ps d :=
   fun m => (Finset.mem_sdiff.mp m).2 (Finset.mem_image_of_mem _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _,h⟩))
 
 /-- Use one draw per active proposal. An ordinary hand-over starts from the
@@ -181,22 +206,22 @@ def prediction : EndPrediction V (Entry fits rs ps) Empty where
     let m := ordinary s fits rs (remaining c s fits rs ps d)
     let b := project fits rs ps d
     if a = ∅ ∨ d.phase ≠ .justHanded then m.mass b x z else
-      ∑ y : ↥a → Finset V, (∏ i, forecast c s i.val.val (y i)) *
+      ∑ y : ↥a → Finset V, (∏ i, chanceFor c s i.val.val (y i)) *
         m.mass b (x ∪ Finset.univ.biUnion y) z
   nonneg d x z := by
     dsimp only
     split
     · exact EndPrediction.nonneg _ _ _ _
     · exact Finset.sum_nonneg fun y _ =>
-        mul_nonneg (Finset.prod_nonneg fun i _ => nonneg c s _ _) (EndPrediction.nonneg _ _ _ _)
+        mul_nonneg (Finset.prod_nonneg fun i _ => chancePositive c s _ _) (EndPrediction.nonneg _ _ _ _)
   rowsum d x := by
     dsimp only
     split
     · exact EndPrediction.rowsum _ _ _
     · rw [Finset.sum_comm]
       simp only [← Finset.mul_sum,EndPrediction.rowsum,mul_one]
-      rw [← Fintype.prod_sum (fun (i : ↥(active fits rs ps d)) z => forecast c s i.val.val z)]
-      simp [total]
+      rw [← Fintype.prod_sum (fun (i : ↥(active fits rs ps d)) z => chanceFor c s i.val.val z)]
+      simp [chanceTotal]
 
 theorem noProposals (d : Partial (Entry fits rs ∅) Empty) (x z : Finset V) :
     (prediction c s fits rs ∅).mass d x z =
@@ -219,12 +244,12 @@ theorem unchanged :
   exact changeQ _ _ _ _ eq
 
 def owner : Entry fits rs ps → String :=
-  Sum.elim (SituatedFitRow.owner fits rs) (fun i => parent i.val)
+  Sum.elim (SituatedFitRow.owner fits rs) (fun i => rowId i.val)
 def yields : Entry fits rs ps → Finset V :=
-  Sum.elim (SituatedFitRow.yields fits s rs) (fun i => s.mission.wantOf (parent i.val))
+  Sum.elim (SituatedFitRow.yields fits s rs) (fun i => s.mission.wantOf (rowId i.val))
 def allowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
   (∀ i, Sum.inl (Sum.inl i) ∈ sq → ∃ r, eligible c fits s i r) ∧
-  (∀ i : ↥ps, Sum.inr i ∈ sq → sharesMatch s i.val) ∧
+  (∀ i : ↥ps, Sum.inr i ∈ sq → readyEntry s i.val) ∧
   ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs ps i = owner fits rs ps j ∨
     yields s fits rs ps i = yields s fits rs ps j → i = j
 
@@ -240,11 +265,11 @@ theorem onePerRow {sq : Finset (Entry fits rs ps)} (ok : allowed c s fits rs ps 
   ok.2.2 i hi j hj (.inl eq)
 
 variable {T : ℕ} (ht : 2 ≤ T)
-def trial (_hand : SituatedFitRow.InHand c fits s) (proposals : List (Proposal V)) :=
+def trial (_hand : SituatedFitRow.InHand c fits s) (proposals : List (Candidate V)) :=
   SituatedFitRow.buildTrial s (prediction c s fits (requests c s) proposals.toFinset)
     (allowed c s fits (requests c s) proposals.toFinset) ht
 
-theorem proposalOrder (hand : SituatedFitRow.InHand c fits s) (l k : List (Proposal V)) (h : l.Perm k) :
+theorem proposalOrder (hand : SituatedFitRow.InHand c fits s) (l k : List (Candidate V)) (h : l.Perm k) :
     trial c s fits ht hand l ≍ trial c s fits ht hand k := by
   unfold trial
   have eq : l.toFinset = k.toFinset := by ext i; simp [h.mem_iff]
@@ -257,7 +282,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
     (first : SituatedFitRow.InHand c fits s) (second : SituatedFitRow.InHand c fits t)
-    (l : List (Proposal V)) : trial c s fits ht first l ≍ trial c t fits ht second l := by
+    (l : List (Candidate V)) : trial c s fits ht first l ≍ trial c t fits ht second l := by
   have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting credit
   have ids : requests c s = requests c t := by simp [requests,menu]
   have wants : SituatedMissionTrial.wanted s = SituatedMissionTrial.wanted t := by
@@ -267,15 +292,22 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   have beliefs := SituatedHandOver.permPrior s t perm unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail]
+  have dist : chanceFor c s = chanceFor c t := by
+    funext i z
+    cases i <;> simp only [chanceFor,forecast,refused,fallback,attempts,SituatedHandOver.beats,
+      LifecycleClick.beats,menu,beliefs,rates,same]
+  have allowedEq : readyEntry s = readyEntry t := by
+    funext i
+    cases i <;> simp only [readyEntry,sharesMatch,beliefs]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
     have good : allowed c s fits r l.toFinset = allowed c t fits r l.toFinset := by
       funext a b
       apply propext
-      simp only [allowed,elig,sharesMatch,beliefs,yields,SituatedFitRow.yields,same]
-    simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,forecast,
-      refused,fallback,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields]
+      simp only [allowed,elig,allowedEq,yields,SituatedFitRow.yields,same]
+    simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,dist,
+      attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields]
   unfold trial
   rw [ids,both]
 
@@ -397,16 +429,16 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
 
 theorem options (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
     let rs := requests view s
-    let ps : Finset (Proposal Bool) := {named}
+    let ps : Finset (Candidate Bool) := {.inr named}
     let ok := allowed view s cat rs ps
     let type : Entry cat rs ps := .inl (.inl ⟨0,by decide⟩)
-    let split : Entry cat rs ps := .inr ⟨named,Finset.mem_singleton_self _⟩
+    let split : Entry cat rs ps := .inr ⟨.inr named,Finset.mem_singleton_self _⟩
     ok ∅ ∅ ∧ ok {type} ∅ ∧ ok {split} ∅ ∧ ¬ ok {type,split} ∅ := by
   intro rs ps ok type split
   have fit := (hand s hs).1
   have valid : sharesMatch s named := by rcases hs with rfl|rfl; exact shares.1; exact shares.2
   have one (j : Entry cat rs ps) (a : ∀ i, Sum.inl (Sum.inl i) = j → ∃ t, eligible view cat s i t)
-      (b : ∀ i : ↥ps, Sum.inr i = j → sharesMatch s i.val) : ok {j} ∅ := by
+      (b : ∀ i : ↥ps, Sum.inr i = j → readyEntry s i.val) : ok {j} ∅ := by
     refine ⟨fun i hi => a i (Finset.mem_singleton.mp hi),fun i hi => b i (Finset.mem_singleton.mp hi),?_⟩
     exact fun i hi k hk _ => (Finset.mem_singleton.mp hi).trans (Finset.mem_singleton.mp hk).symm
   refine ⟨by simp [ok,allowed],one type ?_ ?_,one split ?_ ?_,?_⟩
@@ -425,7 +457,7 @@ theorem options (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
     cases e
 
 /-- The actual omission answer leaves the same prior for the row's next
-request and its next typing. A request to split is still external to this trial. -/
+request and its next typing. The split question uses the separate starting chance. -/
 theorem nextRequest (x : LifecycleStart.StartInput) (text receipt : String) :
     let c := LifecycleClick.oneView x true
     let p := LifecycleClick.patternOn x true

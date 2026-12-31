@@ -302,7 +302,12 @@ theorem sameTies (h : Agreement (finish s) q t) :
 
 def winners :=
   let rs := requests c s
-  if rs = ∅ then
+  if SituatedNextMove.extra c s ≠ [] then
+    (tied s (reduced (finish s) (SituatedSplitRow.prediction c s fits rs (SituatedNextMove.extra c s).toFinset)
+      (SituatedFitRow.buildTrial s (SituatedSplitRow.prediction c s fits rs (SituatedNextMove.extra c s).toFinset)
+      (SituatedSplitRow.allowed c s fits rs (SituatedNextMove.extra c s).toFinset) ht))).image
+      (SituatedNextMove.translate (SituatedNextMove.extendedAction fits rs (SituatedNextMove.extra c s).toFinset))
+  else if rs = ∅ then
     (tied s (reduced (finish s) (SituatedHandOver.forecast c fits s)
       (SituatedMissionTrial.trial c fits s (SituatedHandOver.forecast c fits s) ht))).image
         (SituatedNextMove.translate (SituatedNextMove.typing fits))
@@ -315,6 +320,13 @@ theorem sameWinners (hand : InHand c fits s) :
     winners s ht c fits = SituatedNextMove.winners c fits s ht hand := by
   unfold winners SituatedNextMove.winners
   dsimp only
+  by_cases plain : SituatedNextMove.extra c s = []
+  case neg =>
+    rw [if_pos (show SituatedNextMove.extra c s ≠ [] from plain),if_neg plain]
+    rw [sameTies _ _ _ _ (build _ _ _ _)]
+    rfl
+  rw [if_neg (not_not.mpr plain),if_pos plain]
+  unfold SituatedNextMove.ordinaryWinners
   split
   · rename_i h
     rw [SituatedFitRow.noRequests _ _ _ _ _ h, sameTies _ _ _ _ (mission s ht c fits _)]

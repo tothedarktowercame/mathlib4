@@ -194,8 +194,16 @@ def oneRow (s : SavedOn V) :=
   ∃ r, s.mission.rows = [r] ∧ r.hole.id = "initial" ∧ r.scope = .inScope ∧
     s.mission.stated.holds = ∅
 
+theorem rowHistory (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+    (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) :
+    (apply c s a v).splits = s.splits := by
+  by_cases h : LifecycleClick.reviewMove a v
+  · cases a <;> cases v <;> try contradiction
+    simp [apply,LifecycleSplit.reviewReply,closed]
+  exact LifecycleClick.applySplits c s a v h
+
 theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
-    (one : oneRow s) (fresh : s.splits = []) :
+    (one : oneRow s) (fresh : s.splits = []) (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) :
     let t := apply c s a v
     oneRow t ∧ (∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
       t.mission.wantOf r.hole.id = s.mission.wantOf r.hole.id ∧ r ∈ s.mission.rows) := by
@@ -250,14 +258,17 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         rw [eq] at typed
         simp [oneRow,writeFill,rows,eq,id,scope,empty,typed]
       · exact same
+  · split <;> exact same
+  · simp [LifecycleSplit.reviewReply,closed]
+    exact ⟨same.1,fun _ h _ => h⟩
 
 theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
-    (one : oneRow s) (fresh : s.splits = []) (_openRow : delivered s = false) :
+    (one : oneRow s) (fresh : s.splits = []) (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) (_openRow : delivered s = false) :
     s.mission.wantOf "initial" ⊆ (apply c s a v).mission.wantOf "initial" := by
   obtain ⟨r,rows,id,scope,base⟩ := one
   intro f hf
   have keep := LifecycleClick.preservesDue c s a v f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩)
-  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v ⟨r,rows,id,scope,base⟩ fresh).1
+  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v ⟨r,rows,id,scope,base⟩ fresh closed).1
   rw [LifecycleClick.dueIff,empty,ts] at keep
   rcases keep with h|⟨u,hu,_,w⟩
   · simp at h
@@ -294,6 +305,7 @@ theorem deliveryWithCoverage (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : 
   exact deliveredFrom reply n s c [] done f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩)
 
 theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+    (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r)
     (i : String) (x : V) (old : LifecycleClick.singleHistory s i x)
     (one : ∀ r ∈ s.mission.rows, r.hole.id = i → r.hole.typing = .untyped →
       s.mission.wantOf i = {x}) :
@@ -338,6 +350,12 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       split
       · exact Finset.empty_subset _
       · exact Finset.sdiff_subset.trans Finset.inter_subset_left
+  · simp only [LifecycleSplit.askReply] at mem
+    split at mem
+    · exact old _ _ _ _ _ _ (by simpa using mem) id
+    · exact old _ _ _ _ _ _ (by simpa using mem) id
+  · simp [LifecycleSplit.reviewReply,closed] at mem
+    exact old _ _ _ _ _ _ mem id
 
 theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     (one : oneRow s) (fresh : s.splits = []) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
@@ -357,12 +375,13 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     split <;> try exact none s c single
     rename_i a p h _
     let v := reply s c a
-    have step := rowStep s c a v one fresh
-    refine ih _ _ step.1 ((LifecycleClick.applySplits c s a v).trans fresh) ?_ _
+    have closed : ∀ r, ¬ LifecycleSplit.canAsk c s r := fun r h => none s c single r h.1
+    have step := rowStep s c a v one fresh closed
+    refine ih _ _ step.1 ((rowHistory s c a v closed).trans fresh) ?_ _
     intro r hr untyped
     obtain ⟨eq,old⟩ := step.2 r hr untyped
     obtain ⟨f,goal,his⟩ := single r old untyped
-    refine ⟨f,eq.trans goal,singleStep s c a v _ _ his ?_⟩
+    refine ⟨f,eq.trans goal,singleStep s c a v closed _ _ his ?_⟩
     exact fun _ _ _ _ => goal
 
 theorem listedDelivery (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
@@ -534,6 +553,9 @@ theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleStart.start,row,
         start,resumeOn,usable.1,usable.2,Finset.subset_iff]
       exact Finset.pair_comm _ _)
+    (SituatedNextMove.noExtra _ _ (by
+      intro r _
+      simp [start,resumeOn,usable.1,LifecycleClick.maySplit,LifecycleClick.narrow]))
   have found : lookup input 1 = some a := distinctFound
   unfold decide
   dsimp only
@@ -605,7 +627,11 @@ theorem steps :
     rw [LifecycleClick.offer,lastFit view held ok [.conditions list] (congrArg SavedOn.trail eq) (by simp)]
     rfl
   refine ⟨eq,?_,held,ok⟩
-  apply typePlan _ _ _ p ?_ ?_ (by simp) ⟨rfl,⟨_,held⟩,_,ok⟩
+  apply typePlan _ _ _ p ?_ ?_ (by simp) ⟨rfl,⟨_,held⟩,_,ok⟩ (by
+    apply SituatedNextMove.noExtra
+    intro r _
+    rw [eq]
+    simp [LifecycleClick.maySplit,LifecycleClick.narrow,start,resumeOn,usable.1])
   · rw [eq]
     exact (readList x 0 list usable.1).2.2.1
   · rw [eq] at ask ⊢
@@ -735,40 +761,82 @@ theorem counterexample :
     rintro ⟨u,n,_,notRefused,_⟩
     have hash : u.patternHash = p.patternHash := congrArg (fun z => z.cited.hash) n
     exact notRefused (hash.symm ▸ denied)
-  have ask : plan typed view [p] = .act (.fitRow "initial") [] [] :=
-    askPlan _ _ _ _ (Bool.eq_false_iff.mpr no) (menu _ (by rw [eq,steps.1]) none (by rw [eq,steps.1]; rfl))
-  let b := (step typed view (.fitRow "initial") fit).after
-  have bEq : b = {typed with trail := typed.trail ++ [.rejected (.fitRow "initial") .refusedBefore
-        (.unjudged (LifecycleClick.citation p) p.fitter)]} := by
-    change apply view typed (.fitRow "initial") fit = _
-    simp only [apply,fit,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    exact LifecycleClick.refusedFitAgain _ _ _ _ (List.mem_append_left _ deny) _ _
-  have openAgain : delivered b = false := by
-    rw [bEq]
-    exact Bool.eq_false_iff.mpr no
-  have again : plan b view [p,p] = .act (.fitRow "initial") [] [] := by
-    apply askPlan _ _ _ _ openAgain
-    rw [bEq]
-    apply menu _ (by rw [eq,steps.1])
-    · let e : EntryOn (Fin 3) := .rejected (.fitRow "initial") .refusedBefore (.unjudged (LifecycleClick.citation p) p.fitter)
-      have denied : p.patternHash ∈ refused (row x).hole.id view.textHash {typed with trail := typed.trail ++ [e]} := by
-        simp only [refused,List.filterMap_append,List.mem_append]
-        exact .inl deny
-      unfold LifecycleClick.fitsInHand
-      rw [show typed.trail = [.conditions list,.fitted (note p "Name") .fits,
-        .typing (LifecycleFirstFit.breadcrumb (row x) p (fun _ => "Name") "review" .inadequate) ∅ .adequate {1} {0}] by
-          rw [eq,steps.1]; rfl] at denied ⊢
-      simp only [List.cons_append,List.nil_append,List.filterMap_cons,List.filterMap_nil]
-      rw [if_neg]
-      rintro ⟨u,n,_,notRefused,_⟩
-      have hash : u.patternHash = p.patternHash := congrArg (fun z => z.cited.hash) n
-      exact notRefused (hash.symm ▸ denied)
-    · rw [eq,steps.1]
-      rfl
-  have last : delivered (step b view (.fitRow "initial") fit).after = false := by
-    change delivered (apply view b (.fitRow "initial") fit) = false
-    simp only [delivered,apply,fit,List.isEmpty_cons,Bool.false_eq_true,if_false,fitKeeps]
-    exact openAgain
+  have advance (e : Ending) (h : e ≠ .delivered) : e.advance ≠ .delivered := by
+    cases e <;> simp [Ending.advance] at h ⊢
+  have noDelivery (n : ℕ) (u : SavedOn (Fin 3)) (ps : Supply (Fin 3))
+      (same : u.mission = typed.mission) (blocked : LifecycleClick.fitsInHand view u (row x) = [])
+      (clear : LifecycleClick.needsWrite "initial" view.textHash u.trail.reverse = false)
+      (denied : p.patternHash ∈ refused "initial" view.textHash u) :
+      (drive (answer adequate) n u view ps).ending ≠ .delivered := by
+    have openU : delivered u = false := by
+      have h : delivered u = delivered typed := by
+        exact congrArg (fun m => delivered {u with mission := m}) same
+      rw [h]
+      exact Bool.eq_false_iff.mpr no
+    induction n generalizing u ps with
+    | zero => simp [drive,openU]
+    | succ n ih =>
+      rw [drive]
+      cases h : plan u view ps with
+      | heldAlready =>
+        unfold plan SituatedMove.decideMove at h
+        rw [if_neg (by simp [openU])] at h
+        unfold SituatedMove.finish at h
+        split at h
+        · contradiction
+        · unfold SituatedMove.move at h
+          dsimp only at h
+          split at h <;> contradiction
+      | missingPattern | returned => simp
+      | act a l b =>
+        have offer := (plannedOffered _ _ _ _ _ _ h).2
+        rw [SituatedNextMove.planMenu,Finset.mem_union,menu _ (same.trans (by rw [eq,steps.1])) blocked clear] at offer
+        have key : a = .fitRow "initial" ∨ ∃ i, a = .askSplit i ∨ ∃ k, a = .splitBy i k := by
+          rcases offer with h'|h'
+          · exact .inl ((by simpa using h' : a = .fitRow "initial" ∨ a = .stop).resolve_right (plannedOffered _ _ _ _ _ _ h).1)
+          obtain ⟨i,_,rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp h')
+          cases i <;> simp [SituatedNextMove.splitAction]
+        have next : apply view u a (answer adequate u view a) =
+            {u with trail := u.trail ++ [.rejected a .wrongAction (.fill "Name" (evidence .passingWitness) [])]} ∨
+            a = .fitRow "initial" := by
+          rcases key with h'|⟨i,rfl|⟨k,rfl⟩⟩
+          · exact .inr h'
+          · exact .inl rfl
+          · exact .inl rfl
+        have after : ∃ t, apply view u a (answer adequate u view a) = {u with trail := u.trail ++ [t]} ∧
+            (t = .rejected a .wrongAction (.fill "Name" (evidence .passingWitness) []) ∨
+            t = .rejected (.fitRow "initial") .refusedBefore (.unjudged (LifecycleClick.citation p) p.fitter)) := by
+          rcases next with h'|rfl
+          · exact ⟨_,h',.inl rfl⟩
+          refine ⟨.rejected _ .refusedBefore (.unjudged (LifecycleClick.citation p) p.fitter),?_,.inr rfl⟩
+          simp only [answer,apply,fit,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
+          exact LifecycleClick.refusedFitAgain _ _ _ _ (List.mem_append_left _ denied) _ _
+        obtain ⟨t,after,tail⟩ := after
+        have nextNo := ih {u with trail := u.trail ++ [t]} (extend ps u view a (answer adequate u view a)) same
+        have n' : (drive (answer adequate) n {u with trail := u.trail ++ [t]} view
+            (extend ps u view a (answer adequate u view a))).ending ≠ .delivered := by
+          apply nextNo
+          · unfold LifecycleClick.fitsInHand at blocked ⊢
+            have rr : refused (row x).hole.id view.textHash {u with trail := u.trail ++ [t]} =
+                refused (row x).hole.id view.textHash u := by
+              rcases tail with rfl|rfl <;> simp [refused,List.filterMap_append]
+            dsimp only
+            rw [List.filterMap_append]
+            rw [show refused (row x).hole.id view.textHash {u with trail := u.trail ++ [t]} =
+              refused (row x).hole.id view.textHash u from rr]
+            have js : judgments (u.trail ++ [t]) = judgments u.trail := by
+              rcases tail with rfl|rfl <;> simp [judgments,List.filterMap_append]
+            rw [js]
+            rcases tail with rfl|rfl <;> rw [blocked] <;> rfl
+          · rcases tail with rfl|rfl <;> simp [LifecycleClick.needsWrite,clear]
+          · simp only [refused,List.filterMap_append,List.mem_append]
+            exact .inl denied
+          · exact openU
+        have vw : (SituatedMove.step view u a (answer adequate u view a)).2 = view := by
+          rcases key with rfl|⟨i,rfl|⟨k,rfl⟩⟩ <;> rfl
+        simp only [step,vw,show (SituatedMove.step view u a (answer adequate u view a)).1 = _ from after]
+        change (drive (answer adequate) n {u with trail := u.trail ++ [t]} _ _).ending.advance ≠ .delivered
+        exact advance _ n'
   dsimp only
   refine ⟨?_,?_,?_,congrArg SavedOn.trail eq,Bool.eq_false_iff.mpr no,?_,?_,?_⟩
   · rw [click,first,complete]; rfl
@@ -799,13 +867,9 @@ theorem counterexample :
       show answer adequate fitted view typeAction = adequate from rfl,
       show (step fitted view typeAction adequate).after = typed from rfl,
       show (SituatedMove.step view fitted typeAction adequate).2 = view from rfl,
-      show extend [p] fitted view typeAction adequate = [p] from rfl,ask,
-      show answer adequate typed view (.fitRow "initial") = fit from rfl,
-      show (step typed view (.fitRow "initial") fit).after = b from rfl,
-      show (SituatedMove.step view typed (.fitRow "initial") fit).2 = view from rfl,
-      show extend [p] typed view (.fitRow "initial") fit = [p,p] from rfl,again,
-      show answer adequate b view (.fitRow "initial") = fit from rfl,last]
-    simp [Ending.advance]
+      show extend [p] fitted view typeAction adequate = [p] from rfl]
+    have rest := noDelivery 2 typed [p] rfl none (by rw [eq,steps.1]; rfl) deny
+    exact advance _ (advance _ rest)
 
 end Conditions
 end Example
