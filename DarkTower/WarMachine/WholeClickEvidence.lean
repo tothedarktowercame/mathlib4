@@ -49,9 +49,20 @@ theorem failedFill (st : Store) (r : Raw) (id : String) (s : Saved) (q : String)
         apply Bool.eq_iff_iff.mpr
         simp only [List.all_eq_true]
         refine forall_congr' fun u => imp_congr_ctx Iff.rfl fun hu => ?_
-        by_cases h : u.hole.id = t.hole.id
-        · rw [unique u hu t good.1.1.1 h]; simp
-        · simp [h]
+        let next := update (t.belief.getD LifecycleFirstStep.Defaults.provisional.adequacy) o.value
+        let changeRow := fun x : LifecycleHoleRows.Row =>
+          if x.hole.id = t.hole.id then {t with belief := some next} else x
+        have same (x : LifecycleHoleRows.Row) (hx : x ∈ s.mission.rows) :
+            (changeRow x).hole = x.hole ∧ (changeRow x).scope = x.scope := by
+          by_cases h : x.hole.id = t.hole.id
+          · cases unique x hx t good.1.1.1 h
+            simp [changeRow]
+          · simp [changeRow,h]
+        simp only [settled,LifecycleHoleContext.Filled,Finset.subset_iff,facts,LifecycleHoleContext.held,
+          List.mem_map]
+        simp only [changeRow,next,bad] at same
+        rw [(same u hu).1,(same u hu).2]
+        grind
       · rfl
   all_goals try simp [pending,judgments]
   split

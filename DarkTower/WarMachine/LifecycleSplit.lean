@@ -112,7 +112,7 @@ def belief (s : SavedOn V) (p : Proposal V) :=
   (p.parts.map fun a => prior s (.attemptFill a.id)).prod
 
 def complete (s : SavedOn V) (p : Proposal V) :=
-  ∀ a ∈ p.parts, ∃ r ∈ s.mission.rows, r.hole.id = a.id ∧ Filled r
+  ∀ a ∈ p.parts, ∃ r ∈ s.mission.rows, r.hole.id = a.id ∧ r.scope = .inScope ∧ settled s r
 
 def parentNow (s : SavedOn V) (p : Proposal V) :=
   if complete s p then {fill p.parent with belief := some (belief s p)} else p.parent
@@ -208,8 +208,8 @@ theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
     l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts s.mission).holds := by
   intro v hv
   obtain ⟨a, ha, want⟩ := ok.covers v hv
-  obtain ⟨r, hr, id, hf⟩ := done a ha
-  exact held.mpr (.inr ⟨r,hr,hf,by rw [same, id, listed ok a ha]; exact want⟩)
+  obtain ⟨r, hr, id, _, hf⟩ := done a ha
+  exact held.mpr (sources s r hr hf (by rw [same, id, listed ok a ha]; exact want))
 
 omit [Fintype V] [DecidableEq V] in
 theorem growth (xs : List (Part V))
@@ -366,12 +366,32 @@ theorem rows :
     TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
 
+theorem wants :
+    openParts.mission.wantOf "A" = {true} ∧ openParts.mission.wantOf "B" = {false} ∧
+    openParts.mission.stated.holds = ∅ := by
+  rw [openParts,split,if_pos acceptedPlan]
+  exact ⟨listed acceptedPlan.1 a (by simp [plan]), listed acceptedPlan.1 b (by simp [plan]),rfl⟩
+
+theorem wantsAfterA :
+    firstA.mission.wantOf "A" = {true} ∧ firstA.mission.wantOf "B" = {false} ∧
+    firstA.mission.stated.holds = ∅ := by
+  simp [firstA,apply,writeFill,pass,rows.1,child,a,b,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  exact wants
+
+theorem wantsAfterB :
+    firstB.mission.wantOf "A" = {true} ∧ firstB.mission.wantOf "B" = {false} ∧
+    firstB.mission.stated.holds = ∅ := by
+  simp [firstB,apply,writeFill,pass,rows.1,child,a,b,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  exact wants
+
 theorem scores :
     (choose openParts = .attemptFill a.id ∨ choose openParts = .attemptFill b.id) ∧
     G openParts (idle openParts) = ↑stopG ∧ typeG < stopG ∧
     ∀ w : Work openParts, w.val ≠ .stop → G openParts w = ↑typeG := by
   have act : actions openParts = {.attemptFill a.id,.attemptFill b.id,.stop} := by
-    simp [actions,rows.1,child,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b,LifecycleHoleWork.CanWork,canFill,Available]
     ext x; simp; tauto
   have stop : G openParts (idle openParts) = ↑stopG := by
     rw [directG, show prior openParts (idle openParts).val = 1/2 from rfl,half,
@@ -392,7 +412,7 @@ theorem scores :
     rw [show best openParts = idle openParts from Subtype.ext h,stop,score w (by simp [w]),
       EReal.coe_le_coe_iff] at le
     exact LifecycleFirstStep.order.not_ge le
-  rw [choose, if_neg (by simp [delivered, rows.1, child])]
+  rw [choose_eq, if_neg (by simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b])]
   simpa [act,ne] using (best openParts).property
 
 theorem secondScores : Wins firstA (.attemptFill b.id) typeG ∧ Wins firstB (.attemptFill a.id) typeG := by
@@ -402,14 +422,14 @@ theorem secondScores : Wins firstA (.attemptFill b.id) typeG ∧ Wins firstB (.a
     simpa [hp] using two s (.attemptFill i) openRow act rfl (.inl hp)
   constructor
   · apply winning
-    · simp [delivered,rows.2.1,child,filled,fill]
-    · simp [actions,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,rows.2.1,child,filled,fill,a,b,
         Part.posterior,TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
   · apply winning
-    · simp [delivered,rows.2.2,child,filled,fill]
-    · simp [actions,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,
         TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
@@ -429,7 +449,7 @@ theorem deliveredBoth :
       secondScores.2.1]
   all_goals
     simp [apply,writeFill,pass,List.find?_cons,rows.1,rows.2.1,rows.2.2,canFill,Available,JudgeIndependent,evidence,
-      LifecycleTurn.Examples.obs,delivered,restored,parentNow,complete,Filled,belief,prior,plan,
+      LifecycleTurn.Examples.obs,delivered,settled,restored,parentNow,complete,Filled,belief,prior,plan,
       child,a,b,filled,fill,Part.posterior,TypingVerdict.asObservationValue,update,provisional,
       LifecycleTurn.Examples.instrument]
     norm_num
