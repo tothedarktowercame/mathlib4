@@ -1,10 +1,11 @@
 import DarkTower.WarMachine.SelectionBenefitRequired
 
 /-!
-Retire a mission whose named benefits are all available. Keep the remaining
-members in the account. Realisation takes priority over waiting, after the
-pin, delivery, scope and missing-benefit checks. Availability uses the supplied
-register and delivered single links. A set still uses the prior when scored.
+Retire a mission when the register states all its named benefits. Keep the
+remaining names in the account. Realisation takes priority over waiting, after
+the pin, delivery, scope and missing-benefit checks. Delivered single links
+release needs without retiring other missions that name the same benefit.
+A set still uses the prior when scored.
 -/
 namespace DarkTower.WarMachine.SelectionBenefitUnrealised
 open SelectionMissionField SelectionMissionNeeds SelectionMissionReading
@@ -27,11 +28,12 @@ def held (s : B → Bool) (rs : List (Row B)) (b : B) :=
 theorem held_iff (s : B → Bool) (rs : List (Row B)) (b : B) :
     held s rs b = true ↔ Available (fun a => s a) (rs.map Row.mission) b := by
   simp [held, Available, List.mem_map]
-def unrealisedMembers (s : B → Bool) (rs : List (Row B)) (k : Link B) :=
-  (names k).filter (fun b => !(held s rs b))
+def unrealisedMembers (s : B → Bool) (_rs : List (Row B)) (k : Link B) :=
+  (names k).filter (fun b => !(s b))
+omit [DecidableEq B] in
 theorem remaining_iff (s : B → Bool) (rs : List (Row B)) (k : Link B) (b : B) :
-    b ∈ unrealisedMembers s rs k ↔ b ∈ names k ∧ ¬ Available (fun a => s a) (rs.map Row.mission) b := by
-  rw [unrealisedMembers, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, held_iff]
+    b ∈ unrealisedMembers s rs k ↔ b ∈ names k ∧ ¬ s b := by
+  simp [unrealisedMembers]
 def reason (s : B → Bool) (rs : List (Row B)) (x : Row B) : Disposition B :=
   let d := SelectionBenefitRequired.reason s rs x
   match d with
@@ -75,10 +77,10 @@ theorem total {p : LiveField.LiveFieldPublication} {rs : List (Row B)} {s : B �
 theorem worthDoing (s : B → Bool) (rs : List (Row B)) (x : Row B) :
     reason s rs x = .old (.old .candidate) ↔ x.pin.isSome ∧ x.mission.inScope = true ∧
       x.mission.delivered = false ∧
-      (∃ b ∈ names x.kind, ¬ Available (fun a => s a) (rs.map Row.mission) b) ∧
+      (∃ b ∈ names x.kind, ¬ s b) ∧
       ¬ MissionWaiting (fun a => s a) (rs.map Row.mission) x.mission := by
   have ne : unrealisedMembers s rs x.kind ≠ [] ↔
-      ∃ b ∈ names x.kind, ¬ Available (fun a => s a) (rs.map Row.mission) b := by
+      ∃ b ∈ names x.kind, ¬ s b := by
     unfold Ne; rw [List.eq_nil_iff_forall_not_mem]; simp [remaining_iff]
   have hn : SelectionMissionField.reason s rs x = .candidate ↔
       x.pin.isSome ∧ x.mission.inScope = true ∧ x.mission.delivered = false ∧
@@ -113,7 +115,7 @@ theorem onlyNamed (s : B → Bool) (rs : List (Row B)) (x : Row B)
     (reason s rs x = .old (.old .outOfScope) ∧ x.mission.inScope = false) ∨
     (reason s rs x = .old .noBenefitStated ∧ x.kind = .none) ∨
     (reason s rs x = .benefitRealised (names x.kind) ∧
-      ∀ b ∈ names x.kind, Available (fun a => s a) (rs.map Row.mission) b) ∨
+      ∀ b ∈ names x.kind, s b) ∨
     ∃ b, reason s rs x = .old (.old (.waiting b)) ∧ WaitingOn (fun a => s a) (rs.map Row.mission) x.mission b := by
   have named := SelectionBenefitRequired.onlyNamed s rs x
   unfold reason at h ⊢
@@ -122,32 +124,45 @@ theorem onlyNamed (s : B → Bool) (rs : List (Row B)) (x : Row B)
   | old d =>
     cases d <;> simp [e] at named <;> try simp [named]
     all_goals split_ifs at h ⊢ <;> try contradiction
-    all_goals simp_all [unrealisedMembers, held, Available, List.mem_map]
-    all_goals intro b hb; cases hsb : s b <;> simp_all
+    all_goals simp_all [unrealisedMembers]
 
-theorem deliveryRetires (s : B → Bool) (pre post : List (Row B)) (m x : Row B) (b : B)
-    (link : m.mission.link = some b) (single : x.kind = .single b)
-    (pin : x.pin.isSome) (scope : x.mission.inScope = true) (undelivered : x.mission.delivered = false) :
-    reason s (pre ++ {m with mission := deliver m.mission} :: post) x = .benefitRealised [b] := by
-  let rs := pre ++ {m with mission := deliver m.mission} :: post
-  have av : Available (fun a => s a) (rs.map Row.mission) b :=
-    by simpa [rs] using (SelectionMissionNeeds.delivered (rs := post.map Row.mission) (stated := fun a => s a)
-      (pre.map Row.mission) link).1
-  have done : unrealisedMembers s rs x.kind = [] := by
-    simp [unrealisedMembers, single, names, (held_iff s rs b).mpr av]
-  have hp : x.pin.isNone = false := by cases h : x.pin <;> simp [h] at pin ⊢
-  change reason s rs x = _
-  unfold reason SelectionBenefitRequired.reason
-  rw [done]
-  unfold SelectionMissionField.reason
-  simp only [hp, scope, undelivered, Bool.not_true, Bool.false_eq_true, if_false]
-  cases x.mission.needs.find? (fun b => !(s b || rs.any (fun y => y.mission.link == some b && y.mission.delivered))) <;>
-    simp [SelectionBenefitRequired.revise, single, names]
+/-- Marking another row delivered preserves the reason unless it newly
+satisfies a need. This applies to every link kind. -/
+theorem deliveryPreserves (s : B → Bool) (pre post : List (Row B)) (m x : Row B)
+    (needs : ∀ b ∈ x.mission.needs, m.mission.link = some b → held s (pre ++ m :: post) b = true) :
+    reason s (pre ++ {m with mission := deliver m.mission} :: post) x =
+      reason s (pre ++ m :: post) x := by
+  let updated := pre ++ {m with mission := deliver m.mission} :: post
+  let old := pre ++ m :: post
+  have same (b : B) (hb : b ∈ x.mission.needs) : held s updated b = held s old b := by
+    by_cases link : m.mission.link = some b
+    · rw [show held s old b = true from needs b hb link]
+      simp [held, updated, deliver, List.any_append, link]
+    · simp [held, updated, old, deliver, List.any_append, show (m.mission.link == some b) = false from beq_eq_false_iff_ne.mpr link]
+  have equal (xs : List B) (sub : xs ⊆ x.mission.needs) :
+      xs.find? (fun b => !(held s updated b)) = xs.find? (fun b => !(held s old b)) := by
+    induction xs with
+    | nil => rfl
+    | cons b bs ih =>
+      rw [List.find?_cons,List.find?_cons,same b (sub List.mem_cons_self),
+        ih (fun _ h => sub (List.mem_cons_of_mem _ h))]
+  have eq := equal x.mission.needs (fun _ h => h)
+  unfold reason SelectionBenefitRequired.reason SelectionMissionField.reason
+  unfold held updated old at eq
+  rw [eq]
+  rfl
+
+theorem deliveryKeepsCandidate (s : B → Bool) (pre post : List (Row B)) (m x : Row B)
+    (before : reason s (pre ++ m :: post) x = .old (.old .candidate)) :
+    reason s (pre ++ {m with mission := deliver m.mission} :: post) x = .old (.old .candidate) := by
+  rw [deliveryPreserves _ _ _ _ _ _ , before]
+  intro b hb _
+  exact (held_iff _ _ _).mpr (SelectionMissionNeeds.available ((worthDoing _ _ _).mp before).2.2.2.2 hb)
 
 def intake (xs : List (Entry B)) : Ledger B :=
   xs.filterMap fun e => match e.status with | .old (.old d) => some (e.row,d) | _ => none
 namespace Example
-open SelectionMissionField.Example (pub rs s a b c d pin row)
+open SelectionMissionField.Example (pub rs a b c d pin row)
 open SelectionMissionReading.Example (empty quiet absent)
 open SelectionFieldReading.Example (code)
 open SelectionCandidateReading SelectionCascadeTrial SelectionBenefitScore
@@ -156,16 +171,23 @@ def f := row "f" (some 5) (.single "x")
 def roster := [d,c,e,a,b,f]
 def pub' : LiveField.LiveFieldPublication :=
   {pub with candidates := pub.candidates ++ ["f"], sources := pub.sources ++ [("f",pin)]}
+def stated (b : String) := b == "x"
 def account : List (Entry String) :=
   [⟨a,.benefitRealised ["x"],[]⟩,⟨b,.old .noBenefitStated,[]⟩,
    ⟨c,.old (.old .candidate),["y","z"]⟩,⟨d,.old .noBenefitStated,[]⟩,
    ⟨e,.old (.old .delivered),[]⟩,⟨f,.benefitRealised ["x"],[]⟩]
-theorem disposed : dispose pub' roster s = .ok account := by
+theorem disposed : dispose pub' roster stated = .ok account := by
   simp only [dispose, SelectionBenefitRequired.dispose, SelectionMissionField.dispose,
     SelectionMissionField.ids, SelectionMissionField.sorted, pub', pub, roster, a,b,c,d,e,f,SelectionMissionField.Example.row,
     Row.id, List.map_cons, List.map_nil, List.insertionSort, List.foldr_cons, List.foldr_nil,
     List.orderedInsert, String.le_iff_toList_le, List.cons_append, List.nil_append]
   rfl
+theorem sharedKind :
+    reason (fun _ => false) roster e = .old (.old .delivered) ∧
+    reason (fun _ => false) roster a = .old (.old .candidate) ∧
+    reason (fun _ => false) roster f = .old (.old .candidate) ∧
+    held (fun _ => false) roster "x" = true :=
+  ⟨rfl,rfl,rfl,rfl⟩
 theorem partialSet : (entry (· == "y") roster c).status = .old (.old .candidate) ∧
     (entry (· == "y") roster c).remaining = ["z"] := ⟨rfl,rfl⟩
 abbrev ledger := intake account

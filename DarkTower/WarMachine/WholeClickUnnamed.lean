@@ -289,7 +289,7 @@ def after := { WholeClickDelivered.Example.emptyRaw with budget := 120 }
 def both : Account :=
   [⟨a,.old (.old .candidate),["x"]⟩,⟨b,.old (.old .candidate),[]⟩,⟨e,.old (.old .delivered),[]⟩]
 def lone : Account := [⟨b,.old (.old .candidate),[]⟩]
-def last : Account := [⟨WholeClickDelivered.Example.finishedA,.old (.old .delivered),[]⟩,
+def last : Account := [⟨WholeClickDelivered.Example.finishedA,.old (.old .delivered),["x"]⟩,
   ⟨b,.old (.old .candidate),[]⟩,⟨e,.old (.old .delivered),[]⟩]
 
 theorem accounts : dispose mixed = .ok both ∧ dispose onlyB = .ok lone ∧ dispose after = .ok last := by

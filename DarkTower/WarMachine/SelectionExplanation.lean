@@ -174,7 +174,7 @@ def first (β : PolicyTemperature) (stop : ℝ) : Input String Bool lib 1 :=
     code, SelectionBoundedChoice.Example.second, empty, quiet, R1ThreeAxesWitness.pendingReading, absent,
     rfl,rfl,Habit.uniform _,β,stop,none,42⟩
 def second (β : PolicyTemperature) (stop : ℝ) : Input String Bool lib 1 :=
-  ⟨SelectionBenefitUnrealised.Example.pub', SelectionBenefitUnrealised.Example.roster, s,
+  ⟨SelectionBenefitUnrealised.Example.pub', SelectionBenefitUnrealised.Example.roster, SelectionBenefitUnrealised.Example.stated,
     SelectionBenefitUnrealised.Example.account, SelectionBenefitUnrealised.Example.disposed, code,
     SelectionBoundedChoice.Example.first, empty, quiet, R1ThreeAxesWitness.pendingReading, absent,
     rfl,rfl,Habit.uniform _,β,stop,none,23⟩
