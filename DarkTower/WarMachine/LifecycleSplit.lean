@@ -134,7 +134,9 @@ def child (p : Proposal V) (a : Part V) : Row :=
 
 def BuiltOK (a : Part V) :=
   ∀ q o, a.built = some (q,o) → a.resolver ≠ .operator ∧ q = a.statement ∧
-    o.holeId = a.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ o.value = .passingWitness
+    o.holeId = a.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧
+    o.value = .passingWitness ∧
+    ∀ v, a.feasibility = some v → v.artifactRevision ≠ o.artifactRevision
 
 def replace (p : Proposal V) (r : Row) :=
   if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [r]
@@ -666,7 +668,7 @@ theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
     let s := (split l p).saved
     Filled (child p a) ∧ (child p a).belief = some (update a.posterior .passingWitness) ∧
       a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds := by
-  have pass := (ok.1.built a ha q o built).2.2.2.2.2
+  have pass := (ok.1.built a ha q o built).2.2.2.2.2.1
   have done : Filled (child p a) := by simp [Filled,child,built,fill]
   refine ⟨done,by simp [child,built,pass],fun v hv => held.mpr (.inr ⟨child p a,?_,done,?_⟩)⟩
   · rw [split,if_pos ok]
@@ -705,7 +707,15 @@ theorem badBuild (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o : Hole
     ¬ accepts l p ∧ (split l p).saved = l.saved := by
   have refuse : ¬ accepts l p := fun ok =>
     (by decide : ObservationValue.recordedMismatch ≠ .passingWitness)
-      (bad.symm.trans (ok.1.built a ha q o built).2.2.2.2.2)
+      (bad.symm.trans (ok.1.built a ha q o built).2.2.2.2.2.1)
+  exact ⟨refuse,(rejected refuse).1⟩
+
+theorem sameRevision (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o v : HoleObservation)
+    (built : a.built = some (q,o)) (feasible : a.feasibility = some v)
+    (same : v.artifactRevision = o.artifactRevision) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := fun ok =>
+    (ok.1.built a ha q o built).2.2.2.2.2.2 v feasible same
   exact ⟨refuse,(rejected refuse).1⟩
 
 namespace Example
@@ -1087,13 +1097,19 @@ theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accept
       · intro v _
         cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,
-        LifecycleTurn.Examples.obs,provisional]
+        LifecycleTurn.Examples.obs,provisional,reading]
     · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,partialPlan,readyPart,
         reservedPlan,operatorPart,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
         voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
 
 theorem refusesBuiltMismatch : (split initial (partialPlan .recordedMismatch)).saved = initial.saved :=
   (badBuild _ (List.mem_cons_self ..) _ _ rfl rfl).2
+
+def reused := {a with built := some (a.statement,{evidence .passingWitness with holeId := a.id, author := "worker"})}
+def repeated := {plan with parts := [reused,b]}
+
+theorem refusesRepeated : ¬ accepts initial repeated ∧ (split initial repeated).saved = initial.saved :=
+  sameRevision reused (List.mem_cons_self ..) _ _ _ rfl rfl rfl
 
 def partialStart := (split initial (partialPlan .passingWitness)).saved
 def reservedStart := (split initial reservedPlan).saved
