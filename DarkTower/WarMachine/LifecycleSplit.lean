@@ -159,10 +159,13 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ => [o.holeId]
   | .noneFits id .. | .written id .. => [id]
+  | .fitted f _ => [f.cited.row]
   | .rejected a _ v =>
-    (match a with | .typeHole i | .writePattern i | .attemptFill i => [i] | _ => []) ++
+    (match a with | .fitRow i | .typeHole i _ | .writePattern i | .attemptFill i => [i] | _ => []) ++
     (match v with
-     | .typing p .. | .fit p .. | .unjudged p .. => [p.row]
+     | .typing p .. | .unjudged p .. => [p.row]
+     | .fit f .. => [f.cited.row]
+     | .batch fs => fs.map fun z => z.1.cited.row
      | .fill _ o => [o.holeId]
      | .supply ps => ps.map Citation.row
      | _ => [])
@@ -298,7 +301,7 @@ theorem Stable.trans {rs ts us : List Row} (a : Stable rs ts) (b : Stable ts us)
   exact ⟨u,hu,eq.trans id,d⟩
 
 def selected : Action → Option String
-  | .typeHole i | .writePattern i | .attemptFill i => some i
+  | .fitRow i | .typeHole i _ | .writePattern i | .attemptFill i => some i
   | _ => none
 
 theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds s.mission.rows) :
@@ -323,6 +326,10 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
         rwa [fixed u (by rw [hid] at diff; exact diff)]
       · exact fun hr => ⟨r,hr,fixed r diff⟩
   cases a <;> cases v <;> dsimp only [apply] <;> try exact same _ _
+  · split
+    · exact same _ _
+    · rw [fitKeeps]; exact same _ _
+  · split <;> exact same _ _
   · rename_i _ _ _ _ d
     split
     · rename_i h
@@ -341,9 +348,6 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
           simpa [LifecycleFirstFit.replaceRow,diff] using hc
       · exact same _ _
     · split <;> exact same _ _
-  · split <;> try exact same _ _
-    split <;> exact same _ _
-  · split <;> exact same _ _
   · split <;> exact same _ _
   · split
     · exact same _ _
@@ -681,8 +685,9 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   have no := noWork view (install l.saved p) _ mem (install_unique ok.1) (.inl done)
   intro act h
   cases act <;> simp [selected] <;> rintro rfl
-  · exact no.1 h
-  · exact no.2.2 h
+  · exact no.2.2.2 h
+  · exact no.1 _ h
+  · exact no.2.2.1 h
   · exact no.2.1 h
 
 /-- An open sibling keeps its own statement and posterior, independent of

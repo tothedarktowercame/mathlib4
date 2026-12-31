@@ -147,7 +147,6 @@ theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
   have key (t : LifecycleHoleRows.Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
   simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill]
-  simp only [eq_ite_iff]
   grind
 def bound (b : ℚ) := max 0 (min 1 b)
 theorem directBelief (b : ℚ) :
@@ -213,7 +212,6 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     rw [offered,offered]
     simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
-    simp only [eq_ite_iff]
     change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
     rw [held]
     grind
@@ -246,7 +244,6 @@ theorem noTyped : attempts view saved = ∅ := by
   ext i
   simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
     saved,two,other,row]
-  simp only [eq_ite_iff]
   grind
 theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card ≤ 1)
     (x z : Finset (Fin 3)) :
@@ -285,7 +282,6 @@ theorem offeredRow (b : ℚ) : attempts view (mixed b) = {"other"} := by
   simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
     LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
     mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
-  simp only [eq_ite_iff]
   grind
 theorem scalar (b : ℚ) : prior (mixed b) (.attemptFill "other") = b := rfl
 theorem beliefMatters :

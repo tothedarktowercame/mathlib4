@@ -263,7 +263,7 @@ def store' (i : ClickInput) (v : WholeClick.Reply) : WholeClick.Store :=
 
 theorem firstAction (x : LifecycleStart.StartInput) (h : x.benefits = .none) :
     LifecycleStart.startingHole x = (LifecycleStart.row x,.nameBenefit) ∧
-    LifecycleClick.choose (LifecycleClick.seen x) (LifecycleClick.resume x none) = .typeHole "initial" :=
+    LifecycleClick.choose (LifecycleClick.seen x) (LifecycleClick.resume x none) = .fitRow "initial" :=
   ⟨(LifecycleStart.no_benefit_first_step x h).2,(LifecycleClick.run_two x "").1.1⟩
 
 theorem named_field (i : ClickInput) (v : WholeClick.Reply)
@@ -629,7 +629,7 @@ theorem resultLast : selected (run after) = some 1 ∧ WholeClick.Example.used (
     pairLast (scoreOne _ _ pairLast rfl rfl (by decide +kernel) rfl rfl)
 
 def i1 := { WholeClick.Example.i₁ with raw := mixed }
-def i2 := { i1 with saved := WholeClick.storeAt i1.saved (click i1 replies) 1 }
+def i2 := { i1 with saved := WholeClick.storeAt i1.saved (click i1 replies) 2 }
 def i3 := { i1 with saved := store' i1 replies }
 def alone := { i1 with raw := onlyB }
 def xb := LifecycleStart.fromRow b (i1.text "b") (by decide)
@@ -652,7 +652,7 @@ theorem step (i : ClickInput) (r : Raw) (t : Target) (row : Row String) (z : Lif
   simp [text]
 
 theorem fixture_click1 :
-    click i1 replies = .work (run mixed) "a" (.typeHole "initial")
+    click i1 replies = .work (run mixed) "a" (.fitRow "initial")
       (WholeClick.drive replies WholeClick.plannedLength (LifecycleClick.resume x none) (LifecycleClick.seen x)) ∧
     i2.saved = WholeClick.Example.i₂.saved := by
   have t := LifecycleClick.run_two x q
@@ -660,7 +660,7 @@ theorem fixture_click1 :
     (by intro h; exact h b (by simp [i1,mixed,raw]) rfl)
     (WholeClickDelivered.feed_none _) resultMixed.1 (by simp [lookup,accounts.1]; rfl)
     (by decide) rfl rfl rfl rfl rfl
-  have c : click i1 replies = .work (run mixed) "a" (.typeHole "initial")
+  have c : click i1 replies = .work (run mixed) "a" (.fitRow "initial")
       (WholeClick.drive replies WholeClick.plannedLength (LifecycleClick.resume x none) (LifecycleClick.seen x)) := by
     rw [click,d,show i1.view a.id = LifecycleClick.seen x from rfl,t.1.1]
     rfl
@@ -668,7 +668,7 @@ theorem fixture_click1 :
   have h := WholeClick.Example.fixture_click1.2.1
   rw [WholeClick.click,WholeClick.Example.i₁,WholeClick.Example.handoff _ (LifecycleClick.resume x none) rfl rfl,
     WholeClick.complete,show WholeClick.Example.fixtureView "a" = LifecycleClick.seen x from rfl,t.1.1] at h
-  change WholeClick.storeAt i1.saved (click i1 replies) 1 = _
+  change WholeClick.storeAt i1.saved (click i1 replies) 2 = _
   rw [c]; exact h
 
 theorem fixture_click2 : i3.saved = WholeClick.Example.i₃.saved := by
@@ -679,7 +679,8 @@ theorem fixture_click2 : i3.saved = WholeClick.Example.i₃.saved := by
   change store' i1 replies = _
   rw [store',fixture_click1.1]; exact h
 
-def naming : WholeClick.Reply := fun _ _ _ => v
+def naming : WholeClick.Reply := fun _ _ a =>
+  if a = .fitRow "initial" then LifecycleClick.fitReply xb name else v
 def firstMove : ClickRecord → Option WholeClick.Move
   | .work _ _ _ t => t.moves.head?
   | _ => none
@@ -689,32 +690,31 @@ theorem unnamed_today (i : ClickInput) (r : Raw) (hu : ¬ ∀ x ∈ i.raw.roster
     (hl : lookup r 1 = some b) (hs : i.saved "b" = none)
     (text : i.text "b" = ⟨pin,pin.sha256,"receipt"⟩)
     (library : i.view b.id = LifecycleClick.seen xb) :
-    firstMove (click i naming) = some ⟨.typeHole "initial",v,(LifecycleClick.resume xb none),
-      LifecycleClick.first xb name⟩ ∧
+    firstMove (click i naming) = some ⟨.fitRow "initial",LifecycleClick.fitReply xb name,(LifecycleClick.resume xb none),
+      LifecycleClick.fitted xb name⟩ ∧
     LifecycleStart.startingHole xb = (LifecycleStart.row xb,.nameBenefit) ∧
     (LifecycleClick.first xb name).mission.entry.link = none ∧
     (LifecycleClick.first xb name).mission.rows =
       [{ LifecycleStart.row xb with hole := { (LifecycleStart.row xb).hole with typing := .typed name } }] ∧
-    (LifecycleClick.first xb name).trail.length = 1 := by
+    (LifecycleClick.first xb name).trail.length = 2 := by
   have t := LifecycleClick.run_two xb name
   have d := step i r 1 b xb (LifecycleClick.resume xb none) hu hr ht hl (by decide) rfl
     (by rw [show b.id = "b" from rfl,text]; rfl) text (by rw [show b.id = "b" from rfl,hs]) rfl
   refine ⟨?_,(LifecycleStart.no_benefit_first_step xb rfl).2,?_⟩
   · rw [click,d,library,t.1.1]
-    have eq : LifecycleClick.apply (LifecycleClick.seen xb) (LifecycleClick.resume xb none) (.typeHole "initial") v = LifecycleClick.first xb name := by
-      unfold LifecycleClick.first LifecycleClick.click
-      rw [t.1.1]
-      rfl
+    have eq : LifecycleClick.apply (LifecycleClick.seen xb) (LifecycleClick.resume xb none)
+        (.fitRow "initial") (LifecycleClick.fitReply xb name) = LifecycleClick.fitted xb name := by
+      rw [LifecycleClick.fitted,LifecycleClick.click,t.1.1]
     have openRow : LifecycleClick.delivered (LifecycleClick.resume xb none) = false :=
       LifecycleClick.freshOpen xb ()
-    simp only [WholeClick.complete,firstMove,show WholeClick.plannedLength = 3 from rfl,
+    simp only [WholeClick.complete,firstMove,show WholeClick.plannedLength = 4 from rfl,
       WholeClick.drive,openRow,Bool.false_eq_true,if_false,t.1.1,
-      show LifecycleClick.Action.typeHole "initial" ≠ .stop by decide,naming,WholeClick.step,eq]
+      show LifecycleClick.Action.fitRow "initial" ≠ .stop by decide,naming,if_true,WholeClick.step,eq]
     rfl
   · rw [t.2.1]; exact ⟨rfl,rfl,rfl⟩
 
 theorem fixture_click3 : firstMove (click i3 naming) = some
-    ⟨.typeHole "initial",v,LifecycleClick.resume xb none,LifecycleClick.first xb name⟩ := by
+    ⟨.fitRow "initial",LifecycleClick.fitReply xb name,LifecycleClick.resume xb none,LifecycleClick.fitted xb name⟩ := by
   have hr : (WholeClickDelivered.ready i3).raw = after := by
     change WholeClickDelivered.feed i3.saved mixed = _
     rw [fixture_click2]
@@ -725,7 +725,7 @@ theorem fixture_click3 : firstMove (click i3 naming) = some
         simp [WholeClick.Example.i₁,WholeClick.Example.input3]) rfl rfl).1
 
 theorem only_b : firstMove (click alone naming) = some
-    ⟨.typeHole "initial",v,LifecycleClick.resume xb none,LifecycleClick.first xb name⟩ :=
+    ⟨.fitRow "initial",LifecycleClick.fitReply xb name,LifecycleClick.resume xb none,LifecycleClick.fitted xb name⟩ :=
   (unnamed_today alone onlyB (by intro h; exact h b (by simp [alone,onlyB]) rfl)
     (WholeClickDelivered.feed_none _) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl rfl).1
 

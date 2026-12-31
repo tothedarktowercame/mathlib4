@@ -167,6 +167,7 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
     (LifecycleClick.apply c s a v).mission.entry.id = s.mission.entry.id := by
   cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
   all_goals split <;> try rfl
+  all_goals try rw [LifecycleClick.fitKeeps]
   all_goals try split <;> try rfl
   all_goals simp only [apply_ite, LifecycleFirstFit.write, ite_self]
 

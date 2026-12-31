@@ -26,11 +26,11 @@ theorem sameFeed (st : Store) (r : Raw) (id : String) (s t : Saved)
 theorem refusedTyping (st : Store) (r : Raw) (id : String) (s : Saved)
     {c : View} {p : LifecyclePatternInput.FittedPattern Unit} {t : LifecycleHoleRows.Row}
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
-    (named : askable c s t.hole.id p)
-    (chosen : choose c s = .typeHole t.hole.id) (statement note : String) :
+    (statement note : String) (named : heldFit c s t.hole.id p statement)
+    (chosen : choose c s = .typeHole t.hole.id (key p)) :
     feed (Function.update st id (some (LifecycleClick.click c s (.typing p statement note .inadequate)))) r =
       feed (Function.update st id (some s)) r := by
-  rw [clickTyping _ named ok chosen]
+  rw [clickTyping _ statement note .inadequate named ok chosen]
   apply sameFeed
   · rw [(rejectedWrite ok (fun _ => statement) note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]
