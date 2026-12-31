@@ -167,7 +167,7 @@ private theorem apply_id (s : Saved) (a : Action) (v : Verdict) :
     (LifecycleClick.apply s a v).mission.entry.id = s.mission.entry.id := by
   cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
   all_goals split <;> try rfl
-  all_goals simp only [apply_ite, LifecycleClick.write, ite_self]
+  all_goals simp only [apply_ite, LifecycleFirstFit.write, LifecycleClick.writeFill, ite_self]
 
 theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Verdict) :
     Consistent { i with saved := WholeClickDelivered.store' i v } := by

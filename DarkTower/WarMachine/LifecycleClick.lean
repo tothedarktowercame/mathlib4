@@ -1,9 +1,10 @@
-import DarkTower.WarMachine.LifecycleFirstStep
+import DarkTower.WarMachine.LifecycleFirstFit
 
 /-!
 One click on a chosen mission. Each eligible work action gets the direct
 lifecycle trial's forecast at its own prior. Handover here is a fill attempt.
-A valid verdict updates the row and its breadcrumb together. A rejected
+Typing uses LifecycleFirstFit.write for a cited, eligible index on the
+chosen hole. The verdict supplies the text, interpretation and receipt. A rejected
 receipt is retained without changing the mission. Completion concerns rows,
 with no change to the roster flag or inference about benefit realisation.
 -/
@@ -13,6 +14,8 @@ open LifecycleStart LifecycleHole LifecycleHoleRows LifecycleHoleWork LifecycleT
 open LifecycleTurnModel LifecycleTurnEFE
 open LifecycleFirstStep (Defaults base obs typeG stopG)
 open LifecycleFirstStep.Defaults (provisional)
+open LifecycleFirstFit (Catalogue Index EligibleIndex)
+open LifecyclePatternInput (FittedPattern)
 noncomputable section
 open scoped Classical
 
@@ -24,7 +27,8 @@ inductive Action where
   deriving DecidableEq
 
 inductive Verdict where
-  | typing (o : TypingObservation)
+  | typing (text : String) (cat : Catalogue Unit) (i : Index cat)
+      (readThen : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict)
   | fill (statement : HoleStatement) (o : HoleObservation)
   | nothing
 
@@ -180,7 +184,7 @@ theorem marginal (b : ℚ) (v : ObservationValue) :
     (update b v : ℝ) = bayesClaim provisional.instrument v b := by
   cases v <;> simp [update, bayesClaim, instrumentLikelihood, provisional, LifecycleTurn.Examples.instrument]
 
-def write (s : Saved) (r : Row) (e : Entry) : Saved :=
+def writeFill (s : Saved) (r : Row) (e : Entry) : Saved :=
   ⟨{ s.mission with rows := s.mission.rows.map fun t => if t.hole.id = r.hole.id then r else t },
     s.trail ++ [e]⟩
 
@@ -188,16 +192,11 @@ def apply (s : Saved) (a : Action) (v : Verdict) : Saved :=
   let reject := { s with trail := s.trail ++ [.rejected a v] }
   let find := fun i => s.mission.rows.find? (fun r => r.hole.id == i)
   match a, v with
-  | .typeHole i, .typing o =>
-    match find i with
-    | none => reject
-    | some r =>
-      let b : TypingBreadcrumb := ⟨r.hole, o, provisional.adequacy,
-        update provisional.adequacy o.verdict.asObservationValue, provisional.threshold,
-        if o.verdict = .adequate then { r.hole with typing := .typed o.proposal } else r.hole⟩
-      if CanWork s.mission.rows r (.typeHole i o.proposal) ∧ o.evidence.instrument = provisional.instrument ∧ b.Valid then
-        write s { r with hole := b.after } (.typing b)
-      else reject
+  | .typeHole id, .typing text cat i readThen receipt d =>
+    if h : ∃ r, EligibleIndex text s.mission cat i r ∧ r.hole.id = id then
+      let result := LifecycleFirstFit.write h.choose_spec.1 readThen receipt d
+      ⟨result.1, s.trail ++ result.2.map Entry.typing⟩
+    else reject
   | .attemptFill i, .fill q o =>
     match find i with
     | none => reject
@@ -207,12 +206,80 @@ def apply (s : Saved) (a : Action) (v : Verdict) : Saved :=
         let b := r.belief.getD provisional.adequacy
         let next := update b o.value
         let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
-        write s { r with hole, belief := some next } (.fill q o b next)
+        writeFill s { r with hole, belief := some next } (.fill q o b next)
       else reject
   | .done, _ | .stop, .nothing => s
   | _, _ => reject
 
+section Typing
+variable {s : Saved} {text : String} {cat : Catalogue Unit} {i : Index cat} {r : Row}
+  (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict)
+
+theorem applyTyping (ok : EligibleIndex text s.mission cat i r) :
+    let result := LifecycleFirstFit.write ok reader receipt d
+    apply s (.typeHole r.hole.id) (.typing text cat i reader receipt d) =
+      ⟨result.1, s.trail ++ result.2.map Entry.typing⟩ := by
+  let h : ∃ t, EligibleIndex text s.mission cat i t ∧ t.hole.id = r.hole.id := ⟨r,ok,rfl⟩
+  simp only [apply, dif_pos h]
+  have same (t : Row) (e : EligibleIndex text s.mission cat i t) (id : t.hole.id = r.hole.id) :
+      LifecycleFirstFit.write e reader receipt d = LifecycleFirstFit.write ok reader receipt d := by
+    have eq := ok.unique t e.listed id
+    subst t
+    rfl
+  rw [same _ h.choose_spec.1 h.choose_spec.2]
+
+theorem refusedTyping (id : String)
+    (bad : ¬ ∃ t, EligibleIndex text s.mission cat i t ∧ t.hole.id = id) :
+    let v := Verdict.typing text cat i reader receipt d
+    apply s (.typeHole id) v = {s with trail := s.trail ++ [.rejected (.typeHole id) v]} := by
+  simp [apply,bad]
+
+theorem typingPattern (id : String) (b : TypingBreadcrumb)
+    (added : (apply s (.typeHole id) (.typing text cat i reader receipt d)).trail =
+      s.trail ++ [.typing b]) :
+    b.Valid ∧ b.observation.pattern = some ((cat.get i).1.patternId,(cat.get i).1.patternHash) := by
+  by_cases h : ∃ t, EligibleIndex text s.mission cat i t ∧ t.hole.id = id
+  · obtain ⟨t,ok,rfl⟩ := h
+    rw [applyTyping reader receipt d ok] at added
+    simp only [LifecycleFirstFit.write,List.map_cons,List.map_nil,List.append_cancel_left_eq,
+      List.cons.injEq,Entry.typing.injEq, and_true] at added
+    subst b
+    exact ⟨LifecycleFirstFit.validWrite ok reader receipt d,rfl⟩
+  · rw [refusedTyping reader receipt d id h] at added
+    simp at added
+end Typing
+
 def click (s : Saved) (v : Verdict) : Saved := apply s (choose s) v
+
+theorem clickTyping {s : Saved} {text : String} {cat : Catalogue Unit} {i : Index cat} {r : Row}
+    (ok : EligibleIndex text s.mission cat i r) (chosen : choose s = .typeHole r.hole.id)
+    (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) :
+    let result := LifecycleFirstFit.write ok reader receipt d
+    click s (.typing text cat i reader receipt d) =
+      ⟨result.1, s.trail ++ result.2.map Entry.typing⟩ := by
+  rw [click, chosen]
+  exact applyTyping reader receipt d ok
+
+theorem clickRefused {s : Saved} {text : String} {cat : Catalogue Unit} {i : Index cat}
+    {id : String} (chosen : choose s = .typeHole id)
+    (bad : ¬ ∃ t, EligibleIndex text s.mission cat i t ∧ t.hole.id = id)
+    (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) :
+    let v := Verdict.typing text cat i reader receipt d
+    click s v = {s with trail := s.trail ++ [.rejected (.typeHole id) v]} := by
+  dsimp only
+  rw [click, chosen]
+  exact refusedTyping reader receipt d id bad
+
+theorem clickPattern (s : Saved) (text : String) (cat : Catalogue Unit) (i : Index cat)
+    (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) (b : TypingBreadcrumb)
+    (added : (click s (.typing text cat i reader receipt d)).trail = s.trail ++ [.typing b]) :
+    b.Valid ∧ b.observation.pattern = some ((cat.get i).1.patternId,(cat.get i).1.patternHash) := by
+  unfold click at added
+  generalize choose s = a at added
+  cases a with
+  | typeHole id => exact typingPattern reader receipt d id b added
+  | done => have h := congrArg List.length added; simp [apply] at h
+  | _ => simp [apply] at added
 
 theorem click_total (s : Saved) (v : Verdict) : ∃ t, click s v = t := ⟨_, rfl⟩
 
@@ -298,7 +365,9 @@ theorem two (s : Saved) (a : Action) (h : delivered s = false)
   exact lt
 
 def state (x : StartInput) (k : HoleTyping) (b : ℚ) (l : List Entry) : Saved :=
-  ⟨{ start x with rows := [{ row x with hole := { (row x).hole with typing := k }, belief := some b }] }, l⟩
+  ⟨{ start x with
+      rows := [{ row x with hole := { (row x).hole with typing := k }, belief := some b }]
+      wantOf := if k = .untyped then (start x).wantOf else Function.update (start x).wantOf "initial" {()} }, l⟩
 
 theorem typingChoice (x : StartInput) (l : List Entry) :
     Wins (state x .untyped (1/2) l) (.typeHole "initial") typeG := by
@@ -319,36 +388,57 @@ theorem fillChoice (x : StartInput) (q : String) (b : ℚ) (l : List Entry) (h :
 def evidence (v : ObservationValue) : HoleObservation :=
   { LifecycleTurn.Examples.obs (9/10) (by norm_num) (by norm_num) with holeId := "initial", value := v }
 
-def proposal (q : String) (v : TypingVerdict) : TypingObservation :=
-  ⟨q, v, evidence v.asObservationValue, none⟩
+/-- The synthetic mission says "Name required." The only fact is cited
+as the obstacle, and the reader supplies the statement for its THEN. -/
+def passage := "Name required."
+
+def pattern (x : StartInput) : FittedPattern Unit where
+  patternId := "name"
+  patternHash := "name-v1"
+  reading := x.text
+  rowId := "initial"
+  square := ⟨∅,{()},∅,{()},∅,1,zero_le_one,le_rfl⟩
+  cite _ _ := ⟨0,14⟩
+  fitter := "author"
+  judge := "judge"
+  tension _ _ _ := True
+  ground _ _ _ _ := True
+  result _ _ _ _ _ := True
+
+def catalogue (x : StartInput) : Catalogue Unit := [(pattern x,.fits)]
+def proposal (x : StartInput) (q : String) (v : TypingVerdict) :=
+  Verdict.typing passage (catalogue x) ⟨0,by simp [catalogue]⟩ (fun _ => q) "adequacy-review" v
 
 def judge (x : StartInput) (q : String) (v : TypingVerdict) :=
-  LifecycleFirstStep.entry x (proposal q v)
+  LifecycleFirstFit.breadcrumb (row x) (pattern x) (fun _ => q) "adequacy-review" v
+
+theorem eligible (x : StartInput) : EligibleIndex passage (start x) (catalogue x) ⟨0,by simp [catalogue]⟩ (row x) := by
+  have cited : LifecycleFirstFit.Cited passage (row x) (pattern x) := by
+    refine ⟨rfl,rfl,?_,by simp [pattern],by simp [pattern],by simp [pattern]⟩
+    intro _ _
+    change 0 < 14 ∧ 14 ≤ passage.utf8ByteSize
+    decide +kernel
+  have fit := (LifecycleFirstFit.start_has_fit x (pattern x) cited
+    ⟨⟨(),by simp [pattern]⟩,trivial,trivial,trivial⟩).1
+  exact ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,fit,
+    fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,fit.2.2.2.2.1⟩
 
 theorem typeClick (x : StartInput) (q : String) (l : List Entry) (v : TypingVerdict) :
-    click (state x .untyped (1/2) l) (.typing (proposal q v)) =
+    click (state x .untyped (1/2) l) (proposal x q v) =
       state x (if v = .adequate then .typed q else .untyped) (1/2) (l ++ [.typing (judge x q v)]) := by
-  have valid : (judge x q v).Valid :=
-    LifecycleFirstStep.judged x _ ⟨by simp [JudgeIndependent, proposal, evidence, LifecycleTurn.Examples.obs],
-      rfl, rfl⟩ rfl
   rw [click, (typingChoice x l).1]
-  cases v <;> simp [apply, state, row, CanWork, Available, write,
-    judge, LifecycleFirstStep.entry, proposal, evidence, LifecycleTurn.Examples.obs, update,
-    provisional, LifecycleTurn.Examples.instrument,
-    TypingVerdict.asObservationValue, show TypingVerdict.inadequate ≠ .adequate by decide] at valid ⊢
-  all_goals norm_num at valid ⊢
-  all_goals simp only [one_div] at valid
-  all_goals simp [valid]
+  exact (applyTyping (s := state x .untyped (1/2) l) (fun _ => q) "adequacy-review" v
+    (eligible x)).trans (by cases v <;> rfl)
 
 theorem fillClick (x : StartInput) (q : String) (l : List Entry) (v : ObservationValue) :
     click (state x (.typed q) (1/2) l) (.fill q (evidence v)) =
       state x (if v = .passingWitness then .filled q else .typed q) (update (1/2) v)
         (l ++ [.fill q (evidence v) (1/2) (update (1/2) v)]) := by
   rw [click, (fillChoice _ _ _ _ (.inl rfl)).1]
-  cases v <;> simp [apply, state, row, canFill, Available, write, evidence, JudgeIndependent,
+  cases v <;> simp [apply, state, row, canFill, Available, writeFill, evidence, JudgeIndependent,
     provisional, LifecycleTurn.Examples.obs, show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
-def first (x : StartInput) (q : String) := click (resume x none) (.typing (proposal q .adequate))
+def first (x : StartInput) (q : String) := click (resume x none) (proposal x q .adequate)
 def second (x : StartInput) (q : String) := click (first x q) (.fill q (evidence .passingWitness))
 
 theorem run_two (x : StartInput) (q : String) :
@@ -365,13 +455,13 @@ theorem run_two (x : StartInput) (q : String) :
     rw [second, one, fillClick]
     norm_num [update, provisional, LifecycleTurn.Examples.instrument]
   rw [one, two]
-  exact ⟨typingChoice x [], rfl, by norm_num [typingBelief, state, judge, LifecycleFirstStep.entry,
-    proposal, row, provisional, LifecycleTurn.Examples.instrument], by simp [delivered, state, row],
+  exact ⟨typingChoice x [], rfl, by norm_num [typingBelief, state, judge, LifecycleFirstFit.breadcrumb, LifecycleFirstFit.entryFor,
+    LifecycleFirstFit.proposal, pattern, row, provisional, LifecycleTurn.Examples.instrument], by simp [delivered, state, row],
     by simpa using fillChoice x q (1/2) [.typing (judge x q .adequate)] (.inl rfl), rfl, by simp [delivered, state, row]⟩
 
 theorem run_rejected (x : StartInput) (q : String) :
-    let a := click (resume x none) (.typing (proposal q .inadequate))
-    let b := click a (.typing (proposal q .adequate))
+    let a := click (resume x none) (proposal x q .inadequate)
+    let b := click a (proposal x q .adequate)
     let c := click b (.fill q (evidence .passingWitness))
     choose a = .typeHole "initial" ∧ c.trail.length = 3 ∧ delivered c = true := by
   dsimp only
@@ -405,6 +495,42 @@ theorem wrong_hole (x : StartInput) (q : String) (o : HoleObservation) (h : o.ho
   dsimp only
   rw [click, (run_two x q).2.2.2.2.1.1, (run_two x q).2.1]
   simp [apply, state, row, h]
+
+/-- A filled row owing the sole fact blocks every index, even on a different row. -/
+theorem sharedGoal (s : Saved) (t : Row) (listed : t ∈ s.mission.rows)
+    (filled : LifecycleHoleContext.Filled t) (goal : () ∈ s.mission.wantOf t.hole.id)
+    (text : String) (cat : Catalogue Unit) (i : Index cat) (r : Row) :
+    ¬ EligibleIndex text s.mission cat i r := by
+  intro ok
+  apply ok.outstanding
+  intro v _
+  cases v
+  exact LifecycleHoleContext.held.mpr (.inr ⟨t,listed,filled,goal⟩)
+
+def twoRows : Saved :=
+  let x := Example.single
+  let a := row x
+  let done := { a with hole := { a.hole with typing := .filled "checked" } }
+  let pending := { a with hole := { a.hole with id := "other" } }
+  ⟨{ start x with rows := [done,pending], wantOf := fun _ => {()} },[]⟩
+
+theorem blockedSecond (text : String) (cat : Catalogue Unit) (i : Index cat)
+    (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) :
+    let v := Verdict.typing text cat i reader receipt d
+    actions twoRows = {.typeHole "other", .stop} ∧ choose twoRows = .typeHole "other" ∧
+    (∀ r, ¬ EligibleIndex text twoRows.mission cat i r) ∧
+    click twoRows v = {twoRows with trail := [.rejected (.typeHole "other") v]} ∧
+    delivered (click twoRows v) = false := by
+  have act : actions twoRows = {.typeHole "other", .stop} := by
+    simp [actions,twoRows,row,CanWork,canFill,Available]
+    exact Finset.pair_comm _ _
+  have openRow : delivered twoRows = false := by simp [delivered,twoRows,row]
+  have chosen := (two twoRows _ openRow act rfl (.inl rfl)).1
+  have blocked (r : Row) := sharedGoal twoRows _ (List.mem_cons_self (l := _))
+    ⟨rfl,"checked",rfl⟩ (by simp [twoRows]) text cat i r
+  dsimp only
+  rw [clickRefused chosen (by rintro ⟨r,h,_⟩; exact blocked r h)]
+  exact ⟨act,chosen,blocked,rfl,openRow⟩
 
 theorem resume_run (x : StartInput) (q : String) :
     click (resume x (some (first x q))) (.fill q (evidence .passingWitness)) = second x q := rfl

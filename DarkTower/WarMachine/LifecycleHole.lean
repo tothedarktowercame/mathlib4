@@ -42,7 +42,7 @@ structure TypingObservation where
 
 def TypingObservation.ValidFor (o : TypingObservation) (h : Hole) : Prop :=
   JudgeIndependent o.evidence ∧ o.evidence.holeId = h.id ∧
-    o.evidence.value = o.verdict.asObservationValue
+    o.evidence.value = o.verdict.asObservationValue ∧ o.pattern.isSome
 
 /-- Use the existing binary Bayes update with adequacy as the positive truth. -/
 def TypingBeliefUpdate (o : TypingObservation) (prior posterior : ℚ) : Prop :=
@@ -234,6 +234,10 @@ theorem existingFillFits : ExistingFillFits := by
       rw [haction] at hsel
       cases hsel
 
+theorem missingPattern (b : TypingBreadcrumb) (h : b.observation.pattern = none) : ¬ b.Valid := by
+  intro valid
+  simpa [h] using valid.1.2.2.2
+
 theorem selfJudgedTypingRefused (b : TypingBreadcrumb)
     (same : b.observation.evidence.author = b.observation.evidence.judge) : ¬ b.Valid := by
   intro valid
@@ -257,7 +261,7 @@ def initialHole : Hole := ⟨"r", ⟨reading, ⟨0, 4⟩⟩, .agent "builder", .
 
 def firstTyping : TypingBreadcrumb :=
   let proposal := "Give a derivation of the stated identity."
-  ⟨initialHole, ⟨proposal, .adequate, obs (9/10) (by norm_num) (by norm_num), none⟩,
+  ⟨initialHole, ⟨proposal, .adequate, obs (9/10) (by norm_num) (by norm_num), some ("identity","identity-v1")⟩,
     1/2, 9/10, threshold, { initialHole with typing := .typed proposal }⟩
 
 def exampleTypingAccepted : Prop :=
@@ -295,7 +299,7 @@ def secondTyping : TypingBreadcrumb :=
   let proposal := "Derive (x + y)^2 = x^2 + 2*x*y + y^2 by distributivity."
   { firstTyping with
     before := firstTyping.after
-    observation := { firstTyping.observation with proposal := proposal }
+    observation := { firstTyping.observation with proposal := proposal, pattern := some ("distribute","distribute-v1") }
     after := { firstTyping.after with typing := .typed proposal } }
 
 def exampleTwoTypings : Prop :=

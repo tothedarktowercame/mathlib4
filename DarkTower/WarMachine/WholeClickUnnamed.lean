@@ -606,7 +606,7 @@ def i3 := { i1 with saved := store' i2 v₂ }
 def alone := { i1 with raw := onlyB }
 def xb := LifecycleStart.fromRow b (i1.text "b") (by decide)
 def name := "The benefit is a reproducible check"
-def v : LifecycleClick.Verdict := .typing (LifecycleClick.proposal name .adequate)
+def v : LifecycleClick.Verdict := LifecycleClick.proposal xb name .adequate
 
 theorem step (i : ClickInput) (r : Raw) (t : Target) (row : Row String) (z : LifecycleStart.StartInput)
     (s : LifecycleClick.Saved) (hu : ¬ ∀ x ∈ i.raw.roster, x.kind ≠ .none)

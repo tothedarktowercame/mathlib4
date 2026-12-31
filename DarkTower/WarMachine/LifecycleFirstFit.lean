@@ -96,7 +96,7 @@ variable (x : StartInput) (h : CitedFit body ctx want (row x) p .fits)
 include h in
 theorem judged : (LifecycleFirstStep.entry x (proposal p readThen receipt d)).Valid :=
   LifecycleFirstStep.judged x _ ⟨⟨(judge_differs h).symm,by simp [proposal]⟩,
-    h.2.2.1.2.1.symm,rfl⟩ rfl
+    h.2.2.1.2.1.symm,rfl,rfl⟩ rfl
 
 def firstTyping : State × List TypingBreadcrumb :=
   LifecycleFirstStep.record x (proposal p readThen receipt d) (judged x h readThen receipt d)
@@ -241,7 +241,7 @@ include ok in
 theorem validWrite (readThen : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
     (breadcrumb r (cat.get i).1 readThen receipt d).Valid := by
   refine ⟨⟨⟨(judge_differs ok.fit).symm,by simp [breadcrumb,entryFor,proposal]⟩,
-    ok.fit.2.2.1.2.1.symm,rfl⟩,by simp [breadcrumb,entryFor,ok.untyped],?_,?_⟩
+    ok.fit.2.2.1.2.1.symm,rfl,rfl⟩,by simp [breadcrumb,entryFor,ok.untyped],?_,?_⟩
   all_goals
     cases d <;> norm_num [breadcrumb,entryFor,proposal,provisional,TypingBeliefUpdate,
       show TypingVerdict.inadequate ≠ .adequate by decide,typingLikelihood,TypingTruth.asClaimTruth,TypingVerdict.asObservationValue,

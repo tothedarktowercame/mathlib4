@@ -291,7 +291,7 @@ theorem result3 : (selected (run raw) = some 1 ∧ used (run raw) = none) ∧
 def input3 (st : Store) : ClickInput := ⟨raw, fun _ => ⟨pin,pin.sha256,"receipt"⟩, st⟩
 def x := fromRow a ((input3 (fun _ => none)).text "a") (by decide)
 def q := "The checker rejects empty names and accepts x"
-def v₁ : Verdict := .typing (LifecycleClick.proposal q .adequate)
+def v₁ : Verdict := LifecycleClick.proposal x q .adequate
 def v₂ : Verdict := .fill q (LifecycleClick.evidence .passingWitness)
 def i₁ := input3 (fun _ => none)
 def i₂ := input3 (store' i₁ v₁)
