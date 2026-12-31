@@ -186,7 +186,7 @@ theorem readers (s : SavedOn V) (l : JudgedList V) (c : LifecycleClick.ViewOn V)
 /-- For the single starting row, a completed typing preserves this
 obligation if its new goal includes every outstanding fact. -/
 def coversOutstanding (m : MoveOn V) :=
-  ∀ b omitted said found covered, m.after.trail = m.before.trail ++ [.typing b omitted said found covered] →
+  ∀ b omitted said found covered words, m.after.trail = m.before.trail ++ [.typing b omitted said found covered words] →
     b.observation.verdict = .adequate →
     m.before.mission.wantOf b.before.id \ finish m.before ⊆ m.after.mission.wantOf b.before.id
 
@@ -211,7 +211,7 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       exact same
   · split <;> exact same
   · split
-    · rename_i keyId k p q receipt d omitted h
+    · rename_i keyId k p q receipt d omitted words h
       split
       · cases (typingRead d (omitted ∪ LifecycleClick.missing s keyId p)).1
         · have e := h.choose_spec.1.listed
@@ -298,11 +298,11 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     (one : ∀ r ∈ s.mission.rows, r.hole.id = i → r.hole.typing = .untyped →
       s.mission.wantOf i = {x}) :
     LifecycleClick.singleHistory (apply c s a v) i x := by
-  intro b named said found covered mem id
+  intro b named said found covered words mem id
   have batch (r : String) (xs : List (LifecyclePatternInput.FittedPattern V × String × LifecycleClick.FitReply))
-      (t : SavedOn V) (m : EntryOn.typing b named said found covered ∈
+      (t : SavedOn V) (m : EntryOn.typing b named said found covered words ∈
         (xs.foldl (LifecycleClick.recordFit c r) t).trail) :
-      EntryOn.typing b named said found covered ∈ t.trail := by
+      EntryOn.typing b named said found covered words ∈ t.trail := by
     induction xs generalizing t with
     | nil => exact m
     | cons hd tl ih =>
@@ -310,24 +310,24 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       simp only [LifecycleClick.recordFit,List.mem_append,List.mem_singleton] at h
       exact h.resolve_right (by split_ifs <;> simp)
   cases a <;> cases v <;> dsimp only [apply] at mem <;>
-    try exact old _ _ _ _ _ mem id
+    try exact old _ _ _ _ _ _ mem id
   all_goals try split at mem
   all_goals try split at mem
-  all_goals try exact old _ _ _ _ _ (batch _ _ _ mem) id
+  all_goals try exact old _ _ _ _ _ _ (batch _ _ _ mem) id
   all_goals try split at mem
   all_goals try split at mem
   all_goals try rw [LifecycleSplit.restoreTrail] at mem
   all_goals try
     simp only [writeFill,List.mem_append,List.mem_singleton] at mem
-    have prev : EntryOn.typing b named said found covered ∈ s.trail := by
+    have prev : EntryOn.typing b named said found covered words ∈ s.trail := by
       rcases mem with prev|new
       · exact prev
       · cases new
-    exact old _ _ _ _ _ prev id
-  · rename_i row k p q receipt d omitted h valid
+    exact old _ _ _ _ _ _ prev id
+  · rename_i row k p q receipt d omitted words h valid
     simp only [LifecycleFirstFit.write,List.map_cons,List.map_nil,List.mem_append,List.mem_singleton] at mem
     rcases mem with prev|new
-    · exact old _ _ _ _ _ prev id
+    · exact old _ _ _ _ _ _ prev id
     · cases new
       have eq := h.choose_spec.2.1
       have same : row = i := eq.symm.trans id

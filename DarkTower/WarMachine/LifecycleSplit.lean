@@ -146,7 +146,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .conditions _ => []
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
-  | .notDone id _ _ _ _ _ _ ids => id :: ids
+  | .notDone id _ _ _ _ _ _ ids _ => id :: ids
   | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
   | .rejected a _ v =>
@@ -187,12 +187,57 @@ def ancestor (l : Ledger V) (i j : LifecycleHole.HoleId) :=
   Relation.TransGen (fun x y => ∃ e ∈ l.splits, e.accepted = true ∧
     e.proposal.parent.hole.id = x ∧ y ∈ e.proposal.parts.map Part.id) i j
 
+def refusalText (s : SavedOn V) (r : Row) (i : Nat) (explanation : Bool) : Option String :=
+  match s.trail[i]? with
+  | some (.typing b omitted _ found covered words) =>
+    if b.before.id = r.hole.id ∧ b.observation.evidence.artifactRevision = r.hole.place.reading.contentHash ∧
+        leavesOut b (omitted ∪ found) covered then
+      some (if explanation then words else b.observation.proposal)
+    else none
+  | _ => none
+
+/-- The caller supplies the mission text named by the pin. A refusal
+or a worker's report must belong to this row and this reading. A list is
+the initial row's own list. Rejected answers have no citable text. -/
+def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Option String
+  | .mission => some text
+  | .statement i => refusalText s r i false
+  | .words i => refusalText s r i true
+  | .condition i j =>
+    match s.trail[i]? with
+    | some (.conditions l) =>
+      if i = 0 ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
+        l.conditions[j]?.map (·.words)
+      else none
+    | _ => none
+  | .reason i =>
+    match s.trail[i]? with
+    | some (.notDone id _ _ reason _ _ _ _ pin) =>
+      if id = r.hole.id ∧ pin ≠ "" ∧ pin = r.hole.place.reading.contentHash then some reason else none
+    | _ => none
+
+/-- Check each citation with the ordinary fit on its own source. The
+square and all three judgments stay the same. Repeating the one span
+inside this check lets Cited check precisely that span against that text. -/
+def citedAt (l : Ledger V) (p : Proposal V) (q : FittedPattern V) (v : DarkTower.AIF.CascadeBuild.Verdict)
+    (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds) :=
+  ∃ text, sourceText l.saved p.parent p.text (p.source x) = some text ∧
+    CitedFit text (LifecycleFirstFit.facts l.saved.mission)
+      (l.saved.mission.wantOf p.parent.hole.id) p.parent {q with cite := fun _ _ => q.cite x hx} v
+
+def splitFit (l : Ledger V) (p : Proposal V) (q : FittedPattern V) (v : DarkTower.AIF.CascadeBuild.Verdict) :=
+  q.square.howeverHolds.Nonempty ∧ ∀ x hx, citedAt l p q v x hx
+
+theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
+    {v : DarkTower.AIF.CascadeBuild.Verdict} (h : splitFit l p q v) :
+    ∃ x hx, citedAt l p q v x hx := by
+  obtain ⟨x,mem⟩ := h.1
+  exact ⟨x,by simp [mem],h.2 _ _⟩
+
 /-- THEN gives the facts the parts together deliver, including every outstanding want.
 A refused split can be restated with the same pattern, so openQuestion does not apply. -/
 def Fitted (l : Ledger V) (p : Proposal V) :=
-  ∃ q v, p.fit = some (q,v) ∧ q.fitter = p.proposer ∧
-    CitedFit p.text (LifecycleFirstFit.facts l.saved.mission)
-      (l.saved.mission.wantOf p.parent.hole.id) p.parent q v ∧
+  ∃ q v, p.fit = some (q,v) ∧ q.fitter = p.proposer ∧ splitFit l p q v ∧
     (∀ x ∈ q.square.thenYields, ∃ a ∈ p.parts, x ∈ a.goal) ∧
     (∀ x ∈ l.saved.mission.wantOf p.parent.hole.id,
       x ∉ (LifecycleFirstFit.facts l.saved.mission).holds → x ∈ q.square.thenYields)
@@ -498,7 +543,7 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
     · exact same
     · rw [fitKeeps]; exact same
   · split <;> exact same
-  · rename_i id k p q receipt d omitted
+  · rename_i id k p q receipt d omitted words
     split
     · rename_i h
       split
@@ -893,14 +938,14 @@ theorem rejected (bad : ¬ accepts l p) :
 
 theorem citedSplit (ok : accepts l p) :
     ∃ q v, p.fit = some (q,v) ∧
-      CitedFit p.text (LifecycleFirstFit.facts l.saved.mission)
-        (l.saved.mission.wantOf p.parent.hole.id) p.parent q v ∧
+      splitFit l p q v ∧
       q.judge ≠ p.proposer ∧
       ∃ review, p.review = some review ∧ review.pattern = some (q.patternId,q.patternHash) ∧
         ∃ e ∈ (split l p).splits, e.proposal = p ∧ e.accepted = true := by
   obtain ⟨q,v,fit,author,cited,_⟩ := ok.1.fitted
   obtain ⟨r,review,_,vote,_⟩ := ok.2.1
-  refine ⟨q,v,fit,cited,author ▸ LifecycleFirstFit.judge_differs cited,r,review,?_,
+  obtain ⟨_,_,_,_,span⟩ := cited.one
+  refine ⟨q,v,fit,cited,author ▸ span.2.2.1.2.2.2.2.2,r,review,?_,
     ⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior
       else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
   · rw [vote.2.2.2,patternName,fit]; rfl
@@ -919,18 +964,44 @@ theorem wrongRow (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     intro ok
     obtain ⟨_,_,h,_,cited,_⟩ := ok.1.fitted
     cases fit.symm.trans h
-    exact bad cited.2.2.1.2.1.symm
+    obtain ⟨_,_,_,_,span⟩ := cited.one
+    exact bad span.2.2.1.2.1.symm
   exact ⟨refuse,(rejected refuse).1⟩
+
+theorem missingSource (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
+    (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds)
+    (bad : sourceText l.saved p.parent p.text (p.source x) = none) :
+    ¬ Fitted l p := by
+  rintro ⟨_,_,h,_,cited,_⟩
+  cases fit.symm.trans h
+  obtain ⟨_,read,_⟩ := cited.2 x hx
+  rw [bad] at read
+  contradiction
+
+theorem emptySource (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
+    (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds)
+    (bad : sourceText l.saved p.parent p.text (p.source x) = some "") :
+    ¬ Fitted l p := by
+  rintro ⟨_,_,h,_,cited,_⟩
+  cases fit.symm.trans h
+  obtain ⟨text,read,span⟩ := cited.2 x hx
+  rw [bad] at read
+  cases read
+  have limits := span.2.2.1.2.2.1 x hx
+  exact Nat.not_lt_of_ge limits.2 (Nat.zero_le _ |>.trans_lt limits.1)
 
 theorem outsideText (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds)
-    (bad : p.text.utf8ByteSize < (q.cite x hx).endByte) :
+    (bad : p.text.utf8ByteSize < (q.cite x hx).endByte) (source : p.source x = .mission := by rfl) :
     ¬ accepts l p ∧ (split l p).saved.mission = l.saved.mission := by
   have refuse : ¬ accepts l p := by
     intro ok
     obtain ⟨_,_,h,_,cited,_⟩ := ok.1.fitted
     cases fit.symm.trans h
-    exact LifecycleFirstFit.past_end x hx bad cited
+    obtain ⟨text,read,span⟩ := cited.2 x hx
+    simp [source,sourceText] at read
+    subst text
+    exact bad.not_ge (span.2.2.1.2.2.1 x hx).2
   exact ⟨refuse,(rejected refuse).1⟩
 
 theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
@@ -1001,7 +1072,7 @@ theorem freeStep (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V
     · exact free
     · rw [fitKeeps]; exact free
   · split <;> exact free
-  · rename_i id k p q receipt d omitted
+  · rename_i id k p q receipt d omitted words
     split
     · rename_i h
       split
@@ -1186,7 +1257,8 @@ theorem restoredParent (ok : Valid l p) (s : SavedOn V) (same : ∀ a ∈ p.part
   · rw [(restoredFields s p).1,parentId,parent]
     have want := ok.fitted
     obtain ⟨q',v',_,_,fit,_,_⟩ := want
-    exact Finset.nonempty_of_ne_empty (fun e => fit.2.2.2.2.1 (by simp [e]))
+    obtain ⟨_,_,_,_,span⟩ := fit.one
+    exact Finset.nonempty_of_ne_empty (fun e => span.2.2.2.2.1 (by simp [e]))
   · rw [(restoredFields s p).1,parentId,parent]
     exact (heldFacts ok s done same).trans (keptFacts s p)
 
@@ -1323,10 +1395,13 @@ theorem exampleFit (l : Ledger V) (p : Proposal V) (x : V) (goal : Finset V)
     (scope : p.parent.scope = .inScope) (openRow : ¬ Filled p.parent)
     (outstanding : ¬ l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts l.saved.mission).holds)
     (covers : ∀ v ∈ goal, ∃ a ∈ p.parts, v ∈ a.goal)
-    (want : l.saved.mission.wantOf p.parent.hole.id = goal) : Fitted l p := by
-  refine ⟨_,_,fit,author.symm,⟨scope,openRow,⟨rfl,rfl,?_,by simp [pattern],by simp [pattern],by simp [pattern]⟩,
-    rfl,outstanding,⟨⟨x,by simp [pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩,covers,?_⟩
-  · intro _ _
+    (want : l.saved.mission.wantOf p.parent.hole.id = goal)
+    (source : p.source = fun _ => .mission := by rfl) : Fitted l p := by
+  refine ⟨_,_,fit,author.symm,⟨by simp [pattern],?_⟩,covers,?_⟩
+  · intro i hi
+    refine ⟨p.text,by simp [source,sourceText],scope,openRow,⟨rfl,rfl,?_,by simp [pattern],by simp [pattern],by simp [pattern]⟩,
+      rfl,outstanding,⟨⟨x,by simp [pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
+    intro _ _
     rw [text]
     simp [pattern]; decide
   · intro v hv _
@@ -1335,10 +1410,74 @@ theorem exampleFit (l : Ledger V) (p : Proposal V) (x : V) (goal : Finset V)
 def plan : Proposal Bool :=
   let text := "Together the two facts exhaust Bool"
   ⟨whole,"author",text,some (reviewed whole true Finset.univ text),[a,b],
-    "Both",some (pattern whole true Finset.univ,.fits)⟩
+    "Both",some (pattern whole true Finset.univ,.fits),fun _ => .mission⟩
 @[local simp] theorem wholeNeeds : whole.needs = some [] := rfl
 @[local simp] theorem planNeeds : plan.parent.needs = some [] := rfl
 def openParts := (split initial plan).saved
+
+namespace Refusal
+open LifecycleClick.OmissionExample
+def input := LifecycleStart.Example.single
+def view := oneView input true
+def narrowPattern := patternOn input true
+def words := "This omits the second fact."
+def fitted := click view (startTwo input) (.fit [(narrowPattern,"One fact",.fits)])
+def saved := click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
+def log : Ledger Bool := ⟨saved⟩
+def parent := LifecycleStart.row input
+def q := {pattern parent true Finset.univ with cite := fun _ _ => ⟨15,21⟩}
+def proposal : Proposal Bool :=
+  {plan with parent := parent, text := view.text, fit := some (q,.fits), source := fun _ => .words 1}
+
+theorem savedWords : saved.trail = [.fitted (note narrowPattern "One fact") .fits,
+    .typing (LifecycleFirstFit.breadcrumb parent narrowPattern (fun _ => "One fact") "receipt" .inadequate)
+      {false} .inadequate {false} {true} words] :=
+  (narrowTyping input "One fact" "receipt" words).1
+
+theorem onWords : Fitted log proposal := by
+  refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_⟩,?_,?_⟩
+  · intro i hi
+    refine ⟨words,?_,rfl,by simp [proposal,parent,LifecycleStart.row,Filled],
+      ⟨rfl,rfl,?_,by simp [q,pattern],by simp [q,pattern],by simp [q,pattern]⟩,
+      rfl,?_,⟨⟨true,by simp [q,pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
+    · simp [log,proposal,sourceText,refusalText,savedWords,leavesOut,LifecycleFirstFit.breadcrumb,
+        LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,narrowPattern,patternOn,LifecycleStart.row]
+    · intro _ _; exact (by decide : 15 < 21 ∧ 21 ≤ words.utf8ByteSize)
+    · have eq : saved.mission = (startTwo input).mission :=
+        (narrowTyping input "One fact" "receipt" words).2.2.2.2.2.2.2.2.2
+      change ¬ saved.mission.wantOf parent.hole.id ⊆ (LifecycleFirstFit.facts saved.mission).holds
+      rw [eq]
+      simp [startTwo,fresh,LifecycleStart.start,LifecycleStart.row,LifecycleFirstFit.facts,
+        LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
+  · intro i _
+    cases i
+    · exact ⟨b,by simp [proposal,plan],by simp [b]⟩
+    · exact ⟨a,by simp [proposal,plan],by simp [a]⟩
+  · intro i _ _
+    simp [q,pattern]
+
+theorem onMission : ¬ Fitted log {proposal with source := fun _ => .mission} := by
+  rintro ⟨f,v,h,_,cited,_⟩
+  cases h.symm.trans (show proposal.fit = some (q,.fits) from rfl)
+  obtain ⟨text,read,fit⟩ := cited.2 true (by simp [q,pattern])
+  simp [sourceText] at read
+  subst text
+  exact (by decide : view.text.utf8ByteSize < 21).not_ge (fit.2.2.1.2.2.1 true (by simp [q,pattern])).2
+
+def other := {parent with hole := {parent.hole with id := "other"}}
+def wrong := {proposal with parent := other, fit := some ({q with rowId := "other"},.fits)}
+theorem otherRow : ¬ Fitted log wrong := by
+  apply missingSource _ _ rfl true (by simp [q,pattern])
+  simp [log,wrong,proposal,sourceText,refusalText,savedWords,other,parent,LifecycleStart.row,
+    LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor]
+
+theorem oldWords : ¬ Fitted ⟨click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false})⟩ proposal := by
+  apply emptySource _ _ rfl true (by simp [q,pattern])
+  have h := (narrowTyping input "One fact" "receipt").1
+  simp only [proposal,sourceText,refusalText,show (click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false})).trail = _ from h]
+  simp [leavesOut,LifecycleFirstFit.breadcrumb,
+    LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,patternOn,LifecycleStart.row]
+end Refusal
 
 theorem acceptedPlan : accepts initial plan := by
   refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩

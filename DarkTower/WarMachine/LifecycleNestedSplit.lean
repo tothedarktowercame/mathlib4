@@ -164,7 +164,7 @@ def x := part "X" {0} (3/4)
 def y := part "Y" {1} (2/3)
 def plan (r : Row) (ps : List (Part F)) (goal : Finset F) : Proposal F :=
   ⟨r,"author","Combine the facts",some (Example.reviewed r 0 goal "Combine the facts"),ps,
-    "Both",some (Example.pattern r 0 goal,.fits)⟩
+    "Both",some (Example.pattern r 0 goal,.fits),fun _ => .mission⟩
 def outer := plan root [a,b] Finset.univ
 def inner := plan (child outer a) [x,y] {0,1}
 @[local simp] theorem rootNeeds : root.needs = some [] := rfl
@@ -885,7 +885,7 @@ def b4 : Part Four := ⟨"B","B",.agent "agent",{3},1/10,
   some (Example.ballot "B" "B"),Example.reading "B",none,[]⟩
 def outer4 : Proposal Four :=
   ⟨root,"author","Combine the facts",some (Example.reviewed root (0:Four) Finset.univ "Combine the facts"),
-    [a4,b4],"Both",some (Example.pattern root (0:Four) Finset.univ,.fits)⟩
+    [a4,b4],"Both",some (Example.pattern root (0:Four) Finset.univ,.fits),fun _ => .mission⟩
 def view4 : ViewOn Four := ⟨"","",[]⟩
 def pass4 (t : Part Four) : VerdictOn Four := .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 def filled4 (p : Proposal Four) (t : Part Four) (v : ℚ) : Row := {fill (child p t) with belief := some v}
@@ -903,14 +903,16 @@ theorem allowed4 : accepts start4 outer4 := by
   · rw [show before outer4 = (1/10:ℚ)^2 by norm_num [before,outer4,a4,b4],
       show outer4.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
     rfl
-  · refine ⟨_,_,rfl,rfl,⟨rfl,by simp [outer4,root,Example.whole,Filled],
-      ⟨rfl,rfl,?_,by simp [Example.pattern],by simp [Example.pattern],by simp [Example.pattern]⟩,
-      rfl,?_,⟨⟨0,by simp [Example.pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩,?_,?_⟩
-    · intro _ _
-      simp [outer4,Example.pattern]; decide
-    · intro sub
-      have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:Four) ∈ start4.saved.mission.wantOf outer4.parent.hole.id by simp [start4,outer4,root,Example.whole,LifecycleStart.row]))
-      simp [start4,root,c4,Example.whole,LifecycleStart.row,Filled,fresh] at h
+  · refine ⟨_,_,rfl,rfl,⟨by simp [Example.pattern],?_⟩,?_,?_⟩
+    · intro i hi
+      refine ⟨"Both",rfl,rfl,by simp [outer4,root,Example.whole,Filled],
+        ⟨rfl,rfl,?_,by simp [Example.pattern],by simp [Example.pattern],by simp [Example.pattern]⟩,
+        rfl,?_,⟨⟨0,by simp [Example.pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
+      · intro _ _
+        simp [Example.pattern]; decide
+      · intro sub
+        have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:Four) ∈ start4.saved.mission.wantOf outer4.parent.hole.id by simp [start4,outer4,root,Example.whole,LifecycleStart.row]))
+        simp [start4,root,c4,Example.whole,LifecycleStart.row,Filled,fresh] at h
     · intro v _
       fin_cases v <;> simp [outer4,a4,b4,root,Example.whole,LifecycleStart.row]
     · simp [Example.pattern]

@@ -408,6 +408,34 @@ def storeAt (st : (StoreOn V)) (record : (ClickRecordOn V)) (k : ℕ) : (StoreOn
 def store' (i : (ClickInputOn V)) (reply : (ReplyOn V)) : (StoreOn V) :=
   storeAt i.saved (click i reply) plannedLength
 
+/-- The selected mission's trail is a prefix of the last save, including
+the optional return entry. No step renumbers a citation. -/
+theorem drivePrefix (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
+    s.trail <+: (drive reply n s c ps).last.trail := by
+  induction n generalizing s c ps with
+  | zero => exact List.prefix_rfl
+  | succ n ih =>
+    rw [drive]
+    split <;> try exact List.prefix_rfl
+    rename_i a p b _
+    apply List.IsPrefix.trans (LifecycleClick.applyPrefix c s a (reply s c a))
+    exact ih _ _ _
+
+theorem savedPrefix (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
+    s.trail <+: (drive reply n s c ps).saved.trail := by
+  apply (drivePrefix reply n s c ps).trans
+  unfold TraceOn.saved
+  split
+  · exact LifecycleClick.returnPrefix _ _ _
+  · exact List.prefix_rfl
+
+theorem readStored (st : StoreOn V) (id : MissionId) (x : StartInput) (v : V)
+    (s : SavedOn V) (l : Option (LifecycleClick.JudgedList V))
+    (i : Nat) (e : LifecycleClick.EntryOn V) (old : s.trail[i]? = some e) :
+    (LifecycleClick.resumeOn x v (Function.update st id (some s) id) l).trail[i]? = some e := by
+  rw [Function.update_self,LifecycleClick.resumeTrail]
+  exact old
+
 theorem click_total (i : (ClickInputOn V)) (v : (ReplyOn V)) : ∃ w, click i v = w := ⟨_, rfl⟩
 
 inductive Case where
@@ -1276,7 +1304,7 @@ def reply : Reply := fun _ _ a => match a with
   | .typeHole .. => v₁
   | _ => answer
 
-def entry : Entry := .notDone "initial" q "worker" "The checker could not start." "worker receipt" (1/2) (1/10)
+def entry : Entry := .notDone "initial" q "worker" "The checker could not start." "worker receipt" (1/2) (1/10) [] (row x).hole.place.reading.contentHash
 def attempt := step (first x q) (seen x) (.attemptFill "initial") answer
 def saved := LifecycleClick.appendReturn attempt.after reason true
 
@@ -1364,11 +1392,11 @@ theorem retryAtHalf :
     prior t (.attemptFill "initial") = 1/2 ∧
     plan t (seen x) [] = .act (.attemptFill "initial") [] [] ∧
     workerHistory t {row x with hole := {(row x).hole with typing := .typed q}} =
-      [.notDone "initial" q "worker" "The checker could not start." "worker receipt" (9/10) (1/2)] := by
+      [.notDone "initial" q "worker" "The checker could not start." "worker receipt" (9/10) (1/2) [] (row x).hole.place.reading.contentHash] := by
   dsimp only
   have eq : (step (state x (.typed q) (9/10) (first x q).trail) (seen x) (.attemptFill "initial") answer).after =
       state x (.typed q) (1/2) ((first x q).trail ++
-        [.notDone "initial" q "worker" "The checker could not start." "worker receipt" (9/10) (1/2)]) := by
+        [.notDone "initial" q "worker" "The checker could not start." "worker receipt" (9/10) (1/2) [] (row x).hole.place.reading.contentHash]) := by
     simp [step,SituatedMove.step,LifecycleClick.apply,answer,state,row,
       LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.writeFill,LifecycleClick.settled,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
