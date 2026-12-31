@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.SelectionCandidateReading
+import DarkTower.WarMachine.SelectionMissionEvidence
 /-!
 A published mission must name a benefit to enter the candidate field.
 Keep the full account, checking for a missing benefit after scope and before
@@ -130,7 +131,7 @@ theorem compiled : (rows code f xs).map (SelectionStepLists.compile code) = [.ok
     simp [code, Finset.mem_singleton.mp hh]
   simp only [SelectionStepLists.compile, SelectionPolicyConstruction.compile, SelectionStepLists.base,
     ok, SelectionPolicyConstruction.patterns, e]; rfl
-def m := menu empty quiet R1ThreeAxesWitness.pendingReading absent ledger (fun _ : Fin 1 => policy)
+def m := SelectionMissionEvidence.missionMenu empty quiet R1ThreeAxesWitness.pendingReading absent ledger (fun _ : Fin 1 => policy)
   1 R20Step.outerExampleRelation pref
 def keys : SelectionDecision.Keying m := ⟨SelectionDecision.code, fun _ _ _ _ => rfl⟩
 def G := riskTwo (3/5) (11/23) (1/23) - 1/4
@@ -162,7 +163,7 @@ theorem decision (β : PolicyTemperature) (stopG : ℝ) (h : G < stopG) :
   simp [SelectionDecision.decide, show m.field ≠ [] from by change xs ≠ []; rw [profilesNow.1]; simp,
     show ∃ i, SelectionDecision.eligible m stopG i from ⟨0,win⟩, ht, SelectionDecision.drawAt, hg]
 def alone : Account String := [(b,.noBenefitStated)]
-def vacant := menu empty quiet R1ThreeAxesWitness.pendingReading absent (intake alone)
+def vacant := SelectionMissionEvidence.missionMenu empty quiet R1ThreeAxesWitness.pendingReading absent (intake alone)
   (fun _ : Fin 0 => policy) 1 R20Step.outerExampleRelation pref
 theorem control (β : PolicyTemperature) (stopG : ℝ) :
     dispose {pub with candidates := ["b"]} [b] s = .ok alone ∧

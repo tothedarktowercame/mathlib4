@@ -5,7 +5,7 @@ Retire a mission when the register states all its named benefits. Keep the
 remaining names in the account. Realisation takes priority over waiting, after
 the pin, delivery, scope and missing-benefit checks. Delivered single links
 release needs without retiring other missions that name the same benefit.
-A set still uses the prior when scored.
+The quiet set in this example uses the uniform prior.
 -/
 namespace DarkTower.WarMachine.SelectionBenefitUnrealised
 open SelectionMissionField SelectionMissionNeeds SelectionMissionReading
@@ -199,7 +199,7 @@ theorem profilesNow : field' = [⟨1,1⟩] ∧ profiles code facts' field' = [[0
   simp
 theorem shape : rows code facts' field' = rows code SelectionBenefitRequired.Example.f SelectionBenefitRequired.Example.xs := by
   rw [rows,rows,raw,raw,profilesNow.2,SelectionBenefitRequired.Example.profilesNow.2.2]
-def m := menu empty quiet R1ThreeAxesWitness.pendingReading absent ledger (fun _ : Fin 1 => policy)
+def m := SelectionMissionEvidence.missionMenu empty quiet R1ThreeAxesWitness.pendingReading absent ledger (fun _ : Fin 1 => policy)
   1 R20Step.outerExampleRelation pref
 def keys : SelectionDecision.Keying m := ⟨SelectionDecision.code, fun _ _ _ _ => rfl⟩
 theorem scoreNow : pick m 0 = some 1 ∧ SelectionCascadeTrial.score m 0 = some (.ok SelectionBenefitRequired.Example.G) :=

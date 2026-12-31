@@ -8,6 +8,7 @@ This checks a typed record against supplied inputs, without authenticating
 the publication or providing a serialisation of executable functions.
 -/
 namespace DarkTower.WarMachine.SelectionExplanation
+open SelectionMissionEvidence
 open SelectionBoundedChoice SelectionCandidateReading SelectionCascadeTrial
 open SelectionMissionField SelectionMissionReading SelectionBenefitUnrealised
 open CascadeSpec SelectionGOverCascades SelectionStepLists SelectionDraw
@@ -23,13 +24,13 @@ structure Input (B O : Type) [DecidableEq B] (L : Library) (n : ℕ) where
   account : List (Entry B)
   disposed : SelectionBenefitUnrealised.dispose pub roster stated = .ok account
   d : StepCode L
-  full : Full d (facts (intake account)) (field (intake account)) (Key B) n
-  store : B → Option (R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
-  obs : B → List O
+  full : Full d (facts (intake account)) (field (intake account)) (Lookup B) n
+  store : String → Option (R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
+  obs : String → List O
   A : ProbabilityKernel R1ThreeAxes.BenefitState O
-  promised : B → Bool
-  linked : full.menu.link = (menuInputs store obs A promised (intake account)).1
-  readings : full.menu.reading = (menuInputs store obs A promised (intake account)).2
+  promised : String → Bool
+  linked : full.menu.link = (missionInputs store obs A promised (intake account)).1
+  readings : full.menu.reading = (missionInputs store obs A promised (intake account)).2
   E : Habit (Policy (Fin n) 1)
   β : PolicyTemperature
   stopG : ℝ
@@ -80,7 +81,8 @@ def supports := x.d.order.filterMap fun i => (x.d.pattern i).map fun p =>
 def groups := (profiles x.d (facts (ledger x)) (field (ledger x))).map fun ps =>
   (ps, ((field (ledger x)).filter fun a => profile x.d (facts (ledger x)) a == ps).map (·.target))
 def rankStep := SelectionRankEvidence.rankStep (rankKey (ledger x))
-def readValue (t : Target) := (readAt x.store x.obs x.A x.promised (kind (ledger x) t)).toOption.map
+def readValue (t : Target) := (readFor x.store x.obs x.A x.promised
+  ((atTarget (ledger x) t).map Row.id |>.getD "") (kind (ledger x) t)).toOption.map
   fun r => (r.origin, r.q)
 def components (i : Fin n) : Option (ℝ × ℝ) := do
   let .ok _ ← score (m x) i | none

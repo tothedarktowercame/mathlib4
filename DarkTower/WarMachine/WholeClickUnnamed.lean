@@ -26,8 +26,10 @@ def dispose (r : Raw) :=
   (SelectionMissionField.dispose r.pub r.roster r.stated).map fun xs => xs.map fun x => entry r x.1
 
 def menu (r : Raw) (a : Account) :=
-  let m : Menu (cs a).length (SelectionMissionReading.Key String) := SelectionRunRecord.menu r a
-  { m with link := fun (t : Target) => if kind (intake a) t = Link.none then some (Sum.inr []) else m.link t }
+  let m : Menu (cs a).length (SelectionMissionEvidence.Lookup String) := SelectionRunRecord.menu r a
+  { m with
+    link := fun (t : Target) => if kind (intake a) t = Link.none then some ("", Sum.inr []) else m.link t
+    reading := fun (k : SelectionMissionEvidence.Lookup String) => if k.2 = Sum.inr [] then some R1ThreeAxesWitness.uniform else m.reading k }
 
 theorem unnamedCandidate (r : Raw) (x : Row String) (h : x.kind = .none)
     (openRow : SelectionMissionField.reason r.stated r.roster x = .candidate) :
@@ -35,10 +37,10 @@ theorem unnamedCandidate (r : Raw) (x : Row String) (h : x.kind = .none)
   simp [entry,h,openRow]
 
 theorem prior (r : Raw) (a : Account) (t : Target) (h : kind (intake a) t = .none) :
-    (menu r a).link t = some (.inr []) ∧
-    (menu r a).reading (.inr []) = some R1ThreeAxesWitness.uniform ∧
+    (menu r a).link t = some ("",.inr []) ∧
+    (menu r a).reading ("",.inr []) = some R1ThreeAxesWitness.uniform ∧
     SelectionR1.belowMass R1ThreeAxesWitness.uniform = 3/5 :=
-  ⟨by simp [menu,h],rfl,SelectionMissionReading.priorQ⟩
+  ⟨by simp [menu,h],by simp [menu],SelectionMissionReading.priorQ⟩
 
 theorem sameScore (p : SelectionGOverCascades.SelectionPolicy) (f : Finset SelectionGOverCascades.SelectionToken)
     (e : CTauClassPreference.EndingClass) (r : Raw) :
@@ -174,7 +176,8 @@ def alternative (j : Fin (N (menu r a))) : SelectionExpandedExplanation.Alternat
   let u := (pairs (menu r a)).get j
   let k := kind (intake a) u.2
   let read := if k = .none then some (SelectionMissionReading.Origin.prior, (3/5:ℝ))
-    else (SelectionMissionReading.readAt r.store (obs r) r.A r.promised k).toOption.map
+    else (SelectionMissionEvidence.readFor r.store (obs r) r.A r.promised
+      ((SelectionMissionField.atTarget (intake a) u.2).map Row.id |>.getD "") k).toOption.map
       fun t => (t.origin,t.q)
   let parts : Option (ℝ × ℝ) := do
     let .ok _ ← score (y r a) j | none
@@ -294,7 +297,7 @@ def last : Account := [⟨WholeClickDelivered.Example.finishedA,.old (.old .deli
 
 theorem accounts : dispose mixed = .ok both ∧ dispose onlyB = .ok lone ∧ dispose after = .ok last := by
   simp only [dispose, SelectionMissionField.dispose, SelectionMissionField.ids, SelectionMissionField.sorted,
-    mixed,onlyB,after,WholeClickDelivered.Example.emptyRaw,WholeClickDelivered.Example.finishedA,
+    mixed,onlyB,after,WholeClickDelivered.Example.emptyRaw,WholeClickDelivered.Example.typedRaw,WholeClickDelivered.Example.finishedA,
     raw,pub,a,b,e,SelectionMissionField.Example.row,Row.id,List.map_cons,List.map_nil,
     List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
   exact ⟨rfl,rfl,rfl⟩
@@ -456,7 +459,7 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
   unfold SelectionCascadeScores.scorePolicy
   dsimp only
   rw [show R20Step.cascadePick _ _ _ = some ⟨t,0⟩ by simp [R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep],
-    Option.map_some, show (some t).bind (menu r a).link = some (.inr []) from (prior r a t hk).1]
+    Option.map_some, show (some t).bind (menu r a).link = some ("",.inr []) from (prior r a t hk).1]
   simp only [(prior r a t hk).2.1, Option.map_some]
   change some (benefitScore _ (initialTokens ((menu r a).facts t))
     (belowMass R1ThreeAxesWitness.uniform) (belowMass_mem _).1 (belowMass_mem _).2
@@ -464,35 +467,43 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
   rw [hf,he,sameScore _ _ _ r,hc]
   exact congrArg some (unnamedG _ hp)
 
-theorem scoreMixed (j : Fin (N m)) : score (y mixed both) j =
-    some (.ok (if ((pairs m).get j).2 = 1 then G else stopG - 1/4)) := by
+theorem scoreWith (os : String → Bool) (v : R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
+    (read : (menu {mixed with pending := os} both).reading ("a",.inl "x") = some v)
+    (j : Fin (N (menu {mixed with pending := os} both))) : score (y {mixed with pending := os} both) j =
+    some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then riskTwo (belowMass v) (11/23) (1/23) - 1/4 else stopG - 1/4)) := by
+  let m := menu {mixed with pending := os} both
+  change score (expand m) j = some (.ok (if ((pairs m).get j).2 = 1 then _ else _))
+  have pat (i : Fin (cs both).length) : (m.policies i).patterns = if i.val = 0 then [.onlyWhatCanStartNow] else [.findOutBeforeBuilding] := patterns i
   have h := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs m) j)
-  rw [pairMixed,List.mem_cons,List.mem_singleton] at h
+  have pair : (pairs m).map (fun z => (z.1.val,z.2)) = [(0,1),(1,2)] := pairMixed
+  rw [pair,List.mem_cons,List.mem_singleton] at h
   rcases h with h | h
   · have ht := (Prod.mk.inj h).2
     rw [if_pos ht,SelectionCascadeTrial.score,scoreAt]
     have p : (m.policies ((pairs m).get j).1).patterns = [.onlyWhatCanStartNow] :=
-      by rw [patterns,if_pos (Prod.mk.inj h).1]
+      by rw [pat,if_pos (Prod.mk.inj h).1]
     unfold SelectionSurvivors.atTarget targetPolicy
     rw [ht]
-    have read : m.reading (.inl "x") = some R1ThreeAxesWitness.uniform := by
-      change (SelectionMissionReading.readAt mixed.store (obs mixed) mixed.A mixed.promised (.single "x")).toOption.bind _ = _
-      rw [show obs mixed = SelectionMissionReading.Example.quiet from SelectionRunRecord.Example.op1]
-      rfl
+
     unfold SelectionCascadeScores.scorePolicy
     dsimp only
     rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl,
-      show (some 1).bind m.link = some (.inl "x") from rfl]
-    simp only [read,Option.map_some]
-    change some (benefitScore ⟨(m.policies ((pairs m).get j).1).patterns, _⟩ {SelectionToken.ready} (belowMass R1ThreeAxesWitness.uniform)
+      show (some 1).bind m.link = some ("a",.inl "x") from rfl]
+    have readM : m.reading ("a",.inl "x") = some v := read
+    simp only [readM,Option.map_some]
+    change some (benefitScore ⟨(m.policies ((pairs m).get j).1).patterns, _⟩ {SelectionToken.ready} (belowMass v)
       (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _
     rw [p]
-    change some (benefitScore policy {SelectionToken.ready} (belowMass R1ThreeAxesWitness.uniform)
+    change some (benefitScore policy {SelectionToken.ready} (belowMass v)
       (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _
-    rw [SelectionBenefitScore.score,SelectionMissionReading.priorQ]
-    rfl
+    rw [SelectionBenefitScore.score]
   · rw [if_neg (by rw [(Prod.mk.inj h).2]; decide)]
-    exact scoreB _ _ _ 2 (Prod.mk.inj h).2 rfl rfl (by rw [patterns,if_neg (by rw [(Prod.mk.inj h).1]; decide)]) rfl rfl
+    exact scoreB {mixed with pending := os} both j 2 (Prod.mk.inj h).2 rfl rfl (by rw [pat,if_neg (by rw [(Prod.mk.inj h).1]; decide)]) rfl rfl
+
+theorem scoreMixed (j : Fin (N m)) : score (y mixed both) j =
+    some (.ok (if ((pairs m).get j).2 = 1 then G else stopG - 1/4)) := by
+  simpa only [SelectionMissionReading.priorQ,SelectionBenefitRequired.Example.G] using
+    scoreWith mixed.pending R1ThreeAxesWitness.uniform rfl j
 
 theorem scoreOne (r : Raw) (a : Account) (h : (pairs (menu r a)).map (fun z => (z.1.val,z.2)) = [(0,1)])
     (hk : kind (intake a) 1 = .none) (hf : initialTokens ((menu r a).facts 1) = {undetermined})
@@ -538,20 +549,27 @@ theorem originalBudget : outcome raw both stopG = .error (.inr (.overBudget 120 
   rw [hw,if_pos (show raw.budget < 120 by decide)]
   rfl
 
-theorem resultMixed : selected (run mixed) = some 1 ∧ WholeClick.Example.used (run mixed) = none := by
-  have n : N m = 2 := by simpa using congrArg List.length pairMixed
+theorem mixedChoice (os : String → Bool) (g : ℝ) (lower : g < stopG)
+    (scores : ∀ j : Fin (N (menu {mixed with pending := os} both)), score (y {mixed with pending := os} both) j =
+      some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then g else stopG - 1/4))) :
+    selected (run {mixed with pending := os}) = some 1 ∧ WholeClick.Example.used (run {mixed with pending := os}) = none := by
+  let mixed := {mixed with pending := os}
+  let m := menu mixed both
+  have pair : (pairs m).map (fun z => (z.1.val,z.2)) = [(0,1),(1,2)] := pairMixed
+  have n : N m = 2 := by simpa using congrArg List.length pair
   letI : NeZero (N m) := ⟨by omega⟩
   let j : Fin (N m) := ⟨0,by omega⟩
   have ht (i : Fin (N m)) : ((pairs m).get i).2 = i.val + 1 := by
-    have e := congrArg (fun xs => xs[i.val]?) pairMixed
+    have e := congrArg (fun xs => xs[i.val]?) pair
     rw [List.getElem?_map,List.getElem?_eq_getElem i.isLt] at e
     have hi := i.isLt
     have z : i.val = 0 ∨ i.val = 1 := by omega
     rcases z with z | z <;> simp [z] at e ⊢ <;> exact e.2
-  have ok : Admitted (y mixed both) := fun i => ⟨_,scoreMixed i⟩
+  have ok : Admitted (y mixed both) := fun i => ⟨_,scores i⟩
   have win : SelectionDecision.eligible (y mixed both) stopG j := by
-    refine ⟨by rw [forced]; rfl, G, ?_,SelectionLiveInputs.Example.lower⟩
-    rw [scoreMixed,if_pos (ht j)]
+    refine ⟨by rw [forced]; rfl, g, ?_,lower⟩
+    have sj : score (y mixed both) j = some (.ok (if ((pairs m).get j).2 = 1 then g else stopG - 1/4)) := scores j
+    rw [sj,if_pos (ht j)]
   have pos : priority (y mixed both) (named mixed both) stopG := ⟨j,by rw [named,ht j]; change kind (intake both) 1 ≠ .none; decide +kernel,win⟩
   have eq (i) (hi : named mixed both i) : i = j := by
     unfold named at hi
@@ -568,10 +586,22 @@ theorem resultMixed : selected (run mixed) = some 1 ∧ WholeClick.Example.used 
       · rw [eq i hi]
       · exact (unnamed_scores_lower _ _ _ ok mixed.β pos pos.choose_spec.1 hi).le.trans
           (by rw [eq _ pos.choose_spec.1]; exact le_rfl)⟩
-  have result := selects mixed both accounts.1 (by decide +kernel) rfl costs.1.le
+  have result := selects mixed both accounts.1 (show failure Example.mixed both = none by decide +kernel) rfl costs.1.le
     (List.cons_ne_nil _ _) ok j best (fun i ne h => ne (eq i (namedWins _ _ _ ok _ pos h)))
   rw [ht j] at result
   exact result
+
+theorem resultMixed : selected (run mixed) = some 1 ∧ WholeClick.Example.used (run mixed) = none :=
+  mixedChoice _ _ SelectionLiveInputs.Example.lower scoreMixed
+
+def mixedAfter := {mixed with pending := WholeClickDelivered.Example.typedRaw.pending}
+theorem resultAfter : selected (run mixedAfter) = some 1 := by
+  refine (mixedChoice _ _ (SelectionExpandedExplanation.Example.lower.trans SelectionLiveInputs.Example.lower) ?_).1
+  intro j
+  simp only [SelectionExpandedExplanation.Example.g,if_false, one_ne_zero,SelectionBenefitObservations.numbers.2.1]
+  rw [← SelectionMissionReading.pendingQ]
+  apply scoreWith
+  exact SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl
 
 theorem resultOne (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure r a = none)
     (hc : r.C = pref) (hw : work (menu r a) (code a) ≤ r.budget) (field : (y r a).field ≠ [])
@@ -646,18 +676,18 @@ theorem fixture_click1 :
   rfl
 
 theorem fixture_click2 :
-    click i2 v₂ = .work (run mixed) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
+    click i2 v₂ = .work (run mixedAfter) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
       (LifecycleClick.second x q) true ∧ i3.saved = WholeClick.Example.i₃.saved := by
   have t := LifecycleClick.run_two x q
-  have hr : (WholeClickDelivered.ready i2).raw = mixed := by
+  have hr : (WholeClickDelivered.ready i2).raw = mixedAfter := by
     change WholeClickDelivered.feed i2.saved mixed = _
     rw [fixture_click1.2]
-    exact congrArg (fun r : Raw => {r with budget := 120}) (congrArg ClickInput.raw WholeClickDelivered.Example.ready2)
-  have d := step i2 mixed 1 a x (LifecycleClick.first x q)
-    (by intro h; exact h b (by simp [i2,i1,mixed,raw]) rfl) hr resultMixed.1
-    (by simp [lookup,accounts.1]; rfl) (by decide) rfl rfl rfl
+    exact congrArg (fun r : Raw => {r with budget := 120}) WholeClickDelivered.Example.ready2
+  have d := step i2 mixedAfter 1 a x (LifecycleClick.first x q)
+    (by intro h; exact h b (by simp [i2,i1,mixed,raw]) rfl) hr resultAfter
+    (by simp [lookup,show dispose mixedAfter = .ok both from accounts.1]; rfl) (by decide) rfl rfl rfl
     (by rw [fixture_click1.2,show a.id = "a" from rfl,WholeClick.Example.fixture_click1.2.1]; rfl) (by rw [t.2.1]; rfl)
-  have c : click i2 v₂ = .work (run mixed) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
+  have c : click i2 v₂ = .work (run mixedAfter) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
       (LifecycleClick.second x q) true := by
     rw [click,d,t.2.2.2.2.1.1]
     have eq : LifecycleClick.apply (LifecycleClick.first x q) (.attemptFill "initial") v₂ = LifecycleClick.second x q := by

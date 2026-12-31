@@ -233,8 +233,8 @@ theorem disposed : SelectionBenefitUnrealised.dispose pub rs s = .ok account := 
     SelectionMissionField.Row.id,List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,List.foldr_nil,
     List.orderedInsert,String.le_iff_toList_le]
   rfl
-def obs (z : ℕ) (v : String) := if v = "y" then reports z else []
-def base (z : ℕ) := SelectionMissionReading.menu empty (obs z) R1ThreeAxesWitness.pendingReading absent
+def obs (z : ℕ) (v : String) := if v = "c" then reports z else []
+def base (z : ℕ) := SelectionMissionEvidence.missionMenu empty (obs z) R1ThreeAxesWitness.pendingReading absent
   (intake account) (fun _ : Fin 1 => SelectionBenefitScore.policy) 1 R20Step.outerExampleRelation SelectionBenefitScore.pref
 theorem inputs (z) : (base z).facts = A.facts ∧ (base z).field = A.field := by
   refine ⟨?_,rfl⟩
@@ -245,8 +245,8 @@ def second (z : ℕ) : Input String Bool lib 1 :=
     ⟨SelectionDecision.code,fun _ _ _ _ => rfl⟩ (by rw [(inputs z).1,(inputs z).2]; exact SelectionBenefitRequired.Example.compiled) (fun _ => rfl),
     empty,obs z,R1ThreeAxesWitness.pendingReading,absent,rfl,rfl,Habit.uniform _,temp,stop,none,92⟩
 def history (z : ℕ) := (List.range z).map fun i : ℕ =>
-  (⟨toString i,["y"],1,.started⟩ : SelectionBenefitObservations.Record String)
-theorem decoded : decode (history 1) "y" = .ok (obs 1 "y") := by decide +kernel
+  (⟨if i = 0 then "c" else toString i,["y"],1,.started⟩ : SelectionBenefitObservations.Record String)
+theorem decoded : decode (history 1) "y" = .ok (obs 1 "c") := by decide +kernel
 abbrev pairMenu (z) := pack (base z) [(0,1),(0,2)]
 def key (z) : SelectionDecision.Keying (pairMenu z) := ⟨SelectionDecision.code,fun i j hp _ => by
   fin_cases i <;> fin_cases j <;> first | rfl | cases hp⟩
@@ -255,23 +255,23 @@ def g (z : ℕ) (i : Fin 2) := if i = 0 then G else
 theorem pairScores (z : ℕ) (i : Fin 2) : score (pairMenu z) i = some (.ok (g z i)) := by
   fin_cases i
   · exact SelectionSurvivors.Example.scores 0
-  · have h := SelectionBenefitObservations.priorCount "y" z
+  · have h := SelectionBenefitObservations.priorCount "c" z
     unfold SelectionBenefitObservations.prior at h
     change (SelectionMissionReading.readAt empty (obs z) R1ThreeAxesWitness.pendingReading absent
-      (.single "y")).toOption.map SelectionMissionReading.Read.q = _ at h
-    cases t : SelectionMissionReading.readAt empty (obs z) R1ThreeAxesWitness.pendingReading absent (.single "y") with
+      (.single "c")).toOption.map SelectionMissionReading.Read.q = _ at h
+    cases t : SelectionMissionReading.readAt empty (obs z) R1ThreeAxesWitness.pendingReading absent (.single "c") with
     | error d => rw [t] at h; cases h
     | ok r =>
       rw [t] at h
-      have read : (base z).reading (.inl "y") = r.belief := by
-        change (SelectionMissionReading.readAt empty (obs z) _ _ (.single "y")).toOption.bind _ = _
+      have read : (base z).reading ("c",.inl "y") = r.belief := by
+        change ((SelectionMissionReading.readAt empty (obs z) _ _ (.single "c")).map _).toOption.bind _ = _
         rw [t]; rfl
       have someB : ∃ v, r.belief = some v := by
         simp only [SelectionMissionReading.readAt] at t
         split_ifs at t <;> cases t <;> exact ⟨_,rfl⟩
       obtain ⟨v,hv⟩ := someB
       rw [hv] at read
-      change ((base z).reading (.inl "y")).map _ = _
+      change ((base z).reading ("c",.inl "y")).map _ = _
       rw [read,Option.map_some]
       change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
         (SelectionR1.belowMass v) (SelectionR1.belowMass_mem v).1 (SelectionR1.belowMass_mem v).2 .focused 1 SelectionBenefitScore.pref) = _

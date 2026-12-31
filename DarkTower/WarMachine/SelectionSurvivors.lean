@@ -252,11 +252,11 @@ theorem cost : work A code = 92 := by
   rw [work,two,show SelectionBoundedChoice.work code A.facts A.field = 42 from SelectionBenefitRequired.Example.cost]
   have h : SelectionBudget.longest code = 2 := by decide +kernel
   rw [h]; rfl
-def updated := SelectionMissionReading.menu empty (fun v => if v = "y" then [true] else [])
+def updated := SelectionMissionEvidence.missionMenu empty (fun v => if v = "y" then [true] else [])
   R1ThreeAxesWitness.pendingReading absent ledger (fun _ : Fin 1 => SelectionBenefitScore.policy)
   1 R20Step.outerExampleRelation SelectionBenefitScore.pref
-theorem setPrior : updated.reading (.inr ["y","z"]) = some R1ThreeAxesWitness.uniform ∧
-    updated.reading (.inl "x") = some R1ThreeAxesWitness.uniform := ⟨rfl,rfl⟩
+theorem setPrior : updated.reading ("c",.inr ["y","z"]) = some R1ThreeAxesWitness.uniform ∧
+    updated.reading ("a",.inl "x") = some R1ThreeAxesWitness.uniform := ⟨rfl,rfl⟩
 def M := pack A [(0,1),(0,2)]
 def k : SelectionDecision.Keying M := ⟨SelectionDecision.code,fun i j hp _ => by
   fin_cases i <;> fin_cases j <;> first | rfl | cases hp⟩

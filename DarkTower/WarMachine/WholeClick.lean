@@ -234,14 +234,12 @@ theorem score3 (j : Fin (N m)) : SelectionCascadeTrial.score y j = some (.ok G) 
   have p := congrFun (SelectionRunRecord.Example.polEq account shape) ((pairs m).get j).1
   unfold SelectionSurvivors.atTarget targetPolicy
   rw [show m.policies ((pairs m).get j).1 = SelectionBenefitScore.policy from p, (Prod.mk.inj h).2]
-  have read : m.reading (.inl "x") = some R1ThreeAxesWitness.uniform := by
-    change (SelectionMissionReading.readAt raw.store (obs raw) raw.A raw.promised (.single "x")).toOption.bind _ = _
-    rw [show obs raw = SelectionMissionReading.Example.quiet from SelectionRunRecord.Example.op1]
+  have read : m.reading ("a",.inl "x") = some R1ThreeAxesWitness.uniform := by
     rfl
   unfold SelectionCascadeScores.scorePolicy
   dsimp only
   rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl]
-  rw [show (some 1).bind m.link = some (.inl "x") from rfl]
+  rw [show (some 1).bind m.link = some ("a",.inl "x") from rfl]
   simp only [read, Option.map_some]
   change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
     (SelectionR1.belowMass R1ThreeAxesWitness.uniform) (SelectionR1.belowMass_mem _).1

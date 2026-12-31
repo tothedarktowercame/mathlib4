@@ -1,6 +1,6 @@
 import DarkTower.WarMachine.SelectionExpandedExplanation
 /-!
-Publication, linked decoder conflicts and the empty-chain score precede the
+Publication, candidate-local decoder conflicts and the empty-chain score precede the
 expanded run. The state slice and its provenance are inputs. Only the last
 stage needs a live input. The five pattern mappings are fixed and the rank
 and gate keys are computed from the current ledger.
@@ -8,7 +8,7 @@ and gate keys are computed from the current ledger.
 namespace DarkTower.WarMachine.SelectionRunRecord
 open SelectionMissionField (Row Ledger Link field facts rankKey)
 open SelectionBenefitUnrealised (Entry intake)
-open SelectionMissionReading (Key)
+open SelectionMissionEvidence (Lookup)
 open SelectionBenefitObservations (Record State decode sources table bad)
 open SelectionGOverCascades SelectionStepLists SelectionCandidateReading
 open SelectionFieldReading.Example (lib)
@@ -32,6 +32,8 @@ structure Raw where
   β : PolicyTemperature
   draw : Option SelectionDraw.Draw
   budget : ℕ
+  /-- Undated, adequate typing evidence, indexed by mission. -/
+  pending : String → Bool := fun _ => false
 abbrev Account := List (Entry String)
 abbrev Evidence := LiveField.LiveFieldPublication × List (String × Option LiveField.SourcePin)
 abbrev Conflict := String × String × ℕ × List State
@@ -48,16 +50,102 @@ inductive RunRecord where
 variable (r : Raw) (a : Account)
 def evidence : Evidence := (r.pub,r.roster.map fun x => (x.id,x.pin))
 def dispose := SelectionBenefitUnrealised.dispose r.pub r.roster r.stated
-def links := ((SelectionMissionField.candidates (intake a)).filterMap fun x =>
-  match x.kind with | .single b => some b | _ => none).dedup
-def obs (b : String) := match decode r.records b with | .ok xs => xs | .error _ => []
-def contributors : Contributors := (links a).map fun b => (b,(sources r.records b).toOption.getD [])
+def names : Link String → List String
+  | .single b => [b] | .set bs => bs | .none => []
+
+/-- Project matching events onto one mission before taking the latest state.
+A dated record takes precedence over an undated typing, even when it reports
+a move out of started. Without a dated record, typing supplies one report. -/
+def own (x : Row String) :=
+  (r.records.filter fun z => z.mission == x.id && z.about.any (· ∈ names x.kind)).map
+    fun z => {z with about := [x.id]}
+
+def reports (x : Row String) :=
+  if (own r x).isEmpty then
+    if r.pending x.id && !(names x.kind).isEmpty then [true] else []
+  else (decode (own r x) x.id).toOption.getD []
+
+def obs (id : String) := ((r.roster.find? (·.id == id)).map (reports r)).getD []
+open SelectionBenefitObservations (active peak ids event check)
+
+theorem ownTable (x : Row String) (b : String) (h : x.kind = .single b) :
+    table (own r x) x.id = (table r.records b).filter (·.1 = x.id) := by
+  ext e
+  simp [table,own,h,names,event]
+  grind
+
+theorem ownActive (x : Row String) (b : String) (h : x.kind = .single b) :
+    active (table (own r x) x.id) = (active (table r.records b)).filter (· = x.id) := by
+  rw [ownTable r x b h]
+  ext m
+  by_cases eq : m = x.id
+  · subst m
+    simp [active,ids,peak,Finset.filter_filter]
+  · simp [active,eq]
+
+theorem sameReports (x : Row String) (b : String) (h : x.kind = .single b)
+    (noneSaved : r.pending x.id = false) (ok : (bad (table r.records b)).sort.head? = none)
+    (alone : ∀ m ∈ active (table r.records b), m = x.id) :
+    reports r x = (decode r.records b).toOption.getD [] := by
+  have localOk : (bad (table (own r x) x.id)).sort.head? = none := by
+    have sub : bad (table (own r x) x.id) ⊆ bad (table r.records b) := by
+      rw [ownTable r x b h]
+      simp only [bad,Finset.subset_iff,Finset.mem_image,Finset.mem_filter,decide_eq_true_eq]
+      rintro _ ⟨e,⟨⟨he,_⟩,z,⟨hz,_⟩,rest⟩,rfl⟩
+      exact ⟨e,⟨he,z,hz,rest⟩,rfl⟩
+    rw [List.head?_eq_none_iff,← List.length_eq_zero_iff,Finset.length_sort] at ok ⊢
+    exact Nat.eq_zero_of_le_zero ((Finset.card_le_card sub).trans_eq ok)
+  have eq := ownActive r x b h
+  rw [Finset.filter_true_of_mem alone] at eq
+  unfold reports decode sources check
+  simp only [ok,localOk,Except.map,Except.toOption,Option.getD_some,eq]
+  split
+  · rename_i empty
+    have e := List.isEmpty_iff.mp empty
+    have zero : active (table r.records b) = ∅ := by rw [← eq,e]; simp [active,table]
+    simp [noneSaved,zero]
+  · rfl
+
+theorem sameReading (x : Row String) (b : String) (h : x.kind = .single b)
+    (found : r.roster.find? (·.id == x.id) = some x) (noneSaved : r.pending x.id = false)
+    (ok : (bad (table r.records b)).sort.head? = none)
+    (alone : ∀ m ∈ active (table r.records b), m = x.id)
+    (stored : r.store x.id = r.store b) (required : r.promised x.id = r.promised b) :
+    (SelectionMissionEvidence.readFor r.store (obs r) r.A r.promised x.id (.single b)).toOption =
+      (SelectionMissionReading.readAt r.store (fun k => (decode r.records k).toOption.getD [])
+        r.A r.promised (.single b)).toOption := by
+  apply SelectionMissionEvidence.sameRead _ _ _ _ _ _ _ _ _ stored _ required
+  rw [obs,found]
+  exact sameReports r x b h noneSaved ok alone
+
+theorem oneReport (x : Row String) : (reports r x).length ≤ 1 := by
+  unfold reports
+  split
+  · split <;> decide
+  · cases h : decode (own r x) x.id with
+    | error => exact Nat.zero_le _
+    | ok xs =>
+      have sub : ids (table (own r x) x.id) ⊆ {x.id} := by
+        intro id hi
+        simp [ids,table,own,event] at hi
+        grind
+      exact (SelectionBenefitObservations.atMostOne _ _ h).trans (by simpa using Finset.card_le_card sub)
+
+def contributors : Contributors := (SelectionMissionField.candidates (intake a)).map fun x =>
+  (x.id,(obs r x.id).map fun _ => x.id)
+
 def conflicts (b : String) : List Conflict :=
   (bad (table r.records b)).sort.map fun k =>
     let (m,t) := ofLex k
     (b,m,t,[State.started,.backlog,.notInRun,.completed].filter fun s => decide ((m,t,s) ∈ table r.records b))
-def ignored := ((r.records.flatMap (·.about)).dedup.filter (· ∉ links a)).flatMap (conflicts r)
-def failure := ((links a).flatMap (conflicts r)).head?
+def relevant (x : Row String) : List Conflict :=
+  (bad (table (own r x) x.id)).sort.map fun k =>
+    let (m,t) := ofLex k
+    ((names x.kind).headD x.id,m,t,[State.started,.backlog,.notInRun,.completed].filter
+      fun s => decide ((m,t,s) ∈ table (own r x) x.id))
+def ignored := ((r.records.flatMap (·.about)).dedup.flatMap (conflicts r)).filter fun c =>
+  !(SelectionMissionField.candidates (intake a)).any fun x => x.id == c.2.1 && c.1 ∈ names x.kind
+def failure := ((SelectionMissionField.candidates (intake a)).flatMap (relevant r)).head?
 def context : Context := (evidence r,r.slice,a,SelectionExplanation.counts a,ignored r a)
 def code : StepCode lib :=
   { SelectionFieldReading.Example.code with steps := fun p => match p with
@@ -69,8 +157,8 @@ abbrev Index := Fin (cs a).length
 def pol (i : Index a) : SelectionPolicy :=
   let ps := SelectionPolicyConstruction.patterns (base (code a)) ((cs a).get i)
   ⟨ps,ps.flatMap (code a).steps⟩
-def menu := SelectionMissionReading.menu r.store (obs r) r.A r.promised (intake a) (pol a) r.focus r.rel r.C
-def full : SelectionBoundedChoice.Full (code a) (facts (intake a)) (field (intake a)) (Key String) := by
+def menu := SelectionMissionEvidence.missionMenu r.store (obs r) r.A r.promised (intake a) (pol a) r.focus r.rel r.C
+def full : SelectionBoundedChoice.Full (code a) (facts (intake a)) (field (intake a)) (Lookup String) := by
   refine ⟨rfl,fun _ p _ => by cases p <;> exact List.cons_ne_nil _ _,menu r a,rfl,rfl,?_,?_⟩
   · intro i
     let c := (cs a).get i
@@ -159,26 +247,73 @@ theorem sound {w t} (h : Valid r w) (ht : selected w = some t) :
   · cases ht
   · cases ht
   · exact ⟨a,d,g,hg,ht⟩
-theorem readsDecoded (h : failure r a = none) (b : String) (hb : b ∈ links a) :
-    decode r.records b = .ok (obs r b) ∧
-    SelectionMissionReading.readAt r.store (obs r) r.A r.promised (.single b) =
-      SelectionMissionReading.readAt r.store (fun _ => obs r b) r.A r.promised (.single b) := by
-  have e := (List.flatMap_eq_nil_iff.mp (List.head?_eq_none_iff.mp h)) b hb
+theorem located (d : dispose r = .ok a) (x : Row String)
+    (hx : x ∈ SelectionMissionField.candidates (intake a)) :
+    r.roster.find? (·.id == x.id) = some x := by
+  unfold dispose SelectionBenefitUnrealised.dispose SelectionBenefitRequired.dispose at d
+  cases e : SelectionMissionField.dispose r.pub r.roster r.stated <;> rw [e] at d <;> cases d
+  unfold SelectionMissionField.dispose at e
+  split at e <;> try contradiction
+  rename_i h
+  dsimp only at e
+  split at e <;> try contradiction
+  cases e
+  have mem : x ∈ r.roster := by
+    dsimp only at hx
+    simp only [List.map_map,Function.comp_def] at hx
+    simp [SelectionMissionField.candidates,intake,List.mem_filterMap] at hx
+    obtain ⟨z,hz,he⟩ := hx
+    have eq : z = x ∧ SelectionBenefitUnrealised.reason r.stated r.roster z = .old (.old .candidate) := by
+      unfold SelectionBenefitUnrealised.entry at he
+      cases he' : SelectionBenefitUnrealised.reason r.stated r.roster z <;> simp [he'] at he
+      next a => cases a <;> simp_all
+    exact eq.1 ▸ (SelectionMissionField.sortedPerm _).mem_iff.mp hz
+  have unique := (List.perm_insertionSort (· ≤ ·) (r.roster.map Row.id)).nodup_iff.mp
+    (SelectionMissionField.checked _ _ h).2.1
+  cases q : r.roster.find? (·.id == x.id) with
+  | none => exact (by simpa using List.find?_eq_none.mp q x mem : False).elim
+  | some t =>
+    have eq : t.id = x.id := by simpa using List.find?_some (p := fun v : Row String => v.id == x.id) q
+    have pair := List.pairwise_map.mp unique
+    have ht := List.mem_of_find?_eq_some q
+    have same (rs : List (Row String)) (mem : x ∈ rs) (ht : t ∈ rs)
+        (pair : rs.Pairwise (fun a b => a.id ≠ b.id)) : t = x := by
+      induction rs with
+      | nil => simp at mem
+      | cons a xs ih =>
+        rw [List.pairwise_cons] at pair
+        rcases List.mem_cons.mp ht with rfl|inT <;> rcases List.mem_cons.mp mem with rfl|inX
+        · rfl
+        · exact (pair.1 _ inX eq).elim
+        · exact (pair.1 _ inT eq.symm).elim
+        · exact ih inX inT pair.2
+    exact congrArg some (same _ mem ht pair)
+
+theorem readsDecoded (d : dispose r = .ok a) (h : failure r a = none) (x : Row String)
+    (hx : x ∈ SelectionMissionField.candidates (intake a)) :
+    decode (own r x) x.id = .ok ((decode (own r x) x.id).toOption.getD []) ∧
+    obs r x.id = if (own r x).isEmpty then
+      (if r.pending x.id && !(names x.kind).isEmpty then [true] else [])
+      else (decode (own r x) x.id).toOption.getD [] := by
+  have e := (List.flatMap_eq_nil_iff.mp (List.head?_eq_none_iff.mp h)) x hx
   have nil := List.map_eq_nil_iff.mp e
-  refine ⟨?_,rfl⟩
-  unfold obs decode sources SelectionBenefitObservations.check
-  rw [nil]
-  rfl
+  refine ⟨?_,?_⟩
+  · unfold decode sources SelectionBenefitObservations.check
+    rw [nil]
+    rfl
+  · rw [obs,located r a d x hx]; rfl
 theorem certified {w} (h : Valid r w) (hw : stage w = 3) :
     ∃ a, ∃ d : dispose r = .ok a, ∃ g, w = finish r a (input r a d g) ∧
       SelectionExpandedExplanation.Valid (input r a d g) (SelectionExpandedExplanation.explain (input r a d g)) ∧
-      ∀ b ∈ links a, decode r.records b = .ok ((input r a d g).obs b) := by
+      ∀ x ∈ SelectionMissionField.candidates (intake a),
+        decode (own r x) x.id = .ok ((decode (own r x) x.id).toOption.getD []) ∧
+        (input r a d g).obs x.id = reports r x := by
   rcases h with ⟨_,_,rfl⟩ | ⟨a,d,⟨_,_,rfl⟩ | ⟨hc,⟨_,_,rfl⟩ | ⟨g,hg,rfl⟩⟩⟩
   · cases hw
   · cases hw
   · cases hw
   · exact ⟨a,d,g,rfl,SelectionExpandedExplanation.complete _ (live r a d hg),
-      fun b hb => (readsDecoded r a hc b hb).1⟩
+      fun b hb => readsDecoded r a d hc b hb⟩
 theorem finishValid (h : dispose r = .ok a) (hc : failure r a = none) {g} (hg : stop r a = .ok g) :
     run r = finish r a (input r a h g) ∧
     SelectionExpandedExplanation.Valid (input r a h g) (SelectionExpandedExplanation.explain (input r a h g)) :=
@@ -189,7 +324,7 @@ open SelectionExpandedExplanation.Example (first second temp history)
 abbrev value := SelectionLiveInputs.Example.stop
 def raw (x : SelectionExplanation.Input String Bool lib 1) (rs : List (Record String)) : Raw :=
   ⟨x.pub,x.roster,x.stated,rs,("slice",1),7,x.store,x.promised,x.A,x.full.menu.focus,
-    x.full.menu.rel,x.full.menu.C,x.β,x.draw,x.budget⟩
+    x.full.menu.rel,x.full.menu.C,x.β,x.draw,x.budget,fun _ => false⟩
 def one := raw first []
 def two := raw (second 1) (history 1)
 abbrev A := first.account
@@ -210,7 +345,7 @@ abbrev X := input one A h1 value
 abbrev Y := input two B h2 value
 theorem firstRun : run one = finish one A X := (finishValid _ _ h1 ok1 (stopOk _ _ rfl)).1
 theorem secondRun : run two = finish two B Y := (finishValid _ _ h2 ok2 (stopOk _ _ rfl)).1
-theorem contributed : contributors two B = [("x",[]),("y",["0"])] := by decide +kernel
+theorem contributed : contributors two B = [("a",[]),("c",["c"])] := by decide +kernel
 theorem size1 : (cs A).length = 1 := by
   have h := congrArg List.length SelectionBenefitRequired.Example.shape
   rw [List.length_map] at h
@@ -220,18 +355,38 @@ theorem size2 : (cs B).length = 1 := by
   rw [List.length_map] at h
   rw [cs,show facts (intake B) = SelectionBenefitRequired.Example.f from (SelectionExpandedExplanation.Example.inputs 1).1]
   exact h
+theorem foreignReading :
+    let z := {one with records := [⟨"0",["x"],1,.started⟩]}
+    (SelectionMissionEvidence.readFor z.store (obs z) z.A z.promised "a" (.single "x")).toOption.map
+      SelectionMissionReading.Read.q = some (3/5) ∧
+    SelectionBenefitObservations.prior "x" ((decode z.records "x").toOption.getD []) = some (5/7) := by
+  refine ⟨?_,?_⟩
+  · rw [← SelectionMissionReading.priorQ]; rfl
+  · have h := SelectionBenefitObservations.priorCount "x" 1
+    rw [SelectionBenefitObservations.numbers.2.1] at h
+    rw [show (decode [⟨"0",["x"],1,.started⟩] "x").toOption.getD [] =
+      SelectionBenefitObservations.reports 1 by decide +kernel]
+    exact h
+
+theorem once :
+    let z := {one with pending := (· == "a"), records := [⟨"a",["x"],1,.started⟩]}
+    obs z "a" = [true] ∧ obs {z with records := ⟨"a",["x"],2,.backlog⟩ :: z.records} "a" = [] ∧
+    obs {one with records := [⟨"c",["y","z"],1,.started⟩]} "c" = [true] := by decide +kernel
+
 theorem op1 : obs one = first.obs := by
   funext b
-  simp [obs,one,raw,decode,sources,SelectionBenefitObservations.check,table,
-    SelectionBenefitObservations.bad,SelectionBenefitObservations.active,Except.map,first,
-    SelectionLiveInputs.Example.one,SelectionExplanation.Example.first,SelectionMissionReading.Example.quiet]
+  unfold obs
+  cases (one.roster.find? (·.id == b)) <;> rfl
 theorem op2 : obs two = (second 1).obs := by
   funext b
-  by_cases e : b = "y"
+  by_cases e : b = "c"
   · subst b; decide +kernel
-  · simp [obs,two,raw,decode,sources,SelectionBenefitObservations.check,table,
-      SelectionBenefitObservations.bad,SelectionBenefitObservations.active,Except.map,history,e,
-      second,SelectionExpandedExplanation.Example.obs]
+  · unfold obs
+    cases t : two.roster.find? (·.id == b) with
+    | none => simp [second,SelectionExpandedExplanation.Example.obs,e]
+    | some x =>
+      have eq : x.id = b := by simpa using List.find?_some (p := fun y : Row String => y.id == b) t
+      simp [reports,own,two,raw,history,second,SelectionExpandedExplanation.Example.obs,e,eq,Ne.symm e]
 theorem polEq (a : Account)
     (hc : (cs a).map (fun c => c.units.image (·.pattern)) = [{0}]) :
     pol a = fun _ => SelectionBenefitScore.policy := by
@@ -246,9 +401,9 @@ theorem eq1 : menu one A ≍ SelectionExplanation.m first := by
   unfold menu
   rw [op1,polEq _ hc]
   have e (i j : ℕ) (h : i = j) :
-      SelectionMissionReading.menu one.store first.obs one.A one.promised (intake A)
+      SelectionMissionEvidence.missionMenu one.store first.obs one.A one.promised (intake A)
         (fun _ : Fin i => SelectionBenefitScore.policy) one.focus one.rel one.C ≍
-      SelectionMissionReading.menu one.store first.obs one.A one.promised (intake A)
+      SelectionMissionEvidence.missionMenu one.store first.obs one.A one.promised (intake A)
         (fun _ : Fin j => SelectionBenefitScore.policy) one.focus one.rel one.C := by cases h; rfl
   exact e _ _ size1
 theorem eq2 : menu two B ≍ SelectionExplanation.m (second 1) := by
@@ -259,20 +414,20 @@ theorem eq2 : menu two B ≍ SelectionExplanation.m (second 1) := by
   unfold menu
   rw [op2,polEq _ hc]
   have e (i j : ℕ) (h : i = j) :
-      SelectionMissionReading.menu two.store (second 1).obs two.A two.promised (intake B)
+      SelectionMissionEvidence.missionMenu two.store (second 1).obs two.A two.promised (intake B)
         (fun _ : Fin i => SelectionBenefitScore.policy) two.focus two.rel two.C ≍
-      SelectionMissionReading.menu two.store (second 1).obs two.A two.promised (intake B)
+      SelectionMissionEvidence.missionMenu two.store (second 1).obs two.A two.promised (intake B)
         (fun _ : Fin j => SelectionBenefitScore.policy) two.focus two.rel two.C := by cases h; rfl
   exact e _ _ size2
-theorem workEq (a : Account) {n : ℕ} (m : SelectionCascadeTrial.Menu n (Key String)) :
+theorem workEq (a : Account) {n : ℕ} (m : SelectionCascadeTrial.Menu n (Lookup String)) :
     SelectionSurvivors.work m (code a) = SelectionSurvivors.work m SelectionFieldReading.Example.code := by
   have t : SelectionBudget.longest (code a) = SelectionBudget.longest SelectionFieldReading.Example.code :=
     by unfold SelectionBudget.longest; congr 1; funext p; cases p <;> rfl
   unfold SelectionSurvivors.work SelectionBoundedChoice.work SelectionCandidateReading.work
   rw [t]
   rfl
-theorem matchRun {n m : ℕ} (u : SelectionCascadeTrial.Menu n (Key String))
-    (v : SelectionCascadeTrial.Menu m (Key String)) (e : n = m) (h : u ≍ v)
+theorem matchRun {n m : ℕ} (u : SelectionCascadeTrial.Menu n (Lookup String))
+    (v : SelectionCascadeTrial.Menu m (Lookup String)) (e : n = m) (h : u ≍ v)
     (a : Account) (draw) : SelectionSurvivors.N u = SelectionSurvivors.N v ∧ SelectionSurvivors.liveRun u (code a) temp draw 92 ≍
       SelectionSurvivors.liveRun v SelectionFieldReading.Example.code temp draw 92 := by
   subst m; cases eq_of_heq h
@@ -324,10 +479,15 @@ theorem unrelated : ignored (clash "z") A = [("z","a",1,[.started,.backlog])] �
   refine ⟨by decide +kernel,?_⟩
   have h : obs (clash "z") = obs one := by
     funext b
-    by_cases e : b = "z"
-    · subst b; decide +kernel
-    · simp [obs,clash,one,raw,decode,sources,SelectionBenefitObservations.check,table,
-        SelectionBenefitObservations.bad,SelectionBenefitObservations.active,Except.map,e]
+    unfold obs
+    change ((one.roster.find? _).map _).getD [] = _
+    cases t : one.roster.find? (·.id == b) with
+    | none => rfl
+    | some x =>
+      have mem := List.mem_of_find?_eq_some t
+      change x ∈ SelectionMissionField.Example.rs at mem
+      simp [SelectionMissionField.Example.rs] at mem
+      rcases mem with rfl|rfl|rfl|rfl|rfl <;> rfl
   rw [(finishValid (clash "z") A h1 (by decide +kernel) (stopOk _ _ rfl)).1,← chosenA.1,firstRun]
   change SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun (menu (clash "z") A) _ _ _ _) =
     SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun (menu one A) _ _ _ _)

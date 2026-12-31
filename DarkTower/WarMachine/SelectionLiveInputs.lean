@@ -181,7 +181,7 @@ theorem control : ¬ Live (zero β) ∧ SelectionExplanation.run (zero β) = .ok
     rw [show SelectionDecision.run (zero β).full.menu (zero β).full.keys (zero β).E (zero β).β
       (zero β).stopG (zero β).draw = .ok .stopEpoch from d]
     rfl
-def certain : Menu 1 (SelectionMissionReading.Key String) :=
+def certain : Menu 1 (SelectionMissionEvidence.Lookup String) :=
   { A with reading := fun _ => some (SelectionMissionScore.belief 1 zero_le_one le_rfl) }
 theorem aboveStop : pick certain 0 = some 1 ∧ stopValue certain.facts 1 certain.C = some stop ∧
     score certain 0 = some (.ok (Real.log 23 - 1/4)) ∧ stop < Real.log 23 - 1/4 := by

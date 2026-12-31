@@ -351,10 +351,10 @@ theorem oneClass : classes (label A) = {K (3/5)} ∧ size (label A) (K (3/5)) = 
   rw [show label A = fun _ => K (3/5) from funext first]
   simp [classes,size,members,Finset.image_const,len,I]
 
-def trial : Menu 1 (SelectionMissionReading.Key String) :=
+def trial : Menu 1 (SelectionMissionEvidence.Lookup String) :=
   let rows := ["x","y","z"].map fun v =>
     (SelectionMissionField.Example.row v (some 1) (.single v), SelectionMissionField.Disposition.candidate)
-  SelectionMissionReading.menu empty (fun v => if v = "z" then [true] else [])
+  SelectionMissionEvidence.missionMenu empty (fun v => if v = "z" then [true] else [])
     R1ThreeAxesWitness.pendingReading absent rows (fun _ => policy) 1 R20Step.outerExampleRelation pref
 
 theorem three : pairs trial = [(0,1),(0,2),(0,3)] := by
@@ -375,11 +375,11 @@ theorem triple (i : Fin 3) : label trial (ix i) = if i = 2 then K (5/7) else K (
     rw [readyShape,SelectionMissionReading.priorQ]
   · change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = K (3/5)
     rw [readyShape,SelectionMissionReading.priorQ]
-  · have er : trial.reading (.inl "z") = some (R1ThreeAxes.update R1ThreeAxesWitness.uniform
+  · have er : trial.reading ("z",.inl "z") = some (R1ThreeAxes.update R1ThreeAxesWitness.uniform
         R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num)) := by
-      simp [trial,SelectionMissionReading.menu,SelectionMissionReading.menuInputs,SelectionMissionReading.decode,
+      simp [trial,SelectionMissionEvidence.missionMenu,SelectionMissionEvidence.missionInputs,SelectionMissionEvidence.readFor,Except.map,SelectionMissionReading.decode,
         SelectionMissionReading.readAt,empty,absent,R1ThreeAxesWitness.evid_pending,Except.toOption]
-    change (trial.reading (.inl "z")).bind (fun b => shape policy {ready} .focused (belowMass b)) = K (5/7)
+    change (trial.reading ("z",.inl "z")).bind (fun b => shape policy {ready} .focused (belowMass b)) = K (5/7)
     rw [er]
     change shape policy {ready} .focused (belowMass (R1ThreeAxes.update R1ThreeAxesWitness.uniform
       R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num))) = K (5/7)
