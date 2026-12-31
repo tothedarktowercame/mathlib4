@@ -26,7 +26,8 @@ must report a remaining tie by name.
 A need is met by a settled row. An earlier in-scope statement, typed or
 filled without credit, can be assumed. The click keeps a fill idle while
 its credit waits for the least closure of its needs. Only settlement counts
-toward delivery. The list of assumptions is read in Needs order.
+toward delivery. The answer names the assumptions in Needs order. The
+record checks that list, not the wording of the free-form statement.
 -/
 namespace DarkTower.WarMachine.LifecycleClick
 open DarkTower.AIF PolicyRollout PolicyHorizon
@@ -96,7 +97,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | fit (answers : List (FittedPattern V × String × FitReply))
   | noneFits (tension fitter textHash : String)
   | supply (moves : List (MoveFor V))
-  | fill (statement : HoleStatement) (o : HoleObservation)
+  | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
   | nothing
 
 /-- Only the rendered answer survives a rejection. -/
@@ -171,12 +172,12 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | unjudged (cited : Citation) (fitter : String)
   | noneFits (tension fitter textHash : String)
   | supply (cited : List Citation)
-  | fill (statement : String) (o : HoleObservation)
+  | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
   | nothing
 
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | typing (b : TypingBreadcrumb)
-  | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ)
+  | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
   | noneFits (row textHash fitter tension : String)
   | written (row textHash : String) (patterns : List (String × String))
   | fitted (data : FitNote V) (verdict : CascadeBuild.Verdict)
@@ -769,7 +770,7 @@ def describe : VerdictOn V → Answer V
   | .fit xs => .batch (xs.map fun (p,q,v) => (note p q p.judge v,v.read.1))
   | .noneFits t f h => .noneFits t f h
   | .supply moves => supplied moves
-  | .fill q o => .fill q o
+  | .fill q o ids => .fill q o ids
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)
@@ -811,19 +812,26 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   | .writePattern id, .supply moves =>
     if additions c s id moves = [] then reject .noUsablePattern (supplied moves)
     else {s with trail := s.trail ++ [.written id c.textHash (keys (additions c s id moves))]}
-  | .attemptFill i, .fill q o =>
+  | .attemptFill i, .fill q o ids =>
     match find i with
-    | none => reject .wrongRow (.fill q o)
+    | none => reject .wrongRow (.fill q o ids)
     | some r =>
       if canFill s r i ∧ r.hole.typing = .typed q ∧
-          o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument then
+          o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r then
         let b := r.belief.getD provisional.adequacy
         let next := update b o.value
         let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
-        writeFill s { r with hole, belief := some next } (.fill q o b next)
-      else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o)
+        writeFill s { r with hole, belief := some next } (.fill q o b next ids)
+      else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
+
+theorem wrongAssumptions (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleObservation)
+    (ids : List String) (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (row : o.holeId = r.hole.id) (bad : ids ≠ assumed s r) :
+    apply c s (.attemptFill r.hole.id) (.fill q o ids) =
+      {s with trail := s.trail ++ [.rejected (.attemptFill r.hole.id) .invalidFill (.fill q o ids)]} := by
+  simp [apply,found,row,bad]
 
 theorem applyTyping {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (q receipt : String) (d : TypingVerdict)
@@ -2377,12 +2385,12 @@ open LifecycleHoleRows.Apparatus LifecycleHoleContext.Example
 def overlap (k : String) : SavedOn (Fin 3) :=
   {startState k with mission := {(startState k).mission with
     wantOf := fun i => if i = "A9" then {0,1} else wants i}}
-def reply (r : Row) (v : ObservationValue) : VerdictOn (Fin 3) :=
-  .fill (match r.hole.typing with | .typed q => q | _ => "") {evidence v with holeId := r.hole.id}
+def reply (r : Row) (v : ObservationValue) (ids : List String := []) : VerdictOn (Fin 3) :=
+  .fill (match r.hole.typing with | .typed q => q | _ => "") {evidence v with holeId := r.hole.id} ids
 def failedA1 (v : ViewOn (Fin 3)) (k : String) :=
   apply v (overlap k) (.attemptFill "A1") (reply (a1 k) .recordedMismatch)
 def pendingA9 (v : ViewOn (Fin 3)) (k : String) :=
-  apply v (failedA1 v k) (.attemptFill "A9") (reply (a9 k) .passingWitness)
+  apply v (failedA1 v k) (.attemptFill "A9") (reply (a9 k) .passingWitness ["A1"])
 def fixedA1 (v : ViewOn (Fin 3)) (k : String) :=
   apply v (pendingA9 v k) (.attemptFill "A1") (reply (a1 k) .passingWitness)
 
@@ -2409,6 +2417,17 @@ theorem rowsAfter (v : ViewOn (Fin 3)) (k : String) :
     assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,statedFacts,wants,List.idxOf_cons,Finset.subset_iff,low,passed,
     repaired,LifecycleHoleContext.fill,update,LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem savedReading (v : ViewOn (Fin 3)) (k : String) :
+    (pendingA9 v k).trail = (failedA1 v k).trail ++
+      [.fill (match (a9 k).hole.typing with | .typed q => q | _ => "")
+        {evidence .passingWitness with holeId := "A9"} (1/2) (9/10) ["A1"]] := by
+  simp [pendingA9,failedA1,overlap,apply,writeFill,reply,startState,rows,a1,a5,a9,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,canFill,Available,waitingNeed,
+    assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,statedFacts,wants,List.idxOf_cons,Finset.subset_iff,update,
+    LifecycleTurn.Examples.instrument]
   norm_num
 
 theorem overlapOpen (v : ViewOn (Fin 3)) (k : String) :

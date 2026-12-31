@@ -95,7 +95,7 @@ theorem twice : chance (belief [.recordedMismatch,.recordedMismatch]) = 2/83 := 
 
 def readings {V : Type} [Fintype V] [DecidableEq V] (s : LifecycleClick.SavedOn V) :=
   s.trail.filterMap fun
-    | .fill _ o _ _ => some o.value
+    | .fill _ o _ _ _ => some o.value
     | _ => none
 
 def read {V : Type} [Fintype V] [DecidableEq V] (s : LifecycleClick.SavedOn V) :=

@@ -167,7 +167,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
-  | .fill _ o _ _ => [o.holeId]
+  | .fill _ o _ _ ids => o.holeId :: ids
   | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
   | .rejected a _ v =>
@@ -176,7 +176,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
      | .typing p .. | .unjudged p .. => [p.row]
      | .fit f .. => [f.cited.row]
      | .batch fs => fs.map fun z => z.1.cited.row
-     | .fill _ o => [o.holeId]
+     | .fill _ o ids => o.holeId :: ids
      | .supply ps => ps.map Citation.row
      | _ => [])
 
@@ -368,7 +368,7 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
   · split <;> exact same _ _
   · split
     · exact same _ _
-    · rename_i o _ t find
+    · rename_i o _ _ t find
       split
       · rename_i good
         refine changeOne t _ good.1.2.2.1 _ ?_ ?_ ?_

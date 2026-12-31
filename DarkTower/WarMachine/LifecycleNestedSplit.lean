@@ -452,7 +452,7 @@ def beforeX := {installed with mission := {installed.mission with rows := [untyp
 def afterX := apply library installed (.attemptFill "X") (pass x)
 def afterY := apply library afterX (.attemptFill "Y") (pass dependentPart)
 def waitingY := apply library installed (.attemptFill "Y")
-  (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y"})
+  (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y"} ["X"])
 def releasedY := apply library waitingY (.attemptFill "X") (pass x)
 
 theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧
