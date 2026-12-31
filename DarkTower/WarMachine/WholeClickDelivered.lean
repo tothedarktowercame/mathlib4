@@ -28,6 +28,14 @@ def feed (st : Store) (r : Raw) : Raw :=
     roster := r.roster.map (mark st)
     pending := fun id => r.pending id || (st id).any pending }
 
+theorem feedEnding (st : Store) (r : Raw) (a b : Account) (c d : R20Step.Candidate)
+    (x y : Row String)
+    (hx : SelectionMissionField.atTarget (intake a) c.target = some x)
+    (hy : SelectionMissionField.atTarget (intake b) d.target = some y) (id : x.id = y.id) :
+    SelectionGOverCascades.pickEnding (menu r a).focus (menu r a).rel (some c) =
+      SelectionGOverCascades.pickEnding (menu (feed st r) b).focus (menu (feed st r) b).rel (some d) :=
+  sameEnding _ _ _ _ _ _ _ _ hx hy id rfl
+
 theorem feed_idem (st : Store) (r : Raw) : feed st (feed st r) = feed st r := by
   simp [feed, List.map_map, Function.comp_def, mark, Row.id]
 
@@ -281,7 +289,7 @@ theorem cost4 : work m₄ (code after) = 39 := by
 theorem scoreSingle (r : Raw) (acc : Account) (id benefit : String)
     (v : R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
     (read : (menu r acc).reading (id,.inl benefit) = some v)
-    (ending : SelectionGOverCascades.pickEnding r.focus r.rel (some ⟨1,0⟩) = .focused)
+    (ending : SelectionGOverCascades.pickEnding r.focus (numbered r acc) (some ⟨1,0⟩) = .focused)
     (pref : r.C = SelectionBenefitScore.pref)
     (shape : (cs acc).map (fun c => c.units.image (·.pattern)) = [{0}])
     (pair : (pairs (menu r acc)).map (fun z => (z.1.val,z.2)) = [(0,1)])
@@ -402,6 +410,47 @@ theorem peersAfter : (ready peerNext).raw.roster = [f,e,finishedA,b] ∧
     List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
   rfl
 
+def third := row "g" (some 4) (.single "z")
+def three : Raw := {raw with
+  pub := {raw.pub with candidates := ["g","a","f"], sources := ["a","f","g"].map (·,pin)}
+  roster := [third,a,f]
+  rel := fun id => if id = "f" then .focus else .usefulElsewhere}
+
+theorem renumbered :
+    let old := fun (_ : R20Step.Target) (t : R20Step.Target) =>
+      if t = 2 then CTauClassPreference.TargetRelation.focus else .usefulElsewhere
+    ∃ pre post, dispose three = .ok pre ∧ dispose (feed i₃.saved three) = .ok post ∧
+      SelectionMissionField.atTarget (intake pre) 2 = some f ∧
+      SelectionMissionField.atTarget (intake post) 1 = some f ∧
+      (menu three pre).rel three.focus 2 = .focus ∧
+      (menu (feed i₃.saved three) post).rel three.focus 1 = .focus ∧
+      SelectionGOverCascades.pickEnding three.focus (numbered (feed i₃.saved three) post)
+        (some ⟨1,0⟩) = .focused ∧
+      old three.focus 1 = .usefulElsewhere ∧
+      SelectionGOverCascades.pickEnding three.focus old (some ⟨1,0⟩) = .unrelated := by
+  let pre : Account := [⟨a,.old (.old .candidate),["x"]⟩,⟨f,.old (.old .candidate),["x"]⟩,
+    ⟨third,.old (.old .candidate),["z"]⟩]
+  let post : Account := [⟨finishedA,.old (.old .delivered),["x"]⟩,⟨f,.old (.old .candidate),["x"]⟩,
+    ⟨third,.old (.old .candidate),["z"]⟩]
+  refine ⟨pre,post,?_,?_,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  · simp only [dispose,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+      SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,three,raw,pub,
+      third,f,a,row,Row.id,List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,List.foldr_nil,
+      List.orderedInsert,String.le_iff_toList_le]
+    rfl
+  · have hd := (LifecycleClick.run_two x q).2.2.2.2.2.2
+    have hr : (feed i₃.saved three).roster = [third,finishedA,f] := by
+      rw [saved2,saved1]
+      simp [feed,three,finishedA,mark,show a.id = "a" from rfl,show f.id = "f" from rfl,
+        show third.id = "g" from rfl,i₁,input3,hd]
+    unfold dispose
+    rw [hr]
+    simp only [feed,three,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+      SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,
+      third,f,a,finishedA,row,Row.id,List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,
+      List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
+    rfl
+
 abbrev mPeer := menu (ready peerNext).raw peerAfter
 
 theorem pairPeer : (pairs mPeer).map (fun z => (z.1.val,z.2)) = [(0,1)] :=
@@ -510,7 +559,7 @@ theorem typedChoice (r : Raw) (acc : Account) (h : dispose r = .ok acc)
     (cost : work (menu r acc) (code acc) = 39) (field : (expand (menu r acc)).field ≠ [])
     (link : (some 1).bind (menu r acc).link = some ("a",.inl "x"))
     (base : SelectionGOverCascades.initialTokens ((menu r acc).facts 1) = {SelectionGOverCascades.SelectionToken.ready})
-    (ending : SelectionGOverCascades.pickEnding r.focus r.rel (some ⟨1,0⟩) = .focused)
+    (ending : SelectionGOverCascades.pickEnding r.focus (numbered r acc) (some ⟨1,0⟩) = .focused)
     (e : obs r "a" = [true]) (empty : r.store "a" = none)
     (absent : r.promised "a" = false) (channel : r.A = R1ThreeAxesWitness.pendingReading) :
     selected (run r) = some 1 := by
@@ -563,7 +612,7 @@ theorem store4 : WholeClick.storeAt first4.saved (click first4 replies) 1 = i₂
   exact c
 
 namespace Peers
-def base := {rawPeer with rel := fun _ _ => .other 0, budget := 92}
+def base := {rawPeer with rel := fun _ => .other 0, budget := 92}
 def changed := {base with pending := typedRaw.pending}
 theorem nextInput : (ready {i₂ with raw := base}).raw = changed := afterFirst base rfl
 

@@ -27,7 +27,8 @@ structure Raw where
   promised : String → Bool
   A : ProbabilityKernel R1ThreeAxes.BenefitState Bool
   focus : Target
-  rel : Target → Target → R20Step.TargetRelation
+  /-- Recorded relation to the focus, keyed by stable mission id. -/
+  rel : String → R20Step.TargetRelation
   C : Fin 1 → ProbabilityKernel Unit CTauClassPreference.EndingClass
   β : PolicyTemperature
   draw : Option SelectionDraw.Draw
@@ -218,7 +219,44 @@ abbrev Index := Fin (cs a).length
 def pol (i : Index a) : SelectionPolicy :=
   let ps := SelectionPolicyConstruction.patterns (base (code a)) ((cs a).get i)
   ⟨ps,ps.flatMap (code a).steps⟩
-def menu := SelectionMissionEvidence.missionMenu r.store (obs r) r.A r.promised (intake a) (pol a) r.focus r.rel r.C
+/-- The menu still takes a focus number. The priority file supplies each
+mission's own relation, so the lookup ignores that number. -/
+def numbered : Target → Target → R20Step.TargetRelation := fun _ t =>
+  ((SelectionMissionField.atTarget (intake a) t).map fun x => r.rel x.id).getD (.other 0)
+
+theorem missingTarget (f t : Target) (h : SelectionMissionField.atTarget (intake a) t = none) :
+    numbered r a f t = .other 0 := by simp [numbered,h]
+
+def menu := SelectionMissionEvidence.missionMenu r.store (obs r) r.A r.promised (intake a) (pol a) r.focus (numbered r a) r.C
+theorem ending (c : R20Step.Candidate) (x : Row String)
+    (h : SelectionMissionField.atTarget (intake a) c.target = some x) :
+    pickEnding (menu r a).focus (menu r a).rel (some c) =
+      (CTauClassPreference.scorerClass (r.rel x.id)).getD .notYetEvaluated := by
+  simp [pickEnding,R15StrategicTarget.outcomeClass,menu,SelectionMissionEvidence.missionMenu,numbered,h]
+
+theorem sameEnding (s : Raw) (b : Account) (c d : R20Step.Candidate) (x y : Row String)
+    (hx : SelectionMissionField.atTarget (intake a) c.target = some x)
+    (hy : SelectionMissionField.atTarget (intake b) d.target = some y)
+    (id : x.id = y.id) (rel : r.rel = s.rel) :
+    pickEnding (menu r a).focus (menu r a).rel (some c) =
+      pickEnding (menu s b).focus (menu s b).rel (some d) := by
+  rw [ending _ _ _ _ hx, ending _ _ _ _ hy, id, rel]
+
+theorem reordered (rs : List (Row String)) (h : r.roster.Perm rs) (ha : dispose r = .ok a)
+    (c : R20Step.Candidate) :
+    let s := {r with roster := rs}
+    dispose s = .ok a ∧ pickEnding (menu r a).focus (menu r a).rel (some c) =
+      pickEnding (menu s a).focus (menu s a).rel (some c) := by
+  refine ⟨?_,rfl⟩
+  have any (p : Row String → Bool) : rs.any p = r.roster.any p := by
+    apply Bool.eq_iff_iff.mpr
+    simp [List.any_eq_true,h.mem_iff]
+  simp only [dispose,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+    SelectionMissionField.orderFree r.stated (List.Perm.refl r.pub.candidates) rfl h.symm,
+    SelectionBenefitUnrealised.entry,SelectionBenefitUnrealised.reason,SelectionBenefitRequired.reason,
+    SelectionMissionField.reason,SelectionBenefitUnrealised.unrealisedMembers,any]
+  exact ha
+
 def full : SelectionBoundedChoice.Full (code a) (facts (intake a)) (field (intake a)) (Lookup String) := by
   refine ⟨rfl,fun _ p _ => by cases p <;> exact List.cons_ne_nil _ _,menu r a,rfl,rfl,?_,?_⟩
   · intro i
@@ -385,7 +423,7 @@ open SelectionExpandedExplanation.Example (first second temp history)
 abbrev value := SelectionLiveInputs.Example.stop
 def raw (x : SelectionExplanation.Input String Bool lib 1) (rs : List (Record String)) : Raw :=
   ⟨x.pub,x.roster,x.stated,rs,("slice",1),7,x.store,x.promised,x.A,x.full.menu.focus,
-    x.full.menu.rel,x.full.menu.C,x.β,x.draw,x.budget,fun _ => false⟩
+    fun _ => .focus,x.full.menu.C,x.β,x.draw,x.budget,fun _ => false⟩
 def one := raw first []
 def two := raw (second 1) (history 1)
 abbrev A := first.account
@@ -456,18 +494,18 @@ theorem polEq (a : Account)
   rw [hc,List.mem_singleton] at e
   simp only [pol,SelectionPolicyConstruction.patterns,e]
   rfl
-theorem eq1 : menu one A ≍ SelectionExplanation.m first := by
+theorem eq1 : menu one A ≍ {SelectionExplanation.m first with rel := numbered one A} := by
   have hc : (cs A).map (fun c => c.units.image (·.pattern)) = [{0}] :=
     SelectionBenefitRequired.Example.shape
   unfold menu
   rw [op1,polEq _ hc]
   have e (i j : ℕ) (h : i = j) :
       SelectionMissionEvidence.missionMenu one.store first.obs one.A one.promised (intake A)
-        (fun _ : Fin i => SelectionBenefitScore.policy) one.focus one.rel one.C ≍
+        (fun _ : Fin i => SelectionBenefitScore.policy) one.focus (numbered one A) one.C ≍
       SelectionMissionEvidence.missionMenu one.store first.obs one.A one.promised (intake A)
-        (fun _ : Fin j => SelectionBenefitScore.policy) one.focus one.rel one.C := by cases h; rfl
+        (fun _ : Fin j => SelectionBenefitScore.policy) one.focus (numbered one A) one.C := by cases h; rfl
   exact e _ _ size1
-theorem eq2 : menu two B ≍ SelectionExplanation.m (second 1) := by
+theorem eq2 : menu two B ≍ {SelectionExplanation.m (second 1) with rel := numbered two B} := by
   have hc : (cs B).map (fun c => c.units.image (·.pattern)) = [{0}] := by
     unfold cs
     rw [show facts (intake B) = SelectionBenefitRequired.Example.f from (SelectionExpandedExplanation.Example.inputs 1).1]
@@ -476,9 +514,9 @@ theorem eq2 : menu two B ≍ SelectionExplanation.m (second 1) := by
   rw [op2,polEq _ hc]
   have e (i j : ℕ) (h : i = j) :
       SelectionMissionEvidence.missionMenu two.store (second 1).obs two.A two.promised (intake B)
-        (fun _ : Fin i => SelectionBenefitScore.policy) two.focus two.rel two.C ≍
+        (fun _ : Fin i => SelectionBenefitScore.policy) two.focus (numbered two B) two.C ≍
       SelectionMissionEvidence.missionMenu two.store (second 1).obs two.A two.promised (intake B)
-        (fun _ : Fin j => SelectionBenefitScore.policy) two.focus two.rel two.C := by cases h; rfl
+        (fun _ : Fin j => SelectionBenefitScore.policy) two.focus (numbered two B) two.C := by cases h; rfl
   exact e _ _ size2
 theorem workEq (a : Account) {n : ℕ} (m : SelectionCascadeTrial.Menu n (Lookup String)) :
     SelectionSurvivors.work m (code a) = SelectionSurvivors.work m SelectionFieldReading.Example.code := by
@@ -495,10 +533,72 @@ theorem matchRun {n m : ℕ} (u : SelectionCascadeTrial.Menu n (Lookup String))
   unfold SelectionSurvivors.liveRun
   rw [workEq]
   exact ⟨rfl,HEq.rfl⟩
+open SelectionSurvivors SelectionCascadeTrial in
+theorem sameRun (v : Menu 1 (Lookup String)) (rel : Target → Target → R20Step.TargetRelation)
+    (pairsEq : pairs v = [(0,1),(0,2)]) (ok : Admitted (expand v))
+    (classes : ∀ t : Target, t = 1 ∨ t = 2 → rel v.focus t = v.rel v.focus t) (draw) :
+    liveRun {v with rel} SelectionFieldReading.Example.code temp draw 92 =
+      liveRun v SelectionFieldReading.Example.code temp draw 92 := by
+  let u := {v with rel}
+  have scoreEq (i : Fin (N v)) : score (expand u) i = score (expand v) i := by
+    rw [score,score,scoreAt,scoreAt]
+    have mem : (pairs v).get i ∈ [(0,1),(0,2)] := by
+      rw [← pairsEq]
+      exact List.get_mem _ i
+    have same := classes ((pairs v).get i).2 (by
+      rcases List.mem_cons.mp mem with e|e
+      · exact Or.inl (congrArg Prod.snd e)
+      · exact Or.inr (congrArg Prod.snd (List.mem_singleton.mp e)))
+    let t := ((pairs v).get i).2
+    let p := targetPolicy v ((pairs v).get i).1 t
+    change (SelectionCascadeScores.scorePolicy p [⟨t,0⟩] v.facts v.link v.reading v.focus rel 1 v.C).2 =
+      (SelectionCascadeScores.scorePolicy p [⟨t,0⟩] v.facts v.link v.reading v.focus v.rel 1 v.C).2
+    unfold SelectionCascadeScores.scorePolicy
+    dsimp only
+    rw [show R20Step.cascadePick p.steps (fun z => (v.facts z).giraffe) [⟨t,0⟩] = some ⟨t,0⟩ by
+      simp [p,targetPolicy,R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep]]
+    simp only [pickEnding,R15StrategicTarget.outcomeClass,show rel v.focus t = v.rel v.focus t from same]
+  have good : Admitted (expand u) := fun i => (scoreEq i).symm ▸ ok i
+  have nz : N v ≠ 0 := by simp [N,pairsEq]
+  letI : NeZero (N v) := ⟨nz⟩
+  let g := fun i => (ok i).choose
+  have old (i) : score (expand v) i = some (.ok (g i)) := (ok i).choose_spec
+  have new (i) : score (expand u) i = some (.ok (g i)) := (scoreEq i).trans (old i)
+  have runEq (stop : ℝ) :
+      SelectionDecision.run (expand u) (keys u) (Habit.uniform _) temp stop draw =
+      SelectionDecision.run (expand v) (keys v) (Habit.uniform _) temp stop draw := by
+    rw [SelectionDecision.run,SelectionDecision.run,dif_neg (show (pairs u).length ≠ 0 from nz),
+      dif_neg nz,dif_pos good,dif_pos ok]
+    have e := SelectionDecision.orderFree (expand v) (keys v) ok (Habit.uniform _) temp stop
+      (keys u) good (Habit.uniform _) (Equiv.refl _) rfl (fun _ => rfl)
+      (fun i => by
+        change (pick (expand v) i).isSome ∧ (∃ g, score (expand u) i = some (.ok g) ∧ g < stop) ↔ _
+        rw [scoreEq]; rfl)
+      (fun i => by rw [Equiv.refl_apply, taskMass _ _ _ _ g new, taskMass _ _ _ _ g old]) draw
+    refine e.trans ?_
+    cases SelectionDecision.decide (expand v) (keys v) ok (Habit.uniform _) temp stop draw with
+    | error _ => rfl
+    | ok x => cases x <;> simp [Except.map,SelectionDecision.relabel]
+  change liveRun u _ _ _ _ = _
+  unfold liveRun
+  simp only [show work u SelectionFieldReading.Example.code = work v SelectionFieldReading.Example.code from rfl,
+    show u.facts = v.facts from rfl,show u.C = v.C from rfl,runEq]
+  rfl
+
 theorem chosenA : selected (run one) = some 1 ∧
     (SelectionExpandedExplanation.explain X).outcome ≍ (SelectionExpandedExplanation.explain first).outcome := by
   rw [firstRun]
   have h := matchRun _ _ size1 eq1 A (some ⟨0⟩)
+  have ok : SelectionCascadeTrial.Admitted (SelectionSurvivors.expand (SelectionExplanation.m first)) := by
+    intro i
+    rw [SelectionCascadeTrial.score,SelectionSurvivors.scoreAt]
+    have mem : (SelectionSurvivors.pairs (SelectionExplanation.m first)).get i ∈ [(0,1),(0,2)] := by
+      rw [← show SelectionSurvivors.pairs (SelectionExplanation.m first) = [(0,1),(0,2)] from SelectionSurvivors.Example.two]
+      exact List.get_mem _ i
+    rcases List.mem_cons.mp mem with e|e
+    · rw [e]; exact ⟨_,SelectionSurvivors.Example.scores 0⟩
+    · rw [List.mem_singleton.mp e]; exact ⟨_,SelectionSurvivors.Example.scores 1⟩
+  rw [sameRun (SelectionExplanation.m first) (numbered one A) SelectionSurvivors.Example.two ok (by rintro t (rfl|rfl) <;> rfl)] at h
   refine ⟨?_,h.2⟩
   have e := SelectionExpandedExplanation.Example.accepted.2.1
   change SelectionExpandedExplanation.chosen (SelectionExpandedExplanation.run X) = _
@@ -507,6 +607,18 @@ theorem chosenA : selected (run one) = some 1 ∧
 theorem chosenC : selected (run two) = some 2 ∧ stage (run two) = 3 ∧ two.unread = 7 := by
   rw [secondRun]
   have h := matchRun _ _ size2 eq2 B none
+  have pairsEq : SelectionSurvivors.pairs (SelectionExplanation.m (second 1)) = [(0,1),(0,2)] :=
+    SelectionSurvivors.Example.two
+  have ok : SelectionCascadeTrial.Admitted (SelectionSurvivors.expand (SelectionExplanation.m (second 1))) := by
+    intro i
+    rw [SelectionCascadeTrial.score,SelectionSurvivors.scoreAt]
+    have mem : (SelectionSurvivors.pairs (SelectionExplanation.m (second 1))).get i ∈ [(0,1),(0,2)] := by
+      rw [← pairsEq]
+      exact List.get_mem _ i
+    rcases List.mem_cons.mp mem with e|e
+    · rw [e]; exact ⟨_,SelectionExpandedExplanation.Example.pairScores 1 0⟩
+    · rw [List.mem_singleton.mp e]; exact ⟨_,SelectionExpandedExplanation.Example.pairScores 1 1⟩
+  rw [sameRun (SelectionExplanation.m (second 1)) (numbered two B) pairsEq ok (by rintro t (rfl|rfl) <;> rfl)] at h
   refine ⟨?_,rfl,rfl⟩
   change SelectionExpandedExplanation.chosen (SelectionExpandedExplanation.run Y) = _
   rw [← SelectionExpandedExplanation.Example.single.2]

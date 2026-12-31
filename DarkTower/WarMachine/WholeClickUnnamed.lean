@@ -449,7 +449,7 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
     (ht : ((pairs (menu r a)).get j).2 = t) (hk : kind (intake a) t = .none)
     (hf : initialTokens ((menu r a).facts t) = {undetermined})
     (hp : ((menu r a).policies ((pairs (menu r a)).get j).1).patterns = [.findOutBeforeBuilding])
-    (hc : r.C = pref) (he : pickEnding r.focus r.rel (some ⟨t,0⟩) = .focused) :
+    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨t,0⟩) = .focused) :
     score (y r a) j = some (.ok (stopG - 1/4)) := by
   rw [SelectionCascadeTrial.score,scoreAt]
   unfold SelectionSurvivors.atTarget targetPolicy
@@ -461,7 +461,7 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
   simp only [(prior r a t hk).2.1, Option.map_some]
   change some (benefitScore _ (initialTokens ((menu r a).facts t))
     (belowMass R1ThreeAxesWitness.uniform) (belowMass_mem _).1 (belowMass_mem _).2
-    (pickEnding r.focus r.rel (some ⟨t,0⟩)) 1 r.C) = _
+    (pickEnding r.focus (numbered r a) (some ⟨t,0⟩)) 1 r.C) = _
   rw [hf,he,sameScore _ _ _ r,hc]
   exact congrArg some (unnamedG _ hp)
 
@@ -506,7 +506,7 @@ theorem scoreMixed (j : Fin (N m)) : score (y mixed both) j =
 theorem scoreOne (r : Raw) (a : Account) (h : (pairs (menu r a)).map (fun z => (z.1.val,z.2)) = [(0,1)])
     (hk : kind (intake a) 1 = .none) (hf : initialTokens ((menu r a).facts 1) = {undetermined})
     (hs : (cs a).map (fun c => c.units.image (·.pattern)) = [{3}])
-    (hc : r.C = pref) (he : pickEnding r.focus r.rel (some ⟨1,0⟩) = .focused)
+    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨1,0⟩) = .focused)
     (j : Fin (N (menu r a))) : score (y r a) j = some (.ok (stopG - 1/4)) := by
   have t := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs (menu r a)) j)
   rw [h,List.mem_singleton] at t
