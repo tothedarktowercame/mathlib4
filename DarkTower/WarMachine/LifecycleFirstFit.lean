@@ -7,7 +7,8 @@ the citation bounds and distinct seats. HoleFit supplies the outstanding goal
 and JointFit. The reader supplies the interpretation of THEN as text and the
 fit verdict. LifecycleFirstStep records a separate adequacy judgment. The
 judging seat supplies its own receipt. The observation records the pattern
-identifier and hash separately.
+identifier and hash separately. An eligible catalogue index can be added by
+CascadeBuild.step. The judgment writes the row and its goal after the move.
 -/
 namespace DarkTower.WarMachine.LifecycleFirstFit
 open DarkTower.AIF LifecycleHole LifecycleHoleRows LifecycleHoleContext LifecyclePatternInput
@@ -156,6 +157,226 @@ theorem newPatterns_then_fit {catalogue additions : List (FittedPattern V × Ver
   obtain ⟨fresh,_,fit⟩ := newPattern_then_fit none hr scope untyped c outstanding joint
   exact ⟨fresh,fun absent => absent _ (List.mem_append_left _ member) _ hr scope untyped fit,fit⟩
 
+section Plan
+open LifecyclePlanBoundary
+open DarkTower.AIF.CascadeBuild (Move Partial step step_addSquare step_handOver Tidy tidy_cons
+  tidy_replicate_handOver run_cons run_of_not_building stateOf built HandsOver Allowable buildHabit
+  buildHabit_of_allowable)
+
+abbrev Catalogue (V : Type) [Fintype V] [DecidableEq V] := List (FittedPattern V × Verdict)
+abbrev Index (cat : Catalogue V) := Fin cat.length
+
+def facts (m : Mission V B) := contextOf m.stated m.wantOf m.rows
+
+structure EligibleIndex (text : String) (m : Mission V B) (cat : Catalogue V)
+    (i : Index cat) (r : Row) : Prop where
+  listed : r ∈ m.rows
+  unique : ∀ t ∈ m.rows, t.hole.id = r.hole.id → t = r
+  untyped : r.hole.typing = .untyped
+  fit : CitedFit text (facts m) (m.wantOf r.hole.id) r (cat.get i).1 (cat.get i).2
+  work : ∀ q, LifecycleHoleWork.CanWork m.rows r (.typeHole r.hole.id q)
+  outstanding : ¬ (cat.get i).1.square.thenYields ⊆ (facts m).holds
+
+def good {J : Type} (text : String) (m : Mission V B) (cat : Catalogue V)
+    (sq : Finset (Index cat)) (_ : Finset J) : Prop :=
+  (∀ i ∈ sq, ∃ t, EligibleIndex text m cat i t) ∧
+  ∀ i ∈ sq, ∀ j ∈ sq, (cat.get i).1.rowId = (cat.get j).1.rowId → i = j
+
+variable {m : Mission V B} {cat : Catalogue V} {i : Index cat}
+  (ok : EligibleIndex body m cat i r)
+
+theorem addedSquare (_ok : EligibleIndex body m cat i r) {J : Type} [DecidableEq J]
+    (s : Partial (Index cat) J) (hs : s.phase = .building) :
+    i ∈ (step (.addSquare i) s).squares ∧ (step (.addSquare i) s).last = some i := by
+  rw [step_addSquare hs]
+  simp
+
+def sequence {J : Type} {T : ℕ} (i : Index cat) : Policy (Move (Index cat) J) T :=
+  fun k => if k.val = 0 then .addSquare i else .handOver
+
+include ok in
+theorem allowable {J : Type} [DecidableEq J] {T : ℕ} (ht : 2 ≤ T) :
+    Allowable (good body m cat) (sequence (J := J) (T := T) i) := by
+  obtain ⟨n,rfl⟩ : ∃ n, T = n + 2 := ⟨T-2,by omega⟩
+  let s : Partial (Index cat) J := DarkTower.AIF.CascadeBuild.start
+  let a := step (.addSquare i) s
+  have ha : a.phase = .building := by rw [show a = _ from step_addSquare (p := s) rfl i]
+  have hl : List.ofFn (sequence (J := J) (T := n+2) i) =
+      .addSquare i :: .handOver :: List.replicate n .handOver := by
+    unfold sequence
+    rw [List.ofFn_succ,List.ofFn_succ]
+    simp [List.ofFn_const]
+  have next : (step .handOver a).phase ≠ .building := by rw [step_handOver ha]; simp
+  obtain ⟨sq,_,phase⟩ := run_of_not_building (List.replicate n .handOver) _ next
+  have state : stateOf (sequence (J := J) (T := n+2) i) =
+      DarkTower.AIF.CascadeBuild.run (List.replicate n .handOver) (step .handOver a) := by
+    rw [stateOf,hl,run_cons,run_cons]
+  refine ⟨by rw [HandsOver,state]; exact phase,?_,?_⟩
+  · rw [hl,tidy_cons,tidy_cons]
+    exact ⟨⟨rfl,by simp [DarkTower.AIF.CascadeBuild.start]⟩,trivial,tidy_replicate_handOver _ _⟩
+  · have one : (built (sequence (J := J) (T := n+2) i)).1 = {i} := by
+      rw [built,state,sq,step_handOver ha]
+      exact congrArg Partial.squares (step_addSquare (p := s) rfl i)
+    rw [one]
+    simp only [good,Finset.mem_singleton]
+    exact ⟨fun _ e => e.symm ▸ ⟨r,ok⟩,fun _ e _ f _ => e.trans f.symm⟩
+
+include ok in
+theorem weight {J : Type} [DecidableEq J] {T : ℕ} (ht : 2 ≤ T)
+    (E : Habit (Policy (Move (Index cat) J) T)) :
+    (buildHabit (good body m cat) E).weight (sequence i) = E.weight (sequence i) :=
+  buildHabit_of_allowable _ _ _ (allowable ok ht)
+
+/-- The LifecycleFirstStep.entry update at an arbitrary row. -/
+def entryFor (t : Row) (o : TypingObservation) : TypingBreadcrumb :=
+  ⟨t.hole, o, provisional.adequacy,
+    if o.verdict = .adequate then provisional.instrument.reliability.probability
+    else 1 - provisional.instrument.reliability.probability, provisional.threshold,
+    if o.verdict = .adequate then { t.hole with typing := .typed o.proposal } else t.hole⟩
+
+def breadcrumb (t : Row) (p : FittedPattern V) (readThen : Finset V → HoleStatement)
+    (receipt : String) (d : TypingVerdict) := entryFor t (proposal p readThen receipt d)
+
+include ok in
+theorem validWrite (readThen : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
+    (breadcrumb r (cat.get i).1 readThen receipt d).Valid := by
+  refine ⟨⟨⟨(judge_differs ok.fit).symm,by simp [breadcrumb,entryFor,proposal]⟩,
+    ok.fit.2.2.1.2.1.symm,rfl⟩,by simp [breadcrumb,entryFor,ok.untyped],?_,?_⟩
+  all_goals
+    cases d <;> norm_num [breadcrumb,entryFor,proposal,provisional,TypingBeliefUpdate,
+      show TypingVerdict.inadequate ≠ .adequate by decide,typingLikelihood,TypingTruth.asClaimTruth,TypingVerdict.asObservationValue,
+      instrumentLikelihood,bayesClaim,LifecycleTurn.Examples.instrument,LifecycleTurn.Examples.threshold]
+
+def replaceRow (t : Row) (b : TypingBreadcrumb) (u : Row) :=
+  if u.hole.id = t.hole.id then { t with hole := b.after } else u
+
+def write (_ok : EligibleIndex body m cat i r) (readThen : Finset V → HoleStatement)
+    (receipt : String) (d : TypingVerdict) : Mission V B × List TypingBreadcrumb :=
+  let p := (cat.get i).1
+  let b := breadcrumb r p readThen receipt d
+  (if d = .adequate then
+    { m with rows := m.rows.map (replaceRow r b), wantOf := Function.update m.wantOf r.hole.id p.square.thenYields }
+   else m, [b])
+
+theorem fresh_agrees (x : StartInput) {q : FittedPattern Unit} {c : Context Unit} {w : Finset Unit}
+    (h : CitedFit body c w (row x) q .fits)
+    {cs : Catalogue Unit} {j : Index cs} (e : EligibleIndex body (start x) cs j (row x))
+    (eq : (cs.get j).1 = q)
+    (reader : Finset Unit → HoleStatement) (note : String) (verdict : TypingVerdict) :
+    (write e reader note verdict).1.rows = (firstTyping x h reader note verdict).1.rows ∧
+    (write e reader note verdict).2 = (firstTyping x h reader note verdict).2 := by
+  subst q
+  cases verdict <;> exact ⟨rfl,rfl⟩
+
+variable (reader : Finset V → HoleStatement) (note : String)
+abbrev after := (write ok reader note .adequate).1
+
+theorem rejectedWrite :
+    write ok reader note .inadequate = (m,[breadcrumb r (cat.get i).1 reader note .inadequate]) ∧
+    (breadcrumb r (cat.get i).1 reader note .inadequate).observation.pattern =
+      some ((cat.get i).1.patternId,(cat.get i).1.patternHash) :=
+  ⟨rfl,rfl⟩
+
+theorem acceptedWrite :
+    let b := breadcrumb r (cat.get i).1 reader note .adequate
+    let t := { r with hole := { r.hole with typing := .typed (reader (cat.get i).1.square.thenYields) } }
+    t ∈ (after ok reader note).rows ∧
+    (after ok reader note).wantOf r.hole.id = (cat.get i).1.square.thenYields ∧
+    (write ok reader note .adequate).2 = [b] ∧ b.Valid := by
+  refine ⟨List.mem_map.mpr ⟨r,ok.listed,?_⟩,?_,rfl,validWrite ok _ _ _⟩
+  · rw [replaceRow,if_pos rfl]
+    rfl
+  · exact Function.update_self _ _ _
+
+theorem otherGoal (id : LifecycleHole.HoleId) (ne : id ≠ r.hole.id) :
+    (after ok reader note).wantOf id = m.wantOf id :=
+  Function.update_of_ne ne _ _
+
+theorem others (t : Row) (ne : t.hole.id ≠ r.hole.id) :
+    (t ∈ (after ok reader note).rows ↔ t ∈ m.rows) ∧
+    (after ok reader note).wantOf t.hole.id = m.wantOf t.hole.id := by
+  refine ⟨?_,otherGoal ok reader note _ ne⟩
+  change t ∈ m.rows.map (replaceRow r _) ↔ _
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨u,hu,eq⟩
+    unfold replaceRow at eq
+    split at eq
+    · have h := congrArg (fun z : Row => z.hole.id) eq.symm
+      exact (ne h).elim
+    · exact eq ▸ hu
+  · exact fun h => ⟨t,h,by simp [replaceRow,ne]⟩
+
+theorem sameHeld (d : TypingVerdict) :
+    startOf (fun _ : Unit => (write ok reader note d).1) () = startOf (fun _ : Unit => m) () := by
+  cases d <;> try rfl
+  let a := after ok reader note
+  have clear (u : Row) (hu : u ∈ a.rows) (id : u.hole.id = r.hole.id) : ¬ Filled u := by
+    obtain ⟨t,_,rfl⟩ := List.mem_map.mp hu
+    by_cases e : t.hole.id = r.hole.id
+    · simp [replaceRow,e,Filled,breadcrumb,entryFor,proposal]
+    · simp [replaceRow,e] at id
+  change (facts a).holds = (facts m).holds
+  ext z
+  rw [facts,facts,held,held]
+  apply or_congr Iff.rfl
+  constructor
+  · rintro ⟨t,ht,ft,hz⟩
+    have ne : t.hole.id ≠ r.hole.id := fun id => clear t ht id ft
+    have o := others ok reader note t ne
+    exact ⟨t,o.1.mp ht,ft,o.2 ▸ hz⟩
+  · rintro ⟨t,ht,ft,hz⟩
+    have ne : t.hole.id ≠ r.hole.id := by
+      intro id
+      rw [ok.unique t ht id] at ft
+      simp [Filled,ok.untyped] at ft
+    have o := others ok reader note t ne
+    exact ⟨t,o.1.mpr ht,ft,o.2.symm ▸ hz⟩
+
+theorem partialReport :
+    ∃ ids, report (fun _ : Unit => after ok reader note) ()
+      (startOf (fun _ : Unit => after ok reader note) ()) = .«partial» ids ∧ r.hole.id ∈ ids := by
+  let a := after ok reader note
+  let s := startOf (fun _ : Unit => a) ()
+  have h : r.hole.id ∈ missing (fun _ : Unit => a) () s := by
+    let t := { r with hole := { r.hole with typing := .typed (reader (cat.get i).1.square.thenYields) } }
+    have g := acceptedWrite ok reader note
+    have out : ¬ a.wantOf t.hole.id ⊆ s := by
+      change ¬ (after ok reader note).wantOf r.hole.id ⊆ startOf (fun _ : Unit => (write ok reader note .adequate).1) ()
+      rw [g.2.1,sameHeld]
+      exact ok.outstanding
+    exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨t.hole,List.mem_map.mpr
+      ⟨t,List.mem_filter.mpr ⟨g.1,decide_eq_true ⟨ok.fit.1,out⟩⟩,rfl⟩,rfl⟩)
+  refine ⟨_,?_,h⟩
+  exact if_neg (fun e => Finset.notMem_empty _ (e ▸ h))
+
+theorem noRetyping (j : Index cat) (id : (cat.get j).1.rowId = (cat.get i).1.rowId)
+    (t : Row) : ¬ EligibleIndex body (after ok reader note) cat j t := by
+  intro h
+  have same := h.fit.2.2.1.2.1.trans (id.trans ok.fit.2.2.1.2.1.symm)
+  obtain ⟨u,_,eq⟩ := List.mem_map.mp h.listed
+  unfold replaceRow at eq
+  split at eq
+  · rw [← eq] at h
+    have ht := h.untyped
+    simp [breadcrumb,entryFor,proposal] at ht
+  · exact ‹u.hole.id ≠ r.hole.id› ((congrArg (fun z : Row => z.hole.id) eq).trans same)
+
+theorem typedFit (later : Context V)
+    (hi : (cat.get i).1.square.ifHolds ⊆ later.holds)
+    (hw : (cat.get i).1.square.howeverHolds ⊆ later.holds)
+    (hb : (cat.get i).1.square.becauseHolds ⊆ later.holds)
+    (joint : JointFit (cat.get i).1.tension (cat.get i).1.ground (cat.get i).1.result
+      (breadcrumb r (cat.get i).1 reader note .adequate).after (cat.get i).1.square) :
+    HoleFit later ((after ok reader note).wantOf r.hole.id) (cat.get i).1.square
+      (cat.get i).1.tension (cat.get i).1.ground (cat.get i).1.result
+      (breadcrumb r (cat.get i).1 reader note .adequate).after ↔
+    ¬ (cat.get i).1.square.thenYields ⊆ later.holds := by
+  rw [(acceptedWrite ok reader note).2.1]
+  exact ⟨fun h => h.2.2.2.2.1,fun out => ⟨hi,hw,hb,rfl,out,joint⟩⟩
+
+end Plan
+
 namespace Example
 
 /-- Two ASCII passages. The reading supplies their pinned reference. -/
@@ -246,6 +467,89 @@ theorem emptyFails : ¬ CitedFit text ctx0 goal (row input) emptySpan .fits :=
 
 theorem shorterText : ¬ CitedFit "Press busy." ctx0 goal (row input) pattern .fits :=
   past_end 1 (by decide) (by decide +kernel)
+
+open LifecyclePlanBoundary
+
+def other : Row := { row input with hole := { (row input).hole with id := "other" } }
+def two := { mission with rows := [row input,other], wantOf := fun i => if i = "initial" then {0} else {1} }
+def alt := { pattern with patternId := "press-alt" }
+def second := { pattern with rowId := "other", patternId := "other-press" }
+def catalogue : Catalogue (Fin 3) := [(pattern,.fits),(alt,.fits),(second,.fits)]
+
+def i0 : Index catalogue := ⟨0,by decide⟩
+def i1 : Index catalogue := ⟨1,by decide⟩
+def i2 : Index catalogue := ⟨2,by decide⟩
+
+theorem eligible0 : EligibleIndex text two catalogue i0 (row input) := by
+  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,row],cited,rfl,?_,joint⟩,?_,?_⟩
+  · intro t h eq
+    rcases List.mem_cons.mp h with e|e
+    · exact e
+    · rw [List.mem_singleton.mp e] at eq
+      exact (by decide : ("other" : String) ≠ "initial") eq |>.elim
+  · intro h
+    have e := held.mp (h (show (0 : Fin 3) ∈ two.wantOf (row input).hole.id by decide))
+    simp [two,ctx0,mission,other,row,Filled] at e
+  · intro q
+    exact ⟨⟨by simp [two],rfl⟩,by simp [row],rfl,rfl⟩
+  · intro h
+    have e := held.mp (h (show (2 : Fin 3) ∈ (catalogue.get i0).1.square.thenYields by decide))
+    simp [two,ctx0,mission,other,row,Filled] at e
+
+theorem eligible1 : EligibleIndex text two catalogue i1 (row input) :=
+  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding⟩
+
+theorem eligible2 : EligibleIndex text two catalogue i2 other := by
+  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,other,row],
+    ⟨rfl,rfl,cited.2.2⟩,rfl,?_,joint⟩,?_,eligible0.outstanding⟩
+  · intro t h eq
+    rcases List.mem_cons.mp h with e|e
+    · rw [e] at eq
+      exact (by decide : ("initial" : String) ≠ "other") eq |>.elim
+    · exact List.mem_singleton.mp e
+  · intro h
+    have e := held.mp (h (show (1 : Fin 3) ∈ two.wantOf other.hole.id by decide))
+    simp [two,ctx0,mission,other,row,Filled] at e
+  · intro q
+    exact ⟨⟨by simp [two],rfl⟩,by simp [other,row],rfl,rfl⟩
+
+def accepted := write eligible0 readingThen judgmentReceipt .adequate
+def refused := write eligible0 readingThen judgmentReceipt .inadequate
+
+theorem acceptedValues :
+    accepted.1.rows = [{ row input with hole := { (row input).hole with
+      typing := .typed "Schedule the jobs in separate slots." } },other] ∧
+    accepted.1.wantOf "initial" = {2} ∧ accepted.1.wantOf "other" = {1} ∧
+    accepted.2 = [LifecycleFirstStep.entry input (proposal pattern readingThen judgmentReceipt .adequate)] ∧
+    report (fun _ : Unit => accepted.1) () ∅ = .«partial» {"initial","other"} := by
+  refine ⟨rfl,rfl,rfl,rfl,?_⟩
+  simp [report,missing,accepted,write,replaceRow,two,other,row,mission,goal,catalogue,i0,pattern,
+    breadcrumb,entryFor,proposal]
+
+theorem refusedValues :
+    refused.1.rows = [row input,other] ∧ refused.1.wantOf "initial" = {0} ∧
+    refused.1.wantOf "other" = {1} ∧
+    refused.2 = [LifecycleFirstStep.entry input (proposal pattern readingThen judgmentReceipt .inadequate)] :=
+  ⟨rfl,rfl,rfl,rfl⟩
+
+theorem alternativeBlocked (t : Row) : ¬ EligibleIndex text accepted.1 catalogue i1 t :=
+  noRetyping eligible0 readingThen judgmentReceipt i1 rfl t
+
+def emptyThen : FittedPattern (Fin 3) :=
+  { pattern with square := { pattern.square with thenYields := ∅ }, result := fun _ _ _ _ y => y = ∅ }
+
+theorem premature :
+    CitedFit text (facts mission) (mission.wantOf "initial") (row input) emptyThen .fits ∧
+    ¬ EligibleIndex text mission [(emptyThen,.fits)] 0 (row input) ∧
+    let t := { row input with hole := { (row input).hole with typing := .typed (readingThen ∅) } }
+    let bad := { mission with rows := [t], wantOf := Function.update mission.wantOf "initial" ∅ }
+    ¬ Filled t ∧ report (fun _ : Unit => bad) () ∅ = .delivered := by
+  refine ⟨openRow input ⟨rfl,rfl,cited.2.2⟩ ?_ ⟨⟨1,by decide⟩,⟨rfl,rfl⟩,rfl,rfl⟩,?_,?_⟩
+  · intro h
+    have e := held.mp (h (show (2 : Fin 3) ∈ mission.wantOf "initial" by decide))
+    simp [mission,ctx0,start,row,Filled] at e
+  · exact fun h => h.outstanding (Finset.empty_subset _)
+  · simp [Filled,report,missing,row]
 
 end Example
 end
