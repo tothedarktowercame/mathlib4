@@ -317,5 +317,326 @@ theorem exampleWins :
       G settled (by intro a; unfold settled; split <;> norm_num) (by simp [settled]) hand :=
   ⟨handAllowed,LifecycleFirstFit.allowable eligible0 le_rfl,strict _ _ _ _⟩
 end Example
+/-!
+The third step extends scores. The direct costed attempt uses the claim
+belief and the provisional low-cost column. A square first changes no held
+fact (sameHeld). The hand-over forecasts the finish that the next move sees.
+EndPrediction takes a partial build and start only. It averages over the
+fit and adequacy verdicts: it cannot condition the finish on the actual
+judgment, so it loses the dependence of a pass on the earlier adequate
+verdict. The decline and no-attempt branches leave the start alone.
+-/
+namespace Forecast
+open LifecycleTurn LifecycleFirstFit
+open scoped Classical
+open LifecycleHoleAttemptCost (lowPoint)
+def pass (b : ℚ) : ℝ :=
+  LifecycleTurnEFE.attemptPrediction provisional.instrument lowPoint.mass lowPoint.mass b
+    (some .passingWitness,.low)
+
+theorem passing (b : ℚ) : pass b = 1/10 + 4/5 * (b : ℝ) := by
+  have hu : (Finset.univ : Finset LifecycleTurnModel.SliceState) =
+      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} := by decide
+  simp [pass,LifecycleTurnEFE.attemptPrediction,LifecycleTurnModel.likelihood,
+    adapterLikelihood,instrumentLikelihood,provisional,LifecycleTurn.Examples.instrument,
+    lowPoint,hu]
+  ring
+def adequate (a : ℝ) := a * channel true .adequate + (1-a) * channel false .adequate
+theorem adequateValue (a : ℝ) : adequate a = 1/10 + 4/5 * a := by
+  simp [adequate,(channelValues _).1]
+  ring
+def chance (fit a : ℝ) (b : ℚ) := fit * adequate a * pass b
+theorem fresh : chance 1 provisional.adequacy (1/2) = 1/4 := by
+  norm_num [chance,adequateValue,passing,provisional]
+
+variable {V I J : Type} [Fintype V] [DecidableEq V]
+def mix (q : ℝ) (s u z : Finset V) : ℝ :=
+  (if z = s then 1-q else 0) + (if z = s ∪ u then q else 0)
+
+def forecast (y : I → Finset V) (q : I → ℝ) (prob : ∀ i, 0 ≤ q i ∧ q i ≤ 1) :
+    EndPrediction V I J where
+  mass p s z := if h : p.phase = .justHanded ∧ ∃ i, p.squares = {i} then
+    mix (q h.2.choose) s (y h.2.choose) z else if z = s then 1 else 0
+  nonneg p s z := by
+    split
+    · rename_i h
+      have := prob h.2.choose
+      unfold mix
+      split_ifs <;> linarith
+    · split <;> norm_num
+  rowsum p s := by
+    simp [mix,Finset.sum_add_distrib]
+
+variable (y : I → Finset V) (q : I → ℝ) (prob : ∀ i, 0 ≤ q i ∧ q i ≤ 1)
+theorem noSlot (p : Partial I J) (h : p.phase ≠ .justHanded ∨ p.squares = ∅)
+    (s z : Finset V) : (forecast y q prob).mass p s z = if z = s then 1 else 0 := by
+  rcases h with h|h <;> simp [forecast,h]
+theorem slot (p : Partial I J) (i : I) (h : p.phase = .justHanded) (one : p.squares = {i})
+    (s z : Finset V) : (forecast y q prob).mass p s z = mix (q i) s (y i) z := by
+  have a : p.phase = .justHanded ∧ ∃ j, p.squares = {j} := ⟨h,i,one⟩
+  have e := Finset.singleton_injective (one.symm.trans a.2.choose_spec)
+  simp only [forecast,dif_pos a, e.symm]
+def grade (w s : Finset V) : ℝ := if w ⊆ s then 2 else 1
+def riskAt (w s u : Finset V) (q : ℝ) : ℝ :=
+  ∑ z, mix q s u z * Real.log (mix q s u z / grade w z)
+theorem riskPair (w s u : Finset V) (q : ℝ) (h : s ∪ u ≠ s) :
+    riskAt w s u q = (1-q) * Real.log ((1-q) / grade w s) +
+      q * Real.log (q / grade w (s ∪ u)) := by
+  unfold riskAt
+  rw [← Finset.sum_subset (Finset.subset_univ {s,s ∪ u}),Finset.sum_pair h.symm]
+  · simp [mix,h,h.symm]
+  · intro z _ hz
+    simp at hz
+    simp [mix,hz.1,hz.2]
+theorem riskPoint (w s u : Finset V) (q : ℝ) (h : s ∪ u = s) :
+    riskAt w s u q = Real.log (1 / grade w s) := by
+  rw [riskAt,Finset.sum_eq_single s]
+  · simp [mix,h]
+  · intro z _ hz; simp [mix,h,hz]
+  · simp
+theorem zeroFinish (w s u : Finset V) : riskAt w s u 0 = Real.log (1 / grade w s) := by
+  simp [riskAt,mix]
+def score (base : ℝ) (w s u : Finset V) (fit a : ℝ) (b : ℚ) :=
+  base + riskAt w s u (chance fit a b)
+
+theorem tie (base : ℝ) (w s u v : Finset V) (fit a : ℝ) (b : ℚ)
+    (same : w ⊆ s ∪ u ↔ w ⊆ s ∪ v) (change : s ∪ u = s ↔ s ∪ v = s) :
+    score base w s u fit a b = score base w s v fit a b := by
+  unfold score
+  by_cases h : s ∪ u = s
+  · rw [riskPoint _ _ _ _ h,riskPoint _ _ _ _ (change.mp h)]
+  · rw [riskPair _ _ _ _ h,riskPair _ _ _ _ (mt change.mpr h)]
+    simp [grade,same]
+
+/-! Two alternatives on the initial row of the two-row example. The other
+row is still outstanding. The wanted set is fixed before either typing. -/
+open LifecycleFirstFit.Example (two text pattern alt input)
+def whole := { pattern with
+  square := { pattern.square with thenYields := wanted }
+  result := fun _ _ _ _ u => u = wanted }
+def cat : Catalogue (Fin 3) := [(whole,.fits),(alt,.fits)]
+abbrev Id := Index cat
+def a : Id := ⟨0,by decide⟩
+def b : Id := ⟨1,by decide⟩
+def yieldOf (i : Id) := (cat.get i).1.square.thenYields
+
+theorem eligible : EligibleIndex text two [] cat a (LifecycleStart.row input) ∧ EligibleIndex text two [] cat b (LifecycleStart.row input) := by
+  have e := LifecycleFirstFit.Example.eligible0
+  refine ⟨⟨e.listed,e.unique,e.untyped,?_,e.work,?_,by simp [openQuestion]⟩,
+    ⟨e.listed,e.unique,e.untyped,e.fit,e.work,e.outstanding,by simp [openQuestion]⟩⟩
+  · have fit := e.fit
+    exact ⟨fit.1,fit.2.1,fit.2.2.1,fit.2.2.2.1,fit.2.2.2.2.1,
+      fit.2.2.2.2.2.1,fit.2.2.2.2.2.2.1,fit.2.2.2.2.2.2.2.1,rfl⟩
+  · intro h
+    have e' := LifecycleHoleContext.held.mp (h (show (0 : Fin 3) ∈ yieldOf a by decide +kernel))
+    simp [two,LifecycleFirstFit.Example.ctx0,LifecycleFirstFit.Example.mission,
+      LifecycleFirstFit.Example.other,LifecycleStart.row,LifecycleHoleContext.Filled] at e'
+abbrev P := Partial Id Empty
+abbrev M := Move Id Empty
+abbrev Plan := Policy M 3
+def hand : Plan := fun _ => .handOver
+def add (i : Id) : Plan := sequence i
+def Q (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) : EndPrediction (Fin 3) Id Empty :=
+  forecast yieldOf (fun _ => q) (fun _ => h)
+def first (i : Id) : P := step (.addSquare i) start
+def handed (i : Id) : P := step .handOver (first i)
+theorem timing (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (i : Id) (z : Finset (Fin 3)) :
+    (Q q h).mass (first i) ∅ z = (if z = ∅ then 1 else 0) ∧
+    (Q q h).mass (handed i) ∅ z = mix q ∅ (yieldOf i) z :=
+  ⟨noSlot _ _ _ _ (.inl (by simp [first,step,start])) _ _,slot _ _ _ _ i rfl rfl _ _⟩
+abbrev S3 := S (Fin 3) Id Empty
+abbrev O3 := O (Fin 3) Id Empty
+def rd : Readers Id Empty Unit (Bits Id) where
+  reader _ _ := SituatedPlanSeparation.readers.reader () true
+  reader_nonneg _ _ := SituatedPlanSeparation.readers.reader_nonneg () true
+  reader_sum _ _ := SituatedPlanSeparation.readers.reader_sum () true
+  ran _ _ _ _ := 1
+  ran_nonneg _ _ _ _ := zero_le_one
+  ran_sum _ _ _ := by simp
+  review _ _ _ := SituatedPlanSeparation.readers.review ∅ ∅ SituatedPlanSeparation.hidden
+  review_nonneg _ _ _ := SituatedPlanSeparation.readers.review_nonneg ∅ ∅ _
+  review_sum _ _ _ := SituatedPlanSeparation.readers.review_sum ∅ ∅ _
+
+def model3 (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) : ForwardModel S3 O3 M :=
+  let m := extend rd (∅ : Finset (Fin 3)) (fun _ => 1/16) (by intro; norm_num) (by
+    rw [Finset.sum_const,Finset.card_univ,show Fintype.card (Hidden Id (Bits Id)) = 16 by decide +kernel]
+    norm_num)
+  { m with B := situatedBuildKernel (Q q h)
+           B_nonneg := situatedBuildKernel_nonneg _
+           B_rowsum := situatedBuildKernel_rowsum _ }
+
+def trial3 (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) : Trial S3 O3 M 3 where
+  gen := ⟨model3 q h,preference wanted,buildHabit (good text two [] cat) (Habit.uniform _)⟩
+  betaPrior := ⟨1,by norm_num⟩
+  horizon_pos := by decide
+def scale : ℝ := 17280
+theorem price3 (n : ℕ) (o : O3) : (preference wanted).mass n o = grade wanted o.1.1.1 / scale := by
+  have hp : Fintype.card P = 36 := by decide
+  have hv : Fintype.card (Option Verdict) = 4 := by decide
+  have hw : (Finset.univ : Finset (Finset (Fin 3))).filter (wanted ⊆ ·) = {wanted,Finset.univ} := by
+    decide +kernel
+  have h : ∑ o, (PlanPreference (I := Id) (J := Empty) wanted).mass n o = 5760 := by
+    rw [Fintype.sum_prod_type, Fintype.sum_prod_type]
+    simp only [PlanPreference,planPreferenceWith]
+    have eq (x : Finset (Fin 3)) : (if wanted ⊆ x then (2:ℝ) else 1) =
+        1 + (if wanted ⊆ x then 1 else 0) := by split <;> norm_num
+    simp_rw [eq]
+    simp only [Finset.sum_const,Finset.card_univ,hp,hv,Fintype.card_prod,nsmul_eq_mul,Nat.cast_ofNat]
+    rw [← Finset.mul_sum, ← Finset.mul_sum, Finset.sum_add_distrib, ← Finset.sum_filter, hw]
+    norm_num [show ({wanted,Finset.univ} : Finset (Finset (Fin 3))).card = 2 by decide +kernel]
+  simp only [preference,canonicalPlan,normalizePlan,h]
+  simp only [PlanPreference,planPreferenceWith,grade,scale]
+  split <;> norm_num
+theorem finishRisk (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
+    (∑ z, (Q q h).mass (handed i) ∅ z *
+      Real.log ((Q q h).mass (handed i) ∅ z / (grade wanted z / scale))) =
+    Real.log scale + riskAt wanted ∅ (yieldOf i) q := by
+  simp_rw [(timing q h i _).2]
+  have sum : ∑ z, mix q ∅ (yieldOf i) z = 1 := by simp [mix,Finset.sum_add_distrib]
+  have eq (z : Finset (Fin 3)) : let x := mix q ∅ (yieldOf i) z
+      x * Real.log (x / (grade wanted z / scale)) =
+        x * Real.log scale + x * Real.log (x / grade wanted z) := by
+    dsimp only
+    by_cases hz : mix q ∅ (yieldOf i) z = 0
+    · simp [hz]
+    have hg : grade wanted z ≠ 0 := by unfold grade; split <;> norm_num
+    have hs : scale ≠ 0 := by norm_num [scale]
+    rw [Real.log_div hz (div_ne_zero hg hs), Real.log_div hg hs, Real.log_div hz hg]
+    ring
+  simp_rw [eq,Finset.sum_add_distrib,← Finset.sum_mul,sum,one_mul]
+  rfl
+abbrev F := Finset (Fin 3)
+def seq3 (i : Id) := policySeq (by decide : 0 < 3) (add i)
+def visible3 (i : Id) (z : F) : O3 := (((z,step .handOver (handed i)),none,none),none)
+
+theorem atThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (s : S3) :
+    rolloutState (model3 q h) (seq3 i) 3 s =
+      if s.2.1 = s.1 ∧ s.2.2.1 = step .handOver (handed i) then
+        (Q q h).mass (handed i) ∅ s.1 * (1/16) else 0 := by
+  let m := model3 q h
+  let a := first i
+  let b := handed i
+  have one (t : S3) : rolloutState m (seq3 i) 1 t =
+      if t.1 = ∅ ∧ t.2.1 = ∅ ∧ t.2.2.1 = a then 1/16 else 0 := by
+    rcases t with ⟨x,y,p,u,v⟩
+    simp [m,rolloutState,model3,extend,Readers.situatedOpenModel,situatedBuildKernel,
+      SituatedBuildState.start,SituatedBuildState.finish,SituatedBuildState.build,
+      seq3,policySeq,add,LifecycleFirstFit.sequence,stay,a,first, Q,forecast,step,start,ite_and,Fintype.sum_prod_type]
+    split_ifs <;> rfl
+  have two (t : S3) : rolloutState m (seq3 i) 2 t =
+      if t.1 = ∅ ∧ t.2.2.1 = b then (Q q h).mass b ∅ t.2.1 * (1/16) else 0 := by
+    rcases t with ⟨x,y,p,u,v⟩
+    rw [rolloutState_succ _ _ 1]
+    simp_rw [one]
+    simp [m,model3, situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
+      SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,a,b,handed,ite_and,Fintype.sum_prod_type]
+  change rolloutState m (seq3 i) 3 s = _
+  rw [rolloutState_succ _ _ 2]
+  simp_rw [two]
+  rcases s with ⟨x,y,p,u,v⟩
+  have last (s z : F) : (Q q h).mass (step .handOver (handed i)) s z = if z = s then 1 else 0 :=
+    noSlot yieldOf (fun _ => q) (fun _ => h) (step .handOver (handed i))
+    (.inl (by simp [handed,first,step,start])) s z
+  simp [m,model3,situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
+    SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,b,handed,ite_and,Fintype.sum_prod_type]
+  rw [show (Q q h).mass (step .handOver (step .handOver (first i))) x y = _ from last x y]
+  split_ifs <;> simp
+theorem readThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (o : O3) (z : F) (u v : Bits Id) :
+    (model3 q h).A (z,z,step .handOver (handed i),u,v) o = if o = visible3 i z then 1 else 0 := by
+  rcases o with ⟨⟨⟨w,p⟩,v₁,v₂⟩,v₃⟩
+  cases v₁ <;> cases v₂ <;> cases v₃ <;>
+    simp [model3,extend,likelihood,Readers.situatedOpenA,Readers.fitA,Readers.reviewA,rd,visible3,
+      SituatedBuildState.start,SituatedBuildState.build,handed,first,step,start,adequacy,noneDueMass,ite_and]
+theorem outcomeThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (o : O3) :
+    predictedOutcome (model3 q h) (seq3 i) 3 o =
+      if o = visible3 i o.1.1.1 then (Q q h).mass (handed i) ∅ o.1.1.1 else 0 := by
+  unfold predictedOutcome
+  simp_rw [atThree i q h]
+  simp only [Fintype.sum_prod_type, ite_and, mul_ite, mul_zero]
+  simp [Finset.sum_ite_irrel,readThree]
+  rw [Finset.sum_eq_single o.1.1.1]
+  · norm_num [cat]
+    split <;> ring
+  · intro z _ hz
+    have ne : o ≠ visible3 i z := fun e => hz (congrArg (fun x : O3 => x.1.1.1) e.symm)
+    simp [ne]
+  · simp
+
+theorem riskThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
+    stepRisk (model3 q h) (seq3 i) 3 ((preference wanted).mass 3) =
+      ↑(Real.log scale + riskAt wanted ∅ (yieldOf i) q) := by
+  rw [stepRisk,if_neg]
+  · simp_rw [outcomeThree i q h,price3]
+    rw [Fintype.sum_prod_type,Fintype.sum_prod_type,Fintype.sum_prod_type]
+    simp only [visible3,Prod.mk.injEq,true_and,ite_and]
+    rw [← finishRisk i q h]
+    congr 1
+    refine Finset.sum_congr rfl fun z _ => ?_
+    rw [Finset.sum_eq_single (step .handOver (handed i))]
+    · rw [Finset.sum_eq_single (none,none)]
+      · rw [Finset.sum_eq_single none]
+        · by_cases pos : 0 < (Q q h).mass (handed i) ∅ z
+          · simp [pos]
+          · simp [le_antisymm (not_lt.mp pos) ((Q q h).nonneg _ _ _)]
+        · intro x _ ne; simp [ne]
+        · simp
+      · intro x _ ne; simp [ne]
+      · simp
+    · intro x _ ne; simp [ne]
+    · simp
+  · rintro ⟨o,_,ho⟩
+    rw [price3] at ho
+    unfold grade scale at ho
+    split at ho <;> norm_num at ho
+theorem ambiguityThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
+    stepAmbiguity (model3 q h) (seq3 i) 3 = 0 := by
+  unfold stepAmbiguity
+  refine Finset.sum_eq_zero fun s _ => ?_
+  rw [atThree]
+  split
+  · rename_i e
+    rcases s with ⟨x,y,p,u,v⟩
+    change y = x ∧ p = step .handOver (handed i) at e
+    obtain ⟨rfl,rfl⟩ := e
+    simp [rowEntropy,readThree,apply_ite Real.log]
+  · simp
+def offset := 3 * Real.log scale + entropy - Real.log 2
+def G (i : Id) (q : ℝ) := offset + riskAt wanted ∅ (yieldOf i) q
+def handG := 3 * Real.log scale
+theorem scored (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
+    ↑(2 * Real.log scale + entropy - Real.log 2) +
+      stepTerm (trial3 q h).gen.model (seq3 i) 3 (trial3 q h).gen.C.mass = ↑(G i q) := by
+  simp only [trial3,stepTerm,ambiguityThree,riskThree,EReal.coe_zero,add_zero,← EReal.coe_add,G,offset]
+  congr 1
+  ring
+
+theorem scores :
+    G a (chance 1 provisional.adequacy (1/2)) =
+      offset + (3/4 * Real.log (3/4) + 1/4 * Real.log (1/8)) ∧
+    G b (chance 1 provisional.adequacy (1/2)) =
+      offset + (3/4 * Real.log (3/4) + 1/4 * Real.log (1/4)) := by
+  rw [fresh]
+  unfold G
+  rw [riskPair _ _ _ _ (by decide +kernel),riskPair _ _ _ _ (by decide +kernel)]
+  norm_num [yieldOf,cat,a,b,grade,whole,alt,pattern,wanted,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel]
+
+theorem strict : G a (chance 1 provisional.adequacy (1/2)) < G b (chance 1 provisional.adequacy (1/2)) := by
+  rw [scores.1,scores.2]
+  linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 1/8) (by norm_num : (1:ℝ)/8 < 1/4)]
+theorem failComparison (f : Bits A → ℝ) (nn : ∀ t, 0 ≤ f t) (total : ∑ t, f t = 1)
+    (i : Id) (j : A) :
+    G i 0 - handG = (SituatedTypingChoice.G f nn total (SituatedTypingChoice.add j)).toReal -
+      (SituatedTypingChoice.G f nn total SituatedTypingChoice.hand).toReal := by
+  rw [(SituatedTypingChoice.scores f nn total j).1,(SituatedTypingChoice.scores f nn total j).2]
+  simp only [EReal.toReal_coe]
+  simp [G,zeroFinish,grade,wanted,offset,handG,Real.log_div (by norm_num : (46080:ℝ) ≠ 0) (by norm_num : (2:ℝ) ≠ 0)]
+  ring
+
+theorem partTies : offset + riskAt wanted ∅ {0} (1/4) = G b (1/4) := by
+  unfold G
+  rw [riskPair _ _ _ _ (by decide +kernel),riskPair _ _ _ _ (by decide +kernel)]
+  norm_num [grade,wanted,yieldOf,cat,b,alt,pattern,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel,
+    show ({0,1} : Finset (Fin 3)) ≠ {0} by decide +kernel]
+end Forecast
 end
 end DarkTower.WarMachine.SituatedTypingChoice
