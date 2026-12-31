@@ -7,6 +7,10 @@ lifecycle trial's forecast at its own prior. Handover here is a fill attempt.
 A fitter returns all the patterns found for one row or says none fits.
 Nobody judges none fits. A write consumes that answer and reopens fitting.
 A listed positive judgment stays on the trail while typing is ineligible.
+The note keeps the reading, the three separate sets of cited facts with
+their spans, the THEN and its statement. The adequacy judge can differ from
+the fit judge. The caller still supplies tension, ground and result. The
+note cannot recover those predicates, spoiledBy or inEffect.
 A missing library entry can be asked about once it is listed.
 Only fits in hand offer typing, one action per named pattern. The library
 is what the caller read, and the record names what was cited. There is no
@@ -64,19 +68,42 @@ def citation {V : Type} [Fintype V] [DecidableEq V] (p : FittedPattern V) : Cita
 
 structure FitNote (V : Type) [Fintype V] [DecidableEq V] where
   cited : Citation
+  reading : MissionReading
   fitter : String
   judge : String
-  spans : Finset (V × ℕ × ℕ)
+  ifSpans : Finset (V × ℕ × ℕ)
+  howeverSpans : Finset (V × ℕ × ℕ)
+  becauseSpans : Finset (V × ℕ × ℕ)
   thenFacts : Finset V
   statement : String
 
-def note {V : Type} [Fintype V] [DecidableEq V] (p : FittedPattern V) (q : String) : FitNote V :=
-  ⟨citation p,p.fitter,p.judge,
-    (p.square.ifHolds ∪ p.square.howeverHolds ∪ p.square.becauseHolds).attach.image fun v =>
-      (v.val,(p.cite v.val v.property).startByte,(p.cite v.val v.property).endByte),
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def spansFor (p : FittedPattern V) (s : Finset V)
+    (h : s ⊆ p.square.ifHolds ∪ p.square.howeverHolds ∪ p.square.becauseHolds) :=
+  s.attach.image fun v => (v.val,(p.cite v.val (h v.property)).startByte,(p.cite v.val (h v.property)).endByte)
+
+def note (p : FittedPattern V) (q : String) (judge : String := p.judge) : FitNote V :=
+  ⟨citation p,p.reading,p.fitter,judge,
+    spansFor p p.square.ifHolds (by intro v hv; simp [hv]),
+    spansFor p p.square.howeverHolds (by intro v hv; simp [hv]),
+    spansFor p p.square.becauseHolds (by intro v hv; simp [hv]),
     p.square.thenYields,q⟩
 
-def key {V : Type} [Fintype V] [DecidableEq V] (p : FittedPattern V) :=
+theorem spanFacts (p : FittedPattern V) (s : Finset V) (h) :
+    (spansFor p s h).image Prod.fst = s := by
+  simp [spansFor,Finset.image_image,Function.comp_def]
+
+theorem sameFacts {p u : FittedPattern V} {q z : String} (eq : note p q = note u z) :
+    p.square.ifHolds = u.square.ifHolds ∧ p.square.howeverHolds = u.square.howeverHolds ∧
+    p.square.becauseHolds = u.square.becauseHolds ∧ p.square.thenYields = u.square.thenYields := by
+  refine ⟨?_,?_,?_,congrArg FitNote.thenFacts eq⟩
+  · simpa only [note,spanFacts] using congrArg (fun f => f.ifSpans.image Prod.fst) eq
+  · simpa only [note,spanFacts] using congrArg (fun f => f.howeverSpans.image Prod.fst) eq
+  · simpa only [note,spanFacts] using congrArg (fun f => f.becauseSpans.image Prod.fst) eq
+
+
+def key (p : FittedPattern V) :=
   (p.patternId,p.patternHash)
 
 inductive Rejection where
@@ -108,8 +135,6 @@ structure SavedOn (V : Type) [Fintype V] [DecidableEq V] where
 abbrev Verdict := VerdictOn Unit
 abbrev Entry := EntryOn Unit
 abbrev Saved := SavedOn Unit
-
-variable {V : Type} [Fintype V] [DecidableEq V]
 
 def judgments (trail : List (EntryOn V)) : List TypingBreadcrumb :=
   trail.filterMap fun
@@ -220,11 +245,68 @@ comes from the caller, never from a saved function. -/
 def fitsInHand (s : SavedOn V) (r : Row) : List (String × String) :=
   s.trail.filterMap fun
     | .fitted f .fits =>
-      if ∃ p : FittedPattern V, note p f.statement = f ∧ listedPattern c r.hole.id p ∧
+      if ∃ p : FittedPattern V, note p f.statement f.judge = f ∧ listedPattern c r.hole.id p ∧
           p.patternHash ∉ refused r.hole.id c.textHash s ∧
           EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r then
         some (f.cited.name,f.cited.hash) else none
     | _ => none
+
+/-- The caller still supplies the judgment predicates. The saved fields
+determine every other eligibility test. Neither spoiledBy nor inEffect
+enters this test. -/
+theorem sameEligibility (s : SavedOn V) (r : Row) {p u : FittedPattern V} {q z : String}
+    (eq : note p q = note u z)
+    (joint : JointFit p.tension p.ground p.result r.hole p.square ↔
+      JointFit u.tension u.ground u.result r.hole u.square) :
+    EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r ↔
+    EligibleIndex c.text s.mission (judgments s.trail) (single u) (only u) r := by
+  have move {p u : FittedPattern V} {q z : String} (eq : note p q = note u z)
+      (joint : JointFit p.tension p.ground p.result r.hole p.square →
+        JointFit u.tension u.ground u.result r.hole u.square)
+      (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r) :
+      EligibleIndex c.text s.mission (judgments s.trail) (single u) (only u) r := by
+    have facts := sameFacts eq
+    have reading : p.reading = u.reading := congrArg FitNote.reading eq
+    have row : p.rowId = u.rowId := congrArg (fun f => f.cited.row) eq
+    have author : p.fitter = u.fitter := congrArg FitNote.fitter eq
+    have judge : p.judge = u.judge := congrArg FitNote.judge eq
+    have question : LifecycleFirstFit.question p = LifecycleFirstFit.question u :=
+      congrArg (fun f => (f.cited.row,some (f.cited.name,f.cited.hash),f.cited.textHash)) eq
+    have cited : LifecycleFirstFit.Cited c.text r p := ok.fit.2.2.1
+    have bounds (a b : Finset V) (ap) (bu) (same : spansFor p a ap = spansFor u b bu)
+        (v : V) (hv : v ∈ b) :
+        (u.cite v (bu hv)).startByte < (u.cite v (bu hv)).endByte ∧
+        (u.cite v (bu hv)).endByte ≤ c.text.utf8ByteSize := by
+      have mem : (v,(u.cite v (bu hv)).startByte,(u.cite v (bu hv)).endByte) ∈ spansFor p a ap :=
+        same.symm ▸ Finset.mem_image.mpr ⟨⟨v,hv⟩,Finset.mem_attach _ _,rfl⟩
+      obtain ⟨w,_,e⟩ := Finset.mem_image.mp mem
+      have h := cited.2.2.1 w.val (ap w.property)
+      exact ⟨by rw [← (Prod.mk.inj (Prod.mk.inj e).2).1,← (Prod.mk.inj (Prod.mk.inj e).2).2]; exact h.1,
+        by rw [← (Prod.mk.inj (Prod.mk.inj e).2).2]; exact h.2⟩
+    refine ⟨ok.listed,ok.unique,ok.untyped,⟨ok.fit.1,ok.fit.2.1,⟨cited.1.trans reading,
+      cited.2.1.trans row,?_,author ▸ cited.2.2.2.1,judge ▸ cited.2.2.2.2.1,
+      by change u.judge ≠ u.fitter; rw [← judge,← author]; exact cited.2.2.2.2.2⟩,rfl,ok.fit.2.2.2.2.1,
+      joint ok.fit.2.2.2.2.2⟩,ok.work,?_,?_,?_⟩
+    · intro v hv
+      change (u.cite v hv).startByte < (u.cite v hv).endByte ∧ (u.cite v hv).endByte ≤ c.text.utf8ByteSize
+      rcases Finset.mem_union.mp hv with h|h
+      · rcases Finset.mem_union.mp h with h|h
+        · exact bounds _ _ (by intro v hv; simp [hv]) (by intro v hv; simp [hv]) (congrArg FitNote.ifSpans eq) v h
+        · exact bounds _ _ (by intro v hv; simp [hv]) (by intro v hv; simp [hv]) (congrArg FitNote.howeverSpans eq) v h
+      · exact bounds _ _ (by intro v hv; simp [hv]) (by intro v hv; simp [hv]) (congrArg FitNote.becauseSpans eq) v h
+    · change ¬ u.square.thenYields ⊆ _
+      rw [← facts.2.2.2]
+      exact ok.outstanding
+    · change LifecycleFirstFit.openQuestion u _
+      unfold LifecycleFirstFit.openQuestion
+      rw [← question]
+      exact ok.fresh
+    · intro t ht sc ne
+      change u.square.thenYields ≠ _
+      rw [← facts.2.2.2]
+      exact ok.distinct t ht sc ne
+  exact ⟨move eq joint.mp,move eq.symm joint.mpr⟩
+
 
 def offer (s : SavedOn V) (r : Row) : List Action :=
   let ids := fitsInHand c s r
@@ -503,7 +585,7 @@ def recordFit (id : String) (s : SavedOn V) (answer : FittedPattern V × String 
   {s with trail := s.trail ++ [e]}
 
 def heldFit (s : SavedOn V) (id : String) (p : FittedPattern V) (q : String) :=
-  listedPattern c id p ∧ EntryOn.fitted (note p q) .fits ∈ s.trail ∧
+  listedPattern c id p ∧ (∃ j, EntryOn.fitted (note p q j) .fits ∈ s.trail) ∧
     p.patternHash ∉ refused id c.textHash s
 
 def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
@@ -620,7 +702,8 @@ theorem inHand {s : SavedOn V} {p : FittedPattern V} {r : Row} {q : String}
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r) :
     key p ∈ fitsInHand c s r := by
   apply List.mem_filterMap.mpr
-  refine ⟨_,named.2.1,?_⟩
+  obtain ⟨j,mem⟩ := named.2.1
+  refine ⟨_,mem,?_⟩
   dsimp only
   rw [if_pos]
   · rfl
@@ -635,7 +718,7 @@ theorem lastFit {s : SavedOn V} {p : FittedPattern V} {r : Row} {q : String}
   unfold fitsInHand
   rw [shape,List.filterMap_append,List.filterMap_eq_nil_iff.mpr, List.nil_append]
   · simp only [List.filterMap_cons,List.filterMap_nil]
-    have yes : ∃ u : FittedPattern V, note u (note p q).statement = note p q ∧
+    have yes : ∃ u : FittedPattern V, note u (note p q).statement (note p q).judge = note p q ∧
         listedPattern c r.hole.id u ∧ u.patternHash ∉ refused r.hole.id c.textHash s ∧
         EligibleIndex c.text s.mission (judgments s.trail) (single u) (only u) r :=
       ⟨_,rfl,named.1,named.2.2,ok⟩
@@ -678,7 +761,7 @@ theorem inHand_iff (s : SavedOn V) (r : Row) (k : String × String) :
     split at h
     · rename_i yes
       obtain ⟨p,eq,named,allowed,ok⟩ := yes
-      refine ⟨p,f.statement,?_,⟨named,eq.symm ▸ he,allowed⟩,ok⟩
+      refine ⟨p,f.statement,?_,⟨named,⟨f.judge,eq.symm ▸ he⟩,allowed⟩,ok⟩
       rw [← eq] at h
       exact Option.some.inj h
     · contradiction
@@ -734,9 +817,10 @@ theorem collision (s : SavedOn V) (p : FittedPattern V) (q : String) (r : Row) (
   intro mem
   obtain ⟨u,z,eq,held,ok⟩ := (inHand_iff _ _ _ _).mp mem
   have hash := (Prod.mk.inj eq).2
-  have noteEq : note u z = note p q := by
-    rw [acceptedFit c _ _ _ _ named] at held
-    rcases List.mem_append.mp held.2.1 with old|new
+  obtain ⟨j,mem⟩ := held.2.1
+  have noteEq : note u z j = note p q := by
+    rw [acceptedFit c _ _ _ _ named] at mem
+    rcases List.mem_append.mp mem with old|new
     · exact (named.2 (List.mem_append_right _ (List.mem_filterMap.mpr
         ⟨_,old,by simp [note,citation,held.1.1,rowId,held.1.2.1,hash]⟩))).elim
     · exact (EntryOn.fitted.inj (List.mem_singleton.mp new)).1
@@ -813,7 +897,7 @@ theorem noRestoredFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
   dsimp only at none ⊢
   rw [if_neg]
   rintro ⟨p,eq,listed,valid,ok⟩
-  have held : EntryOn.fitted (note p f.statement) .fits ∈ s.trail := eq.symm ▸ he
+  have held : EntryOn.fitted (note p f.statement f.judge) .fits ∈ s.trail := eq.symm ▸ he
   have name := listed.2.2
   rw [(writes c s id moves chosen).1] at name
   rcases List.mem_append.mp name with newly|old
@@ -831,7 +915,7 @@ theorem noRestoredFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
       exact useful.2.2.2 ((Prod.mk.inj same).2.symm ▸ (useful.1.symm ▸ used))
     · contradiction
   · have prior : listedPattern c r.hole.id p := ⟨listed.1,listed.2.1,old⟩
-    have yes : ∃ t : FittedPattern V, note t f.statement = f ∧ listedPattern c r.hole.id t ∧
+    have yes : ∃ t : FittedPattern V, note t f.statement f.judge = f ∧ listedPattern c r.hole.id t ∧
         t.patternHash ∉ refused r.hole.id c.textHash s ∧
         EligibleIndex c.text s.mission (judgments s.trail) (single t) (only t) r := ⟨p,eq,prior,valid,ok⟩
     rw [if_pos yes] at none
@@ -1182,6 +1266,78 @@ theorem typedChoice (x : StartInput) (q : String) :
     rfl
   exact win
 
+/-- Moving the sole fact from HOWEVER to IF changes the saved note. -/
+theorem noteAlias (x : StartInput) (q : String) :
+    let p := pattern x
+    let u : FittedPattern Unit := {p with
+      square := {p.square with ifHolds := {()}, howeverHolds := ∅}
+      cite := fun _ _ => ⟨0,14⟩}
+    note p q ≠ note u q ∧
+    ¬ EligibleIndex passage (start x) [] (single u) (only u) (row x) := by
+  constructor
+  · intro eq
+    have h := (sameFacts eq).2.1
+    change ({()} : Finset Unit) = ∅ at h
+    simp at h
+  · intro ok
+    exact Finset.not_nonempty_empty ok.fit.2.2.2.2.2.1
+
+/-- A caller can still change a predicate without changing the saved facts. -/
+theorem predicateMatters (x : StartInput) (q : String) :
+    let p := pattern x
+    let u := {p with tension := fun _ _ _ => False}
+    note p q = note u q ∧ EligibleIndex passage (start x) [] (single p) (only p) (row x) ∧
+    ¬ EligibleIndex passage (start x) [] (single u) (only u) (row x) :=
+  ⟨rfl,eligible x [] (by simp [LifecycleFirstFit.openQuestion,judgments]),
+    fun ok => ok.fit.2.2.2.2.2.2.1⟩
+
+theorem separateJudges (x : StartInput) (q : String) :
+    let s := resume x (some (fitted x q))
+    let u := {pattern x with judge := "reviewer"}
+    let d := click (seen x) s (.typing u q "receipt" .adequate)
+    d.trail = [.fitted (note (pattern x) q) .fits,
+      .typing (LifecycleFirstFit.breadcrumb (row x) u (fun _ => q) "receipt" .adequate)] ∧
+    (note (pattern x) q).judge = "judge" ∧
+    (LifecycleFirstFit.breadcrumb (row x) u (fun _ => q) "receipt" .adequate).observation.evidence.judge =
+      "reviewer" := by
+  let u := {pattern x with judge := "reviewer"}
+  have named : heldFit (seen x) (fitted x q) "initial" u q := by
+    rw [fittedOne]
+    exact ⟨⟨rfl,rfl,by simp [seen,keys,u]⟩,⟨"judge",List.mem_singleton_self _⟩,by simp [refused,state]⟩
+  have ok : EligibleIndex (seen x).text (fitted x q).mission (judgments (fitted x q).trail)
+      (single u) (only u) (row x) := by
+    rw [fittedOne]
+    have h := eligible x [] (by simp [LifecycleFirstFit.openQuestion,judgments])
+    exact ⟨h.listed,h.unique,h.untyped,⟨h.fit.1,h.fit.2.1,⟨rfl,rfl,h.fit.2.2.1.2.2.1,
+      by change "author" ≠ ""; decide,by change "reviewer" ≠ ""; decide,by change "reviewer" ≠ "author"; decide⟩,rfl,h.fit.2.2.2.2.1,h.fit.2.2.2.2.2⟩,h.work,h.outstanding,
+      by simp [judgments,state,LifecycleFirstFit.openQuestion],h.distinct⟩
+  have chosen : choose (seen x) (fitted x q) = .typeHole "initial" (key u) := (typedChoice x q).1
+  have h := clickTyping (seen x) (s := fitted x q) (p := u) (r := row x) q "receipt" .adequate named ok chosen
+  refine ⟨?_,rfl,rfl⟩
+  change (click (seen x) (fitted x q) (.typing u q "receipt" .adequate)).trail = _
+  rw [h]
+  simp only [LifecycleFirstFit.write,fittedOne]
+  rfl
+
+theorem selfJudged (x : StartInput) (q : String) :
+    let s := resume x (some (fitted x q))
+    let u := {pattern x with judge := (pattern x).fitter}
+    click (seen x) s (.typing u q "receipt" .adequate) =
+      {s with trail := s.trail ++ [.rejected (.typeHole "initial" (key u)) .noFitInHand
+        (rendered u q "receipt" .adequate)]} := by
+  let u := {pattern x with judge := (pattern x).fitter}
+  have bad : ¬ ∃ r, EligibleIndex (seen x).text (fitted x q).mission (judgments (fitted x q).trail)
+      (single u) (only u) r ∧ r.hole.id = "initial" ∧ heldFit (seen x) (fitted x q) "initial" u q ∧ key u = key (pattern x) :=
+    fun ⟨_,ok,_⟩ => ok.fit.2.2.1.2.2.2.2.2 rfl
+  have clear : u.patternHash ∉ refused "initial" (seen x).textHash (fitted x q) := by
+    rw [fittedOne]
+    simp [refused,state]
+  change click (seen x) (fitted x q) (.typing u q "receipt" .adequate) = _
+  rw [click,(typedChoice x q).1]
+  simp only [apply,dif_neg bad,if_neg clear]
+  rfl
+
+
 theorem run_two (x : StartInput) (q : String) :
     Wins (seen x) (resume x none) (.fitRow "initial") typeG ∧
     first x q = state x (.typed q) (1/2) [.fitted (note (pattern x) q) .fits,.typing (judge x q .adequate)] ∧
@@ -1321,8 +1477,10 @@ theorem twoFits (x : StartInput) (q : String) :
   have other := alternate x l (by simp [judgments,l,altNote,LifecycleFirstFit.openQuestion])
   have named : heldFit c a "initial" (pattern x) q := by
     simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn]
+    exact ⟨_,.inl rfl⟩
   have second : heldFit c a "initial" (alternative x) q := by
     simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn]
+    exact ⟨_,.inr rfl⟩
   have showMenu (s : Saved) (h : s.mission = a.mission) :
       ∀ k, Action.typeHole "initial" k ∈ actions c s ↔ k ∈ fitsInHand c s (row x) := by
     refine (offers c s (row x) ?_ ?_ ?_).1
@@ -1346,6 +1504,7 @@ theorem twoFits (x : StartInput) (q : String) :
   have remaining : heldFit c b "initial" (alternative x) q := by
     simp [heldFit,listedPattern,c,enlarged,seen,keys,b,state,refused,m,l,altNote,alternative,pattern,patternOn,
       judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row]
+    exact ⟨_,.inr rfl⟩
   have fresh : LifecycleFirstFit.openQuestion (alternative x) (judgments m) := by
     simp [judgments,m,l,altNote,LifecycleFirstFit.openQuestion,LifecycleFirstFit.asked,LifecycleFirstFit.question,
       judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row,alternative,pattern,patternOn]
@@ -1535,7 +1694,7 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
     rw [firstFit fitFirst]
     simp [LifecycleClick.offer,needsWrite,fitsInHand,listedPattern,other,note,citation,cat,a,
       SituatedTypingChoice.Forecast.whole,LifecycleFirstFit.Example.pattern]
-    intro p h₁ _ _ _ _ _ _ _ h₂ _ _ _ _
+    intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _
     exact (by decide : "initial" ≠ "other") (h₁.symm.trans h₂)
   dsimp only
   rw [eq]
@@ -1558,7 +1717,7 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
     simp [LifecycleClick.offer,needsWrite,fitsInHand,listedPattern,note,citation,LifecycleFirstFit.Example.pattern]
     split_ifs <;> try (ext x; simp; tauto)
     all_goals rename_i h
-    all_goals exfalso; apply h; intro p h₁ _ _ _ _ _ _ _ h₂ _ _ _ _
+    all_goals exfalso; apply h; intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _
     all_goals exact (by decide : "initial" ≠ "other") (h₁.symm.trans h₂)
   · intro w u hw hu
     exact pair _ w u (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hu]; rfl) (by rw [hu]; rfl)
@@ -1791,7 +1950,7 @@ theorem goalChanged :
     simp only [b,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
     exact acceptedFit c _ _ _ _ named
   have held : heldFit c b "initial" u "new goal" :=
-    ⟨named.1,by rw [second];simp,by rw [second,first];simp [refused]⟩
+    ⟨named.1,by rw [second];exact ⟨_,List.mem_append_right _ (List.mem_singleton_self _)⟩,by rw [second,first];simp [refused]⟩
   have ok : EligibleIndex c.text b.mission (judgments b.trail) (single u) (only u) x := by
     rw [second,first]
     have e := LifecycleFirstFit.Example.eligible0
@@ -1828,6 +1987,7 @@ theorem goalChanged :
     simp [heldFit,listedPattern,c,library,key,keys,p,refused,LifecycleFirstFit.Example.catalogue,
       LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,x,row]
+    exact ⟨_,.inl rfl⟩
   have prior := (collision c s p statement other rfl old x (by simp [s]) rfl (by change "initial" ≠ "other"; decide) rfl).2.1
   have answeredNow : p.patternHash ∈ answered "other" c.textHash d :=
     answeredAfter c b _ _ _ _ (answeredAfter c a _ _ _ _ (afterFit c _ _ _ old statement .fits))

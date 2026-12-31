@@ -65,7 +65,7 @@ def decide (i : ClickInput) : Decision :=
             if s.mission.entry.id ≠ row.id then .error r (.wrongSavedId row.id)
             else .work r t row x s (i.view row.id) (LifecycleClick.choose (i.view row.id) s)
 
-/-- Fit, type, attempt, one more move. This length belongs to the run. -/
+/-- Fit, type, attempt, one further move. This length belongs to the run. -/
 def plannedLength := 4
 
 abbrev Reply := Saved → LifecycleClick.View → Action → Verdict
