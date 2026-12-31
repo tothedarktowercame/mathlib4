@@ -10,10 +10,14 @@ A failed fill is evidence about one attempt on one row. Provisionally we
 read it as evidence about the mission. We read every saved fill in order,
 without resetting on a text change or retyping. A refused fit, refused typing
 or none-fits answer says nothing here. The instrument has only two values.
-There is no saved operator return in this trail yet (entry 13).
+A run without a fill gives no reading. Evidence held only in a split record
+is invisible here. A fill saved twice counts twice, so the reading must
+ultimately rest on distinct attempts (entry 6). No saved return is read.
 
 The provisional weight for getting nowhere is 0.3. A small doubt can still
-score better than certainty. The choice remains a comparison with stopping.
+score better than certainty. A pick that cannot begin forecasts not yet
+evaluated if useful work is possible and stop the line otherwise. Live
+selection and its record still use the old score.
 -/
 namespace DarkTower.WarMachine.SelectionFeasibility
 open DarkTower.AIF.Carriers DarkTower.AIF.SlowUpdate
@@ -124,11 +128,18 @@ def preference : Fin 1 → ProbabilityKernel Unit EndingClass :=
     norm_num)
 
 def forecast (p q : ℝ) (e : EndingClass) (b : Bool) (d : EndingClass) :=
-  if b then p * predictMass q e b d + (if d = .stopTheLine then 1-p else 0)
-  else predictMass q e b d
+  p * predictMass q e b d + (if d = .stopTheLine then 1-p else 0)
 
 theorem blocked (p q : ℝ) (e : EndingClass) :
-    forecast p q e false = predictMass q e false := rfl
+    forecast p q e false = fun d =>
+      if d = .notYetEvaluated then p else if d = .stopTheLine then 1-p else 0 := by
+  funext d
+  cases d <;> simp [forecast,predictMass]
+
+theorem certain (q : ℝ) (e : EndingClass) (b : Bool) :
+    forecast 1 q e b = predictMass q e b := by
+  funext d
+  simp [forecast]
 
 theorem forecastOne (p q : ℝ) (e : EndingClass) (b : Bool) :
     ∑ d, forecast p q e b d = 1 := by
@@ -139,10 +150,7 @@ theorem forecastNonneg {p q : ℝ} (hp : 0 ≤ p ∧ p ≤ 1) (hq : 0 ≤ q ∧ 
   have a : 0 ≤ predictMass q e b d := by
     unfold predictMass
     split_ifs <;> linarith [hq.1,hq.2]
-  unfold forecast
-  split
-  · exact add_nonneg (mul_nonneg hp.1 a) (ite_nonneg (sub_nonneg.mpr hp.2) le_rfl)
-  · exact a
+  exact add_nonneg (mul_nonneg hp.1 a) (ite_nonneg (sub_nonneg.mpr hp.2) le_rfl)
 
 def score (C : Fin 1 → ProbabilityKernel Unit EndingClass) (p q : ℝ) (e : EndingClass)
     (b : Bool) (n : ℕ) :=
@@ -158,9 +166,7 @@ theorem admissible (p q : ℝ) (e : EndingClass) (b : Bool) (n : ℕ) :
 theorem agreement (C : Fin 1 → ProbabilityKernel Unit EndingClass) (q : ℝ)
     (e : EndingClass) (b : Bool) (n : ℕ) :
     score C 1 q e b n = evaluate C (some (q,e,b,n)) := by
-  have eq : forecast 1 q e b = predictMass q e b := by
-    funext d
-    cases b <;> simp [forecast]
+  have eq := certain q e b
   rw [score,eq]
   rfl
 
@@ -168,9 +174,7 @@ theorem shift (q : ℝ) (e : EndingClass) (b : Bool) (n : ℕ) (pick : e ≠ .st
     score preference 1 q e b n =
       (evaluate SelectionBenefitScore.pref (some (q,e,b,n))).map
         (Except.map fun x => x + Real.log scale) := by
-  have eq : forecast 1 q e b = predictMass q e b := by
-    funext d
-    cases b <;> simp [forecast]
+  have eq := certain q e b
   have term (d : EndingClass) : klTerm (forecast 1 q e b d) (mass d) =
       klTerm (predictMass q e b d) ((SelectionBenefitScore.pref 0).mass () d) +
         forecast 1 q e b d * Real.log scale := by
@@ -293,18 +297,48 @@ theorem freshWins : ∃ g, one (chance (belief [])) = some (.ok g) ∧ g < stop 
   norm_num at a b c ⊢
   linarith [Real.log_two_lt_d9]
 
-theorem failedAny (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1) (e : EndingClass) (ne : e ≠ .stopTheLine) :
-    ∃ g, score preference (chance (belief [.recordedMismatch])) q e true 1 = some (.ok g) ∧ stop < g := by
+/-- For a blocked pick only the two possible outcomes enter the risk. -/
+theorem blockedScore {p : ℝ} (hp : 0 < p) (hi : p < 1) (q : ℝ) (e : EndingClass) (n : ℕ) :
+    score preference p q e false n = some (.ok (stop + p * Real.log p +
+      (1-p) * Real.log ((1-p)*10) - n * (1/4:ℝ))) := by
+  rw [admissible,blocked,endings]
+  have c := sub_pos.mpr hi
+  have t : 0 < (22 + nowhere)/3 := by norm_num [nowhere]
+  simp (disch := decide) [klTerm,mass,scale,nowhere,SelectionBenefitScore.pref,
+    CascadeCoApplyG.classKernel,classPreference,terminalPreference,hp.ne',c.ne']
+  norm_num
+  unfold stop
+  rw [show p / (30/223) = p * ((22 + nowhere)/3) by norm_num [nowhere]; ring,
+    show (1-p) / (3/223) = (1-p)*10 * ((22 + nowhere)/3) by norm_num [nowhere]; ring,
+    Real.log_mul hp.ne' t.ne',Real.log_mul (by positivity) t.ne']
+  ring
+
+theorem freshBlocked (q : ℝ) (e : EndingClass) (n : ℕ) (fires : 1 ≤ n) :
+    ∃ g, score preference (chance (belief [])) q e false n = some (.ok g) ∧ g < stop := by
+  rw [initial,blockedScore (by norm_num) (by norm_num)]
+  refine ⟨_,rfl,?_⟩
+  have a := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 2/3)
+  have b := Real.log_lt_log (by norm_num : (0:ℝ) < 10/3) (by norm_num : (10:ℝ)/3 < 2^2)
+  rw [Real.log_pow] at b
+  have hn : (1:ℝ) ≤ n := by exact_mod_cast fires
+  norm_num at a b ⊢
+  linarith [Real.log_two_lt_d9]
+
+/-- The stop mass alone gives a sufficient lower bound for either start bit. -/
+theorem failedBound (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1) (e : EndingClass) (ne : e ≠ .stopTheLine)
+    (b : Bool) (n : ℕ) (few : n ≤ 2) :
+    ∃ g, score preference (chance (belief [.recordedMismatch])) q e b n = some (.ok g) ∧ stop < g := by
   rw [mismatch,admissible]
   refine ⟨_,rfl,?_⟩
-  let P := forecast (2/11) q e true
+  let P := forecast (2/11) q e b
   let z := (9/11:ℝ)
   let d := z * Real.log (z / mass .stopTheLine) - z + mass .stopTheLine
   have lower (x : EndingClass) : P x - mass x + (if x = .stopTheLine then d else 0) ≤
       klTerm (P x) (mass x) := by
     by_cases h : x = .stopTheLine
     · subst x
-      have m : P .stopTheLine = z := by simp [P,forecast,predictMass,ne,z]; ring
+      have m : P .stopTheLine = z := by
+        cases b <;> simp (disch := decide) [P,forecast,predictMass,ne,z] <;> ring
       rw [m,if_pos rfl,klTerm,if_neg (by norm_num [z])]
       unfold d
       linarith
@@ -312,7 +346,7 @@ theorem failedAny (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1) (e : EndingClass) (ne : e
     have c := massPos x
     by_cases zero : P x = 0
     · simp [zero,c.le]
-    have hp : 0 < P x := lt_of_le_of_ne (forecastNonneg (by norm_num) hq e true x) (Ne.symm zero)
+    have hp : 0 < P x := lt_of_le_of_ne (forecastNonneg (by norm_num) hq e b x) (Ne.symm zero)
     have l := Real.log_le_sub_one_of_pos (div_pos c hp)
     rw [Real.log_div c.ne' hp.ne'] at l
     have mul := mul_le_mul_of_nonneg_left l hp.le
@@ -328,11 +362,27 @@ theorem failedAny (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1) (e : EndingClass) (ne : e
     total,Finset.sum_ite_eq',Finset.mem_univ,if_true] at H
   have a := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 64/(669/11))
   rw [Real.log_div (by norm_num) (by norm_num), show (64:ℝ) = 2^6 by norm_num,Real.log_pow] at a
-  have b := Real.log_lt_log (by norm_num : (0:ℝ) < 223/30) (by norm_num : (223:ℝ)/30 < 2^3)
-  rw [Real.log_pow] at b
+  have upper := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (223/30)/2^3)
+  rw [Real.log_div (by norm_num) (by norm_num),Real.log_pow] at upper
+  have hn : (n:ℝ) ≤ 2 := by exact_mod_cast few
   change stop < (∑ x, klTerm (P x) (mass x)) - _
-  norm_num [d,z,mass,stop,nowhere] at H a b ⊢
+  norm_num [d,z,mass,stop,nowhere] at H a upper ⊢
   linarith [Real.log_two_gt_d9]
+
+theorem failedAny (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1) (e : EndingClass) (ne : e ≠ .stopTheLine) :
+    ∃ g, score preference (chance (belief [.recordedMismatch])) q e true 1 = some (.ok g) ∧ stop < g :=
+  failedBound q hq e ne true 1 (by decide)
+
+theorem blockedComparison (q : ℝ) (e : EndingClass) (n : ℕ) (fires : 1 ≤ n) (few : n ≤ 2) :
+    ∃ a b, score preference (chance (belief [])) q e false n = some (.ok a) ∧
+      score preference (chance (belief [.recordedMismatch])) q e false n = some (.ok b) ∧
+      a < stop ∧ stop < b := by
+  obtain ⟨a,ha,lo⟩ := freshBlocked q e n fires
+  obtain ⟨b,hb,hi⟩ := failedBound 0 (by norm_num) .notYetEvaluated (by decide) false n few
+  rw [score,blocked] at hb
+  refine ⟨a,b,ha,?_,lo,hi⟩
+  rw [score,blocked]
+  exact hb
 
 theorem failedLoses : ∃ g, one (chance (belief [.recordedMismatch])) = some (.ok g) ∧ stop < g := by
   rw [one,SelectionMissionReading.priorQ]
@@ -350,6 +400,64 @@ theorem focusedAfterTyping :
     ∃ g, score preference (chance (read tried)) (5/7) .focused true 1 = some (.ok g) ∧ stop < g := by
   rw [read,saved.1]
   exact failedAny _ (by norm_num) _ (by decide)
+
+/-- The selected policy in the click fixture really has the focused key. -/
+theorem focusedKey (pending : String → Bool) (i : I m) :
+    let next := SelectionRunRecord.menu {raw with pending := pending} account
+    label next i = (next.reading ("a",.inl "x")).map fun b =>
+      (SelectionR1.belowMass b,.focused,true,1) := by
+  intro next
+  have mem := List.get_mem (SelectionSurvivors.pairs m) i
+  have h := List.mem_map_of_mem (f := fun z : Fin (SelectionRunRecord.cs account).length × R20Step.Target =>
+    (z.1.val,z.2)) mem
+  rw [pairs3, List.mem_singleton] at h
+  have p := congrFun (SelectionRunRecord.Example.polEq account WholeClick.Example.shape) ((SelectionSurvivors.pairs m).get i).1
+  unfold label
+  dsimp only
+  rw [show next.policies ((SelectionSurvivors.pairs next).get i).1 = SelectionBenefitScore.policy from p,
+    show ((SelectionSurvivors.pairs next).get i).2 = 1 from (Prod.mk.inj h).2]
+  change (next.reading ("a",.inl "x")).bind (fun b =>
+    SelectionLumped.shape SelectionBenefitScore.policy {SelectionGOverCascades.SelectionToken.ready}
+      .focused (SelectionR1.belowMass b)) = _
+  cases next.reading ("a",.inl "x") with
+  | none => rfl
+  | some b => rw [Option.bind_some,SelectionLumped.Example.readyShape]; rfl
+
+/-- The saved typing supplies one pending observation in this fixture. -/
+theorem focusedReading (i : I m) :
+    let r := {raw with pending := (· == "a")}
+    let next := SelectionRunRecord.menu r account
+    (LifecycleClick.judgments tried.trail).any (fun b => decide (b.observation.verdict = .adequate)) = true ∧
+    label next i = some (5/7,.focused,true,1) := by
+  intro r next
+  constructor
+  · rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+    rfl
+  · have os : SelectionRunRecord.obs r "a" = [true] := by decide +kernel
+    rw [focusedKey]
+    change ((SelectionMissionEvidence.readFor r.store (SelectionRunRecord.obs r) r.A r.promised
+      "a" (.single "x")).toOption.bind SelectionMissionReading.Read.belief).map (fun b =>
+        (SelectionR1.belowMass b,EndingClass.focused,true,(1:ℕ))) = _
+    rw [show r.A = R1ThreeAxesWitness.pendingReading from rfl,
+      SelectionMissionEvidence.singlePending _ _ _ _ _ os rfl rfl,Option.map_some,
+      SelectionMissionReading.pendingQ]
+
+/-- The click's own final store supplies the feasibility reading. -/
+theorem focusedRun (i : I m) :
+    let next := SelectionRunRecord.menu {raw with pending := (· == "a")} account
+    WholeClick.store' i₁ misses "a" = some tried ∧
+    ∃ g, (label next i).bind (fun (q,e,b,n) => score preference (chance (read tried)) q e b n) =
+      some (.ok g) ∧ stop < g := by
+  intro next
+  refine ⟨?_,?_⟩
+  · have finish : (WholeClick.step (LifecycleClick.first x q) (LifecycleClick.seen x)
+        (.attemptFill "initial") bad).after = tried := by
+      rw [tried,LifecycleClick.click,(LifecycleClick.run_two x q).2.2.2.2.1.1]
+      rfl
+    rw [WholeClick.store',failedRun.1]
+    simp [WholeClick.storeAt,WholeClick.saveMoves,WholeClick.plannedLength,finish]
+  · rw [(focusedReading i).2,Option.bind_some]
+    exact focusedAfterTyping
 
 theorem comparison :
     ∃ a b, one (chance (read (LifecycleClick.resume x none))) = some (.ok a) ∧
