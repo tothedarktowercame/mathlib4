@@ -522,12 +522,12 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
     · exact same _ _
     · rw [fitKeeps]; exact same _ _
   · split <;> exact same _ _
-  · rename_i d omitted
+  · rename_i id k p q receipt d omitted
     split
     · rename_i h
       split
       case isFalse => exact same _ _
-      cases (typingRead d omitted).1
+      cases (typingRead d (omitted ∪ LifecycleClick.missing s id p)).1
       · refine changeOne h.choose _ h.choose_spec.2.1.symm _ ?_ ?_ ?_
         · intro r ne
           simp [LifecycleFirstFit.replaceRow,ne]
@@ -643,6 +643,40 @@ theorem splitKeepsGoal (ok : accepts l p) (i : String)
   have fresh := (ok.1.parts a ha).2.1
   have usedId : i ∈ used l := List.mem_append_left _ (List.mem_append.mpr old)
   simp [show a.id ≠ i from fun e => fresh (e.symm ▸ usedId)]
+
+theorem splitDue (l : Ledger V) (p : Proposal V) (x : V)
+    (old : LifecycleClick.due l.saved x) : LifecycleClick.due (split l p).saved x := by
+  rw [LifecycleClick.dueIff] at old ⊢
+  rw [split]
+  dsimp only
+  split
+  · rename_i ok
+    rcases old with h|⟨r,hr,sc,w⟩
+    · exact .inl h
+    · by_cases eq : r.hole.id = p.parent.hole.id
+      · obtain ⟨a,ha,goal⟩ := ok.1.covers x (eq ▸ w)
+        refine .inr ⟨child p a,List.mem_flatMap.mpr ⟨r,hr,by
+          simp only [replace,if_pos eq]; exact List.mem_map_of_mem ha⟩,rfl,?_⟩
+        change x ∈ goals p l.saved a.id
+        rw [listed ok.1 a ha]
+        exact goal
+      · refine .inr ⟨route p r,List.mem_flatMap.mpr ⟨r,hr,by simp [replace,eq]⟩,sc,?_⟩
+        change x ∈ goals p l.saved r.hole.id
+        rw [unchanged ok.1 r hr]
+        exact w
+  · exact old
+
+/-- The completed parts remain in the restored table. -/
+theorem restoredDue (s : SavedOn V) (p : Proposal V) (x : V)
+    (old : LifecycleClick.due s x) : LifecycleClick.due (restored s p) x := by
+  rcases old with h|⟨r,hr,sc,w⟩
+  · exact .inl (keptFacts s p h)
+  · unfold restored
+    split
+    · refine .inr ⟨joined s p r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
+      · unfold joined; split <;> exact sc
+      · unfold joined; split <;> exact w
+    · exact .inr ⟨r,hr,sc,w⟩
 
 theorem keepsGoals (ok : Valid l p) (old : DistinctGoals l.saved.mission) :
     DistinctGoals (install l.saved p).mission := by

@@ -32,7 +32,10 @@ theorem refusedTyping (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s : S
     (_chosen : WholeClick.plan s c [p] = .act (.typeHole t.hole.id (key p)) [] []) :
     feedOn (Function.update st id (some (LifecycleClick.apply c s (.typeHole t.hole.id (key p)) (.typing p statement note .inadequate)))) r =
       feedOn (Function.update st id (some s)) r := by
-  rw [applyTyping _ statement note .inadequate named ok]
+  rw [LifecycleClick.applyTypingWith _ statement note .inadequate ∅ named ok,
+    if_pos (Finset.empty_subset _)]
+  rw [show (LifecycleClick.typingRead .inadequate (∅ ∪ LifecycleClick.missing s t.hole.id p)).1 =
+    .inadequate from by simp [LifecycleClick.typingRead]]
   apply sameFeed
   · rw [(rejectedWrite ok (fun _ => statement) note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]

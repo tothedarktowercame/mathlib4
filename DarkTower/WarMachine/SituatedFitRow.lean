@@ -91,15 +91,15 @@ theorem requestBounds (i : String) : 0 ≤ requestChance s i ∧ requestChance s
   constructor <;> linarith
 
 theorem freshRequestChance (i : String)
-    (h : ∀ b omitted said, LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
+    (h : ∀ b omitted said found covered, LifecycleClick.EntryOn.typing b omitted said found covered ∈ s.trail → b.before.id ≠ i) :
     requestChance s i = added := by
   unfold requestChance LifecycleClick.typingBelief
   rw [List.findSome?_eq_none_iff.mpr]
   · norm_num [added,bound,LifecycleFirstStep.Defaults.provisional]
   intro a ha
   cases a <;> try rfl
-  rename_i b omitted said
-  exact if_neg (h b omitted said (List.mem_reverse.mp ha))
+  rename_i b omitted said found covered
+  exact if_neg (h b omitted said found covered (List.mem_reverse.mp ha))
 
 def chanceOf : Entry fits rs → ℝ :=
   Sum.elim (fun _ => added) (fun i => requestChance s i.val)
@@ -112,8 +112,8 @@ theorem chanceBounds (i : Entry fits rs) : 0 ≤ chanceOf fits s rs i ∧ chance
 def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
   (yields fits s rs) (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
 
-theorem freshPrediction (h : ∀ i ∈ rs, ∀ b omitted said,
-    LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
+theorem freshPrediction (h : ∀ i ∈ rs, ∀ b omitted said found covered,
+    LifecycleClick.EntryOn.typing b omitted said found covered ∈ s.trail → b.before.id ≠ i) :
     prediction c fits s rs = SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
       (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
       (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num) := by

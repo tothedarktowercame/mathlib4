@@ -148,7 +148,7 @@ abbrev Base := SituatedFitRow.Entry fits rs
 abbrev Entry := Base fits rs ⊕ ↥ps
 
 def typingChance (i : String) := SituatedFitRow.requestChance s i
-theorem fresh (i : String) (h : ∀ b omitted said, LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
+theorem fresh (i : String) (h : ∀ b omitted said found covered, LifecycleClick.EntryOn.typing b omitted said found covered ∈ s.trail → b.before.id ≠ i) :
     typingChance s i = added :=
   SituatedFitRow.freshRequestChance s i h
 
