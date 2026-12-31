@@ -261,6 +261,47 @@ def parentOn (s : SavedOn V) (r parent : Row) :=
 def availableParent (s : SavedOn V) (parent : Row) :=
   (∃ r, Available s.mission.rows r ∧ parentOn s r parent) ∧ namesPresent s
 
+/-- The click can ask for a split of an untyped row only when it can
+supply the parent's statement from its judged list. A narrow refusal
+alone does not supply that statement. -/
+def canAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  maySplit c s r ∧ LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
+    ∃ list, parentStatement s r = some list ∧ list.issue c.textHash = none ∧
+      list.goals = s.mission.wantOf r.hole.id
+
+theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none) :
+    ¬ canAsk c s r := by
+  rintro ⟨_,_,list,eq,_⟩
+  simp [h] at eq
+
+theorem noEarlyAsk (c : ViewOn V) (x : LifecycleStart.StartInput) (v : V) (r : Row) :
+    ¬ canAsk c (fresh x v) r := fun h => noSplitAtStart c x v r h.1
+
+theorem askParent {c : ViewOn V} {s : SavedOn V} {r : Row} (h : canAsk c s r)
+    (names : namesPresent s) :
+    ∃ parent, availableParent s parent ∧ parent.hole.id = r.hole.id ∧
+      parent.belief = some (r.belief.getD provisional.adequacy) := by
+  obtain ⟨list,read,ok,goals⟩ := h.2.2
+  rw [← h.1.2.1] at ok
+  exact ⟨fromList r list,⟨⟨r,h.2.1.1,.inr ⟨h.1.2.2.1,list,read,ok,goals,rfl⟩⟩,names⟩,rfl,rfl⟩
+
+/-- At the click boundary the fit must name the actual mission text and
+a pattern already in this view. This is the ordinary library lookup;
+the split's own citation check still reads each named source separately. -/
+def listedSplit (c : ViewOn V) (p : Proposal V) :=
+  p.text = c.text ∧ ∃ q v, p.fit = some (q,v) ∧ listedPattern c p.parent.hole.id q
+
+theorem listedKey {c : ViewOn V} {p : Proposal V} (h : listedSplit c p) :
+    ∃ k ∈ c.library, p.fit.map (fun x => key x.1) = some k := by
+  obtain ⟨_,q,v,eq,listed⟩ := h
+  exact ⟨key q,listed.2.2,by rw [eq]; rfl⟩
+
+theorem unlisted {c : ViewOn V} {p : Proposal V} {q : FittedPattern V} {v}
+    (fit : p.fit = some (q,v)) (missing : key q ∉ c.library) : ¬ listedSplit c p := by
+  rintro ⟨_,t,w,e,h⟩
+  cases e.symm.trans fit
+  exact missing h.2.2
+
 theorem typedParent (s : SavedOn V) (r : Row) (ok : Available s.mission.rows r)
     (names : namesPresent s) : availableParent s r :=
   ⟨⟨r,ok,.inl rfl⟩,names⟩
@@ -1563,6 +1604,60 @@ theorem listedParent : availableParent listedStart (fromList parent conditions) 
   · simp [parent]
   · simp [namesPresent,LifecycleStart.start,LifecycleStart.row]
   · simp [fromList,prior,LifecycleStart.start,parent,LifecycleStart.row]
+
+def onList := apply view listedStart (.fitRow "initial") (.fit [(narrowPattern,"One fact",.fits)])
+def refusedOnList := apply view onList (.typeHole parent.hole.id (key narrowPattern))
+  (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
+
+theorem askOnList : canAsk view refusedOnList parent := by
+  have ok : conditions.issue input.text.contentHash = none := by
+    simp [conditions,JudgedList.issue,JudgedList.goals]
+  have base : listedStart = {freshFor input conditions.goals with trail := [.conditions conditions]} := by
+    simp [listedStart,resumeOn,ok]
+  have named : askable view listedStart "initial" narrowPattern := by
+    simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,listedStart,resumeOn,ok,
+      answered,refused]
+  have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits]} := by
+    rw [onList]
+    simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
+    rw [acceptedFit view _ _ _ _ named rfl]
+    simp [listedStart,resumeOn,ok]
+  have held : heldFit view onList "initial" narrowPattern "One fact" := by
+    rw [first]
+    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+  have fit : LifecycleFirstFit.EligibleIndex view.text onList.mission (judgments onList.trail)
+      (single narrowPattern) (only narrowPattern) parent := by
+    rw [first]
+    have e := oneEligible input true
+    refine ⟨e.listed,e.unique,e.untyped,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
+      e.work,?_,e.fresh,?_⟩
+    · simp [base,conditions,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,Filled,Finset.subset_iff]
+    · simp [base,conditions,JudgedList.goals,LifecycleStart.start,LifecycleStart.row,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,Filled,Finset.subset_iff,single,only,
+        narrowPattern,patternOn]
+    · intro t ht _ ne
+      exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim
+  have covers : ({false} : Finset Bool) ⊆ onList.mission.wantOf parent.hole.id := by
+    simp [first,base,conditions,JudgedList.goals,parent]
+  rw [refusedOnList,applyTypingWith view "One fact" "receipt" .inadequate {false} (r := parent) held fit words,if_pos covers]
+  simp only [LifecycleFirstFit.write,typingRead,show TypingVerdict.inadequate ≠ .adequate by decide]
+  rw [first]
+  simp [canAsk,maySplit,LifecycleHoleWork.CanWork,Available,parentStatement,base,
+    conditions,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,settled,LifecycleFirstFit.facts,
+    LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff,narrow,leavesOut,
+    LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+    single,only,missing,partFacts,narrowPattern,patternOn,oneView,view,finish,contextOf,JudgedList.issue,Finset.disjoint_left]
+
+theorem missingList : maySplit view saved parent ∧ ¬ canAsk view saved parent := by
+  refine ⟨(narrowTyping input "One fact" "receipt" words).2.2.1, noList _ _ _ ?_⟩
+  rw [parentStatement,savedWords]
+  rfl
+
+theorem needsLibrary : ¬ listedSplit view proposal ∧
+    listedSplit {view with library := key q :: view.library} proposal := by
+  refine ⟨unlisted rfl ?_,rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩
+  simp [view,oneView,keys,key,q,pattern,patternOn]
 
 end Refusal
 
