@@ -1385,7 +1385,7 @@ def repeatedRevision (s : SavedOn V) (id : String) (o : HoleObservation) :=
     ((∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision) ∨
      (∃ q f, a.built = some (q,f) ∧ f.artifactRevision = o.artifactRevision))
 
-/-- Work restores only completed parents, latest split first. Open parents
+/-- An accepted split or a passing fill restores completed parents, latest first. Open parents
 are read by roll, but stay out of the action table. -/
 def restoreCompleted (s : SavedOn V) :=
   s.splits.foldr (fun e t => if e.accepted then restored t e.proposal else t) s

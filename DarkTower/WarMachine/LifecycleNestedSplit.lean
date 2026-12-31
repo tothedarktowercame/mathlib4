@@ -210,10 +210,23 @@ theorem first : accepts start outer := by
   · simp [readings,outer,plan,a,b,part,Example.reading,evidence]
   all_goals norm_num [before,outer,plan,a,b,part]
 
+theorem openOuter : ¬ complete (install start.saved outer) outer := by
+  intro h
+  obtain ⟨r,hr,eq,_,ready⟩ := h a (by simp [outer,plan])
+  simp [install,replace,start,outer,plan] at hr
+  rcases hr with rfl|rfl
+  · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+      replace,start,fresh,outer,plan,goals,child,a,b,part,root,Example.whole,LifecycleStart.row] at ready
+    exact (ready (x := 0)).1 rfl
+  · contradiction
+
+theorem oneMission : one.saved.mission = (install start.saved outer).mission :=
+  splitOpen _ _ first openOuter (by simp [Ledger.splits,start,fresh])
+
 theorem oneRows :
     one.saved.mission.rows = [child outer a,child outer b] ∧
     one.saved.mission.wantOf "A" = {0,1} ∧ one.saved.mission.wantOf "B" = {2} := by
-  rw [one,split,if_pos first]
+  rw [oneMission]
   refine ⟨?_,listed first.1 a (by simp [outer,plan]),listed first.1 b (by simp [outer,plan])⟩
   simp [install,replace,start,outer,plan]
 
@@ -224,9 +237,9 @@ theorem second : accepts one inner := by
     · norm_num [inner,plan,child,before,a,x,y,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
     · rw [oneRows.1]; decide
-    · have h : one.saved.trail = [] := by rw [one,split,if_pos first]; rfl
+    · have h : one.saved.trail = [] := by rw [one,split,if_pos first,restoreTrail]; rfl
       have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
-        rw [one,split,decide_eq_true first]; rfl
+        rw [one,splitEntries,decide_eq_true first]; rfl
       simp [inner,plan,used,oneRows,h,es,outer,child,x,y,a,b,part,root,Example.whole,
         LifecycleStart.row,LifecycleStart.Example.single,start]
       norm_num
@@ -244,7 +257,7 @@ theorem second : accepts one inner := by
         intro sub
         have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
         simp [oneRows.1,child,Filled,a,b,part] at h
-        rw [one,split,if_pos first] at h
+        rw [oneMission] at h
         simp [install,start,fresh] at h
       · intro v hv
         fin_cases v <;> simp_all [inner,plan,x,y,part]
@@ -256,15 +269,36 @@ theorem second : accepts one inner := by
   · simp [readings,inner,plan,x,y,part,Example.reading,evidence]
   all_goals norm_num [before,inner,plan,x,y,part]
 
+theorem twoMission : two.saved.mission = (install one.saved inner).mission := by
+  apply splitOpen _ _ second
+  · intro h
+    obtain ⟨r,hr,eq,_,ready⟩ := h x (by simp [inner,plan])
+    simp [install,replace,oneRows.1,inner,plan,child,x,y,a,b,part,route] at hr
+    rcases hr with rfl|rfl|rfl
+    · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+        replace,oneMission,start,fresh,inner,outer,plan,goals,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row] at ready
+      have bad := LifecyclePlanBoundary.creditFilled _ _ ready.1
+      simp [Filled,route] at bad
+    · contradiction
+    · contradiction
+  · intro e he _
+    rw [one,splitEntries] at he
+    simp [Ledger.splits,start,fresh] at he
+    subst e
+    intro h
+    obtain ⟨r,hr,eq,_,_⟩ := h a (by simp [outer,plan])
+    simp [install,replace,oneRows.1,inner,plan,child,x,y,a,b,part,route] at hr
+    rcases hr with rfl|rfl|rfl <;> contradiction
+
 theorem rows :
     two.saved.mission.rows = [child inner x,child inner y,child outer b] ∧
     two.saved.mission.wantOf "X" = {0} ∧ two.saved.mission.wantOf "Y" = {1} ∧
     two.saved.mission.wantOf "B" = {2} ∧ two.saved.mission.stated.holds = ∅ := by
-  rw [two,split,if_pos second]
+  rw [twoMission]
   refine ⟨?_,listed second.1 x (by simp [inner,plan]),listed second.1 y (by simp [inner,plan]),?_,?_⟩
   · simp [install,replace,oneRows.1,inner,plan,child,x,y,a,b,part,route]
   · exact (unchanged second.1 (child outer b) (by simp [oneRows.1])).trans oneRows.2.2
-  · rw [one,split,if_pos first]; rfl
+  · simp only [install,oneMission]; rfl
 
 open DarkTower.AIF PolicyRollout PolicyHorizon LifecycleTurnModel LifecycleTurnEFE
 open LifecycleFirstStep (base obs typeG stopG)
@@ -317,7 +351,7 @@ theorem order : sx < sy ∧ sy < typeG ∧ typeG < stopG := by
 def pass (t : Part F) : VerdictOn F := .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 @[local simp] theorem entries : two.saved.splits =
     [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,⟨one.saved,inner,true,[x.posterior,y.posterior]⟩] := by
-  rw [two,split,decide_eq_true second,one,split,decide_eq_true first]
+  rw [two,← show (split one inner).splits = (split one inner).saved.splits from rfl,splitEntries,decide_eq_true second,one,splitEntries,decide_eq_true first]
   rfl
 
 @[local simp] theorem clean (s : SavedOn F) (i : String) (o : HoleObservation)
@@ -427,8 +461,9 @@ theorem fieldsY :
   exact ⟨h.1.trans fieldsX.1,h.2.trans fieldsX.2⟩
 
 theorem extraGoals : two.saved.mission.wantOf "A" = {0,1} ∧ two.saved.mission.wantOf "initial" = Finset.univ := by
-  rw [two,split,if_pos second,one,split,if_pos first]
-  simp [install,goals,start,outer,inner,plan,a,b,x,y,part,root,Example.whole,LifecycleStart.row]
+  rw [twoMission]
+  simp only [install,goals,oneMission]
+  simp [start,outer,inner,plan,a,b,x,y,part,root,Example.whole,LifecycleStart.row]
 
 theorem firstRows (hy : choose library two.saved = .attemptFill "X") : firstClick.saved.mission.rows =
     [filled inner x (243/244),child inner y,child outer b] := by
@@ -542,7 +577,7 @@ theorem stages :
       filled inner x (243/244), filled inner y (162/163), filled outer b (9/10)] := by
   have es : two.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,
       ⟨one.saved,inner,true,[x.posterior,y.posterior]⟩] := by
-    rw [two,split,decide_eq_true second,one,split,decide_eq_true first]
+    rw [two,splitEntries,decide_eq_true second,one,splitEntries,decide_eq_true first]
     rfl
   have fr := firstRows choices.1
   have sr := secondRows choices.1 choices.2.1
@@ -627,9 +662,9 @@ theorem dependentOK : accepts priorRows dependentPlan := by
   · exact typedParent _ _ ⟨by simp [priorRows,dependentPlan,inner,plan],rfl⟩
       (by simp [namesPresent,priorRows,outside,child,outer,plan,a,b,part])
   · simp [priorRows,outside,child,part,a,b]
-  · have h : one.saved.trail = [] := by rw [one,split,if_pos first]; rfl
+  · have h : one.saved.trail = [] := by rw [one,split,if_pos first,restoreTrail]; rfl
     have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
-      rw [one,split,decide_eq_true first]; rfl
+      rw [one,splitEntries,decide_eq_true first]; rfl
     simp [dependentPlan,dependentPart,inner,plan,used,priorRows,outside,oneRows,h,show one.saved.splits = _ from es,Ledger.splits,outer,child,x,y,a,b,part,root,
       Example.whole,LifecycleStart.row,LifecycleStart.Example.single,start]
     norm_num
@@ -644,7 +679,7 @@ theorem dependentOK : accepts priorRows dependentPlan := by
       intro sub
       have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
       simp [priorRows,outside,child,Filled,a,b,part] at h
-      rw [one,split,if_pos first] at h
+      rw [oneMission] at h
       simp [install,start,fresh] at h
     · intro v hv
       fin_cases v <;> simp_all [dependentPlan,dependentPart,inner,plan,x,y,part]
@@ -665,9 +700,30 @@ def waitingY := apply library installed (.attemptFill "Y")
   (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y", artifactRevision := "fill"} ["X"])
 def releasedY := apply library waitingY (.attemptFill "X") (pass x)
 
+theorem dependentMission : installed.mission = (install priorRows.saved dependentPlan).mission := by
+  apply splitOpen _ _ dependentOK
+  · intro h
+    obtain ⟨r,hr,eq,_,ready⟩ := h x (by simp [dependentPlan])
+    simp [install,replace,priorRows,dependentPlan,inner,plan,child,outer,x,y,a,b,part,route,outside,dependentPart] at hr
+    rcases hr with rfl|rfl|rfl
+    · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+        replace,priorRows,oneMission,start,fresh,inner,outer,plan,goals,child,x,y,a,b,part,root,Example.whole,
+        LifecycleStart.row,dependentPlan,dependentPart,outside,route] at ready
+    · contradiction
+    · contradiction
+  · intro e he _
+    change e ∈ one.splits at he
+    rw [one,splitEntries] at he
+    simp [Ledger.splits,start,fresh] at he
+    subst e
+    intro h
+    obtain ⟨r,hr,eq,_,_⟩ := h a (by simp [outer,plan])
+    simp [install,replace,priorRows,dependentPlan,inner,plan,child,outer,x,y,a,b,part,route,outside,dependentPart] at hr
+    rcases hr with rfl|rfl|rfl <;> contradiction
+
 theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧
     yRow.needs = some ["X"] ∧ bRow.needs = some ["X","Y"] := by
-  rw [installed,split,if_pos dependentOK]
+  rw [dependentMission]
   simp [install,replace,priorRows,dependentPlan,inner,plan,xRow,yRow,bRow,route,outside,
     child,outer,root,Example.whole,LifecycleStart.row,x,y,a,b,part,dependentPart]
 
@@ -705,7 +761,7 @@ theorem rejoined :
   have goals : afterY.mission.wantOf = installed.mission.wantOf := by
     rw [afterY,fillGoals,afterX,fillGoals]
   have covered : canRejoin afterY dependentPlan := by
-    rw [canRejoin,goals,installed,split,if_pos dependentOK]
+    rw [canRejoin,goals,dependentMission]
     have ga : (install priorRows.saved dependentPlan).mission.wantOf dependentPlan.parent.hole.id = {0,1} :=
       (unchanged dependentOK.1 (child outer a) (by simp [priorRows])).trans oneRows.2.1
     change ((install priorRows.saved dependentPlan).mission.wantOf dependentPlan.parent.hole.id).Nonempty ∧
@@ -737,21 +793,21 @@ theorem stagesWithNeeds :
     belief afterY dependentPlan = 19683/19886 := by
   have rows' := installedRows.1
   have goalX : installed.mission.wantOf "X" = {0} := by
-    rw [installed,split,if_pos dependentOK]
+    rw [dependentMission]
     exact listed dependentOK.1 x (by simp [dependentPlan])
   have goalY : installed.mission.wantOf "Y" = {1} := by
-    rw [installed,split,if_pos dependentOK]
+    rw [dependentMission]
     exact listed dependentOK.1 dependentPart (by simp [dependentPlan])
   have goalB : installed.mission.wantOf "B" = {2} := by
-    rw [installed,split,if_pos dependentOK]
+    rw [dependentMission]
     exact (unchanged dependentOK.1 outside (by simp [priorRows])).trans oneRows.2.2
   have facts : installed.mission.stated.holds = ∅ := by
-    rw [installed,split,if_pos dependentOK]
-    rw [show (install priorRows.saved dependentPlan).mission.stated.holds = one.saved.mission.stated.holds from rfl,one,split,if_pos first]
+    rw [dependentMission]
+    rw [show (install priorRows.saved dependentPlan).mission.stated.holds = one.saved.mission.stated.holds from rfl,oneMission]
     rfl
   have trail : installed.trail = [] := by
-    rw [installed,split,if_pos dependentOK]
-    rw [show (install priorRows.saved dependentPlan).trail = one.saved.trail from rfl,one,split,if_pos first]
+    rw [installed,split,if_pos dependentOK,restoreTrail]
+    rw [show (install priorRows.saved dependentPlan).trail = one.saved.trail from rfl,one,split,if_pos first,restoreTrail]
     rfl
   let fx := {fill xRow with belief := some (243/244)}
   let fy := {fill yRow with belief := some (162/163)}
@@ -782,10 +838,10 @@ theorem stagesWithNeeds :
   simp only [one_div] at neg credit
   have es : installed.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,
       ⟨priorRows.saved,dependentPlan,true,dependentPlan.parts.map Part.posterior⟩] := by
-    rw [installed,split,decide_eq_true dependentOK,priorRows,one,split,decide_eq_true first]
+    rw [installed,← show (split priorRows dependentPlan).splits = (split priorRows dependentPlan).saved.splits from rfl,splitEntries,decide_eq_true dependentOK,priorRows,one,splitEntries,decide_eq_true first]
     rfl
   have gA : installed.mission.wantOf "A" = {0,1} := by
-    rw [installed,split,if_pos dependentOK,priorRows,one,split,if_pos first]
+    rw [dependentMission,priorRows,oneMission]
     simp [install,goals,dependentPlan,dependentPart,outer,inner,plan,a,b,x,y,part]
   have noReuse (i : String) (o : HoleObservation) (h : o.artifactRevision = "fill")
       (u : SavedOn F) (e : u.splits = installed.splits) : ¬ repeatedRevision u i o := by
@@ -931,7 +987,7 @@ def routedC := route outer4 c4
 
 @[local simp] theorem partsEntries : parts.splits =
     [⟨start4.saved,outer4,true,outer4.parts.map Part.posterior⟩] := by
-  rw [parts,split,decide_eq_true allowed4]
+  rw [parts,← show (split start4 outer4).splits = (split start4 outer4).saved.splits from rfl,splitEntries,decide_eq_true allowed4]
   rfl
 
 @[local simp] theorem clean4 (s : SavedOn Four) (i : String) (o : HoleObservation)
@@ -941,15 +997,27 @@ def routedC := route outer4 c4
 
 @[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ _ _
 
+theorem fourMission : parts.mission = (install start4.saved outer4).mission := by
+  apply splitOpen _ _ allowed4 _ (by simp [Ledger.splits,start4,fresh])
+  intro h
+  obtain ⟨r,hr,eq,_,ready⟩ := h a4 (by simp [outer4])
+  simp [install,replace,start4,outer4,c4,root,Example.whole,LifecycleStart.row] at hr
+  rcases hr with rfl|rfl|rfl
+  · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+      replace,start4,fresh,outer4,goals,child,a4,b4,c4,route,root,Example.whole,LifecycleStart.row] at ready
+    exact (ready (x := 0)).1 rfl
+  · contradiction
+  · contradiction
+
 theorem liveRows : parts.mission.rows = [child outer4 a4,child outer4 b4,routedC] := by
-  rw [parts,split,if_pos allowed4]
+  rw [fourMission]
   simp [install,replace,start4,outer4,c4,root,Example.whole,LifecycleStart.row,routedC]
 
 @[local simp] theorem cFree : routedC.needs = some [] := rfl
 
 theorem goals4 : parts.mission.wantOf root.hole.id = {0,1} ∧ parts.mission.wantOf "A" = {0,1,2} ∧
     parts.mission.wantOf "B" = {3} ∧ parts.mission.stated.holds = ∅ ∧ parts.mission.wantOf "C" = {2,3} := by
-  rw [parts,split,if_pos allowed4]
+  rw [fourMission]
   simp [install,goals,start4,outer4,a4,b4,root,Example.whole,LifecycleStart.row,fresh]
 
 theorem afterFill : once.mission.rows = [filled4 outer4 a4 (9/10),child outer4 b4,routedC] := by
@@ -1035,7 +1103,7 @@ theorem winning (s : SavedOn Four) (i : String) (openRow : delivered s = false)
 theorem firstChoice : choose view4 parts = .attemptFill "A" ∨ choose view4 parts = .attemptFill "B" := by
   have g : parts.mission.wantOf "A" = {0,1,2} ∧ parts.mission.wantOf "B" = {3} ∧
       parts.mission.wantOf "C" = {2,3} ∧ parts.mission.stated.holds = ∅ := by
-    rw [parts,split,if_pos allowed4]
+    rw [fourMission]
     simp [install,goals,start4,outer4,a4,b4,root,Example.whole,LifecycleStart.row,fresh]
   have acts : actions view4 parts = {.attemptFill "A",.attemptFill "B",.attemptFill "C",.stop} := by
     simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,

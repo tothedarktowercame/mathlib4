@@ -399,9 +399,44 @@ def accepts (l : Ledger V) (p : Proposal V) :=
   Valid l p ∧ approved p ∧ before p < after p
 
 def split (l : Ledger V) (p : Proposal V) : Ledger V :=
-  let next := if accepts l p then install l.saved p else l.saved
-  ⟨{next with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
-     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}⟩
+  let entries := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]
+  if accepts l p then ⟨restoreCompleted {install l.saved p with splits := entries}⟩
+  else ⟨{l.saved with splits := entries}⟩
+
+theorem splitOpen (l : Ledger V) (p : Proposal V) (ok : accepts l p)
+    (openParts : ¬ complete (install l.saved p) p)
+    (earlier : ∀ e ∈ l.splits, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
+    (split l p).saved.mission = (install l.saved p).mission := by
+  rw [split,if_pos ok]
+  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+       if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
+  have step (es : List (Entry V)) (h : ∀ e ∈ es, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
+      es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s = s := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons,ih (fun _ m => h _ (List.mem_cons_of_mem _ m))]
+      split
+      · rename_i yes
+        rw [restored,if_neg (fun m => h e List.mem_cons_self yes m.1)]
+      · rfl
+  change (restoreCompleted s).mission = _
+  suffices restoreCompleted s = s by rw [this]
+  apply step
+  intro e he
+  rcases List.mem_append.mp he with old|new
+  · exact earlier _ old
+  · rw [List.mem_singleton.mp new]; exact fun _ => openParts
+
+theorem splitEntries (l : Ledger V) (p : Proposal V) :
+    (split l p).splits = l.splits ++ [⟨l.saved,p,decide (accepts l p),
+       if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩] := by
+  rw [split]
+  dsimp only [Ledger.splits]
+  split
+  · exact restoreSplits _
+  · rfl
 
 /-- The proposal was judged only once. A name belongs to one row; a
 later answer about that row cannot reopen a reviewed proposal. -/
@@ -469,8 +504,7 @@ theorem closed (c : ViewOn V) (l : Ledger V) (p : Proposal V) (ds : Proposal V)
   intro h
   apply (pendingOnly h).2
   rw [same]
-  unfold split
-  exact ⟨_,List.mem_append_right _ (List.mem_singleton_self _),rfl,rfl⟩
+  exact ⟨_,(splitEntries l p).symm ▸ List.mem_append_right _ (List.mem_singleton_self _),rfl,rfl⟩
 
 theorem restoredFields (s : SavedOn V) (p : Proposal V) :
     (restored s p).mission.wantOf = s.mission.wantOf ∧ (restored s p).trail = s.trail := by
@@ -493,6 +527,33 @@ theorem joinedFields (s : SavedOn V) (p : Proposal V) (r : Row) :
 theorem joinedPart (s : SavedOn V) (p : Proposal V) (r : Row)
     (part : r.hole.id ∈ p.parts.map Part.id) : joined s p r = r := by
   simp [joined,part]
+
+theorem restoreGoals (s : SavedOn V) :
+    (restoreCompleted s).mission.wantOf = s.mission.wantOf := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · exact (restoredFields _ _).1.trans ih
+    · exact ih
+
+theorem restoreRow (s : SavedOn V) (r : Row) (hr : r ∈ s.mission.rows) :
+    ∃ t ∈ (restoreCompleted s).mission.rows, t.hole = r.hole ∧ t.scope = r.scope ∧ t.belief = r.belief := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => exact ⟨r,hr,rfl,rfl,rfl⟩
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · obtain ⟨t,ht,eq,sc,b⟩ := ih
+      unfold restored
+      split
+      · exact ⟨_,List.mem_cons_of_mem _ (List.mem_map_of_mem ht),
+          (joinedFields _ _ t).1.trans eq,(joinedFields _ _ t).2.1.trans sc,(joinedFields _ _ t).2.2.trans b⟩
+      · exact ⟨t,ht,eq,sc,b⟩
+    · exact ih
 
 theorem restoredRows (s : SavedOn V) (p : Proposal V) :
     (restored s p).mission.rows.map (·.hole.id) =
@@ -890,7 +951,7 @@ theorem unchanged (ok : Valid l p) (r : Row) (hr : r ∈ l.saved.mission.rows) :
 theorem splitKeepsGoal (ok : accepts l p) (i : String)
     (old : i ∈ l.saved.mission.rows.map (·.hole.id) ∨ i ∈ l.saved.trail.flatMap mentioned) :
     (split l p).saved.mission.wantOf i = l.saved.mission.wantOf i := by
-  rw [split,if_pos ok]
+  rw [split,if_pos ok,restoreGoals]
   change goals p l.saved i = _
   unfold goals
   rw [List.find?_eq_none.mpr]
@@ -900,13 +961,36 @@ theorem splitKeepsGoal (ok : accepts l p) (i : String)
   have usedId : i ∈ used l := List.mem_append_left _ (List.mem_append.mpr old)
   simp [show a.id ≠ i from fun e => fresh (e.symm ▸ usedId)]
 
+/-- The completed parts remain in the restored table. -/
+theorem restoredDue (s : SavedOn V) (p : Proposal V) (x : V)
+    (old : LifecycleClick.due s x) : LifecycleClick.due (restored s p) x := by
+  rcases old with h|⟨r,hr,sc,w⟩
+  · exact .inl (keptFacts s p h)
+  · unfold restored
+    split
+    · refine .inr ⟨joined s p r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
+      · unfold joined; split <;> exact sc
+      · unfold joined; split <;> exact w
+    · exact .inr ⟨r,hr,sc,w⟩
+
+theorem restoreDue (s : SavedOn V) (x : V) (old : LifecycleClick.due s x) :
+    LifecycleClick.due (restoreCompleted s) x := by
+  unfold restoreCompleted
+  induction s.splits with
+  | nil => exact old
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    split
+    · exact restoredDue _ _ _ ih
+    · exact ih
+
 theorem splitDue (l : Ledger V) (p : Proposal V) (x : V)
     (old : LifecycleClick.due l.saved x) : LifecycleClick.due (split l p).saved x := by
-  rw [LifecycleClick.dueIff] at old ⊢
   rw [split]
-  dsimp only
   split
   · rename_i ok
+    apply restoreDue
+    rw [LifecycleClick.dueIff] at old ⊢
     rcases old with h|⟨r,hr,sc,w⟩
     · exact .inl h
     · by_cases eq : r.hole.id = p.parent.hole.id
@@ -921,18 +1005,6 @@ theorem splitDue (l : Ledger V) (p : Proposal V) (x : V)
         rw [unchanged ok.1 r hr]
         exact w
   · exact old
-
-/-- The completed parts remain in the restored table. -/
-theorem restoredDue (s : SavedOn V) (p : Proposal V) (x : V)
-    (old : LifecycleClick.due s x) : LifecycleClick.due (restored s p) x := by
-  rcases old with h|⟨r,hr,sc,w⟩
-  · exact .inl (keptFacts s p h)
-  · unfold restored
-    split
-    · refine .inr ⟨joined s p r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
-      · unfold joined; split <;> exact sc
-      · unfold joined; split <;> exact w
-    · exact .inr ⟨r,hr,sc,w⟩
 
 theorem keepsGoals (ok : Valid l p) (old : DistinctGoals l.saved.mission) :
     DistinctGoals (install l.saved p).mission := by
@@ -1134,7 +1206,7 @@ theorem citedSplit (ok : accepts l p) :
     ⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior
       else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
   · rw [vote.2.2.2,patternName,fit]; rfl
-  · simp [split,ok,Ledger.splits]
+  · rw [splitEntries]; exact List.mem_append_right _ (List.mem_singleton_self _)
 
 theorem noFit (bad : p.fit = none) : ¬ accepts l p ∧ (split l p).saved.mission = l.saved.mission := by
   have refuse : ¬ accepts l p := by
@@ -1189,28 +1261,39 @@ theorem outsideText (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     exact bad.not_ge (span.2.2.1.2.2.1 x hx).2
   exact ⟨refuse,(rejected refuse).1⟩
 
+theorem splitPart (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) :
+    ∃ t ∈ (split l p).saved.mission.rows, t.hole = (child p a).hole ∧ t.scope = (child p a).scope ∧ t.belief = (child p a).belief := by
+  rw [split,if_pos ok]
+  exact restoreRow _ _ (ok.1.installed a ha)
+
 theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
     (q : HoleStatement) (o : HoleObservation) (built : a.built = some (q,o)) :
     let s := (split l p).saved
     Filled (child p a) ∧ (child p a).belief = some (update a.posterior .passingWitness) ∧
-      ((∀ i ∈ (child p a).needs.getD [], met s i) → a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds) := by
+      ∃ t ∈ s.mission.rows, t.hole = (child p a).hole ∧ t.scope = (child p a).scope ∧ t.belief = (child p a).belief ∧
+        ((∀ i ∈ t.needs.getD [], met s i) → a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds) := by
   have pass := (ok.1.built a ha q o built).2.2.2.2.2.1
   have done : Filled (child p a) := by simp [Filled,child,built,fill]
-  refine ⟨done,by simp [child,built,pass],fun ready v hv => released _ (child p a) ?_ done ready ?_⟩
-  · rw [split,if_pos ok]
-    exact ok.1.installed a ha
-  · rw [split,if_pos ok]
-    change v ∈ goals p l.saved a.id
-    rw [listed ok.1 a ha]; exact hv
+  obtain ⟨t,mem,eq,sc,b⟩ := splitPart ok a ha
+  refine ⟨done,by simp [child,built,pass],t,mem,eq,sc,b,fun ready v hv => ?_⟩
+  apply released _ _ mem (by simpa [Filled,eq,sc] using done) ready
+  rw [eq,split,if_pos ok,restoreGoals]
+  change v ∈ goals p l.saved a.id
+  rw [listed ok.1 a ha]
+  exact hv
 
 theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
     (q : HoleStatement) (o : HoleObservation) (built : a.built = some (q,o)) (view : ViewOn V) :
     ∀ act ∈ actions view (split l p).saved, selected act ≠ some a.id := by
   have done := (builtFacts ok a ha q o built).1
-  rw [split,if_pos ok]
-  have mem : child p a ∈ (install l.saved p).mission.rows :=
-    ok.1.installed a ha
-  have no := filledIdle view (install l.saved p) _ mem (install_unique ok.1) done
+  obtain ⟨t,mem,eq,sc,_⟩ := splitPart ok a ha
+  have unique : UniqueIds (split l p).saved.mission.rows := by
+    rw [split,if_pos ok]
+    let t : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+      if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
+    exact (restoreStable t (install_unique ok.1)).2.2
+  have no := filledIdle view _ t mem unique (by simpa [Filled,eq,sc] using done)
+  rw [eq] at no
   intro act h
   cases act <;> simp [selected] <;> rintro rfl
   · exact no.2.2.2 h
@@ -1218,13 +1301,11 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   · exact no.2.2.1 h
   · exact no.2.1 h
 
-/-- An open sibling keeps its own statement and posterior, independent of
-any fill evidence on the other parts. -/
 theorem openSibling (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) (openPart : a.built = none) :
-    child p a ∈ (split l p).saved.mission.rows ∧
-    (child p a).hole.typing = .typed a.statement ∧ (child p a).belief = some a.posterior := by
-  rw [split,if_pos ok]
-  exact ⟨ok.1.installed a ha,by simp [child,openPart]⟩
+    ∃ t ∈ (split l p).saved.mission.rows, t.hole.id = a.id ∧
+      t.hole.typing = .typed a.statement ∧ t.belief = some a.posterior := by
+  obtain ⟨t,mem,eq,_,b⟩ := splitPart ok a ha
+  exact ⟨t,mem,by rw [eq]; rfl,by rw [eq]; simp [child,openPart],by rw [b]; simp [child,openPart]⟩
 
 theorem badBuild (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o : HoleObservation)
     (built : a.built = some (q,o)) (bad : o.value = .recordedMismatch) :
@@ -1319,9 +1400,8 @@ theorem routed (r : Row) (i : LifecycleHole.HoleId) :
     simp [route,h]
     grind
 
-theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved) :
-    namesPresent (split l p).saved := by
-  rw [split,if_pos ok]
+theorem namesInstalled (ok : accepts l p) (old : namesPresent l.saved) :
+    namesPresent (install l.saved p) := by
   have part (i : LifecycleHole.HoleId) (hi : i ∈ p.parts.map Part.id) :
       ∃ t ∈ (install l.saved p).mission.rows, t.hole.id = i := by
     obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hi
@@ -1393,6 +1473,40 @@ theorem restoredNames (s : SavedOn V) (p : Proposal V) (old : namesPresent s)
         · exact keep _ (old r listed _ (by simp [hn,hk]))
     · exact keep _ (old r listed _ hi)
   · simpa [restored,h] using old
+
+theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved)
+    (needs : ∀ e ∈ (split l p).splits, e.accepted = true → ∀ i ∈ e.proposal.parent.needs.getD [],
+      ∃ r ∈ (install l.saved p).mission.rows, r.hole.id = i) :
+    namesPresent (split l p).saved := by
+  rw [splitEntries] at needs
+  rw [split,if_pos ok]
+  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+       if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
+  have aux (es : List (Entry V)) (incl : es ⊆ s.splits) :
+      let t := es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s
+      namesPresent t ∧ ∀ r ∈ s.mission.rows, ∃ u ∈ t.mission.rows, u.hole.id = r.hole.id := by
+    induction es with
+    | nil => exact ⟨namesInstalled ok old,fun r h => ⟨r,h,rfl⟩⟩
+    | cons e es ih =>
+      dsimp only
+      rw [List.foldr_cons]
+      have prev := ih fun _ h => incl (List.mem_cons_of_mem _ h)
+      split
+      · rename_i yes
+        refine ⟨restoredNames _ _ prev.1 ?_,?_⟩
+        · intro i hi
+          obtain ⟨r,hr,id⟩ := needs e (incl List.mem_cons_self) yes i hi
+          obtain ⟨u,hu,eq⟩ := prev.2 r hr
+          exact ⟨u,hu,eq.trans id⟩
+        · intro r hr
+          obtain ⟨u,hu,eq⟩ := prev.2 r hr
+          unfold restored
+          split
+          · exact ⟨_,List.mem_cons_of_mem _ (List.mem_map_of_mem hu),
+              (congrArg Hole.id (joinedFields _ _ u).1).trans eq⟩
+          · exact ⟨u,hu,eq⟩
+      · exact prev
+  exact (aux s.splits (List.Subset.refl _)).1
 
 theorem restoredDistinct (s : SavedOn V) (p : Proposal V) (old : DistinctGoals s.mission)
     (diff : ∀ r ∈ s.mission.rows, r.scope = .inScope →
@@ -1901,7 +2015,7 @@ theorem retry :
     · unfold namesPresent; rw [bad.2]; simp [lowStart,initial,lowParent,whole,LifecycleStart.row]
   · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
   · rw [bad.2]; simp [lowStart,initial]
-  · have es : (split lowStart lowPlan).splits = [⟨lowStart.saved,lowPlan,false,lowPlan.parts.map Part.posterior⟩] := by rw [split,decide_eq_false bad.1]; rfl
+  · have es : (split lowStart lowPlan).splits = [⟨lowStart.saved,lowPlan,false,lowPlan.parts.map Part.posterior⟩] := by rw [splitEntries,decide_eq_false bad.1]; rfl
     have nc : ∀ i j, ¬ ancestor (split lowStart lowPlan) i j := by
       intro i j h
       induction h with
@@ -2011,7 +2125,7 @@ def firstB := apply library openParts (.attemptFill b.id) (pass b)
 
 @[local simp] theorem planEntries : openParts.splits =
     [⟨initial.saved,plan,true,[a.posterior,b.posterior]⟩] := by
-  rw [openParts,split,decide_eq_true acceptedPlan]
+  rw [openParts,← show (split initial plan).splits = (split initial plan).saved.splits from rfl,splitEntries,decide_eq_true acceptedPlan]
   rfl
 
 @[local simp] theorem newRevision (s : SavedOn Bool) (id : String) (o : HoleObservation)
@@ -2020,29 +2134,38 @@ def firstB := apply library openParts (.attemptFill b.id) (pass b)
     ¬ repeatedRevision s id o := by
   simp [repeatedRevision,known,plan,a,b,reading,evidence,LifecycleTurn.Examples.obs,fresh]
 
+theorem planOpen : ¬ complete (install initial.saved plan) plan := by
+  intro h
+  obtain ⟨r,hr,eq,_,ready⟩ := h a (by simp [plan])
+  simp [install,replace,initial,plan,whole,LifecycleStart.row] at hr
+  rcases hr with rfl|rfl
+  · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+      base,fresh,replace,initial,plan,whole,LifecycleStart.row,goals,child,a,b] at ready
+  · contradiction
+
 theorem rows :
     openParts.mission.rows = [child plan a,child plan b] ∧
     firstA.mission.rows = [filled a,child plan b] ∧
     firstB.mission.rows = [child plan a,filled b] := by
   have op : openParts.mission.rows = [child plan a,child plan b] := by
-    rw [openParts,split,if_pos acceptedPlan]
+    rw [openParts,splitOpen _ _ acceptedPlan planOpen (by simp [Ledger.splits,initial,base,fresh]) ]
     simp [install,replace,initial,plan,whole,LifecycleStart.row]
   refine ⟨op,?_⟩
   simp [firstA,firstB,op,apply,writeFill,pass,child,a,b,filled,fill,canFill,Available,restoreCompleted,restored,complete,settled,plan,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,
     update,provisional,LifecycleTurn.Examples.instrument,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
-    show openParts.mission.wantOf "A" = {true} from by rw [openParts,split,if_pos acceptedPlan]; exact listed acceptedPlan.1 a (by simp [plan]),
-    show openParts.mission.wantOf "B" = {false} from by rw [openParts,split,if_pos acceptedPlan]; exact listed acceptedPlan.1 b (by simp [plan]),
-    show openParts.mission.stated.holds = ∅ from by rw [openParts,split,if_pos acceptedPlan]; rfl]
+    show openParts.mission.wantOf "A" = {true} from by rw [openParts,split,if_pos acceptedPlan,restoreGoals]; exact listed acceptedPlan.1 a (by simp [plan]),
+    show openParts.mission.wantOf "B" = {false} from by rw [openParts,split,if_pos acceptedPlan,restoreGoals]; exact listed acceptedPlan.1 b (by simp [plan]),
+    show openParts.mission.stated.holds = ∅ from by rw [openParts,splitOpen _ _ acceptedPlan planOpen (by simp [Ledger.splits,initial,base,fresh])]; rfl]
   norm_num
   simp only [or_and_right,exists_or]
-  simp [Filled,show openParts.mission.wantOf "A" = {true} from by rw [openParts,split,if_pos acceptedPlan]; exact listed acceptedPlan.1 a (by simp [plan]),
-    show openParts.mission.wantOf "B" = {false} from by rw [openParts,split,if_pos acceptedPlan]; exact listed acceptedPlan.1 b (by simp [plan])]
+  simp [Filled,show openParts.mission.wantOf "A" = {true} from by rw [openParts,split,if_pos acceptedPlan,restoreGoals]; exact listed acceptedPlan.1 a (by simp [plan]),
+    show openParts.mission.wantOf "B" = {false} from by rw [openParts,split,if_pos acceptedPlan,restoreGoals]; exact listed acceptedPlan.1 b (by simp [plan])]
 
 theorem wants :
     openParts.mission.wantOf "A" = {true} ∧ openParts.mission.wantOf "B" = {false} ∧
     openParts.mission.stated.holds = ∅ := by
-  rw [openParts,split,if_pos acceptedPlan]
+  rw [openParts,splitOpen _ _ acceptedPlan planOpen (by simp [Ledger.splits,initial,base,fresh])]
   exact ⟨listed acceptedPlan.1 a (by simp [plan]), listed acceptedPlan.1 b (by simp [plan]),rfl⟩
 
 theorem wantsAfterA :
@@ -2121,7 +2244,7 @@ theorem repeatedAttempt :
       exact h
   · let i := if choose library openParts = .attemptFill a.id then a else b
     have mem : i ∈ plan.parts := by unfold i; split <;> simp [plan]
-    refine ⟨_,List.mem_append_right _ (List.mem_singleton_self _),by simp [acceptedPlan],i,mem,rfl,.inl ?_⟩
+    refine ⟨_,(splitEntries initial plan).symm ▸ List.mem_append_right _ (List.mem_singleton_self _),decide_eq_true acceptedPlan,i,mem,rfl,.inl ?_⟩
     unfold i
     split <;> exact ⟨_,rfl,rfl⟩
 
@@ -2198,6 +2321,44 @@ theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accept
         reservedPlan,operatorPart,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
         voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
 
+def bothBuilt := {plan with parts := [readyPart .passingWitness,
+  {b with built := some (b.statement,{evidence .passingWitness with holeId := b.id, author := "worker",artifactRevision := "other built"})}]}
+
+theorem builtAccepted : accepts initial bothBuilt := by
+  refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,acceptedPlan.2.2⟩
+  · simp [bothBuilt,readyPart,plan,a,b,used,initial,whole,LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
+    norm_num
+    decide
+  · intro v _
+    cases v <;> simp [bothBuilt,readyPart,plan,a,b]
+  · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [bothBuilt,plan,whole,Filled]) ?_ ?_ rfl
+    · simp [initial,bothBuilt,plan,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
+    · intro v _
+      cases v <;> simp [bothBuilt,readyPart,plan,a,b]
+  · simp [bothBuilt,readyPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,reading]
+  · simp [bothBuilt,readyPart,plan,a,b]
+  · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,bothBuilt,readyPart,
+      plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
+      voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+
+theorem builtBack :
+    let s := (split initial bothBuilt).saved
+    s.mission.rows = [{fill whole with belief := some (81/100)}, filled a, filled b] ∧
+    delivered s = true ∧ choose library s = .done := by
+  dsimp only
+  have eq : (split initial bothBuilt).saved.mission.rows =
+      [{fill whole with belief := some (81/100)}, filled a, filled b] := by
+    rw [split,if_pos builtAccepted,decide_eq_true builtAccepted]
+    simp only [restoreCompleted,Ledger.splits,initial,base,fresh,
+      List.nil_append,List.foldr_cons,List.foldr_nil,if_true]
+    simp [restored,complete,absent,install,replace,bothBuilt,readyPart,plan,whole,LifecycleStart.row,
+      child,filled,fill,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,
+      settled,Filled,joined,parentNow,belief,prior,goals,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held]
+    norm_num
+  have deliveredNow : delivered (split initial bothBuilt).saved = true := by
+    simp [delivered,eq,settled,filled,fill,whole,LifecycleStart.row,child,a,b,Filled]
+  exact ⟨eq,deliveredNow,by simp [choose,decision,deliveredNow]⟩
+
 theorem refusesBuiltMismatch : (split initial (partialPlan .recordedMismatch)).saved.mission = initial.saved.mission :=
   (badBuild _ (List.mem_cons_self ..) _ _ rfl rfl).2
 
@@ -2210,10 +2371,28 @@ theorem refusesRepeated : ¬ accepts initial repeated ∧ (split initial repeate
 def partialStart := (split initial (partialPlan .passingWitness)).saved
 def reservedStart := (split initial reservedPlan).saved
 
+theorem partialOpen : ¬ complete (install initial.saved (partialPlan .passingWitness)) (partialPlan .passingWitness) := by
+  intro h
+  obtain ⟨r,hr,eq,_,ready⟩ := h b (by simp [partialPlan])
+  simp [install,replace,initial,partialPlan,plan,whole,LifecycleStart.row] at hr
+  rcases hr with rfl|rfl
+  · contradiction
+  · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+      base,fresh,replace,initial,partialPlan,readyPart,plan,whole,LifecycleStart.row,goals,child,a,b,fill] at ready
+
+theorem reservedOpen : ¬ complete (install initial.saved reservedPlan) reservedPlan := by
+  intro h
+  obtain ⟨r,hr,eq,_,ready⟩ := h a (by simp [reservedPlan])
+  simp [install,replace,initial,reservedPlan,plan,whole,LifecycleStart.row] at hr
+  rcases hr with rfl|rfl
+  · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,install,
+      base,fresh,replace,initial,reservedPlan,operatorPart,plan,whole,LifecycleStart.row,goals,child,a,b] at ready
+  · contradiction
+
 theorem startingRows :
     partialStart.mission.rows = [filled a,child plan b] ∧
     reservedStart.mission.rows = [child plan a,child plan operatorPart] := by
-  rw [partialStart,reservedStart,split,split,if_pos acceptedCases.1,if_pos acceptedCases.2]
+  rw [partialStart,reservedStart,splitOpen _ _ acceptedCases.1 partialOpen (by simp [Ledger.splits,initial,base,fresh]),splitOpen _ _ acceptedCases.2 reservedOpen (by simp [Ledger.splits,initial,base,fresh])]
   simp [install,replace,initial,partialPlan,readyPart,reservedPlan,plan,whole,LifecycleStart.row,
     child,filled,fill,a,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
@@ -2223,7 +2402,7 @@ theorem startingGoals :
     partialStart.mission.stated.holds = ∅ ∧
     reservedStart.mission.wantOf "A" = {true} ∧ reservedStart.mission.wantOf "B" = {false} ∧
     reservedStart.mission.stated.holds = ∅ := by
-  rw [partialStart,reservedStart,split,split,if_pos acceptedCases.1,if_pos acceptedCases.2]
+  rw [partialStart,reservedStart,splitOpen _ _ acceptedCases.1 partialOpen (by simp [Ledger.splits,initial,base,fresh]),splitOpen _ _ acceptedCases.2 reservedOpen (by simp [Ledger.splits,initial,base,fresh])]
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem starts :
@@ -2256,7 +2435,7 @@ def partialEnd := click library partialStart (pass b)
 def reservedEnd := click library reservedStart (pass a)
 @[local simp] theorem reservedEntries : reservedStart.splits =
     [⟨initial.saved,reservedPlan,true,reservedPlan.parts.map Part.posterior⟩] := by
-  rw [reservedStart,split,decide_eq_true acceptedCases.2]
+  rw [reservedStart,← show (split initial reservedPlan).splits = (split initial reservedPlan).saved.splits from rfl,splitEntries,decide_eq_true acceptedCases.2]
   rfl
 
 theorem partialDelivery :
@@ -2266,7 +2445,7 @@ theorem partialDelivery :
     partialEnd.mission.rows = [{fill whole with belief := some (81/100)}, filled (readyPart .passingWitness), filled b] := by
   rw [partialEnd,click,starts.1]
   simp [apply,writeFill,pass,List.find?_cons,startingRows.1,canFill,Available,JudgeIndependent,evidence,restoreCompleted,repeatedRevision,
-    show partialStart.splits = [⟨initial.saved,partialPlan .passingWitness,true,(partialPlan .passingWitness).parts.map Part.posterior⟩] from by rw [partialStart,split,decide_eq_true acceptedCases.1]; rfl,
+    show partialStart.splits = [⟨initial.saved,partialPlan .passingWitness,true,(partialPlan .passingWitness).parts.map Part.posterior⟩] from by rw [partialStart,← show (split initial (partialPlan .passingWitness)).splits = (split initial (partialPlan .passingWitness)).saved.splits from rfl,splitEntries,decide_eq_true acceptedCases.1]; rfl,
     LifecycleTurn.Examples.obs,delivered,settled,restored,parentNow,complete,absent,joined,canRejoin,whole,LifecycleStart.row,Filled,belief,prior,plan,
     partialPlan,readyPart,child,a,b,filled,fill,Part.posterior,reading,update,provisional,
     LifecycleTurn.Examples.instrument,after,before]
