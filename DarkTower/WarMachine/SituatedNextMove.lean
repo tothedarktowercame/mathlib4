@@ -2,8 +2,9 @@ import DarkTower.WarMachine.SituatedFitRow
 
 /-! # The next move of a situated mission
 
-Read the first move of SituatedFitRow.trial at the three-step horizon of
-SituatedTypingFirstMove. Hand-over uses LifecycleClick.trialOn with only
+Read the first move of SituatedFitRow.trial. Provisionally each choice plans
+afresh at the full supplied length, rather than the remaining run length.
+Hand-over uses LifecycleClick.trialOn with only
 attempts and stop. A pattern write waits outside both trials: a row without
 a pattern waits while other work goes on. The first row, then the first
 fit in its trail order, wins a tie, with hand-over last. This order is
@@ -26,22 +27,24 @@ local instance : Fintype LifecycleHole.TypingVerdict :=
 variable {V : Type} [Fintype V] [DecidableEq V]
   (c : ViewOn V) (fits : Catalogue V) (s : SavedOn V)
 
+variable {T : ℕ} (ht : 2 ≤ T)
+
 def tied {A : Type} [Fintype A] [DecidableEq A]
-    (t : SituatedFitRow.ModelTrial V A 3) : Finset (Move A Empty) :=
+    (t : SituatedFitRow.ModelTrial V A T) : Finset (Move A Empty) :=
   Finset.univ.filter (t.Selects (fun _ => (((finish s,start),none,none),none))
-    t.betaPrior 0 (by decide))
+    t.betaPrior 0 (by omega))
 
 theorem greatest {A : Type} [Fintype A] [DecidableEq A]
-    (t : SituatedFitRow.ModelTrial V A 3) (u : Move A Empty) :
-    u ∈ tied s t ↔ t.Selects (fun _ => (((finish s,start),none,none),none))
-      t.betaPrior 0 (by decide) u := by simp [tied]
+    (t : SituatedFitRow.ModelTrial V A T) (u : Move A Empty) :
+    u ∈ tied s ht t ↔ t.Selects (fun _ => (((finish s,start),none,none),none))
+      t.betaPrior 0 (by omega) u := by simp [tied]
 
 theorem someMove {A : Type} [Fintype A] [DecidableEq A]
-    (t : SituatedFitRow.ModelTrial V A 3) : (tied s t).Nonempty := by
+    (t : SituatedFitRow.ModelTrial V A T) : (tied s ht t).Nonempty := by
   letI : Nonempty (Move A Empty) := ⟨.handOver⟩
   obtain ⟨u,h⟩ := t.exists_selects (fun _ => (((finish s,start),none,none),none))
-    t.betaPrior 0 (by decide)
-  exact ⟨u,(greatest s t u).mpr h⟩
+    t.betaPrior 0 (by omega)
+  exact ⟨u,(greatest s ht t u).mpr h⟩
 
 def typing (i : SituatedMissionTrial.I fits) : Action :=
   .typeHole (fits.get i).1.rowId (LifecycleClick.key (fits.get i).1)
@@ -53,13 +56,13 @@ def translate {A : Type} (f : A → Action) : Move A Empty → Option Action
 
 /-- None in this set is hand-over, before the hole trial has been run. -/
 def winnersFor (rs : Finset String) :
-    (SituatedFitRow.ModelTrial V (SituatedMissionTrial.I fits) 3 ⊕
-      SituatedFitRow.ModelTrial V (Entry fits rs) 3) → Finset (Option Action)
-  | .inl t => (tied s t).image (translate (typing fits))
-  | .inr t => (tied s t).image (translate (Sum.elim (typing fits) (fun i => .fitRow i.val)))
+    (SituatedFitRow.ModelTrial V (SituatedMissionTrial.I fits) T ⊕
+      SituatedFitRow.ModelTrial V (Entry fits rs) T) → Finset (Option Action)
+  | .inl t => (tied s ht t).image (translate (typing fits))
+  | .inr t => (tied s ht t).image (translate (Sum.elim (typing fits) (fun i => .fitRow i.val)))
 
 def winners (hand : InHand c fits s) :=
-  winnersFor fits s (requests c s) (SituatedFitRow.trial c fits s (by decide) hand)
+  winnersFor fits s ht (requests c s) (SituatedFitRow.trial c fits s ht hand)
 
 theorem named (hand : InHand c fits s) (i : SituatedMissionTrial.I fits) :
     typing fits i ∈ actions c s := by
@@ -67,9 +70,9 @@ theorem named (hand : InHand c fits s) (i : SituatedMissionTrial.I fits) :
   simpa [typing, e.fit.2.2.1.2.1] using h
 
 theorem planOffered (hand : InHand c fits s) {a : Action}
-    (h : some a ∈ winners c fits s hand) : a ∈ actions c s := by
+    (h : some a ∈ winners c fits s ht hand) : a ∈ actions c s := by
   unfold winners at h
-  cases e : SituatedFitRow.trial c fits s (by decide : 2 ≤ 3) hand with
+  cases e : SituatedFitRow.trial c fits s ht hand with
   | inl t =>
     rw [e,winnersFor] at h
     obtain ⟨u,_,eq⟩ := Finset.mem_image.mp h
@@ -93,22 +96,22 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
-    winners c fits s first = winners c fits t second := by
+    winners c fits s ht first = winners c fits t ht second := by
   have ids : requests c s = requests c t := by
     simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting]
-  have eq := SituatedFitRow.order c fits s (by decide : 2 ≤ 3) t perm same held trail waiting first second unique
+  have eq := SituatedFitRow.order c fits s ht t perm same held trail waiting first second unique
   unfold winners SituatedFitRow.trial
   generalize hs : requests c s = rs
-  generalize ht : requests c t = rt
-  rw [hs,ht] at ids
+  generalize hrt : requests c t = rt
+  rw [hs,hrt] at ids
   subst rt
-  have trials : SituatedFitRow.trialFor c fits s rs (by decide : 2 ≤ 3) =
-      SituatedFitRow.trialFor c fits t rs (by decide : 2 ≤ 3) := by
+  have trials : SituatedFitRow.trialFor c fits s rs ht =
+      SituatedFitRow.trialFor c fits t rs ht := by
     unfold SituatedFitRow.trial at eq
-    rw [hs,ht] at eq
+    rw [hs,hrt] at eq
     exact eq_of_heq eq
   rw [trials]
-  cases SituatedFitRow.trialFor c fits t rs (by decide : 2 ≤ 3) <;>
+  cases SituatedFitRow.trialFor c fits t rs ht <;>
     simp [winnersFor,tied,held]
 
 def holeMenu := (actions c s).filter fun a => a = .stop ∨ ∃ i, a = .attemptFill i
@@ -208,10 +211,10 @@ def handOver : Action :=
   if a = .stop then (first (ordered c s) (writes c s)).getD .stop else a
 
 def additions (hand : InHand c fits s) :=
-  (winners c fits s hand).biUnion fun u => match u with | none => ∅ | some a => {a}
+  (winners c fits s ht hand).biUnion fun u => match u with | none => ∅ | some a => {a}
 
 theorem addition (hand : InHand c fits s) (a : Action) :
-    a ∈ additions c fits s hand ↔ some a ∈ winners c fits s hand := by
+    a ∈ additions c fits s ht hand ↔ some a ∈ winners c fits s ht hand := by
   rw [additions,Finset.mem_biUnion]
   constructor
   · rintro ⟨u,hu,ha⟩
@@ -222,22 +225,22 @@ theorem addition (hand : InHand c fits s) (a : Action) :
 
 def choose (hand : InHand c fits s) : Action :=
   if delivered s then .done else
-    (first (ordered c s) (additions c fits s hand)).getD (handOver c s)
+    (first (ordered c s) (additions c fits s ht hand)).getD (handOver c s)
 
 theorem firstMiss {xs : List Action} {set : Finset Action} (h : first xs set = none)
     {a : Action} (ha : a ∈ xs) : a ∉ set := by
   simpa using List.find?_eq_none.mp h a ha
 
-theorem planNonempty (hand : InHand c fits s) : (winners c fits s hand).Nonempty := by
+theorem planNonempty (hand : InHand c fits s) : (winners c fits s ht hand).Nonempty := by
   unfold winners
-  cases SituatedFitRow.trial c fits s (by decide : 2 ≤ 3) hand with
-  | inl t => exact (someMove s t).image _
-  | inr t => exact (someMove s t).image _
+  cases SituatedFitRow.trial c fits s ht hand with
+  | inl t => exact (someMove s ht t).image _
+  | inr t => exact (someMove s ht t).image _
 
-theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c fits s hand) :
+theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c fits s ht hand) :
     (∃ i, a = .fitRow i) ∨ ∃ i : SituatedMissionTrial.I fits, a = typing fits i := by
   unfold winners at h
-  cases e : SituatedFitRow.trial c fits s (by decide : 2 ≤ 3) hand <;>
+  cases e : SituatedFitRow.trial c fits s ht hand <;>
     rw [e,winnersFor] at h <;> obtain ⟨u,_,eq⟩ := Finset.mem_image.mp h <;>
     cases u <;> try contradiction
   · exact Or.inr ⟨_,Option.some.inj eq.symm⟩
@@ -247,17 +250,17 @@ theorem planKind (hand : InHand c fits s) {a : Action} (h : some a ∈ winners c
     | inr j => exact Or.inl ⟨j.val,Option.some.inj eq.symm⟩
 
 theorem handChosen (hand : InHand c fits s)
-    (miss : first (ordered c s) (additions c fits s hand) = none) :
-    winners c fits s hand = {none} := by
-  have only (u) (h : u ∈ winners c fits s hand) : u = none := by
+    (miss : first (ordered c s) (additions c fits s ht hand) = none) :
+    winners c fits s ht hand = {none} := by
+  have only (u) (h : u ∈ winners c fits s ht hand) : u = none := by
     cases u with
     | none => rfl
     | some a =>
       have ne : a ≠ .stop := by
-        rcases planKind c fits s hand h with ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing]
-      exact (firstMiss miss (covers c s (planOffered c fits s hand h) ne)
-        ((addition c fits s hand a).mpr h)).elim
-  obtain ⟨u,h⟩ := planNonempty c fits s hand
+        rcases planKind c fits s ht hand h with ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing]
+      exact (firstMiss miss (covers c s (planOffered c fits s ht hand h) ne)
+        ((addition c fits s ht hand a).mpr h)).elim
+  obtain ⟨u,h⟩ := planNonempty c fits s ht hand
   exact Finset.eq_singleton_iff_unique_mem.mpr ⟨only u h ▸ h,only⟩
 
 theorem handReturns (h : handOver c s = .stop) : SituatedHandOver.attempts c s = ∅ := by
@@ -275,16 +278,16 @@ theorem handReturns (h : handOver c s = .stop) : SituatedHandOver.attempts c s =
     · subst a; exact member e
     · contradiction
 
-theorem returns (hand : InHand c fits s) (h : choose c fits s hand = .stop) :
-    winners c fits s hand = {none} ∧ SituatedHandOver.attempts c s = ∅ := by
+theorem returns (hand : InHand c fits s) (h : choose c fits s ht hand = .stop) :
+    winners c fits s ht hand = {none} ∧ SituatedHandOver.attempts c s = ∅ := by
   unfold choose at h
   split at h
   · contradiction
-  cases e : first (ordered c s) (additions c fits s hand) with
-  | none => exact ⟨handChosen c fits s hand e,handReturns c s (by simpa [e] using h)⟩
+  cases e : first (ordered c s) (additions c fits s ht hand) with
+  | none => exact ⟨handChosen c fits s ht hand e,handReturns c s (by simpa [e] using h)⟩
   | some a =>
     have eq : a = .stop := by simpa [e] using h
-    rcases planKind c fits s hand ((addition c fits s hand a).mp (member e)) with
+    rcases planKind c fits s ht hand ((addition c fits s ht hand a).mp (member e)) with
       ⟨i,rfl⟩|⟨i,rfl⟩ <;> simp [typing] at eq
 
 theorem handOffered : handOver c s ∈ actions c s := by
@@ -307,30 +310,30 @@ theorem handOffered : handOver c s ∈ actions c s := by
       exact (Finset.mem_filter.mp u.property).1
 
 theorem offered (hand : InHand c fits s) :
-    choose c fits s hand = .done ∨ choose c fits s hand ∈ actions c s := by
+    choose c fits s ht hand = .done ∨ choose c fits s ht hand ∈ actions c s := by
   unfold choose
   split
   · exact Or.inl rfl
   · right
-    cases e : first (ordered c s) (additions c fits s hand) with
+    cases e : first (ordered c s) (additions c fits s ht hand) with
     | none => exact handOffered c s
-    | some a => exact planOffered c fits s hand ((addition c fits s hand a).mp (member e))
+    | some a => exact planOffered c fits s ht hand ((addition c fits s ht hand a).mp (member e))
 
 theorem oneFit (hand : InHand c fits s) (i : SituatedMissionTrial.I fits)
     (one : ∀ j, j = i) (noRequests : requests c s = ∅)
-    (openMission : delivered s = false) (work : typing fits i ∈ additions c fits s hand) :
-    choose c fits s hand = typing fits i := by
+    (openMission : delivered s = false) (work : typing fits i ∈ additions c fits s ht hand) :
+    choose c fits s ht hand = typing fits i := by
   unfold choose
   rw [if_neg (by simp [openMission])]
-  cases e : first (ordered c s) (additions c fits s hand) with
+  cases e : first (ordered c s) (additions c fits s ht hand) with
   | none =>
-    have h := (addition c fits s hand _).mp work
-    simp [handChosen c fits s hand e] at h
+    have h := (addition c fits s ht hand _).mp work
+    simp [handChosen c fits s ht hand e] at h
   | some a =>
-    rcases planKind c fits s hand ((addition c fits s hand a).mp (member e)) with
+    rcases planKind c fits s ht hand ((addition c fits s ht hand a).mp (member e)) with
       ⟨k,rfl⟩|⟨j,rfl⟩
     · have h := (SituatedFitRow.offered c s k).mpr
-        (planOffered c fits s hand ((addition c fits s hand _).mp (member e)))
+        (planOffered c fits s ht hand ((addition c fits s ht hand _).mp (member e)))
       simp [noRequests] at h
     · rw [one j]; rfl
 
@@ -348,19 +351,19 @@ theorem holeOrder (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
 namespace Example
 open SituatedFitRow.Example
 
-theorem freshShape (work : Action.fitRow "initial" ∈ additions view noneYet fresh freshFits) :
-    choose view noneYet fresh freshFits = .fitRow "initial" := by
+theorem freshShape (work : Action.fitRow "initial" ∈ additions view noneYet fresh ht freshFits) :
+    choose view noneYet fresh ht freshFits = .fitRow "initial" := by
   unfold choose
   rw [if_neg (by simp [fresh,LifecycleClick.freshOpen])]
-  cases e : first (ordered view fresh) (additions view noneYet fresh freshFits) with
+  cases e : first (ordered view fresh) (additions view noneYet fresh ht freshFits) with
   | none =>
-    have h := (addition view noneYet fresh freshFits _).mp work
-    simp [handChosen view noneYet fresh freshFits e] at h
+    have h := (addition view noneYet fresh ht freshFits _).mp work
+    simp [handChosen view noneYet fresh ht freshFits e] at h
   | some a =>
-    have h := (addition view noneYet fresh freshFits _).mp (member e)
-    rcases planKind view noneYet fresh freshFits h with ⟨k,rfl⟩|⟨i,rfl⟩
+    have h := (addition view noneYet fresh ht freshFits _).mp (member e)
+    rcases planKind view noneYet fresh ht freshFits h with ⟨k,rfl⟩|⟨i,rfl⟩
     · have p := (SituatedFitRow.offered view fresh k).mpr
-        (planOffered view noneYet fresh freshFits h)
+        (planOffered view noneYet fresh ht freshFits h)
       simp [freshRequest] at p
       rw [p]; rfl
     · exact Fin.elim0 i
