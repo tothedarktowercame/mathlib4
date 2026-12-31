@@ -77,6 +77,11 @@ def complete (d : Decision) (v : Verdict) : ClickRecord :=
 
 def click (i : ClickInput) (v : Verdict) : ClickRecord := complete (decide i) v
 
+def proposals (d : Decision) (v : Verdict) :=
+  match d with
+  | .work _ _ _ _ s _ a => LifecycleClick.proposed s a v
+  | _ => []
+
 def store' (i : ClickInput) (v : Verdict) : Store :=
   match click i v with
   | .work _ id _ _ _ after _ => Function.update i.saved id (some after)

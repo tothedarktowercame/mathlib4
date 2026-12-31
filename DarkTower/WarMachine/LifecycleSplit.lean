@@ -67,8 +67,8 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ => [o.holeId]
   | .rejected a v =>
-    (match a with | .typeHole i | .attemptFill i => [i] | _ => []) ++
-    (match v with | .fill _ o => [o.holeId] | _ => [])
+    (match a with | .typeHole i | .writePattern i | .attemptFill i => [i] | _ => []) ++
+    (match v with | .fill _ o => [o.holeId] | .supply moves => moves.filterMap (fun m => match m with | .newPattern p => some p.1.rowId | _ => none) | _ => [])
 
 def used (l : Ledger V) :=
   l.saved.mission.rows.map (·.hole.id) ++ l.saved.trail.flatMap mentioned ++
@@ -181,7 +181,7 @@ theorem Stable.trans {rs ts us : List Row} (a : Stable rs ts) (b : Stable ts us)
   exact ⟨u,hu,eq.trans id,d⟩
 
 def selected : Action → Option String
-  | .typeHole i | .attemptFill i => some i
+  | .typeHole i | .writePattern i | .attemptFill i => some i
   | _ => none
 
 theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds s.mission.rows) :
@@ -226,6 +226,7 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
             simpa [LifecycleFirstFit.replaceRow,diff] using hc
         · exact same _ _
       · exact same _ _
+  · split <;> exact same _ _
   · split
     · exact same _ _
     · rename_i o _ t find
