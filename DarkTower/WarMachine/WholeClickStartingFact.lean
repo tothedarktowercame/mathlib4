@@ -16,19 +16,19 @@ open LifecycleClick (JudgedList ListIssue)
 
 theorem sameDecision (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
-    (fresh : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (fresh : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.saved row.id = none → ∀ x : LifecycleStart.StartInput, x.text = i.text row.id →
         LifecycleClick.resumeOn x (i.fact row.id) none (i.conditions row.id) =
         LifecycleClick.resumeOn x (j.fact row.id) none (j.conditions row.id)) :
     decide i = decide j := by
   unfold decide
   dsimp only
-  rw [← raw]
-  cases chosen : selected (run i.raw) with
+  rw [show j.fed = i.fed by rw [ClickInputOn.fed,ClickInputOn.fed,raw,saved]]
+  cases chosen : selected (run i.fed) with
   | none => rfl
   | some t =>
     dsimp only
-    rw [show lookup j t = lookup i t by rw [lookup, lookup, raw]]
+    rw [show lookup j t = lookup i t by rw [lookup, lookup, ClickInputOn.fed,ClickInputOn.fed, raw,saved]]
     cases found : lookup i t with
     | none => rfl
     | some row =>
@@ -46,7 +46,7 @@ theorem sameDecision (raw : i.raw = j.raw) (text : i.text = j.text)
       · simp only [dif_neg empty,start (LifecycleStart.fromRow row (i.text row.id) empty) rfl]
 
 theorem sameClick (saved : i.saved = j.saved) (decision : decide i = decide j)
-    (issue : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (issue : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       startIssue i row.id = startIssue j row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
   refine ⟨decision,fun reply => ?_⟩
@@ -62,7 +62,7 @@ theorem sameClick (saved : i.saved = j.saved) (decision : decide i = decide j)
 
 theorem selectedFact (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
-    (fact : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (fact : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.fact row.id = j.fact row.id ∧ i.conditions row.id = j.conditions row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
   apply sameClick saved (sameDecision raw text saved view patterns ?_)
@@ -73,7 +73,7 @@ theorem selectedFact (raw : i.raw = j.raw) (text : i.text = j.text)
 
 /-- A later list cannot change a saved mission. The record may report its arrival. -/
 theorem resumedWith (i : ClickInputOn V) (f : MissionId → V) (ls : MissionId → Option (JudgedList V))
-    (present : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (present : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.saved row.id ≠ none) :
     let j := {i with fact := f, conditions := ls}
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply := by
@@ -86,13 +86,13 @@ theorem resumedWith (i : ClickInputOn V) (f : MissionId → V) (ls : MissionId �
   cases decide i <;> rfl
 
 theorem resumed (i : ClickInputOn V) (f : MissionId → V)
-    (present : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (present : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.saved row.id ≠ none) :
     let j := {i with fact := f}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply :=
   sameClick rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
 
-theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.raw) = some t)
+theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.fed) = some t)
     (found : lookup i t = some row) :
     let j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
@@ -104,7 +104,7 @@ theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.raw) = som
 
 /-- Only the reason field distinguishes an unusable list from no list. -/
 theorem fallback (i : ClickInputOn V)
-    (bad : ∀ t row, selected (run i.raw) = some t → lookup i t = some row →
+    (bad : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.saved row.id = none → ∀ l, i.conditions row.id = some l →
         l.issue (i.text row.id).contentHash ≠ none) :
     let j := {i with conditions := fun _ => none}
@@ -386,7 +386,7 @@ theorem singleStart (x : LifecycleStart.StartInput) (v : V) (reply : ReplyOn V)
 
 namespace Example
 
-open WholeClick.Example (raw i₁ x result3 found3)
+open WholeClick.Example (raw i₁ x result3)
 open SelectionMissionField.Example (a b pin)
 
 def other := LifecycleClick.fresh (LifecycleStart.fromRow b (i₁.text "b") (by decide)) (1 : Fin 3)
@@ -397,14 +397,27 @@ def distinct : ClickInputOn (Fin 3) :=
 
 def common := {distinct with fact := fun _ => 0}
 
+theorem distinctFed : distinct.fed = raw := by
+  have openRow := LifecycleClick.freshOpen (LifecycleStart.fromRow b (i₁.text "b") (by decide)) (1 : Fin 3)
+  simp [ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,distinct,raw,
+    show a.id = "a" from rfl,show b.id = "b" from rfl,show SelectionMissionField.Example.e.id = "e" from rfl,
+    show LifecycleClick.delivered other = false from openRow]
+  constructor
+  · funext id; by_cases eq : id = "b" <;> simp [eq,WholeClickDelivered.pending,other,LifecycleClick.fresh,
+      LifecycleClick.freshFor,LifecycleClick.judgments,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+  · funext id; by_cases eq : id = "b" <;> simp [eq] <;> rfl
+
+theorem distinctFound : lookup distinct 1 = some a := by
+  rw [lookup,distinctFed,WholeClick.Example.disposed3]; rfl
+
 theorem freshDecision :
     decide distinct = .work (run raw) 1 a x (LifecycleClick.fresh x 0) (distinct.view "a")
       (.act (.fitRow "initial") [] []) := by
   have choice := freshPlan x (0 : Fin 3) (distinct.view "a") []
-  have found : lookup distinct 1 = some a := found3 (fun _ => none)
+  have found : lookup distinct 1 = some a := distinctFound
   unfold decide
   dsimp only
-  simp only [show distinct.raw = raw from rfl, result3.1.1, found]
+  simp only [distinctFed, result3.1.1, found]
   dsimp only [distinct]
   simp only [show a.kind ≠ .set [] by decide, show a.pin = some pin from rfl,
     show a.id = "a" from rfl, show (i₁.text "a").source = pin from rfl,
@@ -420,7 +433,7 @@ theorem runExample (reply : ReplyOn (Fin 3)) :
     click distinct reply = click common reply ∧ store' distinct reply = store' common reply ∧
     store' common reply "b" = distinct.saved "b" ∧ distinct.saved "b" = some other := by
   have eq : click distinct reply = click common reply ∧ store' distinct reply = store' common reply :=
-    (shared distinct result3.1.1 (show lookup distinct 1 = some a from found3 (fun _ => none))).2 reply
+    (shared distinct (by rw [distinctFed]; exact result3.1.1) (show lookup distinct 1 = some a from distinctFound)).2 reply
   refine ⟨eq.1, eq.2, ?_, rfl⟩
   rw [← eq.2]
   apply others_untouched
@@ -521,10 +534,10 @@ theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleStart.start,row,
         start,resumeOn,usable.1,usable.2,Finset.subset_iff]
       exact Finset.pair_comm _ _)
-  have found : lookup input 1 = some a := found3 (fun _ => none)
+  have found : lookup input 1 = some a := distinctFound
   unfold decide
   dsimp only
-  simp only [show input.raw = raw from rfl, result3.1.1, found]
+  simp only [show input.fed = raw from distinctFed, result3.1.1, found]
   dsimp only [input,distinct]
   simp only [show a.kind ≠ .set [] by decide, show a.pin = some pin from rfl,
     show a.id = "a" from rfl, show (i₁.text "a").source = pin from rfl,
@@ -544,7 +557,7 @@ theorem withoutList (reply : ReplyOn (Fin 3)) (n : ℕ) :
   have choice := freshPlan x (0 : Fin 3) view []
   unfold decide
   dsimp only
-  simp only [show plain.raw = raw from rfl, result3.1.1, show lookup plain 1 = some a from found3 (fun _ => none)]
+  simp only [show plain.fed = raw from distinctFed, result3.1.1, show lookup plain 1 = some a from distinctFound]
   dsimp only [plain,input,distinct]
   simp only [show a.kind ≠ .set [] by decide, show a.pin = some pin from rfl,
     show a.id = "a" from rfl, show (i₁.text "a").source = pin from rfl,

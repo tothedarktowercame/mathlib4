@@ -58,19 +58,19 @@ private theorem chosenField {n : ℕ} {B : Type} (m : SelectionCascadeTrial.Menu
           ec.trans ((Prod.mk.inj eq).2.trans (Option.some.inj hp))⟩
   · cases h
 
-theorem selected_lookup (i : ClickInput) (t : Target) (h : selected (run i.raw) = some t) :
+theorem selected_lookup (i : ClickInput) (t : Target) (h : selected (run i.fed) = some t) :
     ∃ r, lookup i t = some r := by
-  obtain ⟨a,ha,g,_,pick⟩ := sound _ (complete i.raw) h
+  obtain ⟨a,ha,g,_,pick⟩ := sound _ (complete i.fed) h
   obtain ⟨c,hc,rfl⟩ := chosenField _ _ _ _ _ pick
   change c ∈ field (intake a) at hc
   obtain ⟨j,rfl⟩ := List.mem_ofFn.mp hc
   simp [lookup, ha, Except.toOption, atTarget, SelectionMissionField.target, j.isLt]
 
 theorem lookup_facts (i : ClickInput) (t : Target) (r : Row String) (h : lookup i t = some r) :
-    r ∈ i.raw.roster ∧ r.kind ≠ .set [] ∧ r.pin.isSome := by
-  have mem := (WholeClickDelivered.candidate i.raw t r h).1
+    r ∈ i.fed.roster ∧ r.kind ≠ .set [] ∧ r.pin.isSome := by
+  have mem := (WholeClickDelivered.candidate i.fed t r h).1
   unfold lookup at h
-  cases e : dispose i.raw with
+  cases e : dispose i.fed with
   | error => rw [e] at h; cases h
   | ok a =>
     rw [e] at h
@@ -85,7 +85,7 @@ theorem lookup_facts (i : ClickInput) (t : Target) (r : Row String) (h : lookup 
       cases hs : z.status <;> simp [hs] at he
       next d => cases d <;> simp_all
     unfold dispose SelectionBenefitUnrealised.dispose at e
-    cases d : SelectionBenefitRequired.dispose i.raw.pub i.raw.roster i.raw.stated with
+    cases d : SelectionBenefitRequired.dispose i.fed.pub i.fed.roster i.fed.stated with
     | error => rw [d] at e; cases e
     | ok xs =>
       rw [d] at e
@@ -158,7 +158,7 @@ theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
   obtain ⟨row, found⟩ := selected_lookup (ready i) t sel
   have facts := lookup_facts (ready i) t row found
   obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp facts.2.2
-  have fresh := hc.1 row facts.1 p hp
+  have fresh := hc.1 row (by rw [ready,WholeClickDelivered.readyFed] at facts; exact facts.1) p hp
   let x := LifecycleStart.fromRow row ((ready i).text row.id) facts.2.1
   have same := resume_id (ready i) hc x
   simp only [found, dif_neg facts.2.1, hp,

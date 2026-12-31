@@ -7,17 +7,13 @@ benefit belief. Multiplying the two forecasts assumes independence. A useful
 part counts as fully as the whole. A fill does not distinguish them.
 
 A failed fill is evidence about one attempt on one row. Provisionally we
-read it as evidence about the mission. We read every saved fill in order,
-without resetting on a text change or retyping. A refused fit, refused typing
-or none-fits answer says nothing here. The instrument has only two values.
-A run without a fill gives no reading. Evidence held only in a split record
-is invisible here. A fill saved twice counts twice, so the reading must
-ultimately rest on distinct attempts (entry 6). No saved return is read.
+read it as evidence about the mission. See SelectionFeasibilityTrail for
+the ordered readings, unique attempts and returns. A failed part confined
+to the split ledger supplies no reading here.
 
 The provisional weight for getting nowhere is 0.3. A small doubt can still
 score better than certainty. A pick that cannot begin forecasts not yet
-evaluated if useful work is possible and stop the line otherwise. The run takes the probability by mission id. The whole click still supplies
-certainty by default.
+evaluated if useful work is possible and stop the line otherwise. The run takes the probability by mission id. The whole click uses the saved trail or the starting belief.
 -/
 namespace DarkTower.WarMachine.SelectionFeasibility
 open DarkTower.AIF.Carriers DarkTower.AIF.SlowUpdate

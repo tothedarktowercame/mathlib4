@@ -279,7 +279,18 @@ namespace Example
 open WholeClick.Example (raw x q v₁ v₂ replies)
 open SelectionMissionField.Example (a b e pin pub)
 open SelectionBenefitScore SelectionGOverCascades SelectionGOverCascades.SelectionToken
-abbrev stopG := SelectionLiveInputs.Example.stop
+abbrev stopG := SelectionFeasibility.stop
+open SelectionFeasibility (focusScore focusWins focusValue noSave)
+def blockedValue := stopG + (2/3)*Real.log (2/3) + (1-2/3)*Real.log ((1-2/3)*10) - 1/4
+
+theorem blockedWin : blockedValue < stopG := by
+  obtain ⟨g,h,lo⟩ := SelectionFeasibility.freshBlocked (3/5) .focused 1 le_rfl
+  rw [SelectionFeasibility.initial,SelectionFeasibility.blockedScore (by norm_num) (by norm_num)] at h
+  have eq := Except.ok.inj (Option.some.inj h)
+  norm_num at eq
+  unfold blockedValue
+  norm_num
+  linarith
 open SelectionBenefitRequired.Example (G)
 open SelectionExpandedExplanation.Example (temp)
 open CascadeCoApplyG CascadeCoApplyGNovelty CascadeEFE Proof2.ContainmentOrder
@@ -303,7 +314,7 @@ theorem accounts : dispose mixed = .ok both ∧ dispose onlyB = .ok lone ∧ dis
 
 theorem unnamedG (p : SelectionPolicy) (hp : p.patterns = [.findOutBeforeBuilding]) :
     benefitScore p {undetermined} (3/5) (by norm_num) (by norm_num) .focused 1 pref =
-      .ok (stopG - 1/4) := by
+      .ok (SelectionLiveInputs.Example.stop - 1/4) := by
   let c := benefitCandidate p {undetermined} (3/5) (by norm_num) (by norm_num) .focused
   have no (i j : Fin p.patterns.length) : ¬ containmentOrder (pat p) i j := by
     have hi := i.isLt
@@ -340,7 +351,7 @@ theorem unnamedG (p : SelectionPolicy) (hp : p.patterns = [.findOutBeforeBuildin
     rw [show (Finset.univ : Finset EndingClass) = {.focused, .related, .unrelated, .stopTheLine, .notYetEvaluated} by decide]
     have hc : canBegin ∉ coStep (pat p) {undetermined} := by simp [coStep,pat,hp,interpret,mkPattern]
     simp only [predEnding,initialR1,add_mul,Finset.sum_add_distrib,ite_mul,zero_mul,Finset.sum_ite_eq',Finset.mem_univ,if_true]
-    norm_num [observedClassR1,hc,show canBegin ≠ benefitBelow by decide, pref,classKernel,classPreference,terminalPreference,klTerm,stopG,SelectionLiveInputs.Example.stop]
+    norm_num [observedClassR1,hc,show canBegin ≠ benefitBelow by decide, pref,classKernel,classPreference,terminalPreference,klTerm,SelectionLiveInputs.Example.stop,SelectionLiveInputs.Example.stop]
     simp (disch := decide) [Finset.sum_insert, show EndingClass.notYetEvaluated ≠ .focused by decide,
       show EndingClass.notYetEvaluated ≠ .related by decide, show EndingClass.notYetEvaluated ≠ .unrelated by decide,
       show EndingClass.notYetEvaluated ≠ .stopTheLine by decide]
@@ -450,30 +461,33 @@ theorem scoreB (r : Raw) (a : Account) (j : Fin (N (menu r a))) (t : Target)
     (ht : ((pairs (menu r a)).get j).2 = t) (hk : kind (intake a) t = .none)
     (hf : initialTokens ((menu r a).facts t) = {undetermined})
     (hp : ((menu r a).policies ((pairs (menu r a)).get j).1).patterns = [.findOutBeforeBuilding])
-    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨t,0⟩) = .focused)
-    (certain : (menu r a).feasible t = SelectionLumped.certainChance) :
-    score (y r a) j = some (.ok (stopG - 1/4)) := by
-  rw [SelectionCascadeTrial.score,scoreAt]
-  unfold SelectionSurvivors.atTarget targetPolicy
-  rw [ht]
-  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by
-    intro u h
-    simp [R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep] at h
-    exact h ▸ certain)]
+    (hc : r.C = SelectionFeasibility.preference) (he : pickEnding r.focus (numbered r a) (some ⟨t,0⟩) = .focused)
+    (fresh : (menu r a).feasible t = SelectionFeasibility.fromSave (V := Unit) none) :
+    score (y r a) j = some (.ok (blockedValue)) := by
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
   dsimp only
-  rw [show R20Step.cascadePick _ _ _ = some ⟨t,0⟩ by simp [R20Step.cascadePick,R20Step.applySelectionCascade,R20Step.applySelectionStep],
-    Option.map_some, show (some t).bind (menu r a).link = some ("",.inr []) from (prior r a t hk).1]
-  simp only [(prior r a t hk).2.1, Option.map_some]
-  change some (benefitScore _ (initialTokens ((menu r a).facts t))
-    (belowMass R1ThreeAxesWitness.uniform) (belowMass_mem _).1 (belowMass_mem _).2
-    (pickEnding r.focus (numbered r a) (some ⟨t,0⟩)) 1 r.C) = _
-  rw [hf,he,sameScore _ _ _ r,hc]
-  exact congrArg some (unnamedG _ hp)
+  rw [ht,show (menu r a).link t = some ("",.inr []) from (prior r a t hk).1]
+  dsimp only
+  rw [(prior r a t hk).2.1,hf,show pickEnding (menu r a).focus (menu r a).rel (some ⟨t,0⟩) = _ from he,show (menu r a).C = _ from hc,fresh,noSave]
+  have form : SelectionLumped.shape ((menu r a).policies ((pairs (menu r a)).get j).1) {undetermined}
+      .focused (belowMass R1ThreeAxesWitness.uniform) = some (3/5,.focused,false,1) := by
+    let p := (menu r a).policies ((pairs (menu r a)).get j).1
+    have ph : p.patterns = [.findOutBeforeBuilding] := hp
+    have fire : SelectionLumped.firing p {undetermined} = Finset.univ := by
+      ext i
+      simp [SelectionLumped.firing,SelectionBenefitScore.pat,ph,interpret,mkPattern,CascadeTransition.guard]
+    change SelectionLumped.shape p _ _ _ = _
+    simp [SelectionLumped.shape,fire,ph,SelectionBenefitScore.pat,interpret,mkPattern,SelectionMissionReading.priorQ]
+  rw [Option.bind_some,form]
+  change SelectionFeasibility.score SelectionFeasibility.preference (2/3) (3/5) .focused false 1 = _
+  rw [SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+  simp [blockedValue]
 
 theorem scoreWith (os : String → Bool) (v : R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
     (read : (menu {mixed with pending := os} both).reading ("a",.inl "x") = some v)
+    (lo : 0 < belowMass v) (hi : belowMass v < 1)
     (j : Fin (N (menu {mixed with pending := os} both))) : score (y {mixed with pending := os} both) j =
-    some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then riskTwo (belowMass v) (11/23) (1/23) - 1/4 else stopG - 1/4)) := by
+    some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then focusScore (belowMass v) else blockedValue)) := by
   let m := menu {mixed with pending := os} both
   change score (expand m) j = some (.ok (if ((pairs m).get j).2 = 1 then _ else _))
   have pat (i : Fin (cs both).length) : (m.policies i).patterns = if i.val = 0 then [.onlyWhatCanStartNow] else [.findOutBeforeBuilding] := patterns i
@@ -482,41 +496,37 @@ theorem scoreWith (os : String → Bool) (v : R1ThreeAxes.Belief R1ThreeAxes.Ben
   rw [pair,List.mem_cons,List.mem_singleton] at h
   rcases h with h | h
   · have ht := (Prod.mk.inj h).2
-    rw [if_pos ht,SelectionCascadeTrial.score,scoreAt]
-    have p : (m.policies ((pairs m).get j).1).patterns = [.onlyWhatCanStartNow] :=
-      by rw [pat,if_pos (Prod.mk.inj h).1]
-    unfold SelectionSurvivors.atTarget targetPolicy
-    rw [ht]
-
-    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t h; cases h; rfl)]
+    rw [if_pos ht,SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
     dsimp only
-    rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl,
-      show (some 1).bind m.link = some ("a",.inl "x") from rfl]
-    have readM : m.reading ("a",.inl "x") = some v := read
-    simp only [readM,Option.map_some]
-    change some (benefitScore ⟨(m.policies ((pairs m).get j).1).patterns, _⟩ {SelectionToken.ready} (belowMass v)
-      (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _
-    rw [p]
-    change some (benefitScore policy {SelectionToken.ready} (belowMass v)
-      (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _
-    rw [SelectionBenefitScore.score]
+    rw [ht,show m.link 1 = some ("a",.inl "x") from rfl]
+    dsimp only
+    rw [show m.reading ("a",.inl "x") = some v from read,
+      show m.policies ((pairs m).get j).1 = policy from by
+        have e := pat ((pairs m).get j).1
+        rw [if_pos (Prod.mk.inj h).1] at e
+        change SelectionPolicyConstruction.patterns (SelectionStepLists.base (code both)) ((cs both).get ((pairs m).get j).1) = _ at e
+        change SelectionPolicy.mk _ _ = policy
+        rw [e]; rfl]
+    change SelectionFeasibility.score SelectionFeasibility.preference (SelectionFeasibility.fromSave (V := Unit) none).val (belowMass v) .focused true 1 = _
+    rw [noSave]
+    exact focusValue _ lo hi
   · rw [if_neg (by rw [(Prod.mk.inj h).2]; decide)]
     exact scoreB {mixed with pending := os} both j 2 (Prod.mk.inj h).2 rfl rfl (by rw [pat,if_neg (by rw [(Prod.mk.inj h).1]; decide)]) rfl rfl rfl
 
 theorem scoreMixed (j : Fin (N m)) : score (y mixed both) j =
-    some (.ok (if ((pairs m).get j).2 = 1 then G else stopG - 1/4)) := by
+    some (.ok (if ((pairs m).get j).2 = 1 then focusScore (3/5) else blockedValue)) := by
   simpa only [SelectionMissionReading.priorQ,SelectionBenefitRequired.Example.G] using
-    scoreWith mixed.pending R1ThreeAxesWitness.uniform rfl j
+    scoreWith mixed.pending R1ThreeAxesWitness.uniform rfl (by rw [SelectionMissionReading.priorQ]; norm_num) (by rw [SelectionMissionReading.priorQ]; norm_num) j
 
 theorem scoreOne (r : Raw) (a : Account) (h : (pairs (menu r a)).map (fun z => (z.1.val,z.2)) = [(0,1)])
     (hk : kind (intake a) 1 = .none) (hf : initialTokens ((menu r a).facts 1) = {undetermined})
     (hs : (cs a).map (fun c => c.units.image (·.pattern)) = [{3}])
-    (hc : r.C = pref) (he : pickEnding r.focus (numbered r a) (some ⟨1,0⟩) = .focused)
-    (certain : (menu r a).feasible 1 = SelectionLumped.certainChance)
-    (j : Fin (N (menu r a))) : score (y r a) j = some (.ok (stopG - 1/4)) := by
+    (hc : r.C = SelectionFeasibility.preference) (he : pickEnding r.focus (numbered r a) (some ⟨1,0⟩) = .focused)
+    (fresh : (menu r a).feasible 1 = SelectionFeasibility.fromSave (V := Unit) none)
+    (j : Fin (N (menu r a))) : score (y r a) j = some (.ok (blockedValue)) := by
   have t := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs (menu r a)) j)
   rw [h,List.mem_singleton] at t
-  apply scoreB r a j 1 (Prod.mk.inj t).2 hk hf _ hc he certain
+  apply scoreB r a j 1 (Prod.mk.inj t).2 hk hf _ hc he fresh
   have e := List.mem_map_of_mem (f := fun c => c.units.image (·.pattern))
     (List.get_mem (cs a) ((pairs (menu r a)).get j).1)
   rw [hs,List.mem_singleton] at e
@@ -525,7 +535,7 @@ theorem scoreOne (r : Raw) (a : Account) (h : (pairs (menu r a)).map (fun z => (
   rfl
 
 theorem selects (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure r a = none)
-    (hc : r.C = pref) (hw : work (menu r a) (code a) ≤ r.budget) (field : (y r a).field ≠ [])
+    (hc : r.C = SelectionFeasibility.preference) (hw : work (menu r a) (code a) ≤ r.budget) (field : (y r a).field ≠ [])
     [NeZero (N (menu r a))] (ok : Admitted (y r a)) (j : Fin (N (menu r a)))
     (best : SelectionDecision.best (y r a) ok (weights r a stopG) r.β stopG j)
     (unique : ∀ i, i ≠ j → ¬ SelectionDecision.best (y r a) ok (weights r a stopG) r.β stopG i) :
@@ -540,7 +550,7 @@ theorem selects (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure r 
       by_cases e : i = j
       · rw [e]
       · exact (unique i e (Finset.mem_filter.mp hi).2).elim
-  simp only [run,h,hf,show stop r a = .ok stopG from SelectionRunRecord.Example.stopOk r a hc]
+  simp only [run,h,hf,show stop r a = .ok stopG from by rw [stop,hc]; exact (SelectionFeasibility.stops _).1]
   change SelectionExpandedExplanation.chosen (outcome r a stopG) = _ ∧ SelectionExpandedExplanation.used (outcome r a stopG) = _
   rw [outcome,if_neg (not_lt.mpr hw),SelectionDecision.run,dif_neg n,dif_pos ok,SelectionDecision.decide,
     if_neg field,if_neg (not_not.mpr ⟨j,best.1⟩),tie]
@@ -555,7 +565,7 @@ theorem originalBudget : outcome raw both stopG = .error (.inr (.overBudget 120 
 
 theorem mixedChoice (os : String → Bool) (g : ℝ) (lower : g < stopG)
     (scores : ∀ j : Fin (N (menu {mixed with pending := os} both)), score (y {mixed with pending := os} both) j =
-      some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then g else stopG - 1/4))) :
+      some (.ok (if ((pairs (menu {mixed with pending := os} both)).get j).2 = 1 then g else blockedValue))) :
     selected (run {mixed with pending := os}) = some 1 ∧ WholeClick.Example.used (run {mixed with pending := os}) = none := by
   let mixed := {mixed with pending := os}
   let m := menu mixed both
@@ -572,7 +582,7 @@ theorem mixedChoice (os : String → Bool) (g : ℝ) (lower : g < stopG)
   have ok : Admitted (y mixed both) := fun i => ⟨_,scores i⟩
   have win : SelectionDecision.eligible (y mixed both) stopG j := by
     refine ⟨by rw [forced]; rfl, g, ?_,lower⟩
-    have sj : score (y mixed both) j = some (.ok (if ((pairs m).get j).2 = 1 then g else stopG - 1/4)) := scores j
+    have sj : score (y mixed both) j = some (.ok (if ((pairs m).get j).2 = 1 then g else blockedValue)) := scores j
     rw [sj,if_pos (ht j)]
   have pos : priority (y mixed both) (named mixed both) stopG := ⟨j,by rw [named,ht j]; change kind (intake both) 1 ≠ .none; decide +kernel,win⟩
   have eq (i) (hi : named mixed both i) : i = j := by
@@ -596,21 +606,20 @@ theorem mixedChoice (os : String → Bool) (g : ℝ) (lower : g < stopG)
   exact result
 
 theorem resultMixed : selected (run mixed) = some 1 ∧ WholeClick.Example.used (run mixed) = none :=
-  mixedChoice _ _ SelectionLiveInputs.Example.lower scoreMixed
+  mixedChoice _ _ (focusWins (3/5) le_rfl (by norm_num)) scoreMixed
 
 def mixedAfter := {mixed with pending := WholeClickDelivered.Example.typedRaw.pending}
 theorem resultAfter : selected (run mixedAfter) = some 1 := by
-  refine (mixedChoice _ _ (SelectionExpandedExplanation.Example.lower.trans SelectionLiveInputs.Example.lower) ?_).1
+  refine (mixedChoice _ _ (focusWins (5/7) (by norm_num) le_rfl) ?_).1
   intro j
-  simp only [SelectionExpandedExplanation.Example.g,if_false, one_ne_zero,SelectionBenefitObservations.numbers.2.1]
   rw [← SelectionMissionReading.pendingQ]
-  apply scoreWith
+  refine scoreWith _ _ ?_ (by rw [SelectionMissionReading.pendingQ]; norm_num) (by rw [SelectionMissionReading.pendingQ]; norm_num) _
   exact SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl
 
 theorem resultOne (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure r a = none)
-    (hc : r.C = pref) (hw : work (menu r a) (code a) ≤ r.budget) (field : (y r a).field ≠ [])
+    (hc : r.C = SelectionFeasibility.preference) (hw : work (menu r a) (code a) ≤ r.budget) (field : (y r a).field ≠ [])
     (p : (pairs (menu r a)).map (fun z => (z.1.val,z.2)) = [(0,1)])
-    (s : ∀ j, score (y r a) j = some (.ok (stopG - 1/4))) :
+    (s : ∀ j, score (y r a) j = some (.ok (blockedValue))) :
     selected (run r) = some 1 ∧ WholeClick.Example.used (run r) = none := by
   have n : N (menu r a) = 1 := by simpa using congrArg List.length p
   letI : NeZero (N (menu r a)) := ⟨by omega⟩
@@ -618,7 +627,7 @@ theorem resultOne (r : Raw) (a : Account) (h : dispose r = .ok a) (hf : failure 
   have eq (i : Fin (N (menu r a))) : i = j := by apply Fin.ext; change i.val = 0; omega
   have ok : Admitted (y r a) := fun i => ⟨_,s i⟩
   have win : SelectionDecision.eligible (y r a) stopG j :=
-    ⟨by rw [forced]; rfl,_,s j,by linarith⟩
+    ⟨by rw [forced]; rfl,_,s j,blockedWin⟩
   have result := selects r a h hf hc hw field ok j ⟨win,fun i _ => by rw [eq i]⟩
     (fun i ne _ => ne (eq i))
   have t := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs (menu r a)) j)
@@ -674,14 +683,14 @@ theorem fixture_click1 :
     rfl
   refine ⟨c,?_⟩
   have h := WholeClick.Example.fixture_click1.2.1
-  rw [WholeClick.click,WholeClick.Example.i₁,WholeClick.Example.handoff _ (LifecycleClick.resume x none) rfl rfl,
+  rw [WholeClick.click,WholeClick.Example.i₁,WholeClick.Example.handoff _ rfl (LifecycleClick.resume x none) rfl rfl,
     WholeClick.complete,show WholeClick.Example.fixtureView "a" = LifecycleClick.seen x from rfl,WholeClick.Example.freshFit] at h
   change WholeClick.storeAt i1.saved (click i1 replies) 2 = _
   rw [c]; exact h
 
 theorem fixture_click2 : i3.saved = WholeClick.Example.i₃.saved := by
   have h := WholeClick.Example.fixture_click1.2.2
-  rw [WholeClick.store',WholeClick.click,WholeClick.Example.i₁,WholeClick.Example.handoff _ (LifecycleClick.resume x none) rfl rfl,
+  rw [WholeClick.store',WholeClick.click,WholeClick.Example.i₁,WholeClick.Example.handoff _ rfl (LifecycleClick.resume x none) rfl rfl,
     WholeClick.complete,show WholeClick.Example.fixtureView "a" = LifecycleClick.seen x from rfl,
     WholeClick.Example.freshFit] at h
   change store' i1 replies = _
@@ -734,7 +743,7 @@ theorem fixture_click3 : firstMove (click i3 naming) = some
 theorem only_b : firstMove (click alone naming) = some
     ⟨.fitRow "initial",LifecycleClick.fitReply xb name,LifecycleClick.resume xb none,LifecycleClick.fitted xb name,[],[]⟩ :=
   (unnamed_today alone onlyB (by intro h; exact h b (by simp [alone,onlyB]) rfl)
-    (WholeClickDelivered.feed_none _) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl rfl).1
+    (by change WholeClickDelivered.feed (fun _ => none) onlyB = _; rw [WholeClickDelivered.feed_none]; rfl) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl rfl).1
 
 end Example
 end

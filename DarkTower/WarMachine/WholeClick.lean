@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.SelectionFeasibilityTrail
 import DarkTower.WarMachine.SelectionRunRecord
 import DarkTower.WarMachine.SituatedMove
 
@@ -8,10 +9,11 @@ the saved goals alone. On a changed hash a typed row keeps its statement
 and reading. An untyped row starts from the new reading. The store saves
 that change only with a move or a return. A missing pattern before any
 move leaves the prior save intact.
-Run selection before asking for a verdict. Only the selected row can supply
+Run selection with the saved chance and its preference before asking for a
+verdict. Only the selected row can supply
 the starting mission and only its saved entry can change. The provisional
 planned length limits one run and does not guarantee delivery. A mission
-stopped or at length may be chosen again until layer 1 has a feasibility belief.
+returned without work supplies a mismatch. A length ending alone supplies none.
 Each move reads the plan's first choice at full length. Only hand-over
 uses the hole trial. A row needing a new pattern waits while other work
 goes on. LifecycleClick.choose, click and next are standalone comparisons,
@@ -52,6 +54,48 @@ structure ClickInputOn (V : Type) [Fintype V] [DecidableEq V] where
   conditions : MissionId → Option (LifecycleClick.JudgedList V) := fun _ => none
   patterns : MissionId → Supply V := fun _ => []
 
+end
+end DarkTower.WarMachine.WholeClick
+
+namespace DarkTower.WarMachine.WholeClickDelivered
+open SelectionRunRecord
+open SelectionMissionField (Row)
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def markOn (st : WholeClick.StoreOn V) (r : Row String) : Row String :=
+  { r with mission := { r.mission with
+      delivered := r.mission.delivered || (st r.id).any LifecycleClick.delivered } }
+
+def pending (s : LifecycleClick.SavedOn V) :=
+  (LifecycleClick.judgments s.trail).any fun b => decide (b.observation.verdict = .adequate)
+
+def feedOn (st : WholeClick.StoreOn V) (r : Raw) : Raw :=
+  { r with
+    roster := r.roster.map (markOn st)
+    C := SelectionFeasibility.preference
+    feasible := fun id => SelectionFeasibility.fromSave (st id)
+    pending := fun id => r.pending id || (st id).any pending }
+
+end
+end DarkTower.WarMachine.WholeClickDelivered
+
+namespace DarkTower.WarMachine.WholeClick
+open SelectionRunRecord
+open SelectionMissionField (Row atTarget)
+open SelectionBenefitUnrealised (intake)
+open LifecycleStart (StartInput fromRow)
+open LifecycleTurn (MissionReading)
+open LifecycleClick (Saved Action Verdict SavedOn ViewOn VerdictOn)
+open R20Step (Target)
+open SituatedMove (Result decideMove)
+open LifecyclePatternInput (FittedPattern)
+open scoped Classical
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def ClickInputOn.fed (i : ClickInputOn V) := WholeClickDelivered.feedOn i.saved i.raw
+
 def startIssue (i : ClickInputOn V) (id : MissionId) : Option LifecycleClick.ListIssue :=
   match i.conditions id with
   | none => some .noList
@@ -72,10 +116,10 @@ inductive DecisionOn (V : Type) [Fintype V] [DecidableEq V] where
       (before : (SavedOn V)) (view : (ViewOn V)) (action : Result) (patterns : Supply V := [])
 
 def lookup (i : (ClickInputOn V)) (t : Target) : Option (Row String) :=
-  (dispose i.raw).toOption.bind fun a => atTarget (intake a) t
+  (dispose i.fed).toOption.bind fun a => atTarget (intake a) t
 
 def decide (i : (ClickInputOn V)) : (DecisionOn V) :=
-  let r := run i.raw
+  let r := run i.fed
   match selected r with
   | none => .noMission r
   | some t => match lookup i t with
@@ -458,9 +502,9 @@ theorem exactly_one (i : (ClickInputOn V)) (v : (ReplyOn V)) :
     cases decide i <;> rfl
   exact ⟨_, ⟨eq,rfl⟩, fun _ h => h.2.symm⟩
 
-theorem noMission (i : (ClickInputOn V)) (v : (ReplyOn V)) (h : selected (run i.raw) = none) :
-    click i v = .noMission (run i.raw) ∧ store' i v = i.saved := by
-  have e : click i v = .noMission (run i.raw) := by simp [click, decide, h, complete]
+theorem noMission (i : (ClickInputOn V)) (v : (ReplyOn V)) (h : selected (run i.fed) = none) :
+    click i v = .noMission (run i.fed) ∧ store' i v = i.saved := by
+  have e : click i v = .noMission (run i.fed) := by simp [click, decide, h, complete]
   exact ⟨e, by rw [store',e]; rfl⟩
 
 theorem failed (i : (ClickInputOn V)) (v : (ReplyOn V)) {r : RunRecord} {why : Failure}
@@ -499,7 +543,7 @@ theorem checkpoint (i : (ClickInputOn V)) (v : (ReplyOn V)) {r t row x s c a ps}
 
 theorem chosen_is_layer1 (i : (ClickInputOn V)) {r t row x s c a ps}
     (h : decide i = .work r t row x s c a ps) :
-    r = run i.raw ∧ selected r = some t ∧ lookup i t = some row ∧
+    r = run i.fed ∧ selected r = some t ∧ lookup i t = some row ∧
     x.id = row.id ∧ s = LifecycleClick.resumeOn x (i.fact row.id) (i.saved row.id) (i.conditions row.id) ∧ a = plan s (i.view row.id) ps ∧ c = i.view row.id ∧ ps = i.patterns row.id := by
   unfold decide at h
   dsimp only at h
@@ -514,7 +558,7 @@ theorem chosen_is_layer1 (i : (ClickInputOn V)) {r t row x s c a ps}
 
 theorem worked (i : (ClickInputOn V)) (v : (ReplyOn V)) {r id a u}
     (h : click i v = .work r id a u) :
-    r = run i.raw ∧ ∃ t row, selected r = some t ∧ lookup i t = some row ∧ row.id = id := by
+    r = run i.fed ∧ ∃ t row, selected r = some t ∧ lookup i t = some row ∧ row.id = id := by
   unfold click at h
   cases d : decide i with
   | noMission | error => rw [d] at h; cases h
@@ -927,10 +971,12 @@ namespace Example
 open SelectionMissionField.Example (a b e pin pub)
 open SelectionSurvivors SelectionGOverCascades
 open SelectionBenefitRequired.Example (G)
-open SelectionLiveInputs.Example (stop)
+open SelectionFeasibility (stop)
 open SelectionExpandedExplanation.Example (temp)
 
 def raw : Raw := { SelectionRunRecord.Example.one with
+  C := SelectionFeasibility.preference
+  feasible := fun _ => SelectionFeasibility.fromSave (V := Unit) none
   pub := { pub with candidates := ["e","a","b"], sources := ["a","b","e"].map (·,pin) }
   roster := [e,a,b]
   draw := none
@@ -1005,26 +1051,20 @@ theorem cost3 : work m (code account) = 39 := by
   rw [hw, show SelectionBudget.longest SelectionFieldReading.Example.code = 2 by decide +kernel]
   decide +kernel
 
-theorem score3 (j : Fin (N m)) : SelectionCascadeTrial.score y j = some (.ok G) := by
-  rw [SelectionCascadeTrial.score, scoreAt]
+theorem score3 (j : Fin (N m)) : SelectionCascadeTrial.score y j =
+    some (.ok (SelectionFeasibility.focusScore (3/5))) := by
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
   have e := List.get_mem (pairs m) j
   have h := List.mem_map_of_mem (f := fun z : Fin (cs account).length × Target => (z.1.val,z.2)) e
   rw [pairs3, List.mem_singleton] at h
   have p := congrFun (SelectionRunRecord.Example.polEq account shape) ((pairs m).get j).1
-  unfold SelectionSurvivors.atTarget targetPolicy
-  rw [show m.policies ((pairs m).get j).1 = SelectionBenefitScore.policy from p, (Prod.mk.inj h).2]
-  have read : m.reading ("a",.inl "x") = some R1ThreeAxesWitness.uniform := by
-    rfl
-  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t h; cases h; rfl)]
   dsimp only
-  rw [show (R20Step.cascadePick _ _ _).map (·.target) = some 1 from rfl]
-  rw [show (some 1).bind m.link = some ("a",.inl "x") from rfl]
-  simp only [read, Option.map_some]
-  change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
-    (SelectionR1.belowMass R1ThreeAxesWitness.uniform) (SelectionR1.belowMass_mem _).1
-    (SelectionR1.belowMass_mem _).2 .focused 1 SelectionBenefitScore.pref) = _
-  rw [SelectionBenefitScore.score, SelectionMissionReading.priorQ]
-  rfl
+  rw [show m.policies ((pairs m).get j).1 = SelectionBenefitScore.policy from p, (Prod.mk.inj h).2]
+  change SelectionFeasibility.score SelectionFeasibility.preference
+    (SelectionFeasibility.fromSave (V := Unit) none).val (SelectionR1.belowMass R1ThreeAxesWitness.uniform)
+    .focused true 1 = _
+  rw [SelectionFeasibility.noSave,SelectionMissionReading.priorQ]
+  exact SelectionFeasibility.focusValue _ (by norm_num) (by norm_num)
 
 def used : RunRecord → Option SelectionDraw.Draw
   | .finished _ _ _ _ rec => SelectionExpandedExplanation.used rec.outcome
@@ -1034,7 +1074,7 @@ theorem result3 : (selected (run raw) = some 1 ∧ used (run raw) = none) ∧
     SelectionRunRecord.stop raw account = .ok stop := by
   classical
   have hs : SelectionRunRecord.stop raw account = .ok stop :=
-    SelectionRunRecord.Example.stopOk _ _ rfl
+    (SelectionFeasibility.stops _).1
   have runEq := (finishValid raw account disposed3 (by decide +kernel) hs).1
   refine ⟨?_,hs⟩
   have chosen : SelectionExpandedExplanation.chosen (liveRun m (code account) temp none 39) = some 1 ∧
@@ -1046,7 +1086,7 @@ theorem result3 : (selected (run raw) = some 1 ∧ used (run raw) = none) ∧
     have one (i : Fin (N m)) : i = j := by apply Fin.ext; change i.val = 0; omega
     have ok : SelectionCascadeTrial.Admitted y := fun i => ⟨_,score3 i⟩
     have win : SelectionDecision.eligible y stop j :=
-      ⟨by rw [forced]; rfl, G, score3 j, SelectionLiveInputs.Example.lower⟩
+      ⟨by rw [forced]; rfl, _, score3 j, SelectionFeasibility.focusWins _ le_rfl (by norm_num)⟩
     have tie : SelectionDecision.tied y (keys m) ok (DarkTower.AIF.Habit.uniform _) temp stop =
         {SelectionDecision.key y (keys m) j} := by
       refine Finset.eq_singleton_iff_unique_mem.mpr ⟨?_,?_⟩
@@ -1081,16 +1121,64 @@ def replies : Reply := fun _ _ a => match a with
   | .typeHole .. => v₁
   | _ => v₂
 
-theorem found3 (st : Store) : lookup (input3 st) 1 = some a := by
-  simp [lookup, input3, disposed3]
+theorem solePick (r : Raw) (h : dispose r = .ok account) (hc : failure r account = none)
+    (pref : r.C = SelectionFeasibility.preference)
+    (budget : work (menu r account) (code account) ≤ r.budget)
+    (pairs : (SelectionSurvivors.pairs (menu r account)).map (fun z => (z.1.val,z.2)) = [(0,1)])
+    (g : ℝ) (scores : ∀ i, SelectionCascadeTrial.score (expand (menu r account)) i = some (.ok g)) :
+    selected (run r) = if g < SelectionFeasibility.stop then some 1 else none := by
+  have n : N (menu r account) = 1 := by simpa using congrArg List.length pairs
+  have ev := SelectionRunRecord.FeasibilityExample.outcome r account h hc pref budget
+    (List.cons_ne_nil _ _) (by omega) (fun _ => g) scores
+  let j : Fin (N (menu r account)) := ⟨0,by omega⟩
+  rcases ev with ⟨lo,eq⟩ | ⟨i,lt,_,_,eq⟩ | ⟨i,k,ne,_⟩
+  · rw [eq,if_neg (lo j).not_gt]
+  · have e := List.mem_map_of_mem (f := fun z : Fin (cs account).length × Target => (z.1.val,z.2))
+      (List.get_mem (SelectionSurvivors.pairs (menu r account)) i)
+    rw [pairs,List.mem_singleton] at e
+    rw [eq,if_pos lt,SelectionRunRecord.FeasibilityExample.atPair,(Prod.mk.inj e).2]
+  · exact (ne (Fin.ext (by have a := i.isLt; have b := k.isLt; omega))).elim
+
+def pendingRaw := {raw with pending := (· == "a")}
+
+theorem pendingScore (p : SelectionLumped.Chance) (j : Fin (N m)) :
+    SelectionCascadeTrial.score (expand (menu {pendingRaw with feasible := fun _ => p} account)) j =
+      SelectionFeasibility.score SelectionFeasibility.preference p.val (5/7) .focused true 1 := by
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
+  have e := List.get_mem (pairs m) j
+  have h := List.mem_map_of_mem (f := fun z : Fin (cs account).length × Target => (z.1.val,z.2)) e
+  rw [pairs3, List.mem_singleton] at h
+  have pol := congrFun (SelectionRunRecord.Example.polEq account shape) ((pairs m).get j).1
+  dsimp only
+  let n := menu {pendingRaw with feasible := fun _ => p} account
+  rw [show n.policies ((pairs n).get j).1 = SelectionBenefitScore.policy from pol,show ((pairs n).get j).2 = 1 from (Prod.mk.inj h).2]
+  have read : n.reading ("a",.inl "x") = some (DarkTower.AIF.SlowUpdate.update R1ThreeAxesWitness.uniform
+      R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num)) :=
+    SelectionMissionEvidence.singlePending _ _ _ _ _ (show obs pendingRaw "a" = [true] by decide +kernel) rfl rfl
+  change SelectionLumped.evaluate _ ((n.reading ("a",.inl "x")).bind fun v =>
+    SelectionLumped.shape SelectionBenefitScore.policy {SelectionToken.ready} .focused (SelectionR1.belowMass v)) p.val = _
+  rw [read,Option.bind_some,SelectionMissionReading.pendingQ]
   rfl
 
-theorem handoff (st : Store) (z : Saved) (h : LifecycleClick.resume x (st "a") = z)
+theorem typedSelected : selected (run pendingRaw) = some 1 := by
+  have h := solePick pendingRaw disposed3 (by decide +kernel) rfl cost3.le pairs3
+    (SelectionFeasibility.focusScore (5/7)) (by
+      intro i
+      change SelectionCascadeTrial.score (expand (menu {pendingRaw with feasible := fun _ => SelectionFeasibility.fromSave (V := Unit) none} account)) i = _
+      rw [pendingScore,SelectionFeasibility.noSave]
+      exact SelectionFeasibility.focusValue _ (by norm_num) (by norm_num))
+  rw [h,if_pos (SelectionFeasibility.focusWins _ (by norm_num) le_rfl)]
+
+theorem found3 (st : Store) (fed : (input3 st).fed = raw) : lookup (input3 st) 1 = some a := by
+  simp [lookup, fed, disposed3]
+  rfl
+
+theorem handoff (st : Store) (fed : (input3 st).fed = raw) (z : Saved) (h : LifecycleClick.resume x (st "a") = z)
     (id : z.mission.entry.id = "a") :
     decide (input3 st) = .work (run raw) 1 a x z (fixtureView "a") (plan z (fixtureView "a") []) := by
   unfold decide
   dsimp only
-  simp only [show (input3 st).raw = raw from rfl, result3.1.1, found3]
+  simp only [fed, result3.1.1, found3 _ fed]
   dsimp only [input3]
   simp only [show a.kind ≠ .set [] by decide, show a.pin = some pin from rfl,
     show a.id = "a" from rfl, ne_eq, not_true_eq_false, or_self, if_false]
@@ -1149,7 +1237,7 @@ theorem firstPair (v : Reply) (f : v (LifecycleClick.resume x none) (LifecycleCl
       (let z := drive v 2 second.after (LifecycleClick.seen x)
         (extend [LifecycleClick.pattern x] (LifecycleClick.fitted x q) (LifecycleClick.seen x) typeStep.action answer)
        {z with moves := fitStep :: second :: z.moves, ending := z.ending.advance.advance, listIssue := some .noList}) := by
-  rw [click,i₁,handoff _ (LifecycleClick.resume x none) rfl rfl,complete,
+  rw [click,i₁,handoff _ rfl (LifecycleClick.resume x none) rfl rfl,complete,
     show fixtureView "a" = LifecycleClick.seen x from rfl,freshFit]
   change v (LifecycleClick.resume x none) (LifecycleClick.seen x) (.fitRow "initial") = v₀ at f
   change v (LifecycleClick.fitted x q) (LifecycleClick.seen x)
@@ -1204,21 +1292,9 @@ theorem fixture_click2 : i₂.saved "a" = some (LifecycleClick.first x q) ∧
     i₃.saved "a" = some (LifecycleClick.second x q) := by
   simp [i₂,i₃,input3]
 
-theorem fixture_click3 (v : Reply) :
-    click i₃ v = .work (run raw) "a" .heldAlready
-      ⟨[],LifecycleClick.second x q,fixtureView "a",.delivered,some .noList,[]⟩ ∧ store' i₃ v = i₃.saved := by
-  have t := LifecycleClick.run_two x q
-  have eq : click i₃ v = .work (run raw) "a" .heldAlready
-      ⟨[],LifecycleClick.second x q,fixtureView "a",.delivered,some .noList,[]⟩ := by
-    rw [click,i₃,handoff _ (LifecycleClick.second x q)
-      (by change LifecycleClick.resume x (i₃.saved "a") = _; rw [fixture_click2.2];
-          exact LifecycleClick.refreshTyped _ _ (by rw [t.2.2.2.2.2.1]; simp [LifecycleClick.state]))
-      (by rw [t.2.2.2.2.2.1]; rfl)]
-    simp only [complete,show plannedLength = 4 from rfl,drive,
-      show plan (LifecycleClick.second x q) (fixtureView "a") [] = .heldAlready from
-        SituatedMove.held _ _ _ _ t.2.2.2.2.2.2]
-    rfl
-  exact ⟨eq,by rw [store',eq]; rfl⟩
+/-- At the next selection the saved delivery removes this mission. -/
+theorem fixture_click3 (v : Reply) (h : selected (run i₃.fed) = none) :
+    click i₃ v = .noMission (run i₃.fed) ∧ store' i₃ v = i₃.saved := noMission _ _ h
 
 def bad : Verdict := .fill q (LifecycleClick.evidence .recordedMismatch)
 def misses : Reply := fun _ _ a => match a with
@@ -1270,7 +1346,7 @@ theorem failedRun :
 
 def atSave (s : Saved) := input3 (Function.update i₁.saved "a" (some s))
 
-theorem stoppedAt (s : Saved) (id : s.mission.entry.id = "a") (v : Reply)
+theorem stoppedAt (s : Saved) (fed : (atSave s).fed = raw) (id : s.mission.entry.id = "a") (v : Reply)
     (same : LifecycleClick.refresh x s = s)
     (ds : LifecycleClick.ReturnReasons) (h : plan s (fixtureView "a") [] = .returned ds) :
     click (atSave s) v = .work (run raw) "a" (.returned ds)
@@ -1278,7 +1354,7 @@ theorem stoppedAt (s : Saved) (id : s.mission.entry.id = "a") (v : Reply)
     store' (atSave s) v "a" = some (LifecycleClick.appendReturn s ds false) := by
   have eq : click (atSave s) v = .work (run raw) "a" (.returned ds)
       ⟨[],s,fixtureView "a",.returned ds,some .noList,[]⟩ := by
-    rw [click,atSave,handoff _ s (by rw [Function.update_self]; exact same) id,complete,h]
+    rw [click,atSave,handoff _ fed s (by rw [Function.update_self]; exact same) id,complete,h]
     simp only [show plannedLength = 4 from rfl,drive,h]
     rfl
   exact ⟨eq,by rw [store',eq]; rfl⟩
@@ -1286,20 +1362,8 @@ theorem stoppedAt (s : Saved) (id : s.mission.entry.id = "a") (v : Reply)
 theorem repeatedReturn :
     let s := LifecycleClick.appendReturn tried reason true
     store' i₁ misses "a" = some s ∧
-    click (atSave s) misses = .work (run raw) "a" (.returned reason)
-      ⟨[],s,fixtureView "a",.returned reason,some .noList,[]⟩ ∧
-    store' (atSave s) misses "a" = some (LifecycleClick.appendReturn s reason false) := by
-  let s := LifecycleClick.appendReturn tried reason true
-  have id : s.mission.entry.id = "a" := by
-    have eq : tried.mission.entry.id = "a" := by rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]; rfl
-    exact eq
-  have same : LifecycleClick.refresh x s = s := by
-    apply LifecycleClick.refreshTyped
-    unfold s LifecycleClick.appendReturn
-    rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
-    simp [LifecycleClick.state]
-  have eq := stoppedAt s id misses same reason ((returnPlan tried _ _ _ _).trans (failedPlan _))
-  refine ⟨?_,eq.1,eq.2⟩
+    plan s (fixtureView "a") [] = .returned reason := by
+  refine ⟨?_,(returnPlan tried _ _ _ _).trans (failedPlan _)⟩
   rw [store',failedRun.1]
   have result : (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad).heldResult = true := by
     unfold MoveOn.heldResult
@@ -1383,20 +1447,9 @@ theorem whole :
   rfl
 
 theorem resumed :
-    click (atSave saved) reply = .work (run raw) "a" (.returned reason)
-      ⟨[],saved,fixtureView "a",.returned reason,some .noList,[]⟩ ∧
-    store' (atSave saved) reply "a" = some (LifecycleClick.appendReturn saved reason false) ∧
+    plan saved (fixtureView "a") [] = .returned reason ∧
     workerHistory saved {row x with hole := {(row x).hole with typing := .typed q}} = [entry] := by
-  have id : saved.mission.entry.id = "a" := by
-    unfold saved LifecycleClick.appendReturn
-    rw [report.1]; rfl
-  have same : LifecycleClick.refresh x saved = saved := by
-    apply LifecycleClick.refreshTyped
-    unfold saved LifecycleClick.appendReturn
-    rw [report.1]
-    simp [LifecycleClick.state]
-  have eq := stoppedAt saved id reply same reason ((returnPlan attempt.after _ _ _ _).trans (nextPlan _))
-  refine ⟨eq.1,eq.2,?_⟩
+  refine ⟨(returnPlan attempt.after _ _ _ _).trans (nextPlan _),?_⟩
   unfold saved
   rw [LifecycleClick.appendReturn,report.1,(LifecycleClick.run_two x q).2.1]
   simp [workerHistory,state,entry,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
@@ -1437,7 +1490,12 @@ theorem operatorReturn :
     click (atSave s) replies = .work (run raw) "a" (.returned ds)
       ⟨[],s,fixtureView "a",.returned ds,some .noList,[]⟩ ∧
     store' (atSave s) replies "a" = some (LifecycleClick.appendReturn s ds false) :=
-  stoppedAt _ rfl _ (LifecycleClick.refreshSame _ _ (by simp [SituatedMove.Example.operator,
+  stoppedAt _ (by simp [atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+    input3,i₁,raw,show a.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,
+    SituatedMove.Example.operator,SituatedMove.Example.initial,LifecycleClick.resume,LifecycleClick.resumeOn,
+    LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleStart.row,LifecycleStart.start,LifecycleClick.delivered,
+    LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,Finset.subset_iff]; constructor <;> funext id <;> by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,LifecycleClick.judgments,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,SelectionFeasibility.fromSave,SelectionFeasibility.readings,SelectionFeasibility.scan]) rfl _ (LifecycleClick.refreshSame _ _ (by simp [SituatedMove.Example.operator,
     SituatedMove.Example.initial,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,
     LifecycleClick.freshFor,LifecycleStart.row,LifecycleStart.start])) _ (SituatedMove.Example.onlyOperator x (show 2 ≤ plannedLength by decide))
 
@@ -1456,7 +1514,15 @@ theorem missingFit :
     rw [show s = _ from LifecycleClick.fittedOne x q]
     simp [LifecycleClick.state,LifecycleStart.row]
   dsimp only
-  rw [store',click,atSave,handoff _ s (by rw [Function.update_self]; exact same) id,complete,h]
+  have fed : (atSave s).fed = raw := by
+    rw [show s = _ from LifecycleClick.fittedOne x q]
+    simp [atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,i₁,raw,
+      show a.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,
+      LifecycleClick.state,LifecycleStart.row,LifecycleStart.start,LifecycleClick.delivered,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff]
+    constructor <;> funext id <;> by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,LifecycleClick.judgments,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,SelectionFeasibility.fromSave,SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation]
+  rw [store',click,atSave,handoff _ fed s (by rw [Function.update_self]; exact same) id,complete,h]
   simp only [show plannedLength = 4 from rfl,drive,h]
   exact ⟨rfl,rfl⟩
 
@@ -1870,10 +1936,17 @@ theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after 
 theorem whole : click input reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
     ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[]⟩ ∧ store' input reply "a" = some m₂.after := by
   have d : decide input = .work (run raw) 1 a x initial view (.act (.attemptFill "other") [] []) := by
-    have found : lookup input 1 = some a := found3 (fun _ => none)
+    have fed : input.fed = raw := by
+      simp [ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input,raw,
+        show a.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,firstMove.1]
+      constructor
+      · funext id; by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,LifecycleClick.judgments,initial,
+          SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+      · funext id; by_cases eq : id = "a" <;> simp [eq] <;> rfl
+    have found : lookup input 1 = some a := by rw [lookup,fed,disposed3]; rfl
     unfold decide
     dsimp only
-    simp only [show input.raw = raw from rfl,result3.1.1,found]
+    simp only [fed,result3.1.1,found]
     dsimp only [input]
     simp only [show a.kind ≠ .set [] by decide, show a.pin = some pin from rfl,
       show a.id = "a" from rfl, ne_eq, not_true_eq_false, or_self, if_false,
@@ -1953,10 +2026,19 @@ theorem disposed₂ : dispose raw₂ = .ok account₂ := by
     List.insertionSort, List.foldr_cons, List.foldr_nil, List.orderedInsert, String.le_iff_toList_le]
   rfl
 
-theorem selected₂ : selected (run raw₂) = some 1 := by
+theorem selectedSame (p : String → Bool) :
+    selected (run {raw₂ with pending := p}) = selected (run {raw with pending := p}) := by
+  let raw₂ := {raw₂ with pending := p}
+  let raw := {raw with pending := p}
   have keep : selected (run raw₂) = selected (run raw) := by
-    rw [(finishValid _ _ disposed₂ (by decide +kernel) (SelectionRunRecord.Example.stopOk _ _ rfl)).1,
-      (finishValid _ _ disposed3 (by decide +kernel) (SelectionRunRecord.Example.stopOk _ _ rfl)).1]
+    have h : SelectionRunRecord.failure raw₂ account₂ = none := by
+      change SelectionRunRecord.failure Changed.raw₂ account₂ = none
+      decide +kernel
+    have h' : SelectionRunRecord.failure raw account = none := by
+      change SelectionRunRecord.failure Example.raw account = none
+      decide +kernel
+    rw [(finishValid raw₂ account₂ (show dispose raw₂ = .ok account₂ from disposed₂) h ((SelectionFeasibility.stops _).1)).1,
+      (finishValid raw account (show dispose raw = .ok account from disposed3) h' ((SelectionFeasibility.stops _).1)).1]
     change SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun (menu raw₂ account₂)
       (code account₂) raw₂.β raw₂.draw raw₂.budget) =
       SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun (menu raw account)
@@ -1964,7 +2046,7 @@ theorem selected₂ : selected (run raw₂) = some 1 := by
     have obsEq : obs raw₂ = obs raw := by
       funext i
       unfold obs
-      simp only [raw₂,raw,List.find?_cons,show a₂.id = a.id from rfl]
+      simp only [raw₂,raw,Changed.raw₂,Example.raw,List.find?_cons,show a₂.id = a.id from rfl]
       split
       · rfl
       split
@@ -1997,13 +2079,18 @@ theorem selected₂ : selected (run raw₂) = some 1 := by
     have new : (cs account₂).map (fun c => c.units.image (·.pattern)) = [{0}] := by rw [cEq]; exact old
     have same : menu raw₂ account₂ ≍ menu raw account := by
       unfold menu
-      rw [obsEq,certainNumbered _ _ (by intro i; rfl),certainNumbered raw _ (by intro i; rfl)]
+      have chanceEq : numberedChance raw₂ account₂ = numberedChance raw account := by
+        funext i
+        cases i with
+        | zero => rfl
+        | succ i => cases i <;> rfl
+      rw [obsEq,chanceEq]
       rw [SelectionRunRecord.Example.polEq account old,SelectionRunRecord.Example.polEq account₂ new]
       have e (i j : ℕ) (h : i = j) :
           SelectionMissionEvidence.missionMenu raw₂.store (obs raw) raw₂.A raw₂.promised (SelectionBenefitUnrealised.intake account₂)
-            (fun _ : Fin i => SelectionBenefitScore.policy) raw₂.focus (numbered raw₂ account₂) raw₂.C ≍
+            (fun _ : Fin i => SelectionBenefitScore.policy) raw₂.focus (numbered raw₂ account₂) raw₂.C (numberedChance raw account) ≍
           SelectionMissionEvidence.missionMenu raw.store (obs raw) raw.A raw.promised (SelectionBenefitUnrealised.intake account)
-            (fun _ : Fin j => SelectionBenefitScore.policy) raw.focus (numbered raw account) raw.C := by
+            (fun _ : Fin j => SelectionBenefitScore.policy) raw.focus (numbered raw account) raw.C (numberedChance raw account) := by
         cases h
         have rel : numbered raw₂ account₂ = numbered raw account := by
           funext u t
@@ -2032,22 +2119,25 @@ theorem selected₂ : selected (run raw₂) = some 1 := by
       rw [eq_of_heq e,c]
       rfl
     exact eq (menu raw₂ account₂) (menu raw account) n same
-  exact keep.trans result3.1.1
+  exact keep
 
-theorem handoff₂ (st : Store) (z : Saved) (h : LifecycleClick.resume y (st "a") = z)
+theorem selected₂ : selected (run raw₂) = some 1 :=
+  (selectedSame (fun _ => false)).trans result3.1.1
+
+theorem handoff₂ (st : Store) (r : Raw) (fed : (input₂ st).fed = r) (pick : selected (run r) = some 1) (disposed : dispose r = .ok account₂) (z : Saved) (h : LifecycleClick.resume y (st "a") = z)
     (id : z.mission.entry.id = "a") :
-    decide (input₂ st) = .work (run raw₂) 1 a₂ y z (seen y) (plan z (seen y) []) := by
-  have found : lookup (input₂ st) 1 = some a₂ := by simp [lookup,input₂,disposed₂]; rfl
+    decide (input₂ st) = .work (run r) 1 a₂ y z (seen y) (plan z (seen y) []) := by
+  have found : lookup (input₂ st) 1 = some a₂ := by simp [lookup,fed,disposed]; rfl
   unfold decide
   dsimp only
-  simp only [show (input₂ st).raw = raw₂ from rfl, selected₂, found]
+  simp only [fed, pick, found]
   dsimp only [input₂,input3]
   simp only [show a₂.kind ≠ .set [] by decide, show a₂.pin = some pin₂ from rfl,
     show a₂.id = "a" from rfl, ne_eq, not_true_eq_false, or_self, if_false,if_true,
     show y.text.source = pin₂ from rfl, show y.text.contentHash = pin₂.sha256 from rfl]
   rw [dif_neg (not_false)]
-  change (if (LifecycleClick.resume y (st "a")).mission.entry.id ≠ "a" then Decision.error (run raw₂) (.wrongSavedId "a")
-    else Decision.work (run raw₂) 1 a₂ y (LifecycleClick.resume y (st "a"))
+  change (if (LifecycleClick.resume y (st "a")).mission.entry.id ≠ "a" then Decision.error (run r) (.wrongSavedId "a")
+    else Decision.work (run r) 1 a₂ y (LifecycleClick.resume y (st "a"))
       (seen y) (plan (LifecycleClick.resume y (st "a")) (seen y) [])) = _
   rw [h,id]
   simp
@@ -2067,7 +2157,7 @@ theorem refusedFirst :
     store' i₁ firstReply "a" = some before := by
   have d : click i₁ firstReply = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       (drive firstReply plannedLength (LifecycleClick.resume x none) (seen x)) := by
-    rw [click,i₁,handoff _ (LifecycleClick.resume x none) rfl rfl,complete,
+    rw [click,i₁,handoff _ rfl (LifecycleClick.resume x none) rfl rfl,complete,
       show fixtureView "a" = seen x from rfl,freshFit]
     simp only [startIssue,input3]
     rw [← driveIssue firstReply plannedLength (LifecycleClick.resume x none) (seen x)]
@@ -2225,7 +2315,26 @@ theorem secondClick :
     | .typeHole .. => LifecycleClick.proposal y q .adequate
     | _ => v₂
   have d : decide i = .work (run raw₂) 1 a₂ y revised (seen y) (plan revised (seen y) []) :=
-    handoff₂ _ _ (by rw [refusedFirst.2.2.2.2]; exact revisedStart.1) rfl
+    handoff₂ _ raw₂ (by
+      have openRow : LifecycleClick.delivered before = false := by
+        simp [before,state,row,LifecycleStart.start,LifecycleClick.delivered,LifecycleClick.settled,
+          LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+          LifecycleHoleContext.Filled,Finset.subset_iff]
+      have saved : store' i₁ firstReply = Function.update i₁.saved "a" (some before) := by
+        funext id
+        by_cases h : id = "a"
+        · subst id; rw [Function.update_self]; exact refusedFirst.2.2.2.2
+        · rw [Function.update_of_ne h]
+          apply others_untouched
+          intro a
+          rw [refusedFirst.1]
+          intro he; cases he; exact h rfl
+      rw [saved]
+      simp [ClickInputOn.fed,input₂,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+        i₁,input3,raw₂,raw,show a₂.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,
+        openRow]
+      constructor <;> funext id <;> by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,before,
+        LifecycleClick.judgments,history,oldNote,mismatch,state,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,SelectionFeasibility.fromSave,SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation]) selected₂ disposed₂ _ (by rw [refusedFirst.2.2.2.2]; exact revisedStart.1) rfl
   have eq : click i v = .work (run raw₂) "a" (.act (.fitRow "initial") [] [])
       (drive v plannedLength revised (seen y)) := by
     rw [click,d,complete,revisedFit.1]
@@ -2285,7 +2394,7 @@ theorem keepStatement :
     let i := input₂ i₂.saved
     let s := LifecycleClick.first x q
     let t := drive replies plannedLength s (seen y)
-    click i replies = .work (run raw₂) "a" (.act (.attemptFill "initial") [] []) t ∧
+    click i replies = .work (run {raw₂ with pending := (· == "a")}) "a" (.act (.attemptFill "initial") [] []) t ∧
     t.moves.map Move.action = [.attemptFill "initial"] ∧ t.ending = .delivered ∧
     store' i replies "a" = some (LifecycleClick.second x q) := by
   let s := LifecycleClick.first x q
@@ -2293,7 +2402,20 @@ theorem keepStatement :
   have h : LifecycleClick.resume y (i₂.saved "a") = s := by
     rw [fixture_click2.1]
     exact LifecycleClick.refreshTyped _ _ (by rw [t.2.1]; simp [state])
-  have decision := handoff₂ i₂.saved s h (by rw [show s = _ from t.2.1]; rfl)
+  have fed : (input₂ i₂.saved).fed = {raw₂ with pending := (· == "a")} := by
+    simp [ClickInputOn.fed,input₂,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+      i₂,i₁,input3,raw₂,raw,show a₂.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,t.2.2.2.1]
+    constructor
+    · funext id; by_cases eq : id = "a" <;> simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+      rw [t.2.1]; rfl
+    · funext id; by_cases eq : id = "a" <;> simp [eq,t.2.1]
+      rfl
+  have picked : selected (run {raw₂ with pending := (· == "a")}) = some 1 := by
+    have eq : selected (run {raw₂ with pending := (· == "a")}) = selected (run {raw with pending := (· == "a")}) := by
+      exact selectedSame (· == "a")
+    rw [eq]
+    exact typedSelected
+  have decision := handoff₂ i₂.saved _ fed picked disposed₂ s h (by rw [show s = _ from t.2.1]; rfl)
   have pick : plan s (seen y) [] = .act (.attemptFill "initial") [] [] := by
     rw [show s = _ from t.2.1]
     apply fillPlan _ _ _ _ (by rw [← t.2.1]; exact t.2.2.2.1) _ rfl
@@ -2307,7 +2429,7 @@ theorem keepStatement :
     rfl
   have done : plan (LifecycleClick.second x q) (seen y) [] = .heldAlready :=
     SituatedMove.held _ _ _ _ t.2.2.2.2.2.2
-  have eq : click (input₂ i₂.saved) replies = .work (run raw₂) "a"
+  have eq : click (input₂ i₂.saved) replies = .work (run {raw₂ with pending := (· == "a")}) "a"
       (.act (.attemptFill "initial") [] []) (drive replies plannedLength s (seen y)) := by
     rw [click,decision,complete,pick]
     simp only [show startIssue (input₂ i₂.saved) a₂.id = some .noList from rfl]
@@ -2448,7 +2570,28 @@ theorem typingChanged :
       · simp [oldSave,declined,state,mismatch]
       · simp [oldSave,declined,state,mismatch,LifecycleClick.note,LifecycleClick.citation,pattern,
           LifecycleClick.patternOn,seen,x,y,input3,pin,pin₂,fromRow,a₂]
-    have decision := handoff₂ (store' i₁ oldReply) (state y .untyped (1/2) oldSave.trail)
+    have fed : (input₂ (store' i₁ oldReply)).fed = raw₂ := by
+      have openRow : LifecycleClick.delivered oldSave = false := by
+        simp [oldSave,declined,state,row,LifecycleStart.start,LifecycleClick.delivered,LifecycleClick.settled,
+          LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+          LifecycleHoleContext.Filled,Finset.subset_iff]
+      have saved : store' i₁ oldReply = Function.update i₁.saved "a" (some oldSave) := by
+        funext id
+        by_cases h : id = "a"
+        · subst id; rw [Function.update_self]; exact oldClick
+        · rw [Function.update_of_ne h]
+          apply others_untouched
+          intro a
+          rw [firstPair oldReply rfl declineTyping rfl]
+          intro he; cases he; exact h rfl
+      rw [saved]
+      simp [ClickInputOn.fed,input₂,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+        i₁,input3,raw₂,raw,show a₂.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,openRow]
+      constructor <;> funext id <;> by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,oldSave,declined,
+        LifecycleClick.judgments,mismatch,state,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
+        SelectionFeasibility.fromSave,SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation]
+      exact show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide
+    have decision := handoff₂ (store' i₁ oldReply) raw₂ fed selected₂ disposed₂ (state y .untyped (1/2) oldSave.trail)
       (by rw [oldClick]; exact resumed) rfl
     rw [click,decision,complete,pick]
     simp only [show startIssue (input₂ (store' i₁ oldReply)) a₂.id = some .noList from rfl]
@@ -2457,13 +2600,14 @@ theorem typingChanged :
 
 end Changed
 
-theorem no_benefit_today (st : Store) :
+theorem no_benefit_today (st : Store) (fed : (input3 st).fed = raw) :
     SelectionBenefitRequired.revise b .candidate = .noBenefitStated ∧
-    ∀ t, selected (run (input3 st).raw) = some t → lookup (input3 st) t ≠ some b := by
+    ∀ t, selected (run (input3 st).fed) = some t → lookup (input3 st) t ≠ some b := by
   refine ⟨rfl,?_⟩
   intro t h
+  rw [fed] at h
   have e := Option.some.inj (h.symm.trans result3.1.1)
-  rw [e, found3]
+  rw [e, found3 _ fed]
   intro bad
   exact (by decide : "a" ≠ "b") (congrArg Row.id (Option.some.inj bad))
 

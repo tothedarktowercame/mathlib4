@@ -17,10 +17,14 @@ noncomputable section
 
 variable {V : Type} [Fintype V] [DecidableEq V]
 
+/-- The two old feedback channels, which do not use the attempt reading. -/
+def benefitFeed (st : WholeClick.StoreOn V) (r : Raw) :=
+  ((feedOn st r).roster,(feedOn st r).pending)
+
 theorem sameFeed (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s t : SavedOn V)
     (hd : delivered t = delivered s) (hp : pending t = pending s) :
-    feedOn (Function.update st id (some t)) r = feedOn (Function.update st id (some s)) r := by
-  simp [feedOn,markOn,Function.update_apply]
+    benefitFeed (Function.update st id (some t)) r = benefitFeed (Function.update st id (some s)) r := by
+  simp [benefitFeed,feedOn,markOn,Function.update_apply]
   constructor
   · intro a _; split <;> simp [hd]
   · funext k; split <;> simp [hp]
@@ -30,8 +34,8 @@ theorem refusedTyping (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s : S
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
     (statement note : String) (named : heldFit c s t.hole.id p statement)
     (_chosen : WholeClick.plan s c [p] = .act (.typeHole t.hole.id (key p)) [] []) :
-    feedOn (Function.update st id (some (LifecycleClick.apply c s (.typeHole t.hole.id (key p)) (.typing p statement note .inadequate)))) r =
-      feedOn (Function.update st id (some s)) r := by
+    benefitFeed (Function.update st id (some (LifecycleClick.apply c s (.typeHole t.hole.id (key p)) (.typing p statement note .inadequate)))) r =
+      benefitFeed (Function.update st id (some s)) r := by
   rw [LifecycleClick.applyTypingWith _ statement note .inadequate ∅ named ok,
     if_pos (Finset.empty_subset _)]
   rw [show (LifecycleClick.typingRead .inadequate (∅ ∪ LifecycleClick.missing s t.hole.id p)).1 =
@@ -44,8 +48,8 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
     (o : LifecycleTurn.HoleObservation) (bad : o.value = .recordedMismatch)
     (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u)
     (free : ∀ t ∈ s.mission.rows, t.needs.getD [] = []) :
-    feedOn (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
-      feedOn (Function.update st id (some s)) r := by
+    benefitFeed (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
+      benefitFeed (Function.update st id (some s)) r := by
   apply sameFeed <;> cases a <;>
     simp only [LifecycleClick.apply] <;> try rfl
   · split
@@ -113,8 +117,8 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
 theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (a : Action) (q : String)
     (o : LifecycleTurn.HoleObservation) (before : delivered s = false)
     (after : delivered (LifecycleClick.apply c s a (.fill q o)) = false) :
-    feedOn (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
-      feedOn (Function.update st id (some s)) r := by
+    benefitFeed (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
+      benefitFeed (Function.update st id (some s)) r := by
   apply sameFeed _ _ _ _ _ (after.trans before.symm)
   cases a <;> simp [LifecycleClick.apply,pending,judgments]
   all_goals split <;> try simp
@@ -146,37 +150,43 @@ open SelectionSurvivors SelectionCascadeTrial SelectionLumped SelectionGOverCasc
 open SelectionR1 CTauClassPreference CascadeCoApplyG CascadeEFE DarkTower.AIF
 open SelectionBenefitScore (policy pref)
 open SelectionExpandedExplanation.Example (temp)
-abbrev stop := SelectionLiveInputs.Example.stop
+abbrev stop := SelectionFeasibility.stop
 
-def value (q : ℝ) := riskTwo q (3/23) (1/23) - 1/4
-theorem evaluated (q : ℝ) :
-    evaluate pref (some (q,.notYetEvaluated,true,1)) = some (.ok (value q)) := by
-  have good : ∀ d, predictMass q .notYetEvaluated true d ≠ 0 → 0 < (pref 0).mass () d :=
-    fun d _ => SelectionBenefitScore.positive d
-  simp only [evaluate,termsOf,Option.map_some,SelectionFeasibility.certain,assess,if_pos good,Nat.cast_one,one_mul]
-  rw [show (Finset.univ : Finset EndingClass) = {.focused,.related,.unrelated,.stopTheLine,.notYetEvaluated} by decide]
-  simp [predictMass,pref,classKernel,classPreference,terminalPreference,value,riskTwo,klTerm]
-  by_cases h : q = 0
-  · simp [h]
-  by_cases k : q = 1
-  · simp [k]
-  simp [h,Ne.symm k,sub_eq_zero,add_comm]
+def value (q : ℝ) :=
+  stop + ((2/3)*q * Real.log ((2/3)*q) +
+    (2/3)*(1-q)*Real.log ((2/3)*(1-q)*3) + (1/3)*Real.log (10/3) - 1/4)
+
+theorem evaluated (q : ℝ) (lo : 0 < q) (hi : q < 1) :
+    evaluate SelectionFeasibility.preference (some (q,.notYetEvaluated,true,1)) (2/3) = some (.ok (value q)) := by
+  change SelectionFeasibility.score _ _ _ _ _ _ = _
+  rw [SelectionFeasibility.admissible,SelectionFeasibility.endings]
+  have t : 0 < (22 + SelectionFeasibility.nowhere)/3 := by norm_num [SelectionFeasibility.nowhere]
+  simp (disch := decide) [SelectionFeasibility.forecast,SelectionFeasibility.mix,predictMass,klTerm,
+    SelectionFeasibility.mass,SelectionFeasibility.scale,SelectionFeasibility.nowhere,SelectionBenefitScore.pref,
+    classKernel,classPreference,terminalPreference,lo.ne',(sub_pos.mpr hi).ne']
+  norm_num
+  unfold value stop SelectionFeasibility.stop
+  rw [show (2/3)*q / (30/223) = (2/3)*q*((22 + SelectionFeasibility.nowhere)/3) by norm_num [SelectionFeasibility.nowhere]; ring,
+    show (2/3)*(1-q) / (10/223) = (2/3)*(1-q)*3*((22 + SelectionFeasibility.nowhere)/3) by norm_num [SelectionFeasibility.nowhere]; ring,
+    show (223:ℝ)/9 = (10/3)*((22 + SelectionFeasibility.nowhere)/3) by norm_num [SelectionFeasibility.nowhere],
+    Real.log_mul (mul_pos (by norm_num) lo).ne' t.ne',Real.log_mul (by positivity) t.ne',Real.log_mul (by norm_num) t.ne']
+  ring
 
 theorem lower : value (5/7) < value (3/5) := by
-  unfold value riskTwo
-  have h := (SelectionMissionScore.tangent (3/5) (5/7) (by norm_num) (by norm_num)).1
-  have k := (SelectionMissionScore.tangent (1-3/5) (1-5/7) (by norm_num) (by norm_num)).1
-  rw [show (3/5)/(5/7 : ℝ) = (3/5)/(3/23) / ((5/7)/(3/23)) by norm_num,Real.log_div (by norm_num) (by norm_num)] at h
-  rw [show (1-3/5)/(1-5/7 : ℝ) = (1-3/5)/(1/23) / ((1-5/7)/(1/23)) by norm_num,Real.log_div (by norm_num) (by norm_num)] at k
-  linarith [Real.log_lt_log (by norm_num : 0 < (5/7)/(3/23 : ℝ)) (by norm_num : (5/7)/(3/23 : ℝ) < (1-5/7)/(1/23))]
+  unfold value
+  have h := (SelectionMissionScore.tangent (2/3 * (3/5)) (2/3 * (5/7)) (by norm_num) (by norm_num)).1
+  have k := (SelectionMissionScore.tangent (2/3 * (1-3/5)) (2/3 * (1-5/7)) (by norm_num) (by norm_num)).1
+  rw [Real.log_div (by norm_num) (by norm_num)] at h k
+  rw [Real.log_mul (by norm_num : (2/3)*(1-5/7:ℝ) ≠ 0) (by norm_num : (3:ℝ) ≠ 0),Real.log_mul (by norm_num : (2/3)*(1-3/5:ℝ) ≠ 0) (by norm_num : (3:ℝ) ≠ 0)]
+  have t := Real.log_lt_log (by norm_num : 0 < (2/3)*(5/7 : ℝ)) (by norm_num : (2/3)*(5/7 : ℝ) < (2/3)*(1-5/7)*3)
+  rw [Real.log_mul (by norm_num : (2/3)*(1-5/7:ℝ) ≠ 0) (by norm_num : (3:ℝ) ≠ 0)] at t
+  linarith
 
 theorem below : value (3/5) < stop := by
-  unfold value riskTwo stop SelectionLiveInputs.Example.stop
-  rw [show (3/5)/(3/23 : ℝ) = 23/3 * (3/5) by norm_num,
-      show (1-3/5)/(1/23 : ℝ) = 23/3 * (6/5) by norm_num,
-      Real.log_mul (by norm_num) (by norm_num),Real.log_mul (by norm_num) (by norm_num)]
-  linarith [Real.log_le_sub_one_of_pos (by norm_num : 0 < (3/5 : ℝ)),
-    Real.log_le_sub_one_of_pos (by norm_num : 0 < (6/5 : ℝ))]
+  obtain ⟨g,h,lo⟩ := SelectionFeasibility.freshWins
+  rw [SelectionFeasibility.initial,SelectionFeasibility.one,SelectionMissionReading.priorQ] at h
+  have eq := Except.ok.inj (Option.some.inj ((evaluated (3/5) (by norm_num) (by norm_num)).symm.trans h))
+  exact eq.trans_lt lo
 
 abbrev m (r : Raw) := menu r peerBefore
 def zero : Index peerBefore := ⟨0,by decide +kernel⟩
@@ -203,9 +213,11 @@ theorem scoreAt (r : Raw) (i : Fin 2) (id : String)
     (v : R1ThreeAxes.Belief R1ThreeAxes.BenefitState)
     (read : (m r).reading (id,.inl "x") = some v)
     (ending : pickEnding (m r).focus (m r).rel (some ⟨i.val+1,0⟩) = .notYetEvaluated)
-    (hc : (m r).C = pref) (certain : (m r).feasible (i.val+1) = certainChance) :
+    (hc : (m r).C = SelectionFeasibility.preference)
+    (fresh : (m r).feasible (i.val+1) = SelectionFeasibility.fromSave (V := Unit) none)
+    (lo : 0 < belowMass v) (hi : belowMass v < 1) :
     score (expand (m r)) (ix r i) = some (.ok (value (belowMass v))) := by
-  rw [scoredBy,hc,label,chanceAt,atPair,certain]
+  rw [scoredBy,hc,label,chanceAt,atPair,fresh,SelectionFeasibility.noSave]
   dsimp only
   rw [link]
   dsimp only
@@ -218,7 +230,7 @@ theorem scoreAt (r : Raw) (i : Fin 2) (id : String)
     have e : firing policy {SelectionToken.ready} = {0} := by ext j; fin_cases j; decide
     simp [shape,e,SelectionBenefitScore.pat,policy,interpret,mkPattern]
   rw [shape']
-  exact evaluated _
+  exact evaluated _ lo hi
 
 theorem scores :
     (∀ i : Fin 2, score (expand (m base)) (ix base i) = some (.ok (value (3/5)))) ∧
@@ -227,12 +239,12 @@ theorem scores :
   refine ⟨fun i => ?_,?_,?_⟩
   · rw [← SelectionMissionReading.priorQ]
     fin_cases i
-    · exact scoreAt _ _ "a" rfl _ rfl rfl rfl rfl
-    · exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl
+    · exact scoreAt _ _ "a" rfl _ rfl rfl rfl rfl (by rw [SelectionMissionReading.priorQ]; norm_num) (by rw [SelectionMissionReading.priorQ]; norm_num)
+    · exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl (by rw [SelectionMissionReading.priorQ]; norm_num) (by rw [SelectionMissionReading.priorQ]; norm_num)
   · rw [← SelectionMissionReading.pendingQ]
-    exact scoreAt _ _ "a" rfl _ (SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl) rfl rfl rfl
+    exact scoreAt _ _ "a" rfl _ (SelectionMissionEvidence.singlePending _ _ _ _ _ (by decide +kernel) rfl rfl) rfl rfl rfl (by rw [SelectionMissionReading.pendingQ]; norm_num) (by rw [SelectionMissionReading.pendingQ]; norm_num)
   · rw [← SelectionMissionReading.priorQ]
-    exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl
+    exact scoreAt _ _ "f" rfl _ rfl rfl rfl rfl (by rw [SelectionMissionReading.priorQ]; norm_num) (by rw [SelectionMissionReading.priorQ]; norm_num)
 
 theorem tiedMass (ok : Admitted (expand (m base))) :
     letI : NeZero (N (m base)) := ⟨by rw [show N (m base) = 2 from congrArg List.length (pairList base)]; decide⟩
@@ -288,7 +300,7 @@ theorem nextChoice :
     selected (run r) = some 1 ∧ WholeClick.Example.used (run r) = none := by
   dsimp only
   rw [nextInput]
-  have hs := SelectionRunRecord.Example.stopOk changed peerBefore rfl
+  have hs : SelectionRunRecord.stop changed peerBefore = .ok stop := (SelectionFeasibility.stops _).1
   rw [(finishValid _ _ (show dispose changed = .ok peerBefore from peersBefore) (by decide +kernel) hs).1]
   have cost : work (m changed) (code peerBefore) = 92 := by
     rw [SelectionRunRecord.Example.workEq,work,pairList]
