@@ -9,7 +9,8 @@ coverage and multiplies independent part beliefs. Only the feasibility reading u
 -/
 namespace DarkTower.WarMachine.LifecycleSplit
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
-open LifecycleFirstFit (DistinctGoals)
+open LifecycleFirstFit (DistinctGoals CitedFit)
+open LifecyclePatternInput (FittedPattern)
 open LifecycleFirstStep.Defaults (provisional)
 open scoped Classical
 noncomputable section
@@ -20,17 +21,19 @@ structure Part (V : Type) where
   resolver : Resolver
   goal : Finset V
   share : ℚ
-  /-- Review of this statement. The pattern stays absent until 5b. -/
+  /-- Review of this statement. The assembly carries the single parent fit. -/
   vote : Option TypingObservation
   /-- Can this part be done as stated? -/
   feasibility : Option HoleObservation
 
-structure Proposal (V : Type) where
+structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
   parent : Row
   proposer : Identity
   assembly : String
   review : Option TypingObservation
   parts : List (Part V)
+  text : String
+  fit : Option (FittedPattern V × DarkTower.AIF.CascadeBuild.Verdict)
 
 variable {V : Type} [Fintype V] [DecidableEq V]
 
@@ -160,6 +163,16 @@ def ancestor (l : Ledger V) (i j : LifecycleHole.HoleId) :=
   Relation.TransGen (fun x y => ∃ e ∈ l.splits, e.accepted = true ∧
     e.proposal.parent.hole.id = x ∧ y ∈ e.proposal.parts.map Part.id) i j
 
+/-- THEN gives the facts the parts together deliver, including every outstanding want.
+A refused split can be restated with the same pattern, so openQuestion does not apply. -/
+def Fitted (l : Ledger V) (p : Proposal V) :=
+  ∃ q v, p.fit = some (q,v) ∧ q.fitter = p.proposer ∧
+    CitedFit p.text (LifecycleFirstFit.facts l.saved.mission)
+      (l.saved.mission.wantOf p.parent.hole.id) p.parent q v ∧
+    (∀ x ∈ q.square.thenYields, ∃ a ∈ p.parts, x ∈ a.goal) ∧
+    (∀ x ∈ l.saved.mission.wantOf p.parent.hole.id,
+      x ∉ (LifecycleFirstFit.facts l.saved.mission).holds → x ∈ q.square.thenYields)
+
 structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   available : Available l.saved.mission.rows p.parent
   typed : p.parent.hole.fillClaim.isSome
@@ -178,17 +191,22 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
       a.goal ≠ e.original.mission.wantOf e.proposal.parent.hole.id
   covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal
   allocation : p.parts.map Part.share = shares (before p) p.parts.length
+  fitted : Fitted l p
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
   JudgeIndependent o ∧ o.instrument = provisional.instrument
 
-def voteOK (p : Proposal V) (id text : String) (v : TypingObservation) :=
+def patternName (p : Proposal V) :=
+  p.fit.map fun x => (x.1.patternId,x.1.patternHash)
+
+def voteOK (p : Proposal V) (id text : String) (v : TypingObservation)
+    (name : Option (String × String) := none) :=
   v.proposal = text ∧ observedBy p id v.evidence ∧
-  v.evidence.value = v.verdict.asObservationValue ∧ v.pattern = none
+  v.evidence.value = v.verdict.asObservationValue ∧ v.pattern = name
 
 def approved (p : Proposal V) :=
-  ∃ v, p.review = some v ∧ v.verdict = .adequate ∧ voteOK p p.parent.hole.id p.assembly v ∧
+  ∃ v, p.review = some v ∧ v.verdict = .adequate ∧ voteOK p p.parent.hole.id p.assembly v (patternName p) ∧
     ∀ a ∈ p.parts, ∃ t o, a.vote = some t ∧ t.verdict = .adequate ∧ voteOK p a.id a.statement t ∧
       a.feasibility = some o ∧ observedBy p a.id o ∧ o.judge = t.evidence.judge ∧
       o.artifactRevision = t.evidence.artifactRevision ∧ o.value = .passingWitness
@@ -583,6 +601,46 @@ theorem rejected (bad : ¬ accepts l p) :
     (split l p).saved = l.saved ∧ (split l p).splits.length = l.splits.length + 1 := by
   simp [split,bad]
 
+theorem citedSplit (ok : accepts l p) :
+    ∃ q v, p.fit = some (q,v) ∧
+      CitedFit p.text (LifecycleFirstFit.facts l.saved.mission)
+        (l.saved.mission.wantOf p.parent.hole.id) p.parent q v ∧
+      q.judge ≠ p.proposer ∧
+      ∃ review, p.review = some review ∧ review.pattern = some (q.patternId,q.patternHash) ∧
+        ∃ e ∈ (split l p).splits, e.proposal = p ∧ e.accepted = true := by
+  obtain ⟨q,v,fit,author,cited,_⟩ := ok.1.fitted
+  obtain ⟨r,review,_,vote,_⟩ := ok.2.1
+  refine ⟨q,v,fit,cited,author ▸ LifecycleFirstFit.judge_differs cited,r,review,?_,⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
+  · rw [vote.2.2.2,patternName,fit]; rfl
+  · simp [split,ok]
+
+theorem noFit (bad : p.fit = none) : ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := by
+    intro ok
+    obtain ⟨_,_,h,_⟩ := ok.1.fitted
+    simp [bad] at h
+  exact ⟨refuse,(rejected refuse).1⟩
+
+theorem wrongRow (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
+    (bad : q.rowId ≠ p.parent.hole.id) : ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := by
+    intro ok
+    obtain ⟨_,_,h,_,cited,_⟩ := ok.1.fitted
+    cases fit.symm.trans h
+    exact bad cited.2.2.1.2.1.symm
+  exact ⟨refuse,(rejected refuse).1⟩
+
+theorem outsideText (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
+    (x : V) (hx : x ∈ q.square.ifHolds ∪ q.square.howeverHolds ∪ q.square.becauseHolds)
+    (bad : p.text.utf8ByteSize < (q.cite x hx).endByte) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := by
+    intro ok
+    obtain ⟨_,_,h,_,cited,_⟩ := ok.1.fitted
+    cases fit.symm.trans h
+    exact LifecycleFirstFit.past_end x hx bad cited
+  exact ⟨refuse,(rejected refuse).1⟩
+
 namespace Example
 
 open LifecycleFirstStep (typeG stopG)
@@ -600,13 +658,45 @@ def reading (i : String) (v : ObservationValue := .passingWitness) :=
 
 def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A"⟩
 def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B"⟩
+def pattern (r : Row) (x : V) (goal : Finset V) : FittedPattern V where
+  patternId := "split"
+  patternHash := "split-v1"
+  reading := r.hole.place.reading
+  rowId := r.hole.id
+  square := ⟨{x},{x},{x},goal,∅,1,zero_le_one,le_rfl⟩
+  cite _ _ := ⟨0,4⟩
+  fitter := "author"
+  judge := "judge"
+  tension _ i w := i = {x} ∧ w = {x}
+  ground _ _ _ g := g = {x}
+  result _ _ _ _ y := y = goal
+
+def reviewed (r : Row) (x : V) (goal : Finset V) (text : String) :=
+  LifecycleFirstFit.proposal (pattern r x goal) (fun _ => text) "review" .adequate
+
+theorem exampleFit (l : Ledger V) (p : Proposal V) (x : V) (goal : Finset V)
+    (fit : p.fit = some (pattern p.parent x goal,.fits))
+    (author : p.proposer = "author") (text : p.text = "Both")
+    (scope : p.parent.scope = .inScope) (openRow : ¬ Filled p.parent)
+    (outstanding : ¬ l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts l.saved.mission).holds)
+    (covers : ∀ v ∈ goal, ∃ a ∈ p.parts, v ∈ a.goal)
+    (want : l.saved.mission.wantOf p.parent.hole.id = goal) : Fitted l p := by
+  refine ⟨_,_,fit,author.symm,⟨scope,openRow,⟨rfl,rfl,?_,by simp [pattern],by simp [pattern],by simp [pattern]⟩,
+    rfl,outstanding,⟨⟨x,by simp [pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩,covers,?_⟩
+  · intro _ _
+    rw [text]
+    simp [pattern]; decide
+  · intro v hv _
+    exact want ▸ hv
+
 def plan : Proposal Bool :=
   let text := "Together the two facts exhaust Bool"
-  ⟨whole,"author",text,some (ballot "initial" text),[a,b]⟩
+  ⟨whole,"author",text,some (reviewed whole true Finset.univ text),[a,b],
+    "Both",some (pattern whole true Finset.univ,.fits)⟩
 def openParts := (split initial plan).saved
 
 theorem acceptedPlan : accepts initial plan := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_⟩,?_,?_⟩
   · exact ⟨by simp [initial,plan],rfl⟩
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
@@ -620,7 +710,11 @@ theorem acceptedPlan : accepts initial plan := by
   · rw [show before plan = (1/10:ℚ)^2 by norm_num [before,plan,a,b],
       show plan.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
     rfl
-  · simp [approved,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
+  · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [plan,whole,Filled]) ?_ ?_ rfl
+    · simp [initial,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+    · intro v _
+      cases v <;> simp [plan,a,b]
+  · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
       voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   · norm_num [after,before,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
 
@@ -667,7 +761,7 @@ theorem retry :
     after restated = 4131/17018 ∧ accepts (split lowStart lowPlan) restated := by
   have bad : ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved = lowStart.saved :=
     mismatch _ (List.mem_cons_self ..) _ rfl rfl
-  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_⟩,?_,?_⟩⟩
+  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_⟩,?_,?_⟩⟩
   rotate_left 4
   · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
   · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
@@ -696,7 +790,13 @@ theorem retry :
     rw [show before restated = 1/50 by norm_num [before,restated,lowPlan,plan,a,b],
       show restated.parts.length = 2 from rfl,shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
     norm_num [restated,lowPlan,plan,a,b,ratios,cut]
-  · simp [approved,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
+  · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [restated,lowPlan,lowParent,whole,Filled]) ?_ ?_ ?_
+    · rw [bad.2]
+      simp [lowStart,initial,restated,lowPlan,lowParent,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+    · intro v _
+      cases v <;> simp [restated,lowPlan,plan,a,b]
+    · rw [bad.2]; rfl
+  · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
       a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
@@ -765,6 +865,13 @@ theorem refusedReadings :
     cases hv
     cases ho
     simp [observedBy,changedReading,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
+
+theorem refusedFits :
+    (split initial {plan with fit := none}).saved = initial.saved ∧
+    (split initial {plan with fit := some ({pattern whole true Finset.univ with rowId := "other"},.fits)}).saved = initial.saved ∧
+    (split initial {plan with text := "B"}).saved = initial.saved := by
+  exact ⟨(noFit rfl).2,(wrongRow _ _ rfl (by decide)).2,
+    (outsideText _ _ rfl true (by simp [pattern]) (by decide)).2⟩
 
 def library : ViewOn Bool := ⟨"","",[]⟩
 def pass (t : Part Bool) : VerdictOn Bool :=
