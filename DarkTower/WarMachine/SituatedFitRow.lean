@@ -250,14 +250,14 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
+        SituatedHandOver.forecast,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
         simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingBelief,trail,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
+      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingBelief,trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order

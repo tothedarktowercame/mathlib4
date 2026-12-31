@@ -23,9 +23,7 @@ noncomputable section
 variable {V : Type} [Fintype V] [DecidableEq V]
   (c : ViewOn V) (s : SavedOn V) (p : Proposal V)
 
-def wins (b : ℚ) :=
-  (direct b).expectedFreeEnergy obs attemptPolicy 0 <
-    (direct provisional.adequacy).expectedFreeEnergy obs returnPolicy 0
+abbrev wins := LifecycleClick.wins
 
 theorem sameTest (i : String) : wins (prior s (.attemptFill i)) ↔ SituatedHandOver.beats s i := Iff.rfl
 
@@ -86,80 +84,11 @@ theorem score (b : ℚ) :
     (direct b).expectedFreeEnergy obs attemptPolicy 0 =
       ↑(let q := prob b
         q * Real.log (q * (33/8)) + (1-q) * Real.log ((1-q) * 33) -
-          (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10)) : ℝ) := by
-  unfold direct LifecycleFirstStep.base obs
-  rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
-  simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
-  rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
-  simp (disch := decide) [prob, passing, bound, attemptPrediction, M, forwardModel, rowEntropy,
-    LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
-    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
-    LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
-    LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
-    show (Finset.univ : Finset SliceState) =
-      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
-    show (Finset.univ : Finset (Option ObservationValue)) =
-      {none, some .passingWitness, some .recordedMismatch} by decide,
-    show (Finset.univ : Finset CostBucket) = {.low,.medium,.high,.overBudget} by decide]
-  norm_num
-  have lo : (0:ℝ) ≤ ((max 0 (min 1 b) : ℚ) : ℝ) := by exact_mod_cast le_max_left (0:ℚ) (min 1 b)
-  have hi : ((max 0 (min 1 b) : ℚ) : ℝ) ≤ 1 := by
-    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 b)
-  norm_cast
-  push_cast at lo hi ⊢
-  rw [if_pos (by linarith), if_pos (by linarith),Real.log_div one_ne_zero (by norm_num),Real.log_one]
-  ring
+          (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10)) : ℝ) :=
+  LifecycleClick.attemptScore b
 
-theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y := by
-  let a := prob x
-  let b := prob y
-  have limits (z : ℚ) : 1/10 ≤ prob z ∧ prob z ≤ 9/10 := by
-    have lo : (0:ℝ) ≤ bound z := by exact_mod_cast le_max_left (0:ℚ) (min 1 z)
-    have hi : (bound z : ℝ) ≤ 1 := by exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 z)
-    rw [prob, passing]
-    constructor <;> linarith
-  obtain ⟨al,ah⟩ : 1/10 ≤ a ∧ a ≤ 9/10 := limits _
-  obtain ⟨bl,bh⟩ : 1/10 ≤ b ∧ b ≤ 9/10 := limits _
-  have ab : a ≤ b := by
-    have ordered : (bound x : ℝ) ≤ bound y := by exact_mod_cast max_le_max le_rfl (min_le_min le_rfl le)
-    dsimp [a,b,prob]
-    rw [passing,passing]
-    linarith
-  have tangent (u v k : ℝ) (hu : 0 < u) (hv : 0 < v) (hk : 0 < k) :
-      u * (Real.log (v*k) - Real.log (u*k)) ≤ v - u := by
-    have h := Real.log_le_sub_one_of_pos (div_pos hv hu)
-    rw [Real.log_div hv.ne' hu.ne'] at h
-    rw [Real.log_mul hv.ne' hk.ne', Real.log_mul hu.ne' hk.ne',
-      add_sub_add_right_eq_sub]
-    simpa [mul_sub, mul_div_cancel₀ _ hu.ne'] using mul_le_mul_of_nonneg_left h hu.le
-  have m := tangent a b (33/8) (by linarith) (by linarith) (by norm_num)
-  have n := tangent (1-a) (1-b) 33 (by linarith) (by linarith) (by norm_num)
-  unfold wins at *
-  by_cases low : b ≤ 1/2
-  · have r := Real.log_le_log (show 0 < b*(33/8) by linarith) (show b*(33/8) ≤ (1-b)*33 by linarith)
-    apply lt_of_le_of_lt _ ok
-    rw [score,score,EReal.coe_le_coe_iff]
-    dsimp only
-    change b * _ + (1-b) * _ - _ ≤ a * _ + (1-a) * _ - _
-    linarith [mul_nonpos_of_nonneg_of_nonpos (sub_nonneg.mpr ab) (sub_nonpos.mpr r)]
-  rw [score,show direct provisional.adequacy = direct (1/2) from rfl, LifecycleClick.half]
-  have idle := (LifecycleFirstStep.scores LifecycleStart.Example.single).2
-  rw [LifecycleFirstStep.projection] at idle
-  change (LifecycleFirstStep.base provisional).expectedFreeEnergy obs returnPolicy 0 = _ at idle
-  rw [idle,EReal.coe_lt_coe_iff]
-  dsimp only
-  change b * _ + (1-b) * _ - _ < Real.log (33/2)
-  rw [show b*(33/8) = (33/2)*(b/4) by ring, show (1-b)*33 = (33/2)*(2*(1-b)) by ring,
-    Real.log_mul (by norm_num) (by linarith), Real.log_mul (by norm_num) (by linarith)]
-  have h := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/9)
-  rw [show (10:ℝ)/9 = (9/10)⁻¹ by norm_num,Real.log_inv] at h
-  have k := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/16)
-  rw [Real.log_div (by norm_num) (by norm_num),show (16:ℝ) = 2^4 by norm_num,Real.log_pow] at k
-  norm_num at k
-  rw [Real.log_div one_ne_zero (by norm_num),Real.log_one]
-  have u := mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos (show 0 < b/4 by linarith)) (show 0 ≤ b by linarith)
-  have v := mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos (show 0 < 2*(1-b) by linarith)) (show 0 ≤ 1-b by linarith)
-  nlinarith [Real.log_two_lt_d9, mul_nonneg (sub_nonneg.mpr bh) (sub_nonneg.mpr (le_of_not_ge low))]
+theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
+  LifecycleClick.monotoneWin le ok
 
 /-- The shares come from this row, regardless of its typing. -/
 def sharesMatch :=
@@ -346,7 +275,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       apply propext
       simp only [allowed,elig,sharesMatch,beliefs,yields,SituatedFitRow.yields,same]
     simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,forecast,
-      refused,fallback,attempts,SituatedHandOver.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields]
+      refused,fallback,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields]
   unfold trial
   rw [ids,both]
 
@@ -393,14 +322,7 @@ theorem noParent : attempts view startSave = ∅ ∧ attempts view afterRefusal 
   exact ⟨empty _ rfl,empty _ rfl⟩
 
 theorem twoPasses : wins (post (named.parts.get ⟨0,by decide⟩)) ∧ wins (post (named.parts.get ⟨1,by decide⟩)) := by
-  have yes : wins (1/2) := by
-    have h := LifecycleFirstStep.scores LifecycleStart.Example.single
-    rw [LifecycleFirstStep.projection] at h
-    change (LifecycleFirstStep.base provisional).expectedFreeEnergy obs attemptPolicy 0 = _ ∧
-      (LifecycleFirstStep.base provisional).expectedFreeEnergy obs returnPolicy 0 = _ at h
-    rw [wins, LifecycleClick.half,show direct provisional.adequacy = LifecycleFirstStep.base provisional from LifecycleClick.half,
-      h.1,h.2,EReal.coe_lt_coe_iff]
-    exact LifecycleFirstStep.order
+  have yes : wins (1/2) := LifecycleClick.winsHalf
   exact ⟨monotoneWin (by decide +kernel) yes,monotoneWin (by decide +kernel) yes⟩
 
 theorem masses (s : SavedOn Bool) (h : attempts view s = ∅) (z : Finset Bool) :

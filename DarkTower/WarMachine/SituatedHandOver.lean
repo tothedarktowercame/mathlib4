@@ -132,9 +132,7 @@ theorem pair (h : p.phase = .justHanded) (none : rows = ∅)
 
 end Pair
 variable (c : ViewOn V) (fits : LifecycleFirstFit.Catalogue V) (s : SavedOn V)
-def beats (s : SavedOn V) (i : String) :=
-  (direct (prior s (.attemptFill i))).expectedFreeEnergy obs attemptPolicy 0 <
-    (direct (prior s .stop)).expectedFreeEnergy obs returnPolicy 0
+abbrev beats (s : SavedOn V) (i : String) := LifecycleClick.beats s i
 
 def attempts := ((actions c s).biUnion fun a => match a with
   | .attemptFill i => {i}
@@ -171,18 +169,13 @@ theorem stopScore : (direct (prior s .stop)).expectedFreeEnergy obs returnPolicy
   rfl
 
 theorem retryOut (i : String) (h : prior s (.attemptFill i) = 1/10) : i ∉ attempts c s := by
-  rw [offered, beats, h, LifecycleClick.retryScore, stopScore, EReal.coe_lt_coe_iff]
-  exact fun a => (not_lt_of_ge LifecycleClick.retryOrder.le) a.2
+  rw [offered, beats, LifecycleClick.beats, h]
+  exact fun a => LifecycleClick.losesRetry a.2
 
 theorem halfIn (i : String) (h : Action.attemptFill i ∈ actions c s)
     (b : prior s (.attemptFill i) = 1/2) : i ∈ attempts c s := by
-  rw [offered, beats, b, LifecycleClick.half, stopScore]
-  refine ⟨h, ?_⟩
-  have work := (LifecycleFirstStep.scores LifecycleStart.Example.single).1
-  rw [LifecycleFirstStep.projection] at work
-  change (LifecycleFirstStep.base provisional).expectedFreeEnergy obs attemptPolicy 0 = _ at work
-  rw [work,EReal.coe_lt_coe_iff]
-  exact LifecycleFirstStep.order
+  rw [offered, beats, LifecycleClick.beats, b]
+  exact ⟨h, LifecycleClick.winsHalf⟩
 
 theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
@@ -290,7 +283,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have ids : attempts c s = attempts c t := by
     ext i
-    rw [offered,offered,beats,beats,beliefs]
+    rw [offered,offered,beats,beats,LifecycleClick.beats,LifecycleClick.beats,beliefs]
     simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
     change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
@@ -409,40 +402,15 @@ theorem twoRetries :
     rcases (menu i).mp hi with rfl|rfl <;> rfl
 
 theorem high : beats (mixed (9/10)) "other" := by
-  rw [beats,scalar,stopScore]
-  unfold direct LifecycleFirstStep.base obs
-  rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
-  simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
-  rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
-  simp (disch := decide) [stopG, attemptPrediction, M, forwardModel, rowEntropy,
-    LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
-    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
-    LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
-    LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
-    show (Finset.univ : Finset SliceState) =
-      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
-    show (Finset.univ : Finset (Option ObservationValue)) =
-      {none, some .passingWitness, some .recordedMismatch} by decide,
-    show (Finset.univ : Finset CostBucket) = {.low,.medium,.high,.overBudget} by decide]
-  norm_num
-  norm_cast
-  rw [show (1353:ℝ)/400 = (33/2)*(41/200) by norm_num,
-    show (297:ℝ)/50 = (33/2)*(9/25) by norm_num,Real.log_mul (by norm_num) (by norm_num),
-    Real.log_mul (by norm_num) (by norm_num),Real.log_div one_ne_zero (by norm_num),Real.log_one]
-  have h := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/9)
-  rw [show (10:ℝ)/9 = (9/10)⁻¹ by norm_num,Real.log_inv] at h
-  have k := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/16)
-  rw [Real.log_div (by norm_num) (by norm_num),show (16:ℝ) = 2^4 by norm_num,Real.log_pow] at k
-  norm_num at k
-  linarith [Real.log_two_lt_d9, Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 41/200),
-    Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 9/25)]
+  rw [beats,LifecycleClick.beats,scalar]
+  exact LifecycleClick.monotoneWin (by norm_num) LifecycleClick.winsHalf
 
 theorem highIn (i : String) (h : Action.attemptFill i ∈ actions c s)
     (b : prior s (.attemptFill i) = 9/10) : i ∈ attempts c s := by
   refine (offered c s i).mpr ⟨h,?_⟩
   have win := high
-  rw [beats,scalar] at win
-  rw [beats,b]
+  rw [beats,LifecycleClick.beats,scalar] at win
+  rw [beats,LifecycleClick.beats,b]
   exact win
 
 theorem handMass (z : Finset (Fin 3)) :

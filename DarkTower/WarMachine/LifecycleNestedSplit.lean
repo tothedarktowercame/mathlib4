@@ -524,7 +524,11 @@ theorem stagesWithNeeds :
     Example.reading,evidence,LifecycleTurn.Examples.obs,update,provisional,LifecycleTurn.Examples.instrument] at neg credit
   norm_num at neg credit
   simp only [one_div] at neg credit
-  simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,met,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+  have highX : wins (9/10 * (3/4) / (9/10 * (3/4) + (1 - 9/10) * (1 - 3/4))) :=
+    monotoneWin (by norm_num) winsHalf
+  have highY : wins (9/10 * (2/3) / (9/10 * (2/3) + (1 - 9/10) * (1 - 2/3))) :=
+    monotoneWin (by norm_num) winsHalf
+  simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,beats,met,highX,highY,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,offer,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
     beforeX,afterX,afterY,waitingY,releasedY,finish,apply,writeFill,pass,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     rows',goalX,goalY,goalB,trail,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
