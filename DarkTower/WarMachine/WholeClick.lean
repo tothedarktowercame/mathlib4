@@ -848,7 +848,7 @@ theorem returnWinners (l : LifecycleFirstFit.Catalogue V)
     rfl
   have chance (rs : Finset String) :
       SituatedFitRow.chanceOf l (appendReturn s ds heldResult) rs = SituatedFitRow.chanceOf l s rs := by
-    simp only [SituatedFitRow.chanceOf,SituatedFitRow.requestChance,LifecycleClick.returnBelief]
+    simp only [SituatedFitRow.chanceOf,SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.returnBelief]
   have prediction (rs : Finset String) :
       SituatedFitRow.prediction c l (appendReturn s ds heldResult) rs = SituatedFitRow.prediction c l s rs := by
     unfold SituatedFitRow.prediction
@@ -878,9 +878,12 @@ theorem returnWinners (l : LifecycleFirstFit.Catalogue V)
     unfold SituatedHandOver.forecast
     generalize hb : SituatedHandOver.rateBounds (appendReturn s ds heldResult) = b
     clear hb
-    revert b
-    simp only [atts]
-    intro
+    generalize hd : (fun i : SituatedMissionTrial.I l =>
+      SituatedHandOver.requestBounds (appendReturn s ds heldResult) (l.get i).1.rowId) = d
+    clear hd
+    revert b d
+    simp only [atts,SituatedHandOver.requestChance,LifecycleClick.returnBelief]
+    intros
     rfl
   simp only [SituatedNextMove.winnersFor,SituatedNextMove.tied,held,SituatedFitRow.trialFor,
     SituatedFitRow.expanded,prediction,allowed,SituatedMissionTrial.trial,

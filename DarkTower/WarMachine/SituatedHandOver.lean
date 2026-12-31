@@ -202,10 +202,24 @@ theorem rateBounds (i : String) : 0 ≤ rate s i ∧ rate s i ≤ 1 := by
   unfold rate
   rw [passing]
   constructor <;> linarith
+open SituatedTypingChoice.Forecast (adequateValue)
+/-- The fit is forecast as one answer on this row, using its saved typing belief. -/
+def requestChance (s : SavedOn V) (i : String) := chance 1 (bound (LifecycleClick.typingBelief s i)) (1/2)
+
+theorem requestBounds (s : SavedOn V) (i : String) : 0 ≤ requestChance s i ∧ requestChance s i ≤ 1 := by
+  let b := LifecycleClick.typingBelief s i
+  have lo : (0:ℝ) ≤ bound b := by exact_mod_cast le_max_left (0:ℚ) (min 1 b)
+  have hi : (bound b : ℝ) ≤ 1 := by
+    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 b)
+  rw [requestChance,chance,adequateValue,passing]
+  norm_num
+  dsimp [b] at lo hi
+  constructor <;> linarith
+
 def added := chance 1 provisional.adequacy (1/2)
 def yields (i : SituatedMissionTrial.I fits) := (fits.get i).1.square.thenYields
 def forecast := predict (attempts c s) s.mission.wantOf (rate s) (yields fits)
-  (fun _ => added) (rateBounds s) (by intro; rw [added,fresh]; norm_num)
+  (fun i => requestChance s (fits.get i).1.rowId) (rateBounds s) (fun _ => requestBounds s _)
 
 variable (p : Partial (SituatedMissionTrial.I fits) Empty) (x z : Finset V)
 theorem unchanged (h : p.phase ≠ .justHanded ∨ attempts c s = ∅ ∧ p.squares = ∅) :
@@ -222,7 +236,7 @@ theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
 
 theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
     (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) :
-    (forecast c fits s).mass p x z = mix added x (yields fits i) z := by
+    (forecast c fits s).mass p x z = mix (requestChance s (fits.get i).1.rowId) x (yields fits i) z := by
   simp only [forecast,predict,if_pos h,units,none,oneSquare,Finset.image_empty,
     Finset.image_singleton,Finset.empty_union,one,Sum.elim_inr]
 theorem typed (h : p.phase = .justHanded) (none : p.squares = ∅)
@@ -237,10 +251,10 @@ theorem rowCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c
       (Sum.elim s.mission.wantOf (yields fits)) → rate s i = chance) := by
   simp only [forecast,predict,if_pos h]
   have prob (j : String ⊕ SituatedMissionTrial.I fits) :
-      0 ≤ Sum.elim (rate s) (fun _ => added) j ∧ Sum.elim (rate s) (fun _ => added) j ≤ 1 := by
+      0 ≤ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ∧ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ≤ 1 := by
     cases j with
     | inl j => exact rateBounds s j
-    | inr j => rw [Sum.elim_inr,added,fresh]; norm_num
+    | inr j => exact requestBounds s _
   exact cover (Sum.elim s.mission.wantOf (yields fits)) _ (units (attempts c s) p) x prob
     (Sum.inl i) (Finset.mem_union_left _ (Finset.mem_image_of_mem _ hi))
 theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
@@ -276,6 +290,7 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) :
     (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
@@ -290,7 +305,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     rw [held]
     grind
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
-  simp only [forecast,predict,ids,same,rates]
+  simp only [forecast,predict,ids,same,rates,requestChance,LifecycleClick.typingOrder s t perm trail]
 
 namespace Example
 open SituatedMissionTrial.Example (view saved)
@@ -313,6 +328,7 @@ theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card
     by_cases has : i ∈ p.squares
     · have eq := Finset.Subset.antisymm sub (Finset.singleton_subset_iff.mpr has)
       rw [single _ _ _ _ _ _ phase noTyped i eq,Q,SituatedTypingChoice.Forecast.slot _ _ _ _ _ phase eq]
+      norm_num [requestChance,LifecycleClick.typingBelief,saved,added,bound,provisional]
       rfl
     · have empty : p.squares = ∅ := Finset.eq_empty_iff_forall_notMem.mpr
         fun j hj => has ((Finset.mem_singleton.mp (sub hj)) ▸ hj)
@@ -434,7 +450,9 @@ theorem jointMass (z : Finset (Fin 3)) :
     {k} from rfl,Finset.image_singleton,Finset.singleton_union,pairMass _ _ _ _ (Sum.inl "other") (Sum.inr k) (by simp)]
   simp only [Sum.elim_inl,Sum.elim_inr]
   rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar,
-    show yields oneFit k = {2} from rfl,added,fresh]
+    show yields oneFit k = {2} from rfl,
+    show requestChance (mixed (9/10)) (oneFit.get k).1.rowId = added by
+      norm_num [requestChance,LifecycleClick.typingBelief,mixed,bound,provisional,added],added,fresh]
   norm_num [bound]
 end Example
 end

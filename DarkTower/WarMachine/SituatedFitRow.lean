@@ -77,23 +77,13 @@ def allowed (sq : Finset (Entry fits rs)) (_ : Finset Empty) : Prop :=
 open SituatedTypingChoice.Forecast (chance adequateValue passing)
 open SituatedHandOver (bound)
 
-/-- The fit is forecast as one answer on this row, using its saved typing belief. -/
-def requestChance (i : String) := chance 1 (bound (LifecycleClick.typingBelief s i)) (1/2)
-
-theorem requestBounds (i : String) : 0 ≤ requestChance s i ∧ requestChance s i ≤ 1 := by
-  let b := LifecycleClick.typingBelief s i
-  have lo : (0:ℝ) ≤ bound b := by exact_mod_cast le_max_left (0:ℚ) (min 1 b)
-  have hi : (bound b : ℝ) ≤ 1 := by
-    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 b)
-  rw [requestChance,chance,adequateValue,passing]
-  norm_num
-  dsimp [b] at lo hi
-  constructor <;> linarith
+abbrev requestChance (s : SavedOn V) (i : String) := SituatedHandOver.requestChance s i
+abbrev requestBounds (s : SavedOn V) (i : String) := SituatedHandOver.requestBounds s i
 
 theorem freshRequestChance (i : String)
     (h : ∀ b omitted said found covered words, LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
     requestChance s i = added := by
-  unfold requestChance LifecycleClick.typingBelief
+  unfold requestChance SituatedHandOver.requestChance LifecycleClick.typingBelief
   rw [List.findSome?_eq_none_iff.mpr]
   · norm_num [added,bound,LifecycleFirstStep.Defaults.provisional]
   intro a ha
@@ -103,21 +93,23 @@ theorem freshRequestChance (i : String)
 
 theorem restartedRequest (i : String) (h : LifecycleClick.typingBelief s i = LifecycleFirstStep.Defaults.provisional.adequacy) :
     requestChance s i = 1/4 := by
-  rw [requestChance,h]
+  rw [requestChance,SituatedHandOver.requestChance,h]
   norm_num [chance,adequateValue,passing,bound,LifecycleFirstStep.Defaults.provisional]
 
 def chanceOf : Entry fits rs → ℝ :=
-  Sum.elim (fun _ => added) (fun i => requestChance s i.val)
+  Sum.elim (fun i => requestChance s (fits.get i).1.rowId) (fun i => requestChance s i.val)
 
 theorem chanceBounds (i : Entry fits rs) : 0 ≤ chanceOf fits s rs i ∧ chanceOf fits s rs i ≤ 1 := by
   cases i with
-  | inl i => rw [chanceOf,Sum.elim_inl,added,SituatedTypingChoice.Forecast.fresh]; norm_num
+  | inl i => exact requestBounds s (fits.get i).1.rowId
   | inr i => exact requestBounds s i.val
 
 def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
   (yields fits s rs) (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
 
-theorem freshPrediction (h : ∀ i ∈ rs, ∀ b omitted said found covered words,
+theorem freshPrediction (named : ∀ i : I fits, ∀ b omitted said found covered words,
+    LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ (fits.get i).1.rowId)
+    (h : ∀ i ∈ rs, ∀ b omitted said found covered words,
     LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
     prediction c fits s rs = SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
       (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
@@ -125,7 +117,7 @@ theorem freshPrediction (h : ∀ i ∈ rs, ∀ b omitted said found covered word
   have eq : chanceOf fits s rs = fun _ => added := by
     funext i
     cases i with
-    | inl _ => rfl
+    | inl i => exact freshRequestChance s _ (named i)
     | inr i => exact freshRequestChance s i.val (h _ i.property)
   unfold prediction
   generalize chanceBounds fits s rs = hb
@@ -255,14 +247,14 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+        SituatedHandOver.forecast,SituatedHandOver.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
         simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order

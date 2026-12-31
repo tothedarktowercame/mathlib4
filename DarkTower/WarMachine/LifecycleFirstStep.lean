@@ -30,6 +30,11 @@ def Defaults.provisional : Defaults :=
       fun _ o => (LifecycleHoleChoice.prefPos o).le⟩,
     LifecycleTurn.Examples.threshold, 1/2, by norm_num, by norm_num⟩
 
+/-- The assembly and all the part statements receive one adequacy forecast.
+This provisional value is to be learned from reviewed splits. In the
+two-fact example 1/2 lets a split win after refusal, while 1/8 does not. -/
+def Defaults.proposalAdequacy : ℚ := 1/2
+
 open Defaults (provisional)
 
 inductive Action where

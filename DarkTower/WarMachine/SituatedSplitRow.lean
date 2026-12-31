@@ -37,10 +37,10 @@ theorem bounds (b : ℚ) : 0 ≤ prob b ∧ prob b ≤ 1 := by
 
 def post (a : LifecycleSplit.Part V) := update a.share .passingWitness
 def fillChance (a : LifecycleSplit.Part V) := if wins (post a) then prob (post a) else 0
-def approval := (provisional.adequacy : ℝ) * ∏ i : Fin p.parts.length, prob (p.parts.get i).share
+def approval := (LifecycleFirstStep.Defaults.proposalAdequacy : ℝ) * ∏ i : Fin p.parts.length, prob (p.parts.get i).share
 theorem approvalBounds : 0 ≤ approval p ∧ approval p ≤ 1 := by
-  have lo : (0:ℝ) ≤ provisional.adequacy := by exact_mod_cast provisional.lo
-  have hi : (provisional.adequacy : ℝ) ≤ 1 := by exact_mod_cast provisional.hi
+  have lo : (0:ℝ) ≤ LifecycleFirstStep.Defaults.proposalAdequacy := by norm_num [LifecycleFirstStep.Defaults.proposalAdequacy]
+  have hi : (LifecycleFirstStep.Defaults.proposalAdequacy : ℝ) ≤ 1 := by norm_num [LifecycleFirstStep.Defaults.proposalAdequacy]
   exact ⟨mul_nonneg lo (Finset.prod_nonneg fun i _ => (bounds _).1),
     mul_le_one₀ hi (Finset.prod_nonneg fun i _ => (bounds _).1)
       (Finset.prod_le_one (fun i _ => (bounds _).1) (fun i _ => (bounds _).2))⟩
@@ -204,13 +204,13 @@ theorem noProposals (d : Partial (Entry fits rs ∅) Empty) (x z : Finset V) :
   have empty : active fits rs ∅ d = ∅ := by ext i; exact (Finset.notMem_empty _ i.property).elim
   simp [prediction,remaining,empty]
 
-theorem unchanged (h : ∀ i : I fits, typingBelief s (fits.get i).1.rowId = provisional.adequacy) :
+theorem unchanged :
     ordinary s fits rs (attempts c s) = SituatedFitRow.prediction c fits s rs := by
   have eq : q s fits rs = SituatedFitRow.chanceOf fits s rs := by
     funext i
     cases i with
     | inr i => rfl
-    | inl i => rw [q,Sum.elim_inl,typingChance,SituatedFitRow.requestChance,h,SituatedFitRow.chanceOf,Sum.elim_inl]; norm_num [added,bound,provisional]
+    | inl i => rfl
   have changeQ (f g : Base fits rs → ℝ) (hf : ∀ i, 0 ≤ f i ∧ f i ≤ 1) (hg : ∀ i, 0 ≤ g i ∧ g i ≤ 1)
       (e : f = g) : SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
         (SituatedFitRow.yields fits s rs) f (SituatedHandOver.rateBounds s) hf =
@@ -266,7 +266,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     funext fun i => funext fun r => propext (SituatedFitRow.eligibility c s t perm same held trail fits i r)
   have beliefs := SituatedHandOver.permPrior s t perm unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
-  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,LifecycleClick.typingOrder s t perm trail]
+  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
@@ -300,7 +300,7 @@ def afterRefusal : SavedOn Bool :=
     "review" .inadequate),.fitted (LifecycleClick.note other "Both") .fits] }
 
 theorem typing : typingChance startSave "initial" = 1/4 ∧ typingChance afterRefusal "initial" = 9/100 := by
-  unfold typingChance SituatedFitRow.requestChance
+  unfold typingChance SituatedFitRow.requestChance SituatedHandOver.requestChance
   rw [show typingBelief startSave "initial" = 1/2 from rfl]
   have low : typingBelief afterRefusal "initial" = 1/10 := by
     norm_num [typingBelief,afterRefusal, LifecycleFirstFit.breadcrumb, LifecycleFirstFit.entryFor,
@@ -336,7 +336,7 @@ theorem masses (s : SavedOn Bool) (h : attempts view s = ∅) (z : Finset Bool) 
   simp only [refused,fallback,h,Finset.notMem_empty,if_false,mass,Finset.powerset_empty,
     Finset.sum_singleton,weight,Finset.prod_empty,Finset.biUnion_empty,Finset.empty_union,
     fillChance,if_pos twoPasses.1,if_pos twoPasses.2]
-  norm_num [prob,passing,provisional,bound,post,update,LifecycleTurn.Examples.instrument,named,a,b]
+  norm_num [prob,passing,LifecycleFirstStep.Defaults.proposalAdequacy,provisional,bound,post,update,LifecycleTurn.Examples.instrument,named,a,b]
   split_ifs <;> ring
 
 theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
@@ -437,7 +437,7 @@ theorem nextRequest (x : LifecycleStart.StartInput) (text receipt : String) :
   have h := LifecycleClick.OmissionExample.narrowTyping x text receipt
   refine ⟨h.2.2.1,?_,?_⟩
   all_goals
-    simp only [typingChance,SituatedFitRow.requestChance,LifecycleClick.typingBelief]
+    simp only [typingChance,SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingBelief]
     rw [h.1,h.2.2.2.2.2.2.2.2.2]
     norm_num [LifecycleClick.OmissionExample.startTwo,LifecycleClick.fresh,LifecycleStart.start,show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide,row,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,provisional,LifecycleClick.patternOn,
       LifecycleTurn.Examples.instrument,chance,adequateValue,passing,bound]
