@@ -487,7 +487,7 @@ theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
   intro v hv
   obtain ⟨a, ha, want⟩ := ok.covers v hv
   obtain ⟨r, hr, id, _, hf⟩ := done a ha
-  exact held.mpr (sources s r hr hf (by rw [id, same a ha]; exact want))
+  exact LifecycleFirstFit.factsHeld.mpr (sources s r hr hf (by rw [id, same a ha]; exact want))
 
 theorem part_moves (ok : Valid l p) (lo : 0 < before p) (hi : before p < 1)
     (a : Part V) (ha : a ∈ p.parts) (o : HoleObservation) (h : a.feasibility = some o) :
@@ -683,10 +683,10 @@ theorem builtFacts (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
     (q : HoleStatement) (o : HoleObservation) (built : a.built = some (q,o)) :
     let s := (split l p).saved
     Filled (child p a) ∧ (child p a).belief = some (update a.posterior .passingWitness) ∧
-      a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds := by
+      ((∀ i ∈ (child p a).needs.getD [], met s i) → a.goal ⊆ (LifecycleFirstFit.facts s.mission).holds) := by
   have pass := (ok.1.built a ha q o built).2.2.2.2.2.1
   have done : Filled (child p a) := by simp [Filled,child,built,fill]
-  refine ⟨done,by simp [child,built,pass],fun v hv => held.mpr (.inr ⟨child p a,?_,done,?_⟩)⟩
+  refine ⟨done,by simp [child,built,pass],fun ready v hv => released _ (child p a) ?_ done ready ?_⟩
   · rw [split,if_pos ok]
     exact List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
   · rw [split,if_pos ok]
@@ -700,7 +700,7 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   rw [split,if_pos ok]
   have mem : child p a ∈ (install l.saved p).mission.rows :=
     List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
-  have no := noWork view (install l.saved p) _ mem (install_unique ok.1) (.inl done)
+  have no := filledIdle view (install l.saved p) _ mem (install_unique ok.1) done
   intro act h
   cases act <;> simp [selected] <;> rintro rfl
   · exact no.2.2.2 h
@@ -880,7 +880,7 @@ theorem acceptedPlan : accepts initial plan := by
       show plan.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
     rfl
   · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [plan,whole,Filled]) ?_ ?_ rfl
-    · simp [initial,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+    · simp [initial,plan,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
     · intro v _
       cases v <;> simp [plan,a,b]
   · simp [plan,a,b,BuiltOK]
@@ -964,7 +964,7 @@ theorem retry :
     norm_num [restated,lowPlan,plan,a,b,ratios,cut]
   · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [restated,lowPlan,lowParent,whole,Filled]) ?_ ?_ ?_
     · rw [bad.2]
-      simp [lowStart,initial,restated,lowPlan,lowParent,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+      simp [lowStart,initial,restated,lowPlan,lowParent,plan,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
     · intro v _
       cases v <;> simp [restated,lowPlan,plan,a,b]
     · rw [bad.2]; rfl
@@ -1094,7 +1094,7 @@ theorem scores :
     G library openParts (idle library openParts) = ↑stopG ∧ typeG < stopG ∧
     ∀ w : Work library openParts, w.val ≠ .stop → G library openParts w = ↑typeG := by
   have act : actions library openParts = {.attemptFill a.id,.attemptFill b.id,.stop} := by
-    simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b,LifecycleHoleWork.CanWork,canFill,Available]
     ext x; simp; tauto
   have stop : G library openParts (idle library openParts) = ↑stopG := by
     rw [directG, show prior openParts (idle library openParts).val = 1/2 from rfl,half,
@@ -1115,7 +1115,7 @@ theorem scores :
     rw [show best library openParts = idle library openParts from Subtype.ext h,stop,score w (by simp [w]),
       EReal.coe_le_coe_iff] at le
     exact LifecycleFirstStep.order.not_ge le
-  rw [choose_eq, if_neg (by simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b])]
+  rw [choose_eq, if_neg (by simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b])]
   simpa [act,ne] using (best library openParts).property
 
 theorem afterMismatch :
@@ -1126,7 +1126,7 @@ theorem afterMismatch :
   dsimp only
   have p := rows.1
   refine ⟨?_,?_,freshWins _ _ _ (.attemptFill a.id) ?_ ?_ rfl rfl ?_ ?_⟩ <;>
-    simp [apply,writeFill,prior,actions,menu,delivered,settled,LifecycleFirstFit.facts,held,
+    simp [apply,writeFill,prior,actions,menu,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
       Filled,Finset.subset_iff,wants,p,child,a,b,LifecycleHoleWork.CanWork,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,update,
       provisional,LifecycleTurn.Examples.instrument,show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide] <;> norm_num
@@ -1141,14 +1141,14 @@ theorem secondScores : Wins library firstA (.attemptFill b.id) typeG ∧ Wins li
     simpa [hp] using two library s (.attemptFill i) openRow act rfl hp
   constructor
   · apply winning
-    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b]
-    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,rows.2.1,child,filled,fill,a,b,
         Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   · apply winning
-    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b]
-    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
+    · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b]
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
@@ -1189,7 +1189,7 @@ theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accept
     · intro v _
       cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
     · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [partialPlan,reservedPlan,plan,whole,Filled]) ?_ ?_ rfl
-      · simp [initial,partialPlan,reservedPlan,plan,LifecycleFirstFit.facts,held,Finset.subset_iff,whole,Filled,base,fresh]
+      · simp [initial,partialPlan,reservedPlan,plan,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
       · intro v _
         cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,
@@ -1235,18 +1235,18 @@ theorem starts :
     (two library s (.attemptFill i) openRow act rfl hp).1
   constructor
   · apply wins
-    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.1,
+    · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,startingRows.1,
         startingGoals,child,filled,fill,a,b]
-    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.1,
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,startingRows.1,
         startingGoals,child,filled,fill,a,b,
         LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,startingRows.1,child,filled,fill,a,b,
         Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   · apply wins
-    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.2,
+    · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,startingRows.2,
         startingGoals,operatorPart,child,a,b]
-    · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,startingRows.2,
+    · simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,startingRows.2,
         startingGoals,operatorPart,child,a,b,
         LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
@@ -1284,10 +1284,10 @@ theorem reservedStop :
       LifecycleTurn.Examples.obs,provisional]
     exact startingGoals.2.2.2
   have openRow : delivered reservedEnd = false := by
-    simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows',goals',
+    simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows',goals',
       operatorPart,child,filled,fill,a,b]
   have only : actions library reservedEnd = {Action.stop} := by
-    simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows',goals',
+    simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows',goals',
       operatorPart,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
   have stop : choose library reservedEnd = .stop := by
     rw [choose_eq,if_neg (by simp [openRow])]

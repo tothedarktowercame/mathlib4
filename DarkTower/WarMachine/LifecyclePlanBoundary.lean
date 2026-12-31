@@ -18,11 +18,69 @@ inductive Report
   deriving DecidableEq
 
 section
+variable {V B : Type} (m : Mission V B)
+
+def supports (p : Row → Prop) (r : Row) :=
+  ∀ i ∈ r.needs.getD [], ∃ t ∈ m.rows, t.hole.id = i ∧
+    (p t ∨ (m.wantOf i).Nonempty ∧ ∀ v ∈ m.wantOf i,
+      v ∈ m.stated.holds ∨ ∃ u ∈ m.rows, p u ∧ v ∈ m.wantOf u.hole.id)
+
+/-- The least set closed under crediting a fill. A cycle cannot be its own
+evidence. The other way to settle a need is to have its whole nonempty
+goal already held, from stated facts or earlier credits. -/
+def credited (r : Row) :=
+  ∀ p : Row → Prop, (∀ t, Filled t → supports m p t → p t) → p r
+
+theorem creditRule (r : Row) (f : Filled r) (h : supports m (credited m) r) :
+    credited m r := by
+  intro p step
+  apply step r f
+  intro i hi
+  obtain ⟨t,ht,id,d⟩ := h i hi
+  refine ⟨t,ht,id,?_⟩
+  rcases d with d|⟨ne,all⟩
+  · exact .inl (d p step)
+  · refine .inr ⟨ne,fun v hv => ?_⟩
+    rcases all v hv with a|⟨u,hu,c,w⟩
+    · exact .inl a
+    · exact .inr ⟨u,hu,c p step,w⟩
+
+theorem creditFilled (r : Row) (h : credited m r) : Filled r :=
+  h Filled (fun _ f _ => f)
+
+@[simp] theorem freeCredit (r : Row) (h : r.needs.getD [] = []) :
+    credited m r ↔ Filled r :=
+  ⟨creditFilled m r,fun f => creditRule m r f (by simp [supports,h])⟩
+
+def creditedRows := m.rows.filter fun r => decide (credited m r)
+
+theorem creditedMem (r : Row) : r ∈ creditedRows m ↔ r ∈ m.rows ∧ credited m r := by
+  simp [creditedRows]
+
+theorem creditPerm (n : Mission V B) (perm : m.rows.Perm n.rows)
+    (same : m.wantOf = n.wantOf) (held : m.stated.holds = n.stated.holds)
+    (r : Row) : credited m r ↔ credited n r := by
+  unfold credited supports
+  simp only [perm.mem_iff,same,held]
+
+variable [Fintype V] [DecidableEq V]
+
+theorem freeFacts (h : ∀ r ∈ m.rows, r.needs.getD [] = []) :
+    (contextOf m.stated m.wantOf (creditedRows m)).holds =
+      (contextOf m.stated m.wantOf m.rows).holds := by
+  ext v
+  rw [held,held]
+  simp only [creditedMem]
+  exact or_congr Iff.rfl ⟨fun ⟨t,⟨ht,_⟩,f,w⟩ => ⟨t,ht,f,w⟩,
+    fun ⟨t,ht,f,w⟩ => ⟨t,⟨ht,(freeCredit m t (h t ht)).mpr f⟩,f,w⟩⟩
+end
+
+section
 variable {M V B I J X : Type} [Fintype V] [DecidableEq V] (roster : M → Mission V B) (chosen : M)
 
 def startOf : Finset V :=
   let m := roster chosen
-  (contextOf m.stated m.wantOf m.rows).holds
+  (contextOf m.stated m.wantOf (creditedRows m)).holds
 
 def missing (finish : Finset V) : Finset HoleId :=
   let m := roster chosen
@@ -72,13 +130,17 @@ def update [DecidableEq M] (t : Row) (tail : List Row) :=
 theorem nextStart [DecidableEq M] (t : Row) (tail : List Row)
     (_head : (roster chosen).rows = t :: tail) (scope : t.scope = .inScope)
     (typed : ∃ s, t.hole.typing = .typed s) (v : V) (want : v ∈ (roster chosen).wantOf t.hole.id)
+    (ready : supports ((update roster chosen t tail) chosen)
+      (credited ((update roster chosen t tail) chosen)) (fill t))
     (absent : v ∉ startOf roster chosen) :
     startOf (update roster chosen t tail) chosen ≠ startOf roster chosen ∧
     ∀ other, other ≠ chosen → startOf (update roster chosen t tail) other = startOf roster other := by
   have added : v ∈ startOf (update roster chosen t tail) chosen := by
     obtain ⟨s, hs⟩ := typed
-    simp only [startOf, update, Function.update_self, held]
-    exact .inr ⟨fill t, by simp, by simp [Filled, fill, hs, scope], by simpa [fill, hs] using want⟩
+    have done : Filled (fill t) := by simp [Filled, fill, hs, scope]
+    refine held.mpr (.inr ⟨fill t, (creditedMem _ _).mpr ⟨?_,creditRule _ _ done ready⟩,done,?_⟩)
+    · simp [update]
+    · simpa [update,fill,hs] using want
   exact ⟨fun eq => absent (eq ▸ added), fun other h => by simp [startOf, update, h]⟩
 end
 
@@ -98,7 +160,7 @@ def roster (m : Bool) : Mission V Bool :=
     fun i => if i = "A1" then {if m then 4 else 3} else {2}⟩
 
 theorem starts : startOf roster false = {0, 2} ∧ startOf roster true = {1, 2} := by
-  constructor <;> ext v <;> fin_cases v <;> simp [startOf, held, roster, row, Filled]
+  constructor <;> ext v <;> fin_cases v <;> simp [startOf, held, creditedRows, roster, row, Filled]
 
 theorem reports : report roster false {0, 2, 3} = .delivered ∧
     report roster true {0, 2, 3} = .«partial» {"A1"} := by
@@ -143,7 +205,7 @@ theorem forecasts : ForecastsReport roster false last up := by
 theorem changed :
     let next := update roster false (row "left" "A1" (.typed "left")) [row "left" "A2" (.filled "left")]
     startOf next false = {0, 2, 3} ∧ startOf next true = {1, 2} := by
-  constructor <;> ext v <;> fin_cases v <;> simp [startOf, held, update, roster, row, fill, Filled]
+  constructor <;> ext v <;> fin_cases v <;> simp [startOf, held, creditedRows, update, roster, row, fill, Filled]
 
 end Example
 end

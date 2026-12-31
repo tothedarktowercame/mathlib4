@@ -17,7 +17,7 @@ open LifecycleHoleCandidates (Handed Pinned)
 open LifecycleHoleCandidates.Examples (Index post)
 open LifecycleHoleAttemptModel (Claim attempt returning)
 open LifecycleTurn (CostBucket HoleObservation)
-open LifecyclePlanBoundary (Mission startOf)
+open LifecyclePlanBoundary (Mission startOf credited creditedRows supports creditRule)
 open ExactBeliefTrajectory (observationProbability predictedState)
 noncomputable section
 variable {V B : Type} [Fintype V] [DecidableEq V]
@@ -54,13 +54,16 @@ theorem joinLaws (s w : Finset V) (leak : ℝ) (h : 0 < leak) :
     j.kernel = (situatedJoin leak h).kernel := ⟨rfl, rfl⟩
 variable {p : Pinned Index} {a b : Claim} {E : Handed Index} {β : PolicyTemperature}
   {e : Enaction} {o : HoleObservation}
-theorem seenUp (m : Mission V B) (ok : EnactionOK p a b E β e) (seen : e.seen = some o) :
+theorem seenUp (m : Mission V B) (ok : EnactionOK p a b E β e) (seen : e.seen = some o)
+    (ready : ∀ r, LifecycleWriteBack.FillWrite e.before r e.after → r.hole.id = o.holeId → credited {m with rows := e.after.1} (LifecycleHoleContext.fill r))
+    (old : ∀ u ∈ e.before.1, LifecycleHoleContext.Filled u →
+      credited {m with rows := e.before.1} u ∧ credited {m with rows := e.after.1} u) :
     holeUp (start m e.before) (m.wantOf o.holeId) (point (some o.value, o.cost)) =
       point (start m e.after) := by
   rw [pointUp]
   by_cases h : o.value = .passingWitness
   · obtain ⟨_, r, _, _, _, _, id, _, write⟩ := identity ok seen
-    rw [(moves m (write h) r).1, id]
+    rw [(moves m (write h) r (ready r (write h) id.symm) old).1, id]
     simp [dest, h]
   · rw [no_start m ok (by intro x hx; rw [seen] at hx; cases hx; exact h)]
     simp [dest, h]
@@ -125,14 +128,31 @@ def apparatus (k : String) : Mission (Fin 3) Bool :=
 open LifecycleHoleContext LifecycleHoleContextTable LifecycleHoleRows.Apparatus in
 theorem nineStart (k : String) : start (apparatus k) (nineStep k obs (filled k)).before = {0} := by
   ext v
-  simp [LifecycleHoleEnaction.start, startOf, held, apparatus, nineStep, post, table, statedFacts,
+  simp [LifecycleHoleEnaction.start, startOf, held, creditedRows, apparatus, nineStep, post, table, statedFacts,
     Filled, fill, wants, a1, a2, a3, a4, a5, a6, a7, a8, a9, raw]
+open LifecycleHoleContext LifecycleHoleContextTable LifecycleHoleRows.Apparatus in
 theorem nine (k : String) (cost : CostBucket) :
     holeUp {0} ({1} : Finset (Fin 3)) (point (some .passingWitness, cost)) = point {0, 1} ∧
     holeUp {0} ({1} : Finset (Fin 3)) (point (some .recordedMismatch, cost)) = point {0} ∧
     start (apparatus k) (nineStep k obs (filled k)).after = {0, 1} ∧
     start (apparatus k) (nineStep k {obs with value := .recordedMismatch} (post k)).after = {0} := by
   have pass := seenUp (apparatus k) (accepted k) (o := obs) rfl
+    (by
+      intro r w id
+      have mem : r ∈ (post k) := by obtain ⟨_,_,_,pre,tail,eq,_,_⟩ := w.1; change post k = _ at eq; rw [eq]; simp
+      have eq : r = a9 k := by
+        simp [post,table,a1,a2,a3,a4,a5,a6,a7,a8,a9,raw,fill] at mem
+        rcases mem with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> simp [obs,LifecycleTurn.Examples.obs] at id
+        simp [a9]
+      rw [eq]
+      apply creditRule
+      · simp [Filled,fill,a9]
+      · simp [supports,apparatus,nineStep,filled,post,table,a1,a2,a3,a4,a5,a6,a7,a8,a9,raw,fill,Filled])
+    (by
+      intro u hu h
+      simp [nineStep,post,table,a1,a2,a3,a4,a5,a6,a7,a8,a9,raw,fill] at hu
+      rcases hu with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> simp [Filled] at h
+      simp [Filled])
   rw [nineStart, pointUp] at pass
   have eq := congrFun pass (start (apparatus k) (nineStep k obs (filled k)).after)
   refine ⟨by rw [pointUp]; rfl, by rw [pointUp]; rfl, ?_, nineStart k⟩

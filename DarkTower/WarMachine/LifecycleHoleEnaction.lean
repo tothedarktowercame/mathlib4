@@ -11,7 +11,7 @@ open LifecycleHoleDispatch LifecycleWriteBack LifecycleHoleContext
 open LifecycleHoleRows (Row)
 open LifecycleHoleRows.Apparatus (a9)
 open LifecycleTurn (HoleObservation ObservationValue)
-open LifecyclePlanBoundary (Mission startOf)
+open LifecyclePlanBoundary (Mission startOf credited creditedRows creditedMem creditFilled)
 inductive Message where
   | verdict (id : String) (value : ObservationValue)
   | returned
@@ -51,14 +51,35 @@ theorem identity (h : EnactionOK p a b E β e) (seen : e.seen = some o) :
 variable {V B : Type} [Fintype V] [DecidableEq V]
 noncomputable def start (m : Mission V B) (s : Snapshot) :=
   startOf (fun _ : Unit => {m with rows := s.1}) ()
-theorem moves (m : Mission V B) {x y : Snapshot} {r : Row} (w : FillWrite x r y) (t : Row) :
+theorem moves (m : Mission V B) {x y : Snapshot} {r : Row} (w : FillWrite x r y) (t : Row)
+    (ready : credited {m with rows := y.1} (fill r))
+    (old : ∀ u ∈ x.1, Filled u → credited {m with rows := x.1} u ∧ credited {m with rows := y.1} u) :
     start m y = start m x ∪ m.wantOf r.hole.id ∧ ¬ WaitingOn y.1 t r.hole.id := by
   have effect := w.1.moves m.stated m.wantOf t
   refine ⟨?_, effect.2⟩
   obtain ⟨scope, ⟨q, typed⟩, _, pre, post, before, after, _⟩ := w.1
   ext v
-  simp [start, startOf, held, before, after, Filled, fill, typed, scope, or_and_right, exists_or]
-  simp only [or_left_comm, or_comm]
+  simp only [start,startOf,Finset.mem_union,held,creditedMem]
+  have done : Filled (fill r) := by simp [Filled, fill, typed, scope]
+  have fresh : ¬ Filled r := by simp [Filled,typed]
+  constructor
+  · rintro (a|⟨u,⟨hu,_⟩,f,hv⟩)
+    · exact .inl (.inl a)
+    · simp only [after,List.mem_append,List.mem_cons] at hu
+      rcases hu with hu|rfl|hu
+      · have mem : u ∈ x.1 := by simp [before,hu]
+        exact .inl (.inr ⟨u,⟨mem,(old u mem f).1⟩,f,hv⟩)
+      · exact .inr (by simpa [fill,typed] using hv)
+      · have mem : u ∈ x.1 := by simp [before,hu]
+        exact .inl (.inr ⟨u,⟨mem,(old u mem f).1⟩,f,hv⟩)
+  · rintro ((a|⟨u,⟨hu,_⟩,f,hv⟩)|hv)
+    · exact .inl a
+    · have stay : u ∈ y.1 := by
+        simp only [before,List.mem_append,List.mem_cons] at hu
+        simp only [after,List.mem_append,List.mem_cons]
+        exact hu.imp id (fun h => .inr (h.resolve_left fun e => fresh (e ▸ f)))
+      exact .inr ⟨u,⟨stay,(old u hu f).2⟩,f,hv⟩
+    · exact .inr ⟨fill r,⟨by simp [after],ready⟩,done,by simpa [fill,typed] using hv⟩
 theorem unchanged (h : EnactionOK p a b E β e)
     (bad : ∀ o, e.seen = some o → o.value ≠ .passingWitness) :
     e.after = e.before := by

@@ -283,7 +283,8 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
-    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) :
+    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) :
     (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
   have beliefs := permPrior s t perm unique
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
@@ -338,15 +339,15 @@ theorem openRow : SituatedMissionTrial.eligible view oneFit (mixed (9/10)) k (ro
   refine ⟨by simp [mixed],?_,rfl,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
     fun _ => ⟨⟨by simp [mixed],rfl⟩,by simp [row],rfl,rfl⟩,?_,e.fresh,?_⟩
   · simp [mixed,typedRow,other,row]
-  · simp [mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff]
-  · simp [oneFit,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,
+  · simp [mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
+  · simp [oneFit,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
       Finset.subset_iff,alt,LifecycleFirstFit.Example.pattern,k]
   · simp [mixed,typedRow,other,row,oneFit,k,alt,LifecycleFirstFit.Example.pattern]
 theorem scalar (b : ℚ) : prior (mixed b) (.attemptFill "other") = b := rfl
 theorem menuRow (b : ℚ) (i : String) :
     Action.attemptFill i ∈ actions view (mixed b) ↔ i = "other" := by
   simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
-    LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
+    LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
     mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
   grind
 
@@ -382,19 +383,19 @@ theorem twoRetries :
     refine ⟨by simp [twoFailed],?_,rfl,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
       fun _ => ⟨⟨by simp [twoFailed],rfl⟩,by simp [row],rfl,rfl⟩,?_,e.fresh,?_⟩
     · simp [twoFailed,another,typedRow,other,row]
-    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff]
-    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,
+    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
+    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
         Finset.subset_iff,alt,LifecycleFirstFit.Example.pattern,oneFit,k]
     · simp [twoFailed,another,mixed,typedRow,other,row,oneFit,k,alt,LifecycleFirstFit.Example.pattern]
   have menu (i : String) : Action.attemptFill i ∈ actions twoView twoFailed ↔ i = "other" ∨ i = "another" := by
     simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
-      LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
+      LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
       twoFailed,another,mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
     grind
   refine ⟨menu, ?_, fun z => failed _ _ _ _ _ _ ?_ rfl⟩
   · have offers := LifecycleClick.offers twoView twoFailed (row input) (fit.work "")
       (by simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleClick.settled,
-        LifecycleFirstFit.facts,held,Filled,Finset.subset_iff])
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff])
       (by simp [twoFailed,another,typedRow,other,row])
     rw [show "initial" = (row input).hole.id from rfl, offers.1]
     unfold LifecycleClick.fitsInHand

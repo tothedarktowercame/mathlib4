@@ -609,7 +609,7 @@ theorem failedRun :
   have fail := LifecycleClick.run_failed_fill x q
   have again : LifecycleClick.delivered tried = false := by
     rw [tried,bad,fail.1]
-    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,
       LifecycleStart.row,LifecycleStart.start]
   have finish : (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad).after =
@@ -631,7 +631,7 @@ theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry)
     t.moves.map Move.action = List.replicate n (.writePattern "initial") ∧
     t.ending = .lengthReached n ∧ t.last.trail.length = l.length + n := by
   have openRow (l : List LifecycleClick.Entry) : LifecycleClick.delivered (LifecycleClick.state x .untyped (1/2) l) = false := by
-    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start]
   induction n generalizing l with
   | zero => rw [drive,if_neg (fun h => Bool.false_ne_true ((openRow l).symm.trans h))]; exact ⟨rfl,rfl,rfl⟩
@@ -674,7 +674,7 @@ theorem declineStep (n : ℕ) (h : n < 4) :
       declinedState (n+1) := by
   dsimp only
   constructor
-  · simp [declinedState,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+  · simp [declinedState,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,
       LifecycleStart.row,LifecycleStart.start]
   constructor
@@ -723,7 +723,7 @@ theorem refusedRun :
   have c := declineStep 2 (by decide)
   have d := declineStep 3 (by decide)
   have openRow : LifecycleClick.delivered (declinedState 4) = false := by
-    simp [declinedState,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+    simp [declinedState,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,
       LifecycleStart.row,LifecycleStart.start]
   simp only [drive,a.1,a.2.1,a.2.2,b.1,b.2.1,b.2.2,c.1,c.2.1,c.2.2,d.1,d.2.1,d.2.2,openRow,
@@ -838,13 +838,17 @@ def reply : ReplyOn Bool := fun _ _ act => match act with
 def m₁ := step initial view (.attemptFill "other") (reply initial view (.attemptFill "other"))
 def m₂ := step m₁.after view (.attemptFill "initial") (reply m₁.after view (.attemptFill "initial"))
 
+@[local simp] theorem uncredited (m : LifecyclePlanBoundary.Mission Bool (SelectionMissionReading.Key String))
+    (r : LifecycleHoleRows.Row) (h : ¬ Filled r) : ¬ LifecyclePlanBoundary.credited m r :=
+  fun c => h (LifecyclePlanBoundary.creditFilled _ _ c)
+
 theorem firstMove : delivered initial = false ∧
     LifecycleClick.choose view initial = .attemptFill "other" := by
   have openRow : delivered initial = false := by
-    simp [delivered,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,
+    simp [delivered,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       held,Filled,Finset.subset_iff]
   refine ⟨openRow,(LifecycleClick.two view _ _ openRow ?_ rfl rfl).1⟩
-  simp [actions,LifecycleClick.menu,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,
+  simp [actions,LifecycleClick.menu,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,LifecycleHoleWork.CanWork,canFill,Available,waitingNeed,met,
     assumed,List.idxOf_cons]
   exact Finset.pair_comm _ _
@@ -853,12 +857,12 @@ theorem secondMove : delivered m₁.after = false ∧
     LifecycleClick.choose view m₁.after = .attemptFill "initial" := by
   have openRow : delivered m₁.after = false := by
     simp [delivered,settled,m₁,step,reply,LifecycleClick.apply,LifecycleClick.writeFill,initial,
-      first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,
+      first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
       canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs]
   refine ⟨openRow,(LifecycleClick.two view _ _ openRow ?_ rfl ?_).1⟩
   simp [actions,LifecycleClick.menu,settled,m₁,step,reply,LifecycleClick.apply,LifecycleClick.writeFill,initial,
-    first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,
+    first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
     LifecycleHoleWork.CanWork,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
     LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,waitingNeed,met]
   · exact Finset.pair_comm _ _
@@ -867,12 +871,40 @@ theorem secondMove : delivered m₁.after = false ∧
       LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs]
 
 theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after = {true,false} := by
-  simp [delivered,settled,LifecycleClick.finish,m₂,m₁,step,reply,LifecycleClick.apply,
-    LifecycleClick.writeFill,initial,first,other,row,LifecycleClick.fresh,LifecycleFirstFit.facts,
-    held,Filled,Finset.subset_iff,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
-    LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,waitingNeed,met]
-  ext v
-  cases v <;> simp [held,Filled]
+  let s := m₂.after
+  let a := {LifecycleHoleContext.fill first with belief := some (9/10)}
+  let b := {LifecycleHoleContext.fill other with belief := some (9/10)}
+  have one : m₁.after.mission = {initial.mission with rows := [first,b]} := by
+    simp [m₁,step,reply,LifecycleClick.apply,LifecycleClick.writeFill,initial,first,other,row,
+      b,LifecycleHoleContext.fill,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
+      LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,LifecycleClick.update,
+      LifecycleTurn.Examples.instrument]
+    norm_num
+  have two : s.mission = {initial.mission with rows := [a,b]} := by
+    change (LifecycleClick.apply view m₁.after (.attemptFill "initial") (.fill q (LifecycleClick.evidence .passingWitness))).mission = _
+    simp [LifecycleClick.apply,one,first,b,other,row,canFill,Available,LifecycleClick.evidence,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
+      waitingNeed,met,settled,assumed,LifecycleHoleContext.fill,Filled,LifecycleClick.writeFill,a,
+      LifecycleClick.update,LifecycleTurn.Examples.instrument]
+    norm_num
+  have rs : s.mission.rows = [a,b] := by rw [two]
+  have cb : LifecyclePlanBoundary.credited s.mission b := by
+    simp [b,other,row,LifecycleHoleContext.fill,Filled]
+  have ca : LifecyclePlanBoundary.credited s.mission a := by
+    apply LifecyclePlanBoundary.creditRule
+    · simp [a,first,row,LifecycleHoleContext.fill,Filled]
+    · intro i hi
+      have eq : i = "other" := by simpa [a,first,row,LifecycleHoleContext.fill] using hi
+      exact ⟨b,by simp [rs],eq.symm,.inl cb⟩
+  have goals : s.mission.wantOf = initial.mission.wantOf := by rw [two]
+  change delivered s = true ∧ LifecycleClick.finish s = _
+  constructor
+  · simp [delivered,settled,rs,ca,cb]
+  · ext v
+    have stated : s.mission.stated.holds = ∅ := by rw [two]; rfl
+    cases v <;> simp [LifecycleClick.finish,LifecycleFirstFit.factsHeld,rs,stated,goals,initial,a,b,
+      first,other,row,LifecycleHoleContext.fill,Filled]
+    exact ca
 
 theorem whole : click input reply = .work (run raw) "a" (.attemptFill "other")
     ⟨[m₁,m₂],m₂.after,view,.delivered⟩ ∧ store' input reply "a" = some m₂.after := by

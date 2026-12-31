@@ -87,7 +87,8 @@ theorem start_has_fit (x : StartInput) (q : FittedPattern Unit) (c : Cited body 
   refine ⟨openRow x c ?_ joint,no_fit x _ _ _ _⟩
   intro h
   have empty := (start_not_delivered x).2.1
-  change (contextOf (start x).stated (start x).wantOf (start x).rows).holds = ∅ at empty
+  have free : ∀ t ∈ (start x).rows, t.needs.getD [] = [] := by simp [start,row]
+  rw [LifecyclePlanBoundary.startOf,LifecyclePlanBoundary.freeFacts _ free] at empty
   exact Finset.notMem_empty () (empty ▸ h (show () ∈ (start x).wantOf (row x).hole.id by simp [start]))
 
 /-- The independent judge supplies the receipt for the adequacy verdict. -/
@@ -144,7 +145,14 @@ open DarkTower.AIF.CascadeBuild (Move Partial step step_addSquare step_handOver 
 abbrev Catalogue (V : Type) [Fintype V] [DecidableEq V] := List (FittedPattern V × Verdict)
 abbrev Index (cat : Catalogue V) := Fin cat.length
 
-def facts (m : Mission V B) := contextOf m.stated m.wantOf m.rows
+def facts (m : Mission V B) := contextOf m.stated m.wantOf (creditedRows m)
+
+theorem factsHeld {m : Mission V B} {v : V} :
+    v ∈ (facts m).holds ↔ v ∈ m.stated.holds ∨ ∃ t ∈ m.rows, credited m t ∧ v ∈ m.wantOf t.hole.id := by
+  rw [facts,held]
+  simp only [creditedMem]
+  exact or_congr Iff.rfl ⟨fun ⟨t,⟨ht,c⟩,_,hv⟩ => ⟨t,ht,c,hv⟩,
+    fun ⟨t,ht,c,hv⟩ => ⟨t,⟨ht,c⟩,creditFilled m t c,hv⟩⟩
 
 def question (p : FittedPattern V) :=
   (p.rowId, some (p.patternId,p.patternHash), p.reading.contentHash)
@@ -184,7 +192,7 @@ def NoEligibleIndex (text : String) (m : Mission V B) (trail : List TypingBreadc
 
 theorem noCitedFit_implies {m : Mission V B} {cat : Catalogue V}
     (old : ∀ a ∈ cat, ∀ t ∈ m.rows, t.scope = .inScope → t.hole.typing = .untyped →
-      ¬ CitedFit body (contextOf m.stated m.wantOf m.rows) (m.wantOf t.hole.id) t a.1 a.2)
+      ¬ CitedFit body (facts m) (m.wantOf t.hole.id) t a.1 a.2)
     (trail : List TypingBreadcrumb) : NoEligibleIndex body m trail cat :=
   fun i r ok => old _ (List.get_mem cat i) r ok.listed ok.fit.1 ok.untyped ok.fit
 
@@ -400,7 +408,7 @@ theorem keepsGoals (wf : DistinctGoals m) (d : TypingVerdict) :
           (by simpa [replaceRow,ey] using su) (fun e => ne (congrArg _ e))
   · exact wf
 
-theorem sameHeld (d : TypingVerdict) :
+theorem sameHeld (d : TypingVerdict) (free : ∀ t ∈ m.rows, t.needs.getD [] = []) :
     startOf (fun _ : Unit => (write ok reader note d).1) () = startOf (fun _ : Unit => m) () := by
   cases d <;> try rfl
   let a := after ok reader note
@@ -411,7 +419,13 @@ theorem sameHeld (d : TypingVerdict) :
     · simp [replaceRow,e] at id
   change (facts a).holds = (facts m).holds
   ext z
-  rw [facts,facts,held,held]
+  have still : ∀ t ∈ a.rows, t.needs.getD [] = [] := by
+    intro t ht
+    obtain ⟨u,hu,rfl⟩ := List.mem_map.mp ht
+    by_cases e : u.hole.id = r.hole.id
+    · simpa [replaceRow,e] using free r ok.listed
+    · simpa [replaceRow,e] using free u hu
+  rw [facts,facts,freeFacts a still,freeFacts m free,held,held]
   apply or_congr Iff.rfl
   constructor
   · rintro ⟨t,ht,ft,hz⟩
@@ -426,7 +440,7 @@ theorem sameHeld (d : TypingVerdict) :
     have o := others ok reader note t ne
     exact ⟨t,o.1.mpr ht,ft,o.2.symm ▸ hz⟩
 
-theorem partialReport :
+theorem partialReport (free : ∀ t ∈ m.rows, t.needs.getD [] = []) :
     ∃ ids, report (fun _ : Unit => after ok reader note) ()
       (startOf (fun _ : Unit => after ok reader note) ()) = .«partial» ids ∧ r.hole.id ∈ ids := by
   let a := after ok reader note
@@ -436,7 +450,7 @@ theorem partialReport :
     have g := acceptedWrite ok reader note
     have out : ¬ a.wantOf t.hole.id ⊆ s := by
       change ¬ (after ok reader note).wantOf r.hole.id ⊆ startOf (fun _ : Unit => (write ok reader note .adequate).1) ()
-      rw [g.2.1,sameHeld]
+      rw [g.2.1,sameHeld ok reader note .adequate free]
       exact ok.outstanding
     exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨t.hole,List.mem_map.mpr
       ⟨t,List.mem_filter.mpr ⟨g.1,decide_eq_true ⟨ok.fit.1,out⟩⟩,rfl⟩,rfl⟩)
@@ -516,9 +530,9 @@ theorem added :
     NoEligibleIndex text mission [] [] ∧ ¬ NoEligibleIndex text mission [] [(pattern,.fits)] := by
   have none : NoEligibleIndex text mission [] [] := fun i => Fin.elim0 i
   have outstanding : ¬ mission.wantOf (row input).hole.id ⊆
-      (contextOf mission.stated mission.wantOf mission.rows).holds := by
+      (facts mission).holds := by
     intro h
-    have e := held.mp (h (show (2 : Fin 3) ∈ mission.wantOf (row input).hole.id by decide))
+    have e := factsHeld.mp (h (show (2 : Fin 3) ∈ mission.wantOf (row input).hole.id by decide))
     simp [mission,ctx0,start,row,Filled] at e
   have ok : EligibleIndex text mission [] [(pattern,.fits)] ⟨0,by decide⟩ (row input) :=
     ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,
@@ -585,12 +599,12 @@ theorem eligible0 : EligibleIndex text two [] catalogue i0 (row input) := by
     · rw [List.mem_singleton.mp e] at eq
       exact (by decide : ("other" : String) ≠ "initial") eq |>.elim
   · intro h
-    have e := held.mp (h (show (0 : Fin 3) ∈ two.wantOf (row input).hole.id by decide))
+    have e := factsHeld.mp (h (show (0 : Fin 3) ∈ two.wantOf (row input).hole.id by decide))
     simp [two,ctx0,mission,other,row,Filled] at e
   · intro q
     exact ⟨⟨by simp [two],rfl⟩,by simp [row],rfl,rfl⟩
   · intro h
-    have e := held.mp (h (show (2 : Fin 3) ∈ (catalogue.get i0).1.square.thenYields by decide))
+    have e := factsHeld.mp (h (show (2 : Fin 3) ∈ (catalogue.get i0).1.square.thenYields by decide))
     simp [two,ctx0,mission,other,row,Filled] at e
   · intro t ht _ ne
     rcases List.mem_cons.mp ht with h|h
@@ -609,7 +623,7 @@ theorem eligible2 : EligibleIndex text two [] catalogue i2 other := by
       exact (by decide : ("initial" : String) ≠ "other") eq |>.elim
     · exact List.mem_singleton.mp e
   · intro h
-    have e := held.mp (h (show (1 : Fin 3) ∈ two.wantOf other.hole.id by decide))
+    have e := factsHeld.mp (h (show (1 : Fin 3) ∈ two.wantOf other.hole.id by decide))
     simp [two,ctx0,mission,other,row,Filled] at e
   · intro q
     exact ⟨⟨by simp [two],rfl⟩,by simp [other,row],rfl,rfl⟩
@@ -686,7 +700,7 @@ theorem premature :
     ¬ Filled t ∧ report (fun _ : Unit => bad) () ∅ = .delivered := by
   refine ⟨openRow input ⟨rfl,rfl,cited.2.2⟩ ?_ ⟨⟨1,by decide⟩,⟨rfl,rfl⟩,rfl,rfl⟩,?_,?_⟩
   · intro h
-    have e := held.mp (h (show (2 : Fin 3) ∈ mission.wantOf "initial" by decide))
+    have e := factsHeld.mp (h (show (2 : Fin 3) ∈ mission.wantOf "initial" by decide))
     simp [mission,ctx0,start,row,Filled] at e
   · exact fun h => h.outstanding (Finset.empty_subset _)
   · simp [Filled,report,missing,row]

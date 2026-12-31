@@ -454,7 +454,7 @@ theorem eligible : EligibleIndex text two [] cat a (LifecycleStart.row input) �
     exact ⟨fit.1,fit.2.1,fit.2.2.1,fit.2.2.2.1,fit.2.2.2.2.1,
       fit.2.2.2.2.2.1,fit.2.2.2.2.2.2.1,fit.2.2.2.2.2.2.2.1,rfl⟩
   · intro h
-    have e' := LifecycleHoleContext.held.mp (h (show (0 : Fin 3) ∈ yieldOf a by decide +kernel))
+    have e' := LifecycleFirstFit.factsHeld.mp (h (show (0 : Fin 3) ∈ yieldOf a by decide +kernel))
     simp [two,LifecycleFirstFit.Example.ctx0,LifecycleFirstFit.Example.mission,
       LifecycleFirstFit.Example.other,LifecycleStart.row,LifecycleHoleContext.Filled] at e'
   · intro t ht _ ne

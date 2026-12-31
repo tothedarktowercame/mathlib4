@@ -94,12 +94,13 @@ theorem planOffered (hand : InHand c fits s) {a : Action}
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
     (trail : s.trail = t.trail)
-    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) (first : InHand c fits s) (second : InHand c fits t)
+    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     winners c fits s ht first = winners c fits t ht second := by
   have ids : requests c s = requests c t := by
-    simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting]
-  have eq := SituatedFitRow.order c fits s ht t perm same held trail waiting first second unique
+    simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting credit]
+  have eq := SituatedFitRow.order c fits s ht t perm same held trail waiting credit first second unique
   unfold winners SituatedFitRow.trial
   generalize hs : requests c s = rs
   generalize hrt : requests c t = rt
@@ -340,9 +341,10 @@ theorem oneFit (hand : InHand c fits s) (i : SituatedMissionTrial.I fits)
 theorem holeOrder (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
     (trail : s.trail = t.trail)
-    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
+    (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     holeTies c s = holeTies c t := by
-  have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting
+  have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting credit
   have priors := SituatedHandOver.permPrior s t perm unique
   unfold holeTies
   rw [show holeMenu c s = holeMenu c t by simp [holeMenu,menu]]
@@ -391,7 +393,7 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
     rw [show (state x .untyped (1/2) l).mission.rows = [LifecycleStart.row x] from rfl]
     simp only [List.flatMap_cons,List.flatMap_nil]
     rw [if_neg noFill]
-    simp [LifecycleClick.settled,LifecycleFirstFit.facts,
+    simp [LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,
       LifecycleStart.row,LifecycleStart.start,LifecycleHoleWork.CanWork,
       LifecycleHoleRows.Available] at single ⊢

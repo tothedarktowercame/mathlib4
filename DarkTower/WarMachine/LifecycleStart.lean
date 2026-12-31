@@ -83,7 +83,7 @@ theorem start_not_delivered (x : StartInput) :
     report (fun _ : Unit => start x) () ∅ = .«partial» {(row x).hole.id} := by
   refine ⟨rfl, ?_, ?_⟩
   · ext v
-    simp [startOf, LifecycleHoleContext.held, start, row, LifecycleHoleContext.Filled]
+    simp [startOf, LifecycleHoleContext.held, creditedRows, start, row, LifecycleHoleContext.Filled]
   · simp [report, missing, start, row]
 
 theorem start_can_work (x : StartInput) (proposal : HoleStatement) :
@@ -122,6 +122,8 @@ theorem no_fit (x : StartInput) (q : DarkTower.AIF.DoubleSquare Unit)
   intro fit
   obtain ⟨v, hv⟩ := fit.2.2.2.2.2.1
   have held := fit.2.1 hv
+  have free : ∀ t ∈ (start x).rows, t.needs.getD [] = [] := by simp [start,row]
+  rw [← freeFacts (start x) free] at held
   change v ∈ startOf (fun _ : Unit => start x) () at held
   rw [(start_not_delivered x).2.1] at held
   exact Finset.notMem_empty v held

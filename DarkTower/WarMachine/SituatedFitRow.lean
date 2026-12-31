@@ -49,7 +49,7 @@ theorem separate (hand : InHand c fits s) (i : I fits)
   obtain ⟨r,e,named⟩ := hand.1 i
   have openRow : ¬ LifecycleClick.settled s r := by
     rintro (done|held)
-    · exact e.fit.2.1 done
+    · exact e.fit.2.1 (LifecyclePlanBoundary.creditFilled _ _ done)
     · exact e.fit.2.2.2.2.1 held.2
   have h := LifecycleClick.offers c s r (e.work "") openRow unique
   rw [← e.fit.2.2.1.2.1, offered,h.2.2]
@@ -139,7 +139,8 @@ theorem eligibility (cat : Catalogue V) (i : I cat) (r) :
     | simpa [perm.mem_iff,same] using e.distinct
 
 include perm same held trail in
-theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r) : actions c s = actions c t := by
+theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) : actions c s = actions c t := by
   have eq (r) : LifecycleClick.fitsInHand c s r = LifecycleClick.fitsInHand c t r := by
     unfold LifecycleClick.fitsInHand
     have eq (cat : Catalogue V) (i : I cat) (u) :
@@ -169,10 +170,11 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
 
 include perm same held trail in
 theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
     (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     trial c fits s ht first ≍ trial c fits t ht second := by
-  have menu := sameMenu c s t perm same held trail waiting
+  have menu := sameMenu c s t perm same held trail waiting credit
   have ids : requests c s = requests c t := by simp [requests,menu]
   have wants : wanted s = wanted t := by
     ext x
@@ -214,7 +216,7 @@ def fresh := LifecycleClick.fresh input (2 : Fin 3)
 theorem freshRequest : requests view fresh = {"initial"} := by
   ext i
   simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
-    LifecycleClick.needsWrite,LifecycleClick.fitsInHand,LifecycleClick.settled,LifecycleFirstFit.facts,
+    LifecycleClick.needsWrite,LifecycleClick.fitsInHand,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,
     fresh,LifecycleClick.fresh,LifecycleStart.start,row,Finset.subset_iff]
 
@@ -310,9 +312,9 @@ theorem mixedEligible : EligibleIndex text mixed.mission (judgments mixed.trail)
     have h := LifecycleFirstFit.Example.eligible1
     refine ⟨h.listed,h.unique,h.untyped,⟨h.fit.1,h.fit.2.1,h.fit.2.2.1,rfl,?_,h.fit.2.2.2.2.2⟩,
       h.work,?_,by simp [mixed,judgments,LifecycleFirstFit.openQuestion],?_⟩
-    · simp [mixed,two,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    · simp [mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff]
-    · simp [mixed,two,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    · simp [mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff,
         LifecycleClick.single,LifecycleClick.only,alt,LifecycleFirstFit.Example.pattern]
     · intro t ht _ ne
@@ -334,7 +336,7 @@ theorem mixedMenu :
     grind
   simp only [actions,LifecycleClick.menu,show mixed.mission.rows = [row input,other] from rfl,
     List.flatMap_cons,List.flatMap_nil,LifecycleClick.offer,named,otherNone]
-  simp [LifecycleClick.needsWrite,LifecycleClick.canFill,LifecycleClick.settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  simp [LifecycleClick.needsWrite,LifecycleClick.canFill,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,mixed,two,
       LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff]
   ext x; simp; tauto

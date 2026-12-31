@@ -39,7 +39,8 @@ theorem refusedTyping (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s : S
 
 theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (q : String)
     (o : LifecycleTurn.HoleObservation) (bad : o.value = .recordedMismatch)
-    (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u) :
+    (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u)
+    (free : ∀ t ∈ s.mission.rows, t.needs.getD [] = []) :
     feedOn (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
       feedOn (Function.update st id (some s)) r := by
   apply sameFeed <;> unfold LifecycleClick.click <;> generalize choose c s = a <;> cases a <;>
@@ -52,7 +53,7 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
         apply Bool.eq_iff_iff.mpr
         simp only [List.all_eq_true]
         refine forall_congr' fun u => imp_congr_ctx Iff.rfl fun hu => ?_
-        let next := update (t.belief.getD LifecycleFirstStep.Defaults.provisional.adequacy) o.value
+        let next := update (t.belief.getD LifecycleFirstStep.Defaults.provisional.adequacy) .recordedMismatch
         let changeRow := fun x : LifecycleHoleRows.Row =>
           if x.hole.id = t.hole.id then {t with belief := some next} else x
         have same (x : LifecycleHoleRows.Row) (hx : x ∈ s.mission.rows) :
@@ -61,11 +62,42 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
           · cases unique x hx t good.1.1.1 h
             simp [changeRow]
           · simp [changeRow,h]
-        simp only [settled,LifecycleHoleContext.Filled,Finset.subset_iff,facts,LifecycleHoleContext.held,
-          List.mem_map]
-        simp only [changeRow,next,bad] at same
+        have free' : ∀ v ∈ s.mission.rows.map changeRow, v.needs.getD [] = [] := by
+          intro v hv
+          obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hv
+          unfold changeRow
+          split
+          · exact free t good.1.1.1
+          · exact free x hx
+        let m := {s.mission with rows := s.mission.rows.map changeRow}
+        have unchanged : (facts m).holds = (facts s.mission).holds := by
+          unfold facts
+          rw [LifecyclePlanBoundary.freeFacts m free',LifecyclePlanBoundary.freeFacts _ free]
+          ext v
+          simp only [LifecycleHoleContext.held]
+          apply or_congr Iff.rfl
+          constructor
+          · rintro ⟨y,hy,f,w⟩
+            obtain ⟨x,hx,rfl⟩ := List.mem_map.mp hy
+            rw [(same x hx).1] at w
+            unfold LifecycleHoleContext.Filled at f
+            rw [(same x hx).1,(same x hx).2] at f
+            exact ⟨x,hx,f,w⟩
+          · rintro ⟨x,hx,f,w⟩
+            refine ⟨changeRow x,List.mem_map_of_mem hx,?_,?_⟩
+            · unfold LifecycleHoleContext.Filled
+              rw [(same x hx).1,(same x hx).2]
+              exact f
+            · rw [(same x hx).1]
+              exact w
+        simp only [settled,Bool.or_eq_true,Bool.not_eq_true',decide_eq_true_eq,decide_eq_false_iff_not]
+        change (¬ (changeRow u).scope = .inScope ∨
+          (LifecyclePlanBoundary.credited m (changeRow u) ∨
+            (m.wantOf (changeRow u).hole.id).Nonempty ∧ m.wantOf (changeRow u).hole.id ⊆ (facts m).holds)) ↔ _
+        rw [LifecyclePlanBoundary.freeCredit m _ (free' _ (List.mem_map_of_mem hu)),unchanged,
+          LifecyclePlanBoundary.freeCredit _ _ (free u hu)]
+        unfold LifecycleHoleContext.Filled
         rw [(same u hu).1,(same u hu).2]
-        grind
       · rfl
   all_goals try simp [pending,judgments]
   split

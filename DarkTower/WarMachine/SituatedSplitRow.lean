@@ -339,10 +339,11 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+    (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
     (first : SituatedFitRow.InHand c fits s) (second : SituatedFitRow.InHand c fits t)
     (l : List (Proposal V)) : trial c s fits ht first l ≍ trial c t fits ht second l := by
-  have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting
+  have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting credit
   have ids : requests c s = requests c t := by simp [requests,menu]
   have wants : SituatedMissionTrial.wanted s = SituatedMissionTrial.wanted t := by
     ext x; simp [SituatedMissionTrial.wants,perm.mem_iff,same]
@@ -442,10 +443,10 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
     · decide
     · decide
     · decide
-    · rcases hs with rfl|rfl <;> simp [startSave,afterRefusal,LifecycleSplit.Example.initial,LifecycleSplit.Example.base,LifecycleClick.fresh,r,row,LifecycleFirstFit.facts,
+    · rcases hs with rfl|rfl <;> simp [startSave,afterRefusal,LifecycleSplit.Example.initial,LifecycleSplit.Example.base,LifecycleClick.fresh,r,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
     · exact ⟨⟨true,by simp [cat,other,pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩
-    · rcases hs with rfl|rfl <;> simp [startSave,afterRefusal,LifecycleSplit.Example.initial,LifecycleSplit.Example.base,LifecycleClick.fresh,r,row,LifecycleFirstFit.facts,
+    · rcases hs with rfl|rfl <;> simp [startSave,afterRefusal,LifecycleSplit.Example.initial,LifecycleSplit.Example.base,LifecycleClick.fresh,r,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,cat,other,pattern]
     · rcases hs with rfl|rfl <;> simp [LifecycleFirstFit.openQuestion,LifecycleFirstFit.asked,
         LifecycleFirstFit.question,LifecycleClick.judgments,startSave,afterRefusal,
@@ -468,7 +469,7 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
       · rfl
       exact ⟨other,rfl,⟨rfl,rfl,by simp [view,LifecycleClick.key]⟩,ok,e⟩
   have menu := LifecycleClick.offers view s r (eligibleRow.work "")
-    (by rintro (done|held); exact eligibleRow.fit.2.1 done; exact eligibleRow.fit.2.2.2.2.1 held.2)
+    (by rintro (done|held); exact eligibleRow.fit.2.1 (LifecyclePlanBoundary.creditFilled _ _ done); exact eligibleRow.fit.2.2.2.2.1 held.2)
     (by simp [rows])
   constructor
   · intro i

@@ -23,12 +23,10 @@ Fit, type and write use the same prior and score. Two typings for one row
 tie here. There is no draw. Entry 13 compares their THENs in the plan and
 must report a remaining tie by name.
 
-A need is met by a settled row, rather than only a filled one as in
-LifecycleHoleContext.Waiting. An earlier typed row in scope may be assumed.
-Other needs block attempts but leave typing open. A split removes the parent
-ID, so a dependent waits even after all parts finish until the caller reads
-the restored table. Delaying credit for assumptions belongs to the next unit:
-filling A9 still credits fact 1 before A1 supplies fact 0.
+A need is met by a settled row. An earlier in-scope statement, typed or
+filled without credit, can be assumed. The click keeps a fill idle while
+its credit waits for the least closure of its needs. Only settlement counts
+toward delivery. The list of assumptions is read in Needs order.
 -/
 namespace DarkTower.WarMachine.LifecycleClick
 open DarkTower.AIF PolicyRollout PolicyHorizon
@@ -36,7 +34,8 @@ open LifecycleStart LifecycleHole LifecycleHoleRows LifecycleHoleWork LifecycleT
 open LifecycleTurnModel LifecycleTurnEFE
 open LifecycleFirstStep (Defaults base obs typeG stopG)
 open LifecycleFirstStep.Defaults (provisional)
-open LifecycleFirstFit (Catalogue Index EligibleIndex)
+open LifecycleFirstFit (Catalogue Index EligibleIndex factsHeld)
+open LifecyclePlanBoundary (credited creditFilled creditRule supports creditedRows freeCredit freeFacts)
 open LifecyclePatternInput (FittedPattern)
 noncomputable section
 open scoped Classical
@@ -216,10 +215,10 @@ def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V)) : SavedOn 
 
 abbrev resume (x : StartInput) := resumeOn x ()
 
-/-- A filled row needs no work. Otherwise its goal must be nonempty and held.
+/-- A credited fill settles a row. Otherwise its goal must be nonempty and held.
 An empty goal says nothing was stated. It cannot deliver an untouched mission. -/
 def settled (s : SavedOn V) (r : Row) : Prop :=
-  LifecycleHoleContext.Filled r ∨
+  credited s.mission r ∨
     (s.mission.wantOf r.hole.id).Nonempty ∧
     s.mission.wantOf r.hole.id ⊆ (LifecycleFirstFit.facts s.mission).holds
 
@@ -231,11 +230,11 @@ def finish (s : SavedOn V) := (LifecycleFirstFit.facts s.mission).holds
 
 theorem sources (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows) (done : settled s r)
     {v : V} (wanted : v ∈ s.mission.wantOf r.hole.id) :
-    v ∈ s.mission.stated.holds ∨ ∃ t ∈ s.mission.rows, LifecycleHoleContext.Filled t ∧
+    v ∈ s.mission.stated.holds ∨ ∃ t ∈ s.mission.rows, credited s.mission t ∧
       v ∈ s.mission.wantOf t.hole.id := by
   rcases done with filled | covered
   · exact .inr ⟨r,listed,filled,wanted⟩
-  · exact LifecycleHoleContext.held.mp (covered.2 wanted)
+  · exact factsHeld.mp (covered.2 wanted)
 
 theorem agrees (s : SavedOn V) (h : ∀ r ∈ s.mission.rows, r.scope = .inScope →
     (s.mission.wantOf r.hole.id).Nonempty) :
@@ -245,27 +244,41 @@ theorem agrees (s : SavedOn V) (h : ∀ r ∈ s.mission.rows, r.scope = .inScope
     Finset.eq_empty_iff_forall_notMem]
   constructor
   · intro done r hr sc v hv
-    exact LifecycleHoleContext.held.mpr (sources s r hr ((done r hr).resolve_left (not_not.mpr sc)) hv)
+    exact factsHeld.mpr (sources s r hr ((done r hr).resolve_left (not_not.mpr sc)) hv)
   · intro done r hr
     by_cases sc : r.scope = .inScope
     · exact .inr (.inr ⟨h r hr sc, done r hr sc⟩)
     · exact .inl sc
 
 theorem freshOpen (x : StartInput) (v : V) : delivered (fresh x v) = false := by
-  simp [delivered,settled,fresh,start,row,LifecycleFirstFit.facts,
+  simp [delivered,settled,fresh,start,row,LifecycleFirstFit.facts,creditedRows,
     LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
-
-theorem filledDone (s : SavedOn V) (r : Row) (h : LifecycleHoleContext.Filled r) :
-    settled s r := .inl h
 
 def met (s : SavedOn V) (i : String) :=
   ∃ t ∈ s.mission.rows, t.hole.id = i ∧ settled s t
 
-/-- The IDs to show the judge, in the order written in the Needs line. -/
+theorem filledDone (s : SavedOn V) (r : Row) (h : LifecycleHoleContext.Filled r)
+    (ready : ∀ i ∈ r.needs.getD [], met s i) : settled s r := by
+  apply Or.inl
+  apply creditRule _ _ h
+  intro i hi
+  obtain ⟨t,ht,rfl,d⟩ := ready i hi
+  exact ⟨t,ht,rfl,d.imp id (fun e => ⟨e.1,fun v hv => factsHeld.mp (e.2 hv)⟩)⟩
+
+/-- A later fill releases every dependent reached by the same rule, without
+a second attempt or a separate write of the dependent's facts. -/
+theorem released (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
+    (h : LifecycleHoleContext.Filled r) (ready : ∀ i ∈ r.needs.getD [], met s i) :
+    s.mission.wantOf r.hole.id ⊆ finish s :=
+  fun _ hv => factsHeld.mpr (sources s r listed (filledDone s r h ready) hv)
+
 def assumed (s : SavedOn V) (r : Row) : List String :=
   let ids := s.mission.rows.map (·.hole.id)
   (r.needs.getD []).filter fun i => decide (¬ met s i ∧ ids.idxOf i < ids.idxOf r.hole.id ∧
-    ∃ t ∈ s.mission.rows, t.hole.id = i ∧ t.scope = .inScope ∧ ∃ q, t.hole.typing = .typed q)
+    ∃ t ∈ s.mission.rows, t.hole.id = i ∧ t.scope = .inScope ∧ t.hole.typing ≠ .untyped)
+
+@[simp] theorem assumedEmpty (s : SavedOn V) (r : Row) (free : r.needs.getD [] = []) :
+    assumed s r = [] := by simp [assumed,free]
 
 def waitingNeed (s : SavedOn V) (r : Row) :=
   ∃ i ∈ r.needs.getD [], ¬ met s i ∧ i ∉ assumed s r
@@ -282,27 +295,28 @@ def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
     ¬ waitingNeed s r := by simp [waitingNeed,h]
 
 theorem waitsOld (s : SavedOn V) (r : Row) {table} (ok : TableOK table s.mission.rows)
-    (hr : r ∈ s.mission.rows) (w : waits s r) : LifecycleHoleContext.Waiting s.mission.rows r := by
+    (hr : r ∈ s.mission.rows) (w : waits s r)
+    (free : ∀ t ∈ s.mission.rows, LifecycleHoleContext.Filled t → t.needs.getD [] = []) : LifecycleHoleContext.Waiting s.mission.rows r := by
   obtain ⟨i,hi,missing,_⟩ := w.2
   cases h : r.needs with
   | none => simp [h] at hi
   | some ids =>
     rw [h] at hi
     obtain ⟨t,ht,eq⟩ := (ok.2.2 r hr).2.1 ids h i hi
-    exact ⟨i,⟨ids,h,hi⟩,t,ht,eq,fun f => missing ⟨t,ht,eq,.inl f⟩⟩
+    exact ⟨i,⟨ids,h,hi⟩,t,ht,eq,fun f => missing ⟨t,ht,eq,.inl ((freeCredit _ _ (free t ht f)).mpr f)⟩⟩
 
 theorem sameWaiting (s t : SavedOn V) (_perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
-    (free : ∀ r ∈ s.mission.rows, ¬ settled s r → r.needs.getD [] = []) :
+    (free : ∀ r ∈ s.mission.rows, r.needs.getD [] = []) :
     ∀ r ∈ s.mission.rows, waits s r ↔ waits t r := by
   intro r hr
   have done : settled s r ↔ settled t r := by
     unfold settled
     unfold finish at held
-    rw [same,held]
+    rw [same,held,freeCredit _ _ (free r hr),freeCredit _ _ (free r hr)]
   by_cases h : settled s r
   · simp [waits,h,done.mp h]
-  · simp [waits,waitingNeed,free r hr h]
+  · simp [waits,waitingNeed,free r hr]
 
 theorem blocked (s : SavedOn V) (r : Row) (i : String) (need : i ∈ r.needs.getD [])
     (missing : ¬ met s i) (notAssumed : i ∉ assumed s r) : ¬ canFill s r r.hole.id :=
@@ -318,12 +332,12 @@ theorem unavailableNeed (s : SavedOn V) (r t : Row) (ht : t ∈ s.mission.rows)
   · rintro ⟨u,hu,id,done⟩
     exact missing (eq u hu id ▸ done)
   · simp only [assumed,List.mem_filter,decide_eq_true_eq]
-    rintro ⟨_,_,_,u,hu,id,scope,q,typed⟩
+    rintro ⟨_,_,_,u,hu,id,scope,typed⟩
     have same := eq u hu id
     subst u
     rcases bad with aside|untyped
     · exact aside scope
-    · cases untyped.symm.trans typed
+    · exact typed untyped
 
 theorem laterNeed (s : SavedOn V) (r : Row) (i : String) (need : i ∈ r.needs.getD [])
     (missing : ¬ met s i)
@@ -462,7 +476,7 @@ def actions (s : SavedOn V) := menu s (settled s) (offer c s)
 theorem freshMenu (x : StartInput) (v : V) :
     actions c (fresh x v) = {.stop,.fitRow "initial"} := by
   simp [actions,menu,offer,fresh,start,row,CanWork,canFill,Available,settled,needsWrite,
-    fitsInHand,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    fitsInHand,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
     Finset.subset_iff]
 
 namespace NeedsExample
@@ -471,6 +485,10 @@ open LifecycleHoleRows.Apparatus LifecycleHoleContext.Example
 def startState (k : String) : SavedOn (Fin 3) :=
   ⟨{LifecycleFirstFit.Example.two with rows := rows k, wantOf := wants, stated := statedFacts},[]⟩
 
+@[local simp] theorem noCredit (m : LifecyclePlanBoundary.Mission (Fin 3) (SelectionMissionReading.Key String))
+    (k : String) : ¬ credited m (a9 k) :=
+  fun h => by simpa [LifecycleHoleContext.Filled,a9] using creditFilled _ _ h
+
 theorem orderConflict (view : ViewOn (Fin 3)) (k : String) :
     let s := startState k
     let t := {s with mission := {s.mission with rows := [a9 k,a5 k,a1 k]}}
@@ -478,9 +496,10 @@ theorem orderConflict (view : ViewOn (Fin 3)) (k : String) :
     assumed s (a9 k) = ["A1"] ∧
     Action.attemptFill "A9" ∈ actions view s ∧ Action.attemptFill "A9" ∉ actions view t := by
   dsimp only
-  simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,met,assumed,waitingNeed,canFill,Available,CanWork,
-    startState,rows,a1,a5,a9,statedFacts,wants,Finset.subset_iff,List.idxOf_cons]
+    startState,rows,a1,a5,statedFacts,wants,Finset.subset_iff,List.idxOf_cons]
+  simp [a9]
   exact List.perm_reverse.mpr (.refl _)
 
 theorem untypedA1 (view : ViewOn (Fin 3)) (k : String) :
@@ -488,7 +507,7 @@ theorem untypedA1 (view : ViewOn (Fin 3)) (k : String) :
     let r := {a1 k with hole := {(a1 k).hole with typing := .untyped}}
     let t := {s with mission := {s.mission with rows := [r,a5 k,a9 k]}}
     Action.attemptFill "A9" ∉ actions view t := by
-  simp [actions,menu,offer,fitsInHand,needsWrite,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  simp [actions,menu,offer,fitsInHand,needsWrite,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,met,assumed,waitingNeed,canFill,Available,CanWork,
     startState,rows,a1,a5,a9,statedFacts,wants,Finset.subset_iff]
 
@@ -514,6 +533,16 @@ theorem noWork (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
   have same (t : Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
   simp [actions,menu,offer]
+  grind
+
+theorem filledIdle (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) (h : LifecycleHoleContext.Filled r) :
+    (∀ k, Action.typeHole r.hole.id k ∉ actions c s) ∧ Action.attemptFill r.hole.id ∉ actions c s ∧
+    Action.writePattern r.hole.id ∉ actions c s ∧ Action.fitRow r.hole.id ∉ actions c s := by
+  have same (t : Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
+    List.inj_on_of_nodup_map unique ht listed eq
+  obtain ⟨_,q,e⟩ := h
+  simp [actions,menu,offer,CanWork,canFill]
   grind
 
 abbrev Work (s : SavedOn V) := ↥(actions c s)
@@ -637,6 +666,7 @@ theorem unchanged (s : SavedOn V) (ok : ready c s) :
   exact ⟨rfl,fun _ _ eq => congrArg _ (Subtype.ext eq),fun _ => rfl⟩
 
 theorem previous (s : SavedOn V) (ok : ready c s)
+    (free : ∀ r ∈ s.mission.rows, r.needs.getD [] = [])
     (h : ∀ r ∈ s.mission.rows, settled s r → LifecycleHoleContext.Filled r) :
     let m := menu s (fun _ => False)
     let d := s.mission.rows.all fun r => decide (r.scope = .inScope → ∃ q, r.hole.typing = .filled q)
@@ -657,7 +687,7 @@ theorem previous (s : SavedOn V) (ok : ready c s)
       (fun r => decide (r.scope = .inScope → ∃ q, r.hole.typing = .filled q)) := by
     simp only [delivered, List.all_eq, decide_eq_decide, decide_eq_true_eq]
     refine forall_congr' fun r => imp_congr_ctx Iff.rfl fun hr => ?_
-    exact ⟨fun f sc => (h r hr (f sc)).2,fun f sc => .inl ⟨sc,f sc⟩⟩
+    exact ⟨fun f sc => (h r hr (f sc)).2,fun f sc => .inl ((freeCredit _ _ (free r hr)).mpr ⟨sc,f sc⟩)⟩
   refine ⟨del,act,?_,?_⟩
   · generalize menu s (fun _ => False) = m at act ⊢
     subst m
@@ -1000,18 +1030,19 @@ test. A fill leaves goals and typing judgments alone. -/
 theorem beforeOtherFill (s : SavedOn V) (t u r : Row) (e : EntryOn V)
     (rows : s.mission.rows = [t,r]) (different : r.hole.id ≠ t.hole.id)
     (id : u.hole.id = t.hole.id) (filled : LifecycleHoleContext.Filled u)
+    (free : u.needs.getD [] = [])
     (p : FittedPattern V) (ok : EligibleIndex c.text (writeFill s u e).mission
       (judgments s.trail) (single p) (only p) r) :
     EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r := by
   have new : (writeFill s u e).mission.rows = [u,r] := by simp [writeFill,rows,id,different]
   have more : finish s ⊆ finish (writeFill s u e) := by
     intro v hv
-    simp only [finish,LifecycleFirstFit.facts,LifecycleHoleContext.held,rows,new,List.mem_cons,List.not_mem_nil,or_false] at hv ⊢
+    simp only [finish,factsHeld,rows,new,List.mem_cons,List.not_mem_nil,or_false] at hv ⊢
     rcases hv with a|⟨w,hw,done,want⟩
     · exact .inl a
     · rcases hw with rfl|rfl
-      · exact .inr ⟨u,.inl rfl,filled,by rw [id]; exact want⟩
-      · exact .inr ⟨_,.inr rfl,done,want⟩
+      · exact .inr ⟨u,.inl rfl,(freeCredit _ _ free).mpr filled,by rw [id]; exact want⟩
+      · exact (ok.fit.2.1 (creditFilled _ _ done)).elim
   refine ⟨by simp [rows],?_,ok.untyped,⟨ok.fit.1,ok.fit.2.1,ok.fit.2.2.1,rfl,
     fun a => ok.fit.2.2.2.2.1 (a.trans more),ok.fit.2.2.2.2.2⟩,?_,
     fun a => ok.outstanding (a.trans more),ok.fresh,?_⟩
@@ -1366,8 +1397,8 @@ def state (x : StartInput) (k : HoleTyping) (b : ℚ) (l : List Entry) : Saved :
 theorem fillChoice (c : View) (x : StartInput) (q : String) (b : ℚ) (l : List Entry) (h : b = 1/2) :
     Wins c (state x (.typed q) b l) (.attemptFill "initial") typeG := by
   refine two c _ _ ?_ ?_ rfl ?_
-  · simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]
-  · simp [actions, menu, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available]
+  · simp [delivered, settled, LifecycleFirstFit.facts, creditedRows, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]
+  · simp [actions, menu, settled, LifecycleFirstFit.facts, creditedRows, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available]
     exact Finset.pair_comm _ _
   · simp [prior, state, row, h]
 
@@ -1411,8 +1442,12 @@ theorem eligible (x : StartInput) (l : List Entry)
     decide +kernel
   have fit := (LifecycleFirstFit.start_has_fit x (pattern x) cited
     ⟨⟨(),by simp [pattern, patternOn]⟩,trivial,trivial,trivial⟩).1
-  exact ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,fit,
-    fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,fit.2.2.2.2.1,fresh,fun t ht _ ne => (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim⟩
+  have out : ¬ (start x).wantOf (row x).hole.id ⊆ (LifecycleFirstFit.facts (start x)).holds := by
+    rw [LifecycleFirstFit.facts,freeFacts _ (by simp [start,row])]
+    exact fit.2.2.2.2.1
+  have fit' := LifecycleFirstFit.openRow x cited out fit.2.2.2.2.2
+  exact ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,fit',
+    fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,out,fresh,fun t ht _ ne => (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim⟩
 
 theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
     (different : ∀ i f t, EntryOn.noneFits i c.textHash f t ∉ s.trail)
@@ -1446,8 +1481,8 @@ theorem askChoice (c : View) (x : StartInput) (l : List Entry) (a : Action)
     (one : offer c (state x .untyped (1/2) l) (row x) = [a])
     (channelA : channel a = .attempt) (priorA : prior (state x .untyped (1/2) l) a = 1/2) :
     Wins c (state x .untyped (1/2) l) a typeG := by
-  have h := two c (state x .untyped (1/2) l) a (by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start])
-    (by simp [actions, menu, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available] at *
+  have h := two c (state x .untyped (1/2) l) a (by simp [delivered, settled, LifecycleFirstFit.facts, creditedRows, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start])
+    (by simp [actions, menu, settled, LifecycleFirstFit.facts, creditedRows, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available] at *
         exact (congrArg (fun z => insert Action.stop z.toFinset) one).trans (Finset.pair_comm _ _)) channelA priorA
   exact h
 
@@ -1629,9 +1664,9 @@ theorem run_two (x : StartInput) (q : String) :
       askChoice (seen x) x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
   · norm_num [typingBelief,state,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
       LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,LifecycleTurn.Examples.instrument]
-  · simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
+  · simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
   · simpa using fillChoice (seen x) x q (1/2) [.fitted (note (pattern x) q) .fits,.typing (judge x q .adequate)] rfl
-  · simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
+  · simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
 
 def alternative (x : StartInput) := { pattern x with patternId := "name-alt", patternHash := "name-v2" }
 def enlarged (x : StartInput) : View :=
@@ -1713,9 +1748,9 @@ theorem writtenFit (x : StartInput) (q : String) :
   dsimp only
   rw [first,b,cv,fit,t.2,fillClick]
   exact ⟨(freshFitting _ _).1,choice,rfl,win,t.1,(fillChoice _ _ _ _ _ rfl).1,
-    by simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    by simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start],
-    by simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    by simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]⟩
 
 
@@ -1752,7 +1787,7 @@ theorem twoFits (x : StartInput) (q : String) :
     refine (offers c s (row x) ?_ ?_ ?_).1
     · rw [h]; exact ok.work ""
     · rw [show settled s (row x) = settled a (row x) by unfold settled; rw [h]]
-      simp [settled,a,state,row,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+      simp [settled,a,state,row,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
         LifecycleHoleContext.Filled,Finset.subset_iff,start]
     · rw [h]; simp [a,state]
   dsimp only
@@ -1824,11 +1859,11 @@ theorem run_failed_fill (x : StartInput) (q : String) :
     rw [directG, hw, show prior s (.attemptFill "initial") = 1/10 from rfl]
     exact retryScore
   refine ⟨chooses c s ?_ (idle c s) ?_, idleG, attempt⟩
-  · simp [s,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  · simp [s,delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
   · intro w ne
     have mem := w.property
-    simp [s,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    simp [s,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start,CanWork,canFill,Available] at mem
     rw [idleG, attempt w (mem.resolve_left (fun e => ne (Subtype.ext e))), EReal.coe_lt_coe_iff]
     exact retryOrder
@@ -1838,7 +1873,7 @@ theorem unnamed_run (q : String) :
     (second Example.unnamed q).mission.rows =
       [{ row Example.unnamed with hole := { (row Example.unnamed).hole with typing := .filled q }, belief := some (9/10) }] ∧ delivered (second Example.unnamed q) = true := by
   rw [(run_two Example.unnamed q).2.2.2.2.2.1]
-  exact ⟨rfl, rfl, by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]⟩
+  exact ⟨rfl, rfl, by simp [delivered, settled, LifecycleFirstFit.facts, creditedRows, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]⟩
 
 theorem wrong_hole (x : StartInput) (q : String) (o : HoleObservation) (h : o.holeId ≠ "initial") :
     let v := VerdictOn.fill q o
@@ -1849,13 +1884,13 @@ theorem wrong_hole (x : StartInput) (q : String) (o : HoleObservation) (h : o.ho
 
 /-- A filled row owing the sole fact blocks every index, even on a different row. -/
 theorem sharedGoal (s : Saved) (t : Row) (listed : t ∈ s.mission.rows)
-    (filled : LifecycleHoleContext.Filled t) (goal : () ∈ s.mission.wantOf t.hole.id)
+    (filled : LifecycleHoleContext.Filled t) (free : t.needs.getD [] = []) (goal : () ∈ s.mission.wantOf t.hole.id)
     (text : String) (cat : Catalogue Unit) (i : Index cat) (r : Row) :
     ((s.mission.wantOf r.hole.id).Nonempty → settled s r) ∧ ¬ EligibleIndex text s.mission (judgments s.trail) cat i r := by
   have held : ∀ v, v ∈ (LifecycleFirstFit.facts s.mission).holds := by
     intro v
     cases v
-    exact LifecycleHoleContext.held.mpr (.inr ⟨t,listed,filled,goal⟩)
+    exact factsHeld.mpr (.inr ⟨t,listed,(freeCredit _ _ free).mpr filled,goal⟩)
   exact ⟨fun ne => .inr ⟨ne,fun v _ => held v⟩,fun ok => ok.outstanding (fun v _ => held v)⟩
 
 def twoRows : Saved :=
@@ -1872,14 +1907,14 @@ theorem blockedSecond (text : String) (cat : Catalogue Unit) (i : Index cat)
     (∀ r, ¬ EligibleIndex text twoRows.mission (judgments twoRows.trail) cat i r) ∧
     click ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows v = twoRows ∧ delivered (click ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows v) = true := by
   have done : delivered twoRows = true := by
-    simp [delivered,settled,twoRows,row,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    simp [delivered,settled,twoRows,row,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
   have blocked (r : Row) := sharedGoal twoRows _ (List.mem_cons_self (l := _))
-    ⟨rfl,"checked",rfl⟩ (by simp [twoRows]) text cat i r
+    ⟨rfl,"checked",rfl⟩ rfl (by simp [twoRows]) text cat i r
   dsimp only
   rw [(done_stays ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).2]
   refine ⟨?_,(done_stays ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).1,fun r => (blocked r).2,rfl,done⟩
-  simp [actions,menu,twoRows,row,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  simp [actions,menu,twoRows,row,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff]
 
 namespace Covered
@@ -1965,7 +2000,7 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
   dsimp only
   rw [eq]
   constructor <;> constructor
-  · simp [actions,menu,settled,firstFit fitFirst,startRows,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  · simp [actions,menu,settled,firstFit fitFirst,startRows,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,
       LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff,CanWork,canFill,Available,-one_div]
     rw [firstFit fitFirst] at yes no
@@ -1974,7 +2009,7 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
     ext x; simp; tauto
   · intro w u hw hu
     exact pair _ w u (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hu]; rfl) (by rw [hu]; rfl)
-  · simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+  · simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleFirstFit.write,LifecycleFirstFit.replaceRow,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
       LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
@@ -2007,7 +2042,7 @@ theorem stuck (fitFirst : choose library startRows = .fitRow "initial")
     LifecycleFirstFit.replaceRow,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
     LifecycleFirstFit.proposal,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,
     LifecycleFirstFit.Example.ctx0,cat,a,SituatedTypingChoice.Forecast.whole,
-    LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
     other,row,read,Finset.subset_iff,update,LifecycleTurn.Examples.instrument,SituatedTypingChoice.wanted]
   norm_num
   ext v
@@ -2051,13 +2086,13 @@ theorem availableAt (b : ℚ) : EligibleIndex text (withBelief b).mission [] Lif
     · exact (by decide : "initial" ≠ "other") eq |>.elim
     · rfl
   · intro h
-    have d := LifecycleHoleContext.held.mp (h (show (1 : Fin 3) ∈ (withBelief b).mission.wantOf other.hole.id by change (1 : Fin 3) ∈ ({1} : Finset (Fin 3)); decide))
+    have d := factsHeld.mp (h (show (1 : Fin 3) ∈ (withBelief b).mission.wantOf other.hole.id by change (1 : Fin 3) ∈ ({1} : Finset (Fin 3)); decide))
     simp [withBelief,before,LifecycleFirstFit.Example.two,done,other,row,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
       LifecycleHoleContext.Filled] at d
   · intro q
     exact ⟨⟨by simp [withBelief,before],rfl⟩,by simp [other,row],rfl,rfl⟩
   · intro h
-    have d := LifecycleHoleContext.held.mp (h (show (2 : Fin 3) ∈ (LifecycleFirstFit.Example.catalogue.get i2).1.square.thenYields by decide +revert))
+    have d := factsHeld.mp (h (show (2 : Fin 3) ∈ (LifecycleFirstFit.Example.catalogue.get i2).1.square.thenYields by decide +revert))
     simp [withBelief,before,LifecycleFirstFit.Example.two,done,other,row,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
       LifecycleHoleContext.Filled] at d
   · intro t ht _ ne
@@ -2075,8 +2110,8 @@ theorem deliveredSecond :
     filled.mission.rows = [done,{other with hole := {other.hole with typing := .filled statement}, belief := some (9/10)}] ∧ delivered filled = true := by
   have ask : offer library before other = [.fitRow "other"] := rfl
   have a : Wins library before (.fitRow "other") typeG := by
-    have h := two library before (.fitRow "other") (by simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row])
-      (by simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _))
+    have h := two library before (.fitRow "other") (by simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row])
+      (by simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _))
       rfl rfl
     simpa [prior,provisional] using h
   let s : SavedOn (Fin 3) := ⟨{before.mission with
@@ -2098,10 +2133,10 @@ theorem deliveredSecond :
     rw [eqFit]; exact ok
   have winner : choose library fitted = .typeHole "other" (key p) := by
     apply (two library _ _ _ _ rfl rfl).1
-    · rw [eqFit]; simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row]
+    · rw [eqFit]; simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row]
     · have h := lastFit library (r := other) held ready [] (by rw [eqFit];rfl) (by simp)
       rw [eqFit] at h ⊢
-      simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available]
+      simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available]
       simp [before,done,other,row,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0] at h
       rw [offer,h]
       exact Finset.pair_comm _ _
@@ -2111,8 +2146,8 @@ theorem deliveredSecond :
     rfl
   have b : Wins library typed (.attemptFill "other") typeG := by
     rw [eq]
-    have h := two library s (.attemptFill "other") (by simp [s,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,before,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,done,other,row])
-      (by simp [s,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,before,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,done,other,row,CanWork,canFill,Available]; exact Finset.pair_comm _ _) rfl
+    have h := two library s (.attemptFill "other") (by simp [s,delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,before,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,done,other,row])
+      (by simp [s,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,before,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,done,other,row,CanWork,canFill,Available]; exact Finset.pair_comm _ _) rfl
       (by simp [s,prior,done,other,row])
     simpa [s,prior,done,other,row] using h
   refine ⟨a,b,by rw [eq],?_⟩
@@ -2157,12 +2192,12 @@ theorem firstSuppliesIf :
   have ok : EligibleIndex library.text b.mission (judgments a.trail) (single p) (only p) other :=
     LifecycleFirstFit.transfer (availableAt (9/10)) rfl
   have early := beforeOtherFill library a t {done with belief := some (9/10)} other e rfl
-    (by change "other" ≠ "initial"; decide) rfl ⟨rfl,"checked",rfl⟩ p ok
+    (by change "other" ≠ "initial"; decide) rfl ⟨rfl,"checked",rfl⟩ rfl p ok
   have offered (z : SavedOn (Fin 3)) (h : heldFit library z "other" p statement)
       (ready : EligibleIndex library.text z.mission (judgments z.trail) (single p) (only p) other)
       (unique : (z.mission.rows.map (·.hole.id)).Nodup) :
       Action.typeHole "other" (key p) ∈ actions library z := by
-    have openRow : ¬settled z other := fun d => d.elim ready.fit.2.1 (fun h => ready.fit.2.2.2.2.1 h.2)
+    have openRow : ¬settled z other := fun d => d.elim (fun h => ready.fit.2.1 (creditFilled _ _ h)) (fun h => ready.fit.2.2.2.2.1 h.2)
     exact ((offers library z other (ready.work "") openRow unique).1 _).mpr (inHand library h ready)
   dsimp only
   have wrote := applyTyping library statement judgmentReceipt .adequate heldB
@@ -2170,9 +2205,9 @@ theorem firstSuppliesIf :
   rw [fit,fill,show typing = .typing p statement judgmentReceipt .adequate from rfl]
   refine ⟨by decide,?_,?_,offered _ heldA early (by simp [a,s,t,other,row]),
     offered _ heldB ok (by simp [b,writeFill,a,s,t,done,other,row]),?_,congrArg (fun z => z.mission.rows) wrote⟩
-  · simp [finish,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+  · simp [finish,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       a,s,t,before,other,row,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0]
-  · exact LifecycleHoleContext.held.mpr (.inr ⟨{done with belief := some (9/10)},List.mem_cons_self,⟨rfl,"checked",rfl⟩,by change (0 : Fin 3) ∈ ({0} : Finset (Fin 3)); decide⟩)
+  · exact factsHeld.mpr (.inr ⟨{done with belief := some (9/10)},List.mem_cons_self,(freeCredit _ _ rfl).mpr ⟨rfl,"checked",rfl⟩,by change (0 : Fin 3) ∈ ({0} : Finset (Fin 3)); decide⟩)
   · intro h
     apply h.2
     rw [← fill]
@@ -2224,9 +2259,9 @@ theorem goalChanged :
       ⟨rfl,rfl,?_,by decide,by decide,by decide⟩,rfl,?_,⟨⟨0,by simp [single,u,patternOn]⟩,trivial,trivial,trivial⟩⟩,
       e.work,?_,by simp [LifecycleFirstFit.openQuestion,judgments],?_⟩
     · intro _ _; change 0 < 14 ∧ 14 ≤ text.utf8ByteSize; decide +kernel
-    · simp [LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,s,before,x,row,other,
+    · simp [LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,s,before,x,row,other,
         LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,Finset.subset_iff]
-    · simp [LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,s,before,x,row,other,
+    · simp [LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,s,before,x,row,other,
         LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,Finset.subset_iff,u,patternOn,single]
     · intro r hr _ diff
       simp [s] at hr
@@ -2243,7 +2278,7 @@ theorem goalChanged :
     refine ⟨by simp [s,x,row,other,LifecycleFirstFit.replaceRow],?_,rfl,⟨rfl,by simp [LifecycleHoleContext.Filled,other,row],
       e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,?_,?_,?_,?_⟩
     all_goals simp [s,before,single,x,row,other,LifecycleFirstFit.replaceRow,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
-      LifecycleFirstFit.proposal,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      LifecycleFirstFit.proposal,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
       LifecycleFirstFit.openQuestion,LifecycleFirstFit.asked,LifecycleFirstFit.question,judgments,CanWork,Available,
       Finset.subset_iff,u,patternOn,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern]
@@ -2261,6 +2296,39 @@ theorem goalChanged :
 
 
 end TwoRows
+
+/-- On a needs-free mission the old held set and skip test induce the same
+menu, scores and decision. The fit/typing list is already the same offer:
+its only input from held facts is the set in EligibleIndex. -/
+theorem withoutNeeds (s : SavedOn V) (free : ∀ r ∈ s.mission.rows, r.needs.getD [] = []) :
+    let old := (LifecycleHoleContext.contextOf s.mission.stated s.mission.wantOf s.mission.rows).holds
+    let done := fun r : Row => LifecycleHoleContext.Filled r ∨
+      (s.mission.wantOf r.hole.id).Nonempty ∧ s.mission.wantOf r.hole.id ⊆ old
+    let m := menu s done (offer c s)
+    let d := s.mission.rows.all fun r => decide (r.scope = .inScope → done r)
+    finish s = old ∧ delivered s = d ∧ actions c s = m ∧
+    (∀ a : Work c s, ∀ b : ↥m, a.val = b.val → G c s a = scoreOn s m b) ∧
+    ∀ e, choose c s = decision d m (scoreOn s m) e := by
+  intro old done m d
+  have facts : finish s = old := freeFacts _ free
+  have same (r : Row) (hr : r ∈ s.mission.rows) : settled s r ↔ done r := by
+    unfold settled done
+    rw [freeCredit _ _ (free r hr),show (LifecycleFirstFit.facts s.mission).holds = old from facts]
+  have del : delivered s = d := by
+    simp only [delivered,d,List.all_eq,decide_eq_decide,decide_eq_true_eq]
+    exact forall_congr' fun r => imp_congr_ctx Iff.rfl fun hr => by simp [same r hr]
+  have act : actions c s = m := by
+    unfold actions m menu
+    congr 2
+    exact List.flatMap_congr fun r hr => by simp [same r hr]
+  refine ⟨facts,del,act,?_,?_⟩
+  · generalize m = a at act ⊢
+    subst a
+    exact fun _ _ e => congrArg _ (Subtype.ext e)
+  · generalize m = a at act ⊢
+    subst a
+    rw [choose,del]
+    exact fun _ => rfl
 
 /-- The trial reads the rows, their settled and waiting flags, and the offers independently of fact type. -/
 theorem sameTrial (d : View) (s : SavedOn V) (t : Saved) (h : s.mission.rows = t.mission.rows)
@@ -2303,6 +2371,110 @@ theorem sameTrial (d : View) (s : SavedOn V) (t : Saved) (h : s.mission.rows = t
   have eq := equal _ _ act (minimum c s) (minimum d t)
   exact ⟨eq.1,del,eq.2⟩
 
+namespace NeedsExample
+open LifecycleHoleRows.Apparatus LifecycleHoleContext.Example
+
+def overlap (k : String) : SavedOn (Fin 3) :=
+  {startState k with mission := {(startState k).mission with
+    wantOf := fun i => if i = "A9" then {0,1} else wants i}}
+def reply (r : Row) (v : ObservationValue) : VerdictOn (Fin 3) :=
+  .fill (match r.hole.typing with | .typed q => q | _ => "") {evidence v with holeId := r.hole.id}
+def failedA1 (v : ViewOn (Fin 3)) (k : String) :=
+  apply v (overlap k) (.attemptFill "A1") (reply (a1 k) .recordedMismatch)
+def pendingA9 (v : ViewOn (Fin 3)) (k : String) :=
+  apply v (failedA1 v k) (.attemptFill "A9") (reply (a9 k) .passingWitness)
+def fixedA1 (v : ViewOn (Fin 3)) (k : String) :=
+  apply v (pendingA9 v k) (.attemptFill "A1") (reply (a1 k) .passingWitness)
+
+def low (k : String) := {a1 k with belief := some (1/10)}
+def passed (k : String) := {LifecycleHoleContext.fill (a9 k) with belief := some (9/10)}
+def repaired (k : String) := {LifecycleHoleContext.fill (a1 k) with belief := some (1/2)}
+
+theorem sameGoals (v : ViewOn (Fin 3)) (k : String) :
+    (failedA1 v k).mission.wantOf = (overlap k).mission.wantOf ∧
+    (pendingA9 v k).mission.wantOf = (overlap k).mission.wantOf ∧
+    (fixedA1 v k).mission.wantOf = (overlap k).mission.wantOf ∧
+    (pendingA9 v k).mission.stated = statedFacts ∧ (fixedA1 v k).mission.stated = statedFacts := by
+  simp [fixedA1,pendingA9,failedA1,overlap,apply,writeFill,reply,startState,rows,a1,a5,a9,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,canFill,Available,waitingNeed,
+    assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,statedFacts,wants,List.idxOf_cons,Finset.subset_iff]
+
+theorem rowsAfter (v : ViewOn (Fin 3)) (k : String) :
+    (failedA1 v k).mission.rows = [low k,a5 k,a9 k] ∧
+    (pendingA9 v k).mission.rows = [low k,a5 k,passed k] ∧
+    (fixedA1 v k).mission.rows = [repaired k,a5 k,passed k] := by
+  simp [fixedA1,pendingA9,failedA1,overlap,apply,writeFill,reply,startState,rows,a1,a5,a9,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,canFill,Available,waitingNeed,
+    assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,statedFacts,wants,List.idxOf_cons,Finset.subset_iff,low,passed,
+    repaired,LifecycleHoleContext.fill,update,LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem overlapOpen (v : ViewOn (Fin 3)) (k : String) :
+    prior (failedA1 v k) (.attemptFill "A1") = 1/10 ∧
+    assumed (failedA1 v k) (a9 k) = ["A1"] ∧
+    delivered (pendingA9 v k) = false ∧ finish (pendingA9 v k) = ∅ ∧
+    actions v (pendingA9 v k) = {.attemptFill "A1",.stop} ∧
+    LifecycleHoleContext.Filled (passed k) := by
+  let s := pendingA9 v k
+  have rs : s.mission.rows = [low k,a5 k,passed k] := (rowsAfter v k).2.1
+  have goals : s.mission.wantOf = (overlap k).mission.wantOf := (sameGoals v k).2.1
+  have stated : s.mission.stated = statedFacts := (sameGoals v k).2.2.2.1
+  have none : ¬ credited s.mission (passed k) := by
+    intro h
+    apply h (fun t => t ∉ s.mission.rows) _ (by simp [rs])
+    intro t f need mem
+    simp [rs] at mem
+    rcases mem with rfl|rfl|rfl
+    · simp [LifecycleHoleContext.Filled,low,a1] at f
+    · simp [LifecycleHoleContext.Filled,a5] at f
+    · simp [supports,rs,passed,LifecycleHoleContext.fill,a9,low,a1,a5,
+        goals,overlap,wants,stated,
+        statedFacts] at need
+  have empty : finish s = ∅ := by
+    ext x
+    simp [finish,factsHeld,rs,none,stated,statedFacts,
+      low,a1,a5,LifecycleHoleContext.Filled]
+  refine ⟨?_,?_,?_,empty,?_,by simp [LifecycleHoleContext.Filled,passed,LifecycleHoleContext.fill,a9]⟩
+  · simp [prior,(rowsAfter v k).1,low,a1]
+  · have r := (rowsAfter v k).1
+    simp [assumed,met,settled,r,low,a1,a5,a9,LifecycleFirstFit.facts,creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,List.idxOf_cons,
+      (sameGoals v k).1,overlap,wants]
+    simp [failedA1,overlap,apply,writeFill,reply,startState,rows,a1,statedFacts,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  · change delivered s = false
+    simp [delivered,settled,rs,none,show (LifecycleFirstFit.facts s.mission).holds = ∅ from empty,
+      low,a1,a5,LifecycleHoleContext.Filled,goals,overlap,wants]
+  · change actions v s = _
+    simp [actions,menu,settled,rs,show (LifecycleFirstFit.facts s.mission).holds = ∅ from empty,
+      low,a1,a5,LifecycleHoleContext.Filled,goals,overlap,wants,
+      CanWork,canFill,Available,passed,a9,LifecycleHoleContext.fill,Finset.pair_comm]
+
+theorem overlapDone (v : ViewOn (Fin 3)) (k : String) :
+    delivered (fixedA1 v k) = true ∧ finish (fixedA1 v k) = {0,1} := by
+  let s := fixedA1 v k
+  have rs : s.mission.rows = [repaired k,a5 k,passed k] := (rowsAfter v k).2.2
+  have goals : s.mission.wantOf = (overlap k).mission.wantOf := (sameGoals v k).2.2.1
+  have stated : s.mission.stated = statedFacts := (sameGoals v k).2.2.2.2
+  have first : credited s.mission (repaired k) := by
+    simp [repaired,LifecycleHoleContext.fill,a1,LifecycleHoleContext.Filled]
+  have claim : credited s.mission (passed k) := by
+    apply creditRule
+    · simp [LifecycleHoleContext.Filled,passed,LifecycleHoleContext.fill,a9]
+    · intro i hi
+      have eq : i = "A1" := by simpa [passed,LifecycleHoleContext.fill,a9] using hi
+      exact ⟨repaired k,by simp [rs],eq.symm,.inl first⟩
+  change delivered s = true ∧ finish s = _
+  constructor
+  · simp [delivered,settled,rs,first,claim,a5,LifecycleHoleContext.Filled,
+      show (repaired k).scope = .inScope from rfl, show (passed k).scope = .inScope from rfl]
+  · ext x
+    simp [finish,factsHeld,rs,stated,statedFacts,
+      goals,overlap,wants,repaired,passed,LifecycleHoleContext.fill,a1,a9,a5,LifecycleHoleContext.Filled]
+    tauto
+end NeedsExample
+
 def oneView (x : StartInput) (v : V) : ViewOn V := ⟨passage,x.text.contentHash,keys [patternOn x v]⟩
 def oneProposal (x : StartInput) (v : V) (q : String) : VerdictOn V :=
   .typing (patternOn x v) q "adequacy-review" .adequate
@@ -2311,7 +2483,7 @@ theorem oneEligible (x : StartInput) (v : V) :
     EligibleIndex passage (fresh x v).mission [] [(patternOn x v,.fits)] ⟨0,by simp⟩ (row x) := by
   have outstanding : ¬ ({v} : Finset V) ⊆ (LifecycleFirstFit.facts (fresh x v).mission).holds := by
     intro h
-    have d := LifecycleHoleContext.held.mp (h (Finset.mem_singleton_self v))
+    have d := factsHeld.mp (h (Finset.mem_singleton_self v))
     simp [fresh,start,row,LifecycleHoleContext.Filled] at d
   have cited : LifecycleFirstFit.Cited passage (row x) (patternOn x v) := by
     refine ⟨rfl,rfl,?_,by simp [patternOn],by simp [patternOn],by simp [patternOn]⟩
@@ -2344,7 +2516,7 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
     simp [c,p,askable,listedPattern,oneView,keys,fresh,answered,refused,patternOn]
   have first : choose c (fresh x v) = .fitRow "initial" := by
     apply (two c _ _ (freshOpen x v) _ rfl rfl).1
-    simp [fresh,start,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+    simp [fresh,start,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,offer,fitsInHand,needsWrite]
     exact Finset.pair_comm _ _
   have fit : click c (fresh x v) (.fit [(p,q,.fits)]) = a := by
@@ -2361,21 +2533,21 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
     rw [offer,lastFit c held ok [] rfl (by simp)]
     rfl
   have w : Wins c a (.typeHole "initial" (key (patternOn x v))) typeG := by
-    have h := two c a (.typeHole "initial" (key p)) (by simp [a,fresh,start,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
-      (by simp [a,fresh,start,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _)) rfl rfl
+    have h := two c a (.typeHole "initial" (key p)) (by simp [a,fresh,start,delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
+      (by simp [a,fresh,start,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _)) rfl rfl
     exact h
   have one : click c a (oneProposal x v q) = b :=
     (clickTyping c q "adequacy-review" .adequate held ok w.1).trans rfl
   have f : Wins (oneView x v) b (.attemptFill "initial") typeG := by
-    have h := two (oneView x v) b (.attemptFill "initial") (by simp [b,a,fresh,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
-      (by simp [b,a,fresh,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available]; exact Finset.pair_comm _ _) rfl (by simp [b,prior,row])
+    have h := two (oneView x v) b (.attemptFill "initial") (by simp [b,a,fresh,delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
+      (by simp [b,a,fresh,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available]; exact Finset.pair_comm _ _) rfl (by simp [b,prior,row])
     simpa [b,prior,row] using h
   have old := run_two x q
   dsimp only
   rw [show click (oneView x v) (fresh x v) (.fit [(patternOn x v,q,.fits)]) = a from fit,show click (oneView x v) a (oneProposal x v q) = b from one,old.2.1,old.2.2.2.2.2.1,click,f.1]
   refine ⟨w,f,rfl,?_,rfl,rfl,?_,?_,?_⟩ <;>
     simp [b,apply,writeFill,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
-      row,state,a,fresh,start,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,delivered,update,LifecycleTurn.Examples.instrument] <;> norm_num
+      row,state,a,fresh,start,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,delivered,update,LifecycleTurn.Examples.instrument] <;> norm_num
 
 theorem resume_run (x : StartInput) (q : String) :
     click (seen x) (resume x (some (first x q))) (.fill q (evidence .passingWitness)) = second x q := rfl

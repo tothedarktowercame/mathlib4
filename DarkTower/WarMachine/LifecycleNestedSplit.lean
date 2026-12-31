@@ -107,6 +107,10 @@ theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p
     (pass : readings p .passingWitness) (lo : 0 < before p) (hi : before p < 1) : accepts l p :=
   ⟨ok,yes,(rise ok yes pass).mpr ⟨lo,hi⟩⟩
 
+@[local simp] theorem uncredited (m : LifecyclePlanBoundary.Mission F (SelectionMissionReading.Key String))
+    (r : Row) (h : ¬ Filled r) : ¬ LifecyclePlanBoundary.credited m r :=
+  fun c => h (LifecyclePlanBoundary.creditFilled _ _ c)
+
 theorem first : accepts start outer := by
   apply ready
   · refine ⟨⟨by simp [start,outer,plan],rfl⟩,rfl,?_,by decide,by decide,by simp [start],
@@ -123,8 +127,8 @@ theorem first : accepts start outer := by
       rfl
     · refine Example.exampleFit _ _ 0 Finset.univ rfl rfl rfl rfl (by simp [outer,plan,root,Example.whole,Filled]) ?_ ?_ rfl
       · intro sub
-        have h := held.mp (sub (show (0:F) ∈ Finset.univ by simp))
-        simp [start,root,Example.whole,Filled,fresh] at h
+        have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ Finset.univ by simp))
+        simp [start,root,Example.whole,LifecycleStart.row,Filled,fresh] at h
       · intro v _
         fin_cases v <;> simp [outer,plan,a,b,part]
     · simp [outer,plan,a,b,part,BuiltOK]
@@ -167,7 +171,7 @@ theorem second : accepts one inner := by
       · change ¬ one.saved.mission.wantOf "A" ⊆ _
         rw [oneRows.2.1]
         intro sub
-        have h := held.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
+        have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
         simp [oneRows.1,child,Filled,a,b,part] at h
         rw [one,split,if_pos first] at h
         simp [install,start,fresh] at h
@@ -272,7 +276,7 @@ theorem choices :
     choose library two.saved = .attemptFill "X" ∧ choose library firstClick.saved = .attemptFill "Y" ∧
     choose library secondClick.saved = .attemptFill "B" := by
   have act : actions library two.saved = {.attemptFill "Y",.attemptFill "X",.attemptFill "B",.stop} := by
-    simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows,child,x,y,b,part,
+    simp [actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows,child,x,y,b,part,
       LifecycleHoleWork.CanWork,canFill,Available]
     ext t; simp; tauto
   have hy : choose library two.saved = .attemptFill "X" := by
@@ -291,10 +295,10 @@ theorem choices :
         exact order.1.trans order.2.1
       · rw [baseScores.2,EReal.coe_lt_coe_iff]
         exact order.1.trans (order.2.1.trans order.2.2)
-    · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows,child,x,y,b,part]
+    · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows,child,x,y,b,part]
   have hx : choose library firstClick.saved = .attemptFill "Y" := by
     have act' : actions library firstClick.saved = {.attemptFill "Y",.attemptFill "B",.stop} := by
-      simp [firstClick,work,click,hy,apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,held,
+      simp [firstClick,work,click,hy,apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
         Filled,Finset.subset_iff,rows,child,x,y,b,part,LifecycleHoleWork.CanWork,canFill,Available,
         JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
       ext t; simp; tauto
@@ -315,19 +319,19 @@ theorem choices :
         exact order.2.1
       · rw [show (2:ℚ)⁻¹ = 1/2 by norm_num,baseScores.2,EReal.coe_lt_coe_iff]
         exact order.2.1.trans order.2.2
-    · simp [firstClick,work,click,hy,apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,held,
+    · simp [firstClick,work,click,hy,apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
         Filled,Finset.subset_iff,rows,child,x,y,b,part,canFill,Available,JudgeIndependent,evidence,
         LifecycleTurn.Examples.obs,provisional]
   refine ⟨hy,hx,?_⟩
   have act'' : actions library secondClick.saved = {.attemptFill "B",.stop} := by
     rw [secondClick,work,click,hx,firstClick,work,click,hy]
-    simp [apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,
+    simp [apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       held,Filled,Finset.subset_iff,rows,child,x,y,b,part,LifecycleHoleWork.CanWork,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
     exact Finset.pair_comm _ _
   have openRow : delivered secondClick.saved = false := by
     rw [secondClick,work,click,hx,firstClick,work,click,hy]
-    simp [apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,held,
+    simp [apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
       Filled,Finset.subset_iff,rows,child,x,y,b,part,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional]
   have hp : prior secondClick.saved (.attemptFill "B") = 1/2 := by
@@ -382,11 +386,11 @@ theorem stages :
     obtain ⟨r,hr,id,_,done⟩ := h x (by simp [inner,plan])
     simp [rows,child,x,y,b,part] at hr
     rcases hr with rfl|rfl|rfl <;>
-      simp [settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows,child,x,y,b,part] at done
+      simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows,child,x,y,b,part] at done
   simp only [outerProduct,outerFormula,innerProduct]
   rw [roll,if_pos rfl,if_neg blocked]
   simp [apply,writeFill,pass,rows,oneRows,roll,complete,restored,parentNow,delivered,settled,
-    LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,prior,List.find?_cons,different,belief,before,
+    LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,prior,List.find?_cons,different,belief,before,
     inner,outer,plan,child,filled,fill,a,b,x,y,part,root,back,Example.whole,LifecycleStart.row,
     LifecycleStart.Example.single,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     Part.posterior,Example.reading,update,provisional,LifecycleTurn.Examples.instrument]
@@ -428,7 +432,7 @@ theorem dependentOK : accepts priorRows dependentPlan := by
     · change ¬ one.saved.mission.wantOf "A" ⊆ _
       rw [oneRows.2.1]
       intro sub
-      have h := held.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
+      have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
       simp [priorRows,outside,child,Filled,a,b,part] at h
       rw [one,split,if_pos first] at h
       simp [install,start,fresh] at h
@@ -447,6 +451,9 @@ def untypedX := {xRow with hole := {xRow.hole with typing := .untyped}}
 def beforeX := {installed with mission := {installed.mission with rows := [untypedX,yRow,bRow]}}
 def afterX := apply library installed (.attemptFill "X") (pass x)
 def afterY := apply library afterX (.attemptFill "Y") (pass dependentPart)
+def waitingY := apply library installed (.attemptFill "Y")
+  (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y"})
+def releasedY := apply library waitingY (.attemptFill "X") (pass x)
 
 theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧
     yRow.needs = some ["X"] ∧ bRow.needs = some ["X","Y"] := by
@@ -467,6 +474,9 @@ theorem stagesWithNeeds :
     actions library afterY = {.attemptFill "B",.stop} ∧
     assumed beforeX bRow = ["Y"] ∧ assumed installed yRow = ["X"] ∧ assumed installed bRow = ["X","Y"] ∧
     assumed afterX bRow = ["Y"] ∧ assumed afterY bRow = [] ∧
+    assumed waitingY bRow = ["X","Y"] ∧
+    actions library waitingY = {.attemptFill "X",.attemptFill "B",.stop} ∧
+    finish waitingY = ∅ ∧ finish releasedY = {0,1} ∧
     belief installed dependentPlan = 243/266 ∧ belief afterX dependentPlan = 2187/2318 ∧
     belief afterY dependentPlan = 19683/19886 := by
   have rows' := installedRows.1
@@ -487,14 +497,48 @@ theorem stagesWithNeeds :
     rw [installed,split,if_pos dependentOK]
     rw [show (install priorRows.saved dependentPlan).trail = one.saved.trail from rfl,one,split,if_pos first]
     rfl
-  simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,met,LifecycleFirstFit.facts,
+  let fx := {fill xRow with belief := some (243/244)}
+  let fy := {fill yRow with belief := some (162/163)}
+  let pending := {installed.mission with rows := [xRow,fy,bRow]}
+  let done := {installed.mission with rows := [fx,fy,bRow]}
+  have noY : ¬ LifecyclePlanBoundary.credited pending fy := by
+    intro h
+    apply h (fun t => t ∉ pending.rows) _ (by simp [pending])
+    intro t f need mem
+    simp [pending] at mem
+    rcases mem with rfl|rfl|rfl
+    · simp [Filled,xRow,child,x,part] at f
+    · simp [LifecyclePlanBoundary.supports,pending,fy,fill,yRow,child,dependentPart,innerNeeds,
+        dependentPlan,y,part,xRow,x,bRow,route,outside,b,goalX,facts] at need
+    · simp [Filled,bRow,route,outside,child,b,part] at f
+  have yesY : LifecyclePlanBoundary.credited done fy := by
+    apply LifecyclePlanBoundary.creditRule
+    · simp [Filled,fy,fill,yRow,child,dependentPart,y,part]
+    · intro i hi
+      have eq : i = "X" := by simpa [fy,fill,yRow,child,dependentPart,y,part,dependentPlan,innerNeeds] using hi
+      exact ⟨fx,by simp [done],eq.symm,.inl (by simp [fx,fill,xRow,child,x,part,dependentPlan,innerNeeds,Filled])⟩
+  have credit : LifecyclePlanBoundary.credited done {fill yRow with belief := some (162/163)} := yesY
+  have neg : ¬ LifecyclePlanBoundary.credited pending {fill yRow with belief := some (162/163)} := noY
+  simp [done,pending,fx,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
+    inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,Part.posterior,
+    Example.reading,evidence,LifecycleTurn.Examples.obs,update,provisional,LifecycleTurn.Examples.instrument] at neg credit
+  norm_num at neg credit
+  simp only [one_div] at neg credit
+  simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,met,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,offer,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
-    beforeX,afterX,afterY,apply,writeFill,pass,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
+    beforeX,afterX,afterY,waitingY,releasedY,finish,apply,writeFill,pass,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     rows',goalX,goalY,goalB,trail,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
     inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,Part.posterior,
     Example.reading,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons]
   norm_num
-  all_goals decide
+  simp only [or_and_right,exists_or]
+  simp [Filled,goalY,goalB,Finset.pair_comm]
+  refine ⟨by decide,by decide,credit,neg,by decide,?_,?_⟩
+  all_goals ext v
+  all_goals simp [held, Filled, facts, goalX, goalY, goalB, or_and_right, exists_or]
+  · exact fun e _ => neg e
+  · exact ⟨fun h => h.elim Or.inr fun e => .inl e.2,
+      fun h => h.elim (fun e => .inr ⟨credit,e⟩) Or.inl⟩
 
 end Nested
 end

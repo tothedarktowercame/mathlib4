@@ -80,7 +80,7 @@ def written := update book () (Example.row "example" "A1" (.typed "want")) []
 
 theorem startChanges : startOf written () ≠ startOf book () :=
   (nextStart book () (Example.row "example" "A1" (.typed "want")) [] rfl rfl ⟨_, rfl⟩ true
-    (by simp [book]) (by simp [startOf, held, book, Example.row, Filled])).1
+    (by simp [book]) (by simp [supports,fill,Example.row]) (by simp [startOf, held, creditedRows, book, Example.row, Filled])).1
 
 def initial (b : Bool) : Belief PlanState :=
   ⟨(p b).gen.model.q₀, (p b).gen.model.q₀_nonneg, (p b).gen.model.q₀_sum⟩
@@ -99,16 +99,16 @@ theorem read (b : Bool) (rs : Unit → Mission Bool Bool) (hs : (state b).start 
 
 theorem before (up : Report → ℝ) (hu : StatusFromStart book () ((zeroRun false).passedState 0) up) :
     up .delivered = 0 := by
-  rw [read false book (by ext v; cases v <;> simp [state, SituatedBuildState.start, startOf, held,
+  rw [read false book (by ext v; cases v <;> simp [state, SituatedBuildState.start, startOf, held, creditedRows,
     book, Example.row, LifecycleHoleContext.Filled]) up hu]
-  simp [report, missing, book, Example.row, startOf, held, LifecycleHoleContext.Filled]
+  simp [report, missing, book, Example.row, startOf, held, creditedRows, LifecycleHoleContext.Filled]
 
 /-- The next reading supplies the report field used by OperatorReturn.Resolved. -/
 theorem after (up : Report → ℝ) (hu : StatusFromStart written () ((zeroRun true).passedState 0) up) :
     up .delivered = 1 := by
-  rw [read true written (by ext v; cases v <;> simp [state, SituatedBuildState.start, startOf, held,
+  rw [read true written (by ext v; cases v <;> simp [state, SituatedBuildState.start, startOf, held, creditedRows,
     written, update, book, Example.row, LifecycleHoleContext.fill, LifecycleHoleContext.Filled]) up hu]
-  simp [report, missing, written, update, book, Example.row, startOf, held, LifecycleHoleContext.fill,
+  simp [report, missing, written, update, book, Example.row, startOf, held, creditedRows, LifecycleHoleContext.fill,
     LifecycleHoleContext.Filled]
 
 

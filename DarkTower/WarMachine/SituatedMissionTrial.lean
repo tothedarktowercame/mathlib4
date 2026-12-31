@@ -222,7 +222,7 @@ theorem noOpenRow (closed : ∀ r ∈ s.mission.rows,
   intro i r e
   rcases closed r e.listed with typed|filled|held
   · exact typed e.untyped
-  · exact e.fit.2.1 filled
+  · exact e.fit.2.1 (LifecyclePlanBoundary.creditFilled _ _ filled)
   · exact e.fit.2.2.2.2.1 held.2
 
 namespace Example
@@ -237,7 +237,7 @@ theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     trial view cat saved (SituatedTypingChoice.Forecast.Q q h) (by decide : 2 ≤ 3) = trial3 q h := by
   have startEq : finish saved = ∅ := by
     ext x
-    simp [finish,saved,LifecycleFirstFit.facts,held,two,ctx0,mission,other,LifecycleStart.row,Filled]
+    simp [finish,saved,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,two,ctx0,mission,other,LifecycleStart.row,Filled]
   have wantedEq : wanted saved = SituatedTypingChoice.wanted := by
     simp [wanted,saved,two,other,LifecycleStart.row,SituatedTypingChoice.wanted]
   simp only [trial,trial3,model,model3,pref,wantedEq,startEq]
@@ -252,7 +252,7 @@ theorem partialStart : initial one partialMission = ((({1},start),none,none),non
     eligible view one partialMission ⟨0,by decide⟩ (LifecycleStart.row input) := by
   have startEq : finish partialMission = {1} := by
     ext x
-    simp [finish,partialMission,LifecycleFirstFit.facts,held,two,other,LifecycleStart.row,Filled]
+    simp [finish,partialMission,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,two,other,LifecycleStart.row,Filled]
   have e := SituatedTypingChoice.Forecast.eligible.2
   refine ⟨by rw [initial,startEq],by simp [wanted,partialMission,two,other,LifecycleStart.row],
     ⟨e.listed,e.unique,e.untyped,?_,e.work,?_,e.fresh,e.distinct⟩⟩
