@@ -219,7 +219,7 @@ abbrev Base := SituatedFitRow.Entry fits rs
 abbrev Entry := Base fits rs ⊕ ↥ps
 
 def typingChance (i : String) := chance 1 (bound (typingBelief s i)) (1/2)
-theorem fresh (i : String) (h : ∀ b, LifecycleClick.EntryOn.typing b ∈ s.trail → b.before.id ≠ i) :
+theorem fresh (i : String) (h : ∀ b omitted said, LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
     typingChance s i = added := by
   unfold typingChance typingBelief
   have clean {A : Type} (f : LifecycleClick.EntryOn V → Option A)
@@ -229,8 +229,8 @@ theorem fresh (i : String) (h : ∀ b, LifecycleClick.EntryOn.typing b ∈ s.tra
   · norm_num [added, bound, provisional]
   intro a ha
   cases a <;> try rfl
-  rename_i b
-  exact if_neg (h b (List.mem_reverse.mp ha))
+  rename_i b omitted said
+  exact if_neg (h b omitted said (List.mem_reverse.mp ha))
 
 def q : Base fits rs → ℝ :=
   Sum.elim (fun i => typingChance s (fits.get i).1.rowId) (fun _ => added)

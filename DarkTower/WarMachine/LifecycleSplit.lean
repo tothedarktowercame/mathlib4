@@ -166,7 +166,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
   splits : List (Entry V)
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
-  | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
+  | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
   | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
@@ -347,10 +347,12 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
     · exact same _ _
     · rw [fitKeeps]; exact same _ _
   · split <;> exact same _ _
-  · rename_i _ _ _ _ d
+  · rename_i d omitted
     split
     · rename_i h
-      cases d
+      split
+      case isFalse => exact same _ _
+      cases (typingRead d omitted).1
       · refine changeOne h.choose _ h.choose_spec.2.1.symm _ ?_ ?_ ?_
         · intro r ne
           simp [LifecycleFirstFit.replaceRow,ne]
@@ -449,6 +451,19 @@ theorem unchanged (ok : Valid l p) (r : Row) (hr : r ∈ l.saved.mission.rows) :
   have fresh := (ok.parts a ha).2.1
   simp only [used, List.mem_append, List.mem_map] at fresh
   simp [show a.id ≠ r.hole.id from fun e => fresh (.inl (.inl ⟨r, hr, e.symm⟩))]
+
+theorem splitKeepsGoal (ok : accepts l p) (i : String)
+    (old : i ∈ l.saved.mission.rows.map (·.hole.id) ∨ i ∈ l.saved.trail.flatMap mentioned) :
+    (split l p).saved.mission.wantOf i = l.saved.mission.wantOf i := by
+  rw [split,if_pos ok]
+  change goals p l.saved i = _
+  unfold goals
+  rw [List.find?_eq_none.mpr]
+  · rfl
+  intro a ha
+  have fresh := (ok.1.parts a ha).2.1
+  have usedId : i ∈ used l := List.mem_append_left _ (List.mem_append.mpr old)
+  simp [show a.id ≠ i from fun e => fresh (e.symm ▸ usedId)]
 
 theorem keepsGoals (ok : Valid l p) (old : DistinctGoals l.saved.mission) :
     DistinctGoals (install l.saved p).mission := by
