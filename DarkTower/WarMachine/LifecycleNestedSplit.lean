@@ -17,7 +17,7 @@ variable {V : Type} [Fintype V] [DecidableEq V]
 In V-LEAN-62 answer 8 the parent wants {0}, and the parts want {0,1} and {1}.
 At 1/1000 the new shares are 1001/2000 and 2/1001. After two positive
 readings and a passing fill on the larger goal, the other part is settled
-without work. The parent reads as filled at (9/10)(2/113) = 9/565,
+without work. The parent reads as filled at (3003/3040)(2/113) = 3003/171760,
 instead of the old 3/40. -/
 def roll (e : Entry V) (s : SavedOn V) :=
   if e.accepted then

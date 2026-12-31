@@ -191,7 +191,7 @@ def approved (p : Proposal V) :=
   ∃ v, p.review = some v ∧ v.verdict = .adequate ∧ voteOK p p.parent.hole.id p.assembly v ∧
     ∀ a ∈ p.parts, ∃ t o, a.vote = some t ∧ t.verdict = .adequate ∧ voteOK p a.id a.statement t ∧
       a.feasibility = some o ∧ observedBy p a.id o ∧ o.judge = t.evidence.judge ∧
-      o.artifactRevision = t.evidence.artifactRevision
+      o.artifactRevision = t.evidence.artifactRevision ∧ o.value = .passingWitness
 
 def accepts (l : Ledger V) (p : Proposal V) :=
   Valid l p ∧ approved p ∧ before p < after p
@@ -530,7 +530,17 @@ theorem adequacyOnly (h : ∀ a ∈ p.parts, a.feasibility = none) :
   have eq : after p = before p := by simp [after,same,before]
   exact ⟨eq,noRise eq.le⟩
 
-theorem mismatch (ok : Valid l p) (bad : readings p .recordedMismatch) :
+theorem mismatch (a : Part V) (ha : a ∈ p.parts) (o : HoleObservation)
+    (seen : a.feasibility = some o) (bad : o.value = .recordedMismatch) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := by
+    rintro ⟨_,⟨_,_,_,_,votes⟩,_⟩
+    obtain ⟨_,w,_,_,_,hw,_,_,_,pass⟩ := votes a ha
+    cases seen.symm.trans hw
+    exact (by decide : ObservationValue.recordedMismatch ≠ .passingWitness) (bad.symm.trans pass)
+  exact ⟨refuse,by simp [split,refuse]⟩
+
+theorem allMismatch (ok : Valid l p) (bad : readings p .recordedMismatch) :
     after p ≤ before p ∧ ¬ accepts l p ∧ (split l p).saved = l.saved := by
   have le : (p.parts.map Part.posterior).prod ≤ before p := by
     unfold before
@@ -640,6 +650,56 @@ theorem controls :
   · norm_num [after,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   · rw [unmoved.1]
     norm_num [before,votesOnly,a,b]
+
+def lowParent := {whole with belief := some (1/50)}
+def lowStart := {initial with saved := {initial.saved with mission :=
+  {initial.saved.mission with rows := [lowParent]}}}
+def lowPlan := {plan with parent := lowParent, parts :=
+  [{a with share := 51/100, feasibility := reading "A" .recordedMismatch}, {b with share := 2/51}]}
+def restated := {lowPlan with parts :=
+  [{a with id := "C", statement := "Prove true directly", share := 51/100,
+           vote := some (ballot "C" "Prove true directly"), feasibility := reading "C"},
+   {b with id := "D", share := 2/51, vote := some (ballot "D" "Show false"), feasibility := reading "D"}]}
+
+theorem retry :
+    before lowPlan = 1/50 ∧ after lowPlan = 153/5494 ∧ before lowPlan < after lowPlan ∧
+    ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved = lowStart.saved ∧
+    after restated = 4131/17018 ∧ accepts (split lowStart lowPlan) restated := by
+  have bad : ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved = lowStart.saved :=
+    mismatch _ (List.mem_cons_self ..) _ rfl rfl
+  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_⟩,?_,?_⟩⟩
+  rotate_left 4
+  · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
+  · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
+  · rw [bad.2]; simp [lowStart,initial]
+  · have es : (split lowStart lowPlan).splits = [⟨lowStart.saved,lowPlan,false,lowPlan.parts.map Part.posterior⟩] := by rw [split,decide_eq_false bad.1]; rfl
+    have nc : ∀ i j, ¬ ancestor (split lowStart lowPlan) i j := by
+      intro i j h
+      induction h with
+      | single h => simp [es] at h
+      | tail _ _ ih => exact ih
+    unfold used; rw [bad.2,es]; simp [lowStart,restated,lowPlan,plan,initial,lowParent,whole,
+      LifecycleStart.row,LifecycleStart.Example.single,base,fresh,a,b]
+    norm_num
+    exact ⟨⟨by decide,fun h => (nc _ _ h).elim⟩,by decide,fun h => (nc _ _ h).elim⟩
+  · intro v _
+    cases v <;> simp [restated,lowPlan,plan,a,b]
+  · have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/50 := by
+      rintro ⟨q,h,e⟩
+      apply irrational_sqrt_two
+      refine ⟨10*q,?_⟩
+      have eq : (q:ℝ)^2 = 1/50 := by simpa using congrArg (fun z : ℚ => (z:ℝ)) e
+      push_cast
+      rw [← Real.sqrt_sq (show 0 ≤ 10*(q:ℝ) by positivity)]
+      congr 1
+      nlinarith
+    rw [show before restated = 1/50 by norm_num [before,restated,lowPlan,plan,a,b],
+      show restated.parts.length = 2 from rfl,shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
+    norm_num [restated,lowPlan,plan,a,b,ratios,cut]
+  · simp [approved,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
+      a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
+    update,provisional,LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
 theorem halfShares : shares (1/2) 2 = [3/4,2/3] := by
   have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
