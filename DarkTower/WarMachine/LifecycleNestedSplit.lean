@@ -86,7 +86,7 @@ def start : Ledger F :=
   ⟨{s with mission := {s.mission with rows := [root], wantOf := fun _ => Finset.univ}}, []⟩
 
 def part (i : String) (g : Finset F) (b : ℚ) : Part F :=
-  ⟨i,i,.agent "agent",g,b,some (ballot i i),Example.reading i,none⟩
+  ⟨i,i,.agent "agent",g,b,some (ballot i i),Example.reading i,none,[]⟩
 def a := part "A" {0,1} (1/10)
 def b := part "B" {2} (1/10)
 def x := part "X" {0} (3/4)
@@ -96,6 +96,10 @@ def plan (r : Row) (ps : List (Part F)) (goal : Finset F) : Proposal F :=
     "Both",some (Example.pattern r 0 goal,.fits)⟩
 def outer := plan root [a,b] Finset.univ
 def inner := plan (child outer a) [x,y] {0,1}
+@[local simp] theorem rootNeeds : root.needs = some [] := rfl
+@[local simp] theorem wholeNeeds : Example.whole.needs = some [] := rfl
+@[local simp] theorem outerNeeds : outer.parent.needs = some [] := rfl
+@[local simp] theorem innerNeeds : inner.parent.needs = some [] := rfl
 def one := split start outer
 def two := split one inner
 
@@ -106,7 +110,7 @@ theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p
 theorem first : accepts start outer := by
   apply ready
   · refine ⟨⟨by simp [start,outer,plan],rfl⟩,rfl,?_,by decide,by decide,by simp [start],
-      by decide,by decide,by decide,?_,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [outer,plan,before,root,Example.whole,a,b,part]
     · simp [outer,plan,start,used,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
         fresh,a,b,part]
@@ -124,6 +128,8 @@ theorem first : accepts start outer := by
       · intro v _
         fin_cases v <;> simp [outer,plan,a,b,part]
     · simp [outer,plan,a,b,part,BuiltOK]
+    · simp [outer,plan,root,Example.whole,LifecycleStart.row]
+    · simp [outer,plan,a,b,part]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,outer,plan,voteOK,observedBy,a,b,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,outer,plan,a,b,part,Example.reading,evidence]
@@ -139,7 +145,7 @@ theorem oneRows :
 theorem second : accepts one inner := by
   apply ready
   · refine ⟨⟨by simp [oneRows.1,inner,plan],rfl⟩,rfl,?_,by decide,by decide,?_,
-      by decide,by decide,by decide,?_,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [inner,plan,child,before,a,x,y,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
     · rw [oneRows.1]; decide
@@ -168,6 +174,8 @@ theorem second : accepts one inner := by
       · intro v hv
         fin_cases v <;> simp_all [inner,plan,x,y,part]
     · simp [inner,plan,x,y,part,BuiltOK]
+    · simp [inner,plan,child,outer,root,Example.whole,LifecycleStart.row,a,part]
+    · simp [inner,plan,x,y,part]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,inner,plan,voteOK,observedBy,x,y,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,inner,plan,x,y,part,Example.reading,evidence]
@@ -179,7 +187,7 @@ theorem rows :
     two.saved.mission.wantOf "B" = {2} ∧ two.saved.mission.stated.holds = ∅ := by
   rw [two,split,if_pos second]
   refine ⟨?_,listed second.1 x (by simp [inner,plan]),listed second.1 y (by simp [inner,plan]),?_,?_⟩
-  · simp [install,replace,oneRows.1,inner,plan,child,x,y,a,b,part]
+  · simp [install,replace,oneRows.1,inner,plan,child,x,y,a,b,part,route]
   · exact (unchanged second.1 (child outer b) (by simp [oneRows.1])).trans oneRows.2.2
   · rw [one,split,if_pos first]; rfl
 
@@ -379,7 +387,7 @@ theorem stages :
   rw [roll,if_pos rfl,if_neg blocked]
   simp [apply,writeFill,pass,rows,oneRows,roll,complete,restored,parentNow,delivered,settled,
     LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,prior,List.find?_cons,different,belief,before,
-    inner,outer,plan,child,filled,fill,a,b,x,y,part,root,Example.whole,LifecycleStart.row,
+    inner,outer,plan,child,filled,fill,a,b,x,y,part,root,back,Example.whole,LifecycleStart.row,
     LifecycleStart.Example.single,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     Part.posterior,Example.reading,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
@@ -391,6 +399,102 @@ theorem parentsFilled :
   obtain ⟨_,_,_,_,_,_,_,innerRows,outerRows⟩ := stages
   rw [innerRows,outerRows]
   simp [Filled,fill,child,root,Example.whole,LifecycleStart.row,a,part]
+
+/- The inner split replaces A by X and Y. The outside row B originally needs A. -/
+def dependentPart := {y with needs := ["X"]}
+def dependentPlan := {inner with parts := [x,dependentPart]}
+def outside := {child outer b with needs := some ["A"]}
+def priorRows : Ledger F :=
+  {one with saved := {one.saved with mission :=
+    {one.saved.mission with rows := [child outer a,outside]}}}
+
+theorem dependentOK : accepts priorRows dependentPlan := by
+  have original := second.1
+  refine ⟨{original with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,second.2.2⟩
+  · exact ⟨by simp [priorRows,dependentPlan,inner,plan],rfl⟩
+  · simp [priorRows,outside,child,part,a,b]
+  · have h : one.saved.trail = [] := by rw [one,split,if_pos first]; rfl
+    have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+      rw [one,split,decide_eq_true first]; rfl
+    simp [dependentPlan,dependentPart,inner,plan,used,priorRows,outside,oneRows,h,es,outer,child,x,y,a,b,part,root,
+      Example.whole,LifecycleStart.row,LifecycleStart.Example.single,start]
+    norm_num
+    decide
+  · intro v hv
+    change v ∈ one.saved.mission.wantOf "A" at hv
+    rw [oneRows.2.1] at hv
+    fin_cases v <;> simp_all [dependentPlan,dependentPart,inner,plan,x,y,part]
+  · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [dependentPlan,inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1
+    · change ¬ one.saved.mission.wantOf "A" ⊆ _
+      rw [oneRows.2.1]
+      intro sub
+      have h := held.mp (sub (show (0:F) ∈ ({0,1} : Finset F) by simp))
+      simp [priorRows,outside,child,Filled,a,b,part] at h
+      rw [one,split,if_pos first] at h
+      simp [install,start,fresh] at h
+    · intro v hv
+      fin_cases v <;> simp_all [dependentPlan,dependentPart,inner,plan,x,y,part]
+  · simp [dependentPlan,dependentPart,x,y,part,BuiltOK]
+  · simp [dependentPlan,dependentPart,x,y,part]
+  · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,dependentPlan,dependentPart,inner,plan,
+      voteOK,observedBy,x,y,part,ballot,Example.reading,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+
+def installed := (split priorRows dependentPlan).saved
+def xRow := child dependentPlan x
+def yRow := child dependentPlan dependentPart
+def bRow := route dependentPlan outside
+def untypedX := {xRow with hole := {xRow.hole with typing := .untyped}}
+def beforeX := {installed with mission := {installed.mission with rows := [untypedX,yRow,bRow]}}
+def afterX := apply library installed (.attemptFill "X") (pass x)
+def afterY := apply library afterX (.attemptFill "Y") (pass dependentPart)
+
+theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧
+    yRow.needs = some ["X"] ∧ bRow.needs = some ["X","Y"] := by
+  rw [installed,split,if_pos dependentOK]
+  simp [install,replace,priorRows,dependentPlan,inner,plan,xRow,yRow,bRow,route,outside,
+    child,outer,root,Example.whole,LifecycleStart.row,x,y,a,b,part,dependentPart]
+
+theorem reverseNames : (back dependentPlan bRow).needs = some ["A"] := by
+  rw [show (back dependentPlan bRow).needs = bRow.needs.map (fun ids =>
+    (ids.map fun i => if i ∈ dependentPlan.parts.map Part.id then dependentPlan.parent.hole.id else i).eraseDups) from rfl,
+    installedRows.2.2]
+  decide
+
+theorem stagesWithNeeds :
+    actions library beforeX = {.fitRow "X",.stop} ∧
+    actions library installed = {.attemptFill "X",.attemptFill "Y",.attemptFill "B",.stop} ∧
+    actions library afterX = {.attemptFill "Y",.attemptFill "B",.stop} ∧
+    actions library afterY = {.attemptFill "B",.stop} ∧
+    assumed beforeX bRow = ["Y"] ∧ assumed installed yRow = ["X"] ∧ assumed installed bRow = ["X","Y"] ∧
+    assumed afterX bRow = ["Y"] ∧ assumed afterY bRow = [] ∧
+    belief installed dependentPlan = 243/266 ∧ belief afterX dependentPlan = 2187/2318 ∧
+    belief afterY dependentPlan = 19683/19886 := by
+  have rows' := installedRows.1
+  have goalX : installed.mission.wantOf "X" = {0} := by
+    rw [installed,split,if_pos dependentOK]
+    exact listed dependentOK.1 x (by simp [dependentPlan])
+  have goalY : installed.mission.wantOf "Y" = {1} := by
+    rw [installed,split,if_pos dependentOK]
+    exact listed dependentOK.1 dependentPart (by simp [dependentPlan])
+  have goalB : installed.mission.wantOf "B" = {2} := by
+    rw [installed,split,if_pos dependentOK]
+    exact (unchanged dependentOK.1 outside (by simp [priorRows])).trans oneRows.2.2
+  have facts : installed.mission.stated.holds = ∅ := by
+    rw [installed,split,if_pos dependentOK]
+    rw [show (install priorRows.saved dependentPlan).mission.stated.holds = one.saved.mission.stated.holds from rfl,one,split,if_pos first]
+    rfl
+  have trail : installed.trail = [] := by
+    rw [installed,split,if_pos dependentOK]
+    rw [show (install priorRows.saved dependentPlan).trail = one.saved.trail from rfl,one,split,if_pos first]
+    rfl
+  simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,met,LifecycleFirstFit.facts,
+    held,Filled,Finset.subset_iff,offer,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
+    beforeX,afterX,afterY,apply,writeFill,pass,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
+    rows',goalX,goalY,goalB,trail,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
+    inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,Part.posterior,
+    Example.reading,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons]
+  norm_num
+  all_goals decide
 
 end Nested
 end

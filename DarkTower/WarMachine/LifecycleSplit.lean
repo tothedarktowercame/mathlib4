@@ -5,7 +5,10 @@ import DarkTower.WarMachine.LifecycleProperties
 
 The click sees only the open work. The split record retains the parent and
 the assembly. The judge decides the text, while the model checks fact
-coverage and multiplies independent part beliefs. Only the feasibility reading updates the fill belief.
+coverage and multiplies part beliefs. A dependent part's belief is its
+chance given what it assumes. The feasibility reading updates the fill belief.
+Credit for a fill on an assumption is immediate today. Delaying credit, the
+click action for splitting, its saved ledger and the refusal reason are separate.
 -/
 namespace DarkTower.WarMachine.LifecycleSplit
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
@@ -27,6 +30,7 @@ structure Part (V : Type) where
   feasibility : Option HoleObservation
   /-- A separate fill of this exact statement, kept in the split record. -/
   built : Option (HoleStatement × HoleObservation)
+  needs : List LifecycleHole.HoleId := []
 
 structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
   parent : Row
@@ -127,7 +131,7 @@ def after (p : Proposal V) :=
 belief once, from the feasibility posterior, and never enters that test again. -/
 def child (p : Proposal V) (a : Part V) : Row :=
   let t : Row := ⟨⟨a.id, p.parent.hole.place, a.resolver, .typed a.statement⟩,
-    .inScope, some [], some a.posterior⟩
+    .inScope, some (p.parent.needs.getD [] ++ a.needs), some a.posterior⟩
   {t with
     hole := {t.hole with typing := if a.built.isSome then (fill t).hole.typing else t.hole.typing}
     belief := some (a.built.elim a.posterior fun e => update a.posterior e.2.value)}
@@ -138,8 +142,12 @@ def BuiltOK (a : Part V) :=
     o.value = .passingWitness ∧
     ∀ v, a.feasibility = some v → v.artifactRevision ≠ o.artifactRevision
 
+def route (p : Proposal V) (r : Row) : Row :=
+  {r with needs := r.needs.map fun ids => ids.flatMap fun i =>
+    if i = p.parent.hole.id then p.parts.map Part.id else [i]}
+
 def replace (p : Proposal V) (r : Row) :=
-  if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [r]
+  if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [route p r]
 
 def goals (p : Proposal V) (s : SavedOn V) (i : LifecycleHole.HoleId) :=
   ((p.parts.find? fun a => a.id == i).map Part.goal).getD (s.mission.wantOf i)
@@ -210,6 +218,9 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   allocation : p.parts.map Part.share = shares (before p) p.parts.length
   fitted : Fitted l p
   built : ∀ a ∈ p.parts, BuiltOK a
+  parentNotSelf : p.parent.hole.id ∉ p.parent.needs.getD []
+  earlier : ∀ a ∈ p.parts, ∀ i ∈ a.needs,
+    i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
@@ -248,10 +259,14 @@ def parentNow (s : SavedOn V) (p : Proposal V) :=
 
 /-- Read the parent back into the completed table. Keep the underlying
 part rows in the ledger for the product and the fill evidence. -/
+def back (p : Proposal V) (r : Row) : Row :=
+  {r with needs := r.needs.map fun ids =>
+    (ids.map fun i => if i ∈ p.parts.map Part.id then p.parent.hole.id else i).eraseDups}
+
 def restored (s : SavedOn V) (p : Proposal V) :=
   if complete s p then
     let rest := s.mission.rows.filter fun r => decide (r.hole.id ∉ p.parts.map Part.id)
-    {s with mission := {s.mission with rows := parentNow s p :: rest}}
+    {s with mission := {s.mission with rows := parentNow s p :: rest.map (back p)}}
   else s
 
 /-- A click consumes the current rows and leaves the split record intact. -/
@@ -283,9 +298,9 @@ theorem install_unique (ok : Valid l p) : UniqueIds (install l.saved p).mission.
     rw [Function.onFun,List.disjoint_left]
     by_cases x : r.hole.id = p.parent.hole.id <;> by_cases y : t.hole.id = p.parent.hole.id
     · exact (ne (x.trans y.symm)).elim
-    · simpa [replace,x,y,List.map_map,Function.comp_def,child] using fresh t ht
-    · simpa [replace,x,y,List.map_map,Function.comp_def,child] using fresh r hr
-    · simp [replace,x,y,ne]
+    · simpa [replace,x,y,List.map_map,Function.comp_def,child,route] using fresh t ht
+    · simpa [replace,x,y,List.map_map,Function.comp_def,child,route] using fresh r hr
+    · simp [replace,x,y,ne,route]
 
 def claim (r : Row) : Option HoleStatement :=
   match r.hole.typing with
@@ -412,7 +427,7 @@ theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.miss
     apply List.map_congr_left
     intro a ha
     simp [child, same a ha]
-  · simp [replace, h]
+  · simp [replace, h, route]
 
 theorem listed (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) :
     goals p l.saved a.id = a.goal := by
@@ -438,18 +453,19 @@ theorem unchanged (ok : Valid l p) (r : Row) (hr : r ∈ l.saved.mission.rows) :
 theorem keepsGoals (ok : Valid l p) (old : DistinctGoals l.saved.mission) :
     DistinctGoals (install l.saved p).mission := by
   have casesFor (t : Row) (ht : t ∈ (install l.saved p).mission.rows) :
-      t ∈ l.saved.mission.rows ∨ ∃ a ∈ p.parts, t = child p a := by
+      (∃ r ∈ l.saved.mission.rows, t = route p r) ∨ ∃ a ∈ p.parts, t = child p a := by
     obtain ⟨r, hr, h⟩ := List.mem_flatMap.mp ht
     unfold replace at h
     split at h
     · obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h; exact .inr ⟨a,ha,rfl⟩
-    · exact .inl ((List.mem_singleton.mp h).symm ▸ hr)
+    · exact .inl ⟨r,hr,List.mem_singleton.mp h⟩
   have apart (a : Part V) (ha : a ∈ p.parts) := (ok.parts a ha).2.2.2.2.2.2.2.1
   intro t ht st u hu su ne
   change goals p l.saved t.hole.id ≠ goals p l.saved u.hole.id
-  rcases casesFor t ht with h|⟨a,ha,rfl⟩ <;> rcases casesFor u hu with k|⟨b,hb,rfl⟩
+  rcases casesFor t ht with ⟨t,h,rfl⟩|⟨a,ha,rfl⟩ <;> rcases casesFor u hu with ⟨u,k,rfl⟩|⟨b,hb,rfl⟩
+  all_goals simp only [route] at *
   · rw [unchanged ok _ h, unchanged ok _ k]
-    exact old t h st u k su ne
+    exact old t h st u k su (fun e => ne (by rw [e]))
   · rw [unchanged ok _ h, show (child p b).hole.id = b.id from rfl, listed ok b hb]
     exact (apart b hb t h).symm
   · rw [unchanged ok _ k, show (child p a).hole.id = a.id from rfl, listed ok a ha]
@@ -718,6 +734,80 @@ theorem sameRevision (a : Part V) (ha : a ∈ p.parts) (q : HoleStatement) (o v 
     (ok.1.built a ha q o built).2.2.2.2.2.2 v feasible same
   exact ⟨refuse,(rejected refuse).1⟩
 
+def namesPresent (s : SavedOn V) :=
+  ∀ r ∈ s.mission.rows, ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i
+
+theorem inherited (a : Part V) :
+    (child p a).needs.getD [] = p.parent.needs.getD [] ++ a.needs := rfl
+
+theorem routed (r : Row) (i : LifecycleHole.HoleId) :
+    i ∈ (route p r).needs.getD [] ↔
+      (i ∈ r.needs.getD [] ∧ i ≠ p.parent.hole.id) ∨
+      (p.parent.hole.id ∈ r.needs.getD [] ∧ i ∈ p.parts.map Part.id) := by
+  cases h : r.needs with
+  | none => simp [route,h]
+  | some ids =>
+    simp [route,h]
+    grind
+
+theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved) :
+    namesPresent (split l p).saved := by
+  rw [split,if_pos ok]
+  have part (i : LifecycleHole.HoleId) (hi : i ∈ p.parts.map Part.id) :
+      ∃ t ∈ (install l.saved p).mission.rows, t.hole.id = i := by
+    obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hi
+    exact ⟨child p a,List.mem_flatMap.mpr ⟨p.parent,ok.1.available.1,
+      by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩,rfl⟩
+  have keep (r : Row) (hr : r ∈ l.saved.mission.rows) (i : LifecycleHole.HoleId) (hi : i ∈ r.needs.getD [])
+      (ne : i ≠ p.parent.hole.id) :
+      ∃ t ∈ (install l.saved p).mission.rows, t.hole.id = i := by
+    obtain ⟨t,ht,eq⟩ := old r hr i hi
+    exact ⟨route p t,List.mem_flatMap.mpr ⟨t,ht,by simp [replace,eq,ne]⟩,eq⟩
+  intro t ht i hi
+  obtain ⟨r,hr,h⟩ := List.mem_flatMap.mp ht
+  unfold replace at h
+  split at h
+  · obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h
+    rw [inherited,List.mem_append] at hi
+    rcases hi with h|h
+    · by_cases eq : i = p.parent.hole.id
+      · exact (ok.1.parentNotSelf (eq ▸ h)).elim
+      exact keep p.parent ok.1.available.1 _ h eq
+    · exact part i (ok.1.earlier a ha i h).1
+  · rw [List.mem_singleton.mp h] at hi
+    rcases (routed r i).mp hi with ⟨h,ne⟩|⟨_,h⟩
+    · exact keep r hr i h ne
+    · exact part i h
+
+theorem dependent (s : SavedOn V) (r : Row) (h : r.needs.getD [] = [p.parent.hole.id]) :
+    waits s (route p r) ↔ ¬ settled s (route p r) ∧
+      ∃ a ∈ p.parts, ¬ met s a.id ∧ a.id ∉ assumed s (route p r) := by
+  simp [waits,waitingNeed,routed,h]
+
+theorem restoredNeeds (r : Row) (i : LifecycleHole.HoleId)
+    (hi : i ∈ r.needs.getD []) (part : i ∈ p.parts.map Part.id) :
+    p.parent.hole.id ∈ (back p r).needs.getD [] := by
+  cases h : r.needs with
+  | none => simp [h] at hi
+  | some ids =>
+    simp [h] at hi
+    simp [back,h]
+    obtain ⟨a,ha,e⟩ := List.mem_map.mp part
+    exact ⟨i,hi,fun bad => (bad a ha e).elim⟩
+
+theorem needsParts (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) (i : LifecycleHole.HoleId) (hi : i ∈ a.needs) :
+    i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id :=
+  ok.earlier a ha i hi
+
+theorem noLater (a : Part V) (ha : a ∈ p.parts) (i : LifecycleHole.HoleId) (hi : i ∈ a.needs)
+    (bad : i ∉ p.parts.map Part.id ∨ (p.parts.map Part.id).idxOf a.id ≤ (p.parts.map Part.id).idxOf i) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have refuse : ¬ accepts l p := by
+    intro ok
+    obtain ⟨named,lt⟩ := needsParts ok.1 a ha i hi
+    exact bad.elim (fun h => h named) (fun h => lt.not_ge h)
+  exact ⟨refuse,(rejected refuse).1⟩
+
 namespace Example
 
 open LifecycleFirstStep (typeG stopG)
@@ -733,8 +823,8 @@ def ballot (i q : String) (d : TypingVerdict := .adequate) : TypingObservation :
 def reading (i : String) (v : ObservationValue := .passingWitness) :=
   some {evidence v with holeId := i}
 
-def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A",none⟩
-def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B",none⟩
+def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A",none,[]⟩
+def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B",none,[]⟩
 def pattern (r : Row) (x : V) (goal : Finset V) : FittedPattern V where
   patternId := "split"
   patternHash := "split-v1"
@@ -770,10 +860,12 @@ def plan : Proposal Bool :=
   let text := "Together the two facts exhaust Bool"
   ⟨whole,"author",text,some (reviewed whole true Finset.univ text),[a,b],
     "Both",some (pattern whole true Finset.univ,.fits)⟩
+@[local simp] theorem wholeNeeds : whole.needs = some [] := rfl
+@[local simp] theorem planNeeds : plan.parent.needs = some [] := rfl
 def openParts := (split initial plan).saved
 
 theorem acceptedPlan : accepts initial plan := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · exact ⟨by simp [initial,plan],rfl⟩
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
@@ -792,6 +884,8 @@ theorem acceptedPlan : accepts initial plan := by
     · intro v _
       cases v <;> simp [plan,a,b]
   · simp [plan,a,b,BuiltOK]
+  · simp [plan,whole,LifecycleStart.row]
+  · simp [plan,a,b]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
       voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   · norm_num [after,before,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
@@ -839,7 +933,7 @@ theorem retry :
     after restated = 4131/17018 ∧ accepts (split lowStart lowPlan) restated := by
   have bad : ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved = lowStart.saved :=
     mismatch _ (List.mem_cons_self ..) _ rfl rfl
-  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
+  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
   rotate_left 4
   · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
   · norm_num [before,restated,lowPlan,lowParent,plan,a,b]
@@ -875,6 +969,8 @@ theorem retry :
       cases v <;> simp [restated,lowPlan,plan,a,b]
     · rw [bad.2]; rfl
   · simp [restated,lowPlan,plan,a,b,BuiltOK]
+  · simp [restated,lowPlan,plan,lowParent,whole,LifecycleStart.row]
+  · simp [restated,lowPlan,plan,a,b]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
       a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
@@ -1085,7 +1181,7 @@ def reservedPlan := {plan with parts := [a,operatorPart]}
 theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accepts initial reservedPlan := by
   constructor
   all_goals
-    refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_},?_,acceptedPlan.2.2⟩
+    refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,acceptedPlan.2.2⟩
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,used,initial,whole,
         LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
       norm_num
@@ -1098,6 +1194,7 @@ theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accept
         cases v <;> simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,
         LifecycleTurn.Examples.obs,provisional,reading]
+    · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
     · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,partialPlan,readyPart,
         reservedPlan,operatorPart,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
         voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
