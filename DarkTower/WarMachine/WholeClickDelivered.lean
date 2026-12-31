@@ -16,46 +16,48 @@ open SelectionMissionField (Row)
 open SelectionBenefitUnrealised (intake)
 noncomputable section
 
-def mark (st : Store) (r : Row String) : Row String :=
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def markOn (st : WholeClick.StoreOn V) (r : Row String) : Row String :=
   { r with mission := { r.mission with
       delivered := r.mission.delivered || (st r.id).any LifecycleClick.delivered } }
 
-def pending {V : Type} [Fintype V] [DecidableEq V] (s : LifecycleClick.SavedOn V) :=
+def pending (s : LifecycleClick.SavedOn V) :=
   (LifecycleClick.judgments s.trail).any fun b => decide (b.observation.verdict = .adequate)
 
-def feed (st : Store) (r : Raw) : Raw :=
+def feedOn (st : WholeClick.StoreOn V) (r : Raw) : Raw :=
   { r with
-    roster := r.roster.map (mark st)
+    roster := r.roster.map (markOn st)
     pending := fun id => r.pending id || (st id).any pending }
 
-theorem feedEnding (st : Store) (r : Raw) (a b : Account) (c d : R20Step.Candidate)
+theorem feedEnding (st : WholeClick.StoreOn V) (r : Raw) (a b : Account) (c d : R20Step.Candidate)
     (x y : Row String)
     (hx : SelectionMissionField.atTarget (intake a) c.target = some x)
     (hy : SelectionMissionField.atTarget (intake b) d.target = some y) (id : x.id = y.id) :
     SelectionGOverCascades.pickEnding (menu r a).focus (menu r a).rel (some c) =
-      SelectionGOverCascades.pickEnding (menu (feed st r) b).focus (menu (feed st r) b).rel (some d) :=
+      SelectionGOverCascades.pickEnding (menu (feedOn st r) b).focus (menu (feedOn st r) b).rel (some d) :=
   sameEnding _ _ _ _ _ _ _ _ hx hy id rfl
 
-theorem feed_idem (st : Store) (r : Raw) : feed st (feed st r) = feed st r := by
-  simp [feed, List.map_map, Function.comp_def, mark, Row.id]
+theorem feed_idem (st : WholeClick.StoreOn V) (r : Raw) : feedOn st (feedOn st r) = feedOn st r := by
+  simp [feedOn, List.map_map, Function.comp_def, markOn, Row.id]
 
-theorem feed_keeps (st : Store) (r : Row String) (h : r.mission.delivered = true) :
-    (mark st r).mission.delivered = true := by simp [mark,h]
+theorem feed_keeps (st : WholeClick.StoreOn V) (r : Row String) (h : r.mission.delivered = true) :
+    (markOn st r).mission.delivered = true := by simp [markOn,h]
 
-theorem feed_none (r : Raw) : feed (fun _ => none) r = r := by
-  have eq : mark (fun _ => none) = id := by funext x; simp [mark]
-  simp [feed, eq]
+theorem feed_noneOn (r : Raw) : feedOn (V := V) (fun _ => none) r = r := by
+  have eq : markOn (V := V) (fun _ => none) = id := by funext x; simp [markOn]
+  simp [feedOn, eq]
 
-theorem feed_only_delivered (st : Store) (r : Raw) :
-    feed st r = { r with
+theorem feed_only_delivered (st : WholeClick.StoreOn V) (r : Raw) :
+    feedOn st r = { r with
       roster := r.roster.map fun x =>
         { x with mission := { x.mission with
           delivered := x.mission.delivered || (st x.id).any LifecycleClick.delivered } }
       pending := fun id => r.pending id || (st id).any pending } := rfl
 
-def ready (i : ClickInput) : ClickInput := { i with raw := feed i.saved i.raw }
-def click (i : ClickInput) (v : WholeClick.Reply) : ClickRecord := WholeClick.click (ready i) v
-def store' (i : ClickInput) (v : WholeClick.Reply) := WholeClick.store' (ready i) v
+def readyOn (i : WholeClick.ClickInputOn V) : WholeClick.ClickInputOn V := { i with raw := feedOn i.saved i.raw }
+def clickOn (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) : WholeClick.ClickRecordOn V := WholeClick.click (readyOn i) v
+def storeOn (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) := WholeClick.store' (readyOn i) v
 
 theorem candidate (r : Raw) (t : R20Step.Target) (x : Row String)
     (h : (dispose r).toOption.bind (fun a => SelectionMissionField.atTarget (intake a) t) = some x) :
@@ -89,49 +91,57 @@ theorem candidate (r : Raw) (t : R20Step.Target) (x : Row String)
     have ex : u = x := (Prod.mk.inj huv).1.trans eq.1
     exact ⟨ex ▸ (SelectionMissionField.sortedPerm _).mem_iff.mp hu, eq.1 ▸ hd⟩
 
-theorem delivered_never_chosen (i : ClickInput) (v : WholeClick.Reply) (id : MissionId)
-    (s : LifecycleClick.Saved) (hs : i.saved id = some s) (hd : LifecycleClick.delivered s = true)
-    (r a trace) : click i v ≠ .work r id a trace := by
+theorem delivered_never_chosen (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) (id : MissionId)
+    (s : LifecycleClick.SavedOn V) (hs : i.saved id = some s) (hd : LifecycleClick.delivered s = true)
+    (r a trace) : clickOn i v ≠ .work r id a trace := by
   intro h
   obtain ⟨_,t,x,_,hx,eq⟩ := WholeClick.worked _ _ h
-  obtain ⟨mem,flag⟩ := candidate (feed i.saved i.raw) t x hx
+  obtain ⟨mem,flag⟩ := candidate (feedOn i.saved i.raw) t x hx
   obtain ⟨z,_,rfl⟩ := List.mem_map.mp mem
   change z.id = id at eq
-  simp [mark,eq,hs,hd] at flag
+  simp [markOn,eq,hs,hd] at flag
 
-theorem delivered_next (i : ClickInput) (v : WholeClick.Reply) {r id a trace}
-    (h : click i v = .work r id a trace) (done : trace.ending = .delivered) :
-    store' i v id = some trace.last ∧ ∀ u r' a' t',
-      click {i with saved := store' i v} u ≠ .work r' id a' t' := by
-  unfold click WholeClick.click at h
-  cases d : WholeClick.decide (ready i) with
+theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) {r id a trace}
+    (h : clickOn i v = .work r id a trace) (done : trace.ending = .delivered) :
+    storeOn i v id = some trace.last ∧ ∀ u r' a' t',
+      clickOn {i with saved := storeOn i v} u ≠ .work r' id a' t' := by
+  unfold clickOn WholeClick.click at h
+  cases d : WholeClick.decide (readyOn i) with
   | noMission | error => rw [d] at h; cases h
   | work r t row x s c act =>
     rw [d] at h
     cases h
     have bound := WholeClick.bounded v WholeClick.plannedLength s c
     have hd := bound.2.1.mp done
-    have saved : store' i v row.id = some (WholeClick.drive v WholeClick.plannedLength s c).last := by
-      rw [store',WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
+    have saved : storeOn i v row.id = some (WholeClick.drive v WholeClick.plannedLength s c).last := by
+      rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
           List.take_of_length_le bound.1,WholeClick.savedLast]
       split
       · rename_i h
         rw [WholeClick.emptyLast _ _ _ _ h] at hd ⊢
         have start := (WholeClick.chosen_is_layer1 _ d).2.2.2.2.1
         rw [start] at hd ⊢
-        cases e : (ready i).saved row.id with
-        | none => rw [e] at hd; exact (Bool.false_ne_true ((LifecycleClick.freshOpen x ()).symm.trans hd)).elim
+        cases e : (readyOn i).saved row.id with
+        | none => rw [e] at hd; exact (Bool.false_ne_true ((LifecycleClick.freshOpen x ((readyOn i).fact row.id)).symm.trans hd)).elim
         | some z => rfl
       · exact Function.update_self _ _ _
     exact ⟨saved,fun u => delivered_never_chosen _ u _ _ saved hd⟩
 
-theorem available (st : Store) (r : Raw) (x : Row String) (hx : x ∈ r.roster)
-    (b : String) (hb : x.mission.link = some b) (s : LifecycleClick.Saved)
+theorem available (st : WholeClick.StoreOn V) (r : Raw) (x : Row String) (hx : x ∈ r.roster)
+    (b : String) (hb : x.mission.link = some b) (s : LifecycleClick.SavedOn V)
     (hs : st x.id = some s) (hd : LifecycleClick.delivered s = true) :
-    SelectionBenefitUnrealised.held r.stated (feed st r).roster b = true := by
+    SelectionBenefitUnrealised.held r.stated (feedOn st r).roster b = true := by
   apply (SelectionBenefitUnrealised.held_iff _ _ _).mpr
-  exact .inr ⟨(mark st x).mission, List.mem_map.mpr ⟨mark st x, List.mem_map_of_mem hx, rfl⟩,
-    hb, by simp [mark,hs,hd]⟩
+  exact .inr ⟨(markOn st x).mission, List.mem_map.mpr ⟨markOn st x, List.mem_map_of_mem hx, rfl⟩,
+    hb, by simp [markOn,hs,hd]⟩
+
+abbrev mark (st : Store) := markOn st
+abbrev feed (st : Store) := feedOn st
+abbrev ready (i : ClickInput) := readyOn i
+abbrev click (i : ClickInput) (v : WholeClick.Reply) : ClickRecord := WholeClick.click (ready i) v
+abbrev store' (i : ClickInput) (v : WholeClick.Reply) := WholeClick.store' (ready i) v
+
+theorem feed_none (r : Raw) : feed (fun _ => none) r = r := feed_noneOn r
 
 namespace Example
 open WholeClick.Example
@@ -145,7 +155,7 @@ theorem saved1 : i₂.saved = Function.update i₁.saved "a" (some (LifecycleCli
 theorem saved2 : i₃.saved = Function.update i₂.saved "a" (some (LifecycleClick.second x q)) := by
   rfl
 
-theorem ready1 : ready i₁ = i₁ := by simp [ready,i₁,input3,feed_none]
+theorem ready1 : ready i₁ = i₁ := by simp [ready,readyOn,i₁,input3,feed_none]
 def typedRaw : Raw := {raw with pending := (· == "a")}
 theorem afterFirst (r : Raw) (quiet : r.pending = fun _ => false)
     :
@@ -157,8 +167,8 @@ theorem afterFirst (r : Raw) (quiet : r.pending = fun _ => false)
     conv_rhs => rw [← List.map_id r.roster]
     apply List.map_congr_left
     intro t _
-    by_cases h : t.id = "a" <;> simp [mark,h,hd,i₁,input3]
-  simp [feed,same,quiet,typedRaw]
+    by_cases h : t.id = "a" <;> simp [mark,markOn,h,hd,i₁,input3]
+  simp [feed,feedOn,same,quiet,typedRaw]
   funext id
   by_cases h : id = "a" <;> simp [h,pendingA,i₁,input3]
 
@@ -173,7 +183,7 @@ theorem feed3 : (ready i₃).raw = emptyRaw := by
   have hd := (LifecycleClick.run_two x q).2.2.2.2.2.2
   change feed i₃.saved raw = _
   rw [saved2,saved1]
-  simp [feed,raw,emptyRaw,typedRaw,finishedA,mark,show a.id = "a" from rfl,show b.id = "b" from rfl,
+  simp [feed,feedOn,raw,emptyRaw,typedRaw,finishedA,markOn,show a.id = "a" from rfl,show b.id = "b" from rfl,
     show e.id = "e" from rfl,i₁,input3,hd]
   funext id
   by_cases h : id = "a" <;> simp [h,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
@@ -244,12 +254,12 @@ theorem released : (ready next).raw.roster = [d,e,finishedA,b] ∧
   have hr : (ready next).raw.roster = [d,e,finishedA,b] := by
     change (feed i₃.saved raw4).roster = _
     rw [saved2,saved1]
-    simp [feed,raw4,finishedA,mark,show a.id = "a" from rfl,show b.id = "b" from rfl,
+    simp [feed,feedOn,raw4,finishedA,markOn,show a.id = "a" from rfl,show b.id = "b" from rfl,
       show e.id = "e" from rfl,show d.id = "d" from rfl,i₁,input3,hd]
   refine ⟨hr,?_⟩
   unfold dispose
   rw [hr]
-  simp only [ready,next,feed,raw4,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+  simp only [ready,readyOn,next,feedOn,raw4,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
     SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,
     d,a,b,e,finishedA,row,Row.id,List.map_cons,List.map_nil,
     List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
@@ -399,12 +409,12 @@ theorem peersAfter : (ready peerNext).raw.roster = [f,e,finishedA,b] ∧
   have hr : (ready peerNext).raw.roster = [f,e,finishedA,b] := by
     change (feed i₃.saved rawPeer).roster = _
     rw [saved2,saved1]
-    simp [feed,rawPeer,finishedA,mark,show a.id = "a" from rfl,show b.id = "b" from rfl,
+    simp [feed,feedOn,rawPeer,finishedA,markOn,show a.id = "a" from rfl,show b.id = "b" from rfl,
       show e.id = "e" from rfl,show f.id = "f" from rfl,i₁,input3,hd]
   refine ⟨hr,?_⟩
   unfold dispose
   rw [hr]
-  simp only [ready,peerNext,feed,rawPeer,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+  simp only [ready,readyOn,peerNext,feedOn,rawPeer,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
     SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,
     f,a,b,e,finishedA,row,Row.id,List.map_cons,List.map_nil,
     List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
@@ -441,11 +451,11 @@ theorem renumbered :
   · have hd := (LifecycleClick.run_two x q).2.2.2.2.2.2
     have hr : (feed i₃.saved three).roster = [third,finishedA,f] := by
       rw [saved2,saved1]
-      simp [feed,three,finishedA,mark,show a.id = "a" from rfl,show f.id = "f" from rfl,
+      simp [feed,feedOn,three,finishedA,markOn,show a.id = "a" from rfl,show f.id = "f" from rfl,
         show third.id = "g" from rfl,i₁,input3,hd]
     unfold dispose
     rw [hr]
-    simp only [feed,three,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+    simp only [feed,feedOn,three,raw,pub,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
       SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,
       third,f,a,finishedA,row,Row.id,List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,
       List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
@@ -593,7 +603,7 @@ def second4 : ClickInput := {i₂ with raw := raw4}
 
 theorem store4 : WholeClick.storeAt first4.saved (click first4 replies) 2 = i₂.saved ∧
     store' first4 replies = next.saved := by
-  have first : (ready first4).raw = raw4 := by simp [ready,first4,i₁,input3,feed_none]
+  have first : (ready first4).raw = raw4 := by simp [ready,readyOn,first4,i₁,input3,feed_noneOn]
   have lookup : WholeClick.lookup (ready first4) 1 = some a := by
     simp [WholeClick.lookup,first,waiting]
     rfl
@@ -637,6 +647,31 @@ theorem readings :
     rfl
 
 end Peers
+namespace TwoFacts
+open WholeClick.Example.TwoFacts
+abbrev caseInput := WholeClick.Example.TwoFacts.input
+
+theorem before : readyOn caseInput = caseInput := by
+  have quiet : pending initial = false := rfl
+  have openRow := firstMove.1
+  simp [readyOn,feedOn,markOn,caseInput,WholeClick.Example.TwoFacts.input,raw,show a.id = "a" from rfl,show b.id = "b" from rfl,
+    show e.id = "e" from rfl,openRow]
+  funext id
+  by_cases h : id = "a" <;> simp [h,quiet]
+
+theorem once :
+    clickOn caseInput reply = .work (run raw) "a" (.attemptFill "other")
+      ⟨[m₁,m₂],m₂.after,view,.delivered⟩ ∧
+    storeOn caseInput reply "a" = some m₂.after ∧
+    ∀ v r act trace, clickOn {caseInput with saved := storeOn caseInput reply} v ≠ .work r "a" act trace := by
+  have eq : clickOn caseInput reply = .work (run raw) "a" (.attemptFill "other")
+      ⟨[m₁,m₂],m₂.after,view,.delivered⟩ := by
+    rw [clickOn,before]
+    exact whole.1
+  have h := delivered_next caseInput reply eq rfl
+  exact ⟨eq,h.1,h.2⟩
+
+end TwoFacts
 end Example
 end
 end DarkTower.WarMachine.WholeClickDelivered

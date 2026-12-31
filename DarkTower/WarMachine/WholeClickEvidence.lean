@@ -15,31 +15,33 @@ open SelectionMissionField (Row)
 open scoped Classical
 noncomputable section
 
-theorem sameFeed (st : Store) (r : Raw) (id : String) (s t : Saved)
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+theorem sameFeed (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s t : SavedOn V)
     (hd : delivered t = delivered s) (hp : pending t = pending s) :
-    feed (Function.update st id (some t)) r = feed (Function.update st id (some s)) r := by
-  simp [feed,mark,Function.update_apply]
+    feedOn (Function.update st id (some t)) r = feedOn (Function.update st id (some s)) r := by
+  simp [feedOn,markOn,Function.update_apply]
   constructor
   · intro a _; split <;> simp [hd]
   · funext k; split <;> simp [hp]
 
-theorem refusedTyping (st : Store) (r : Raw) (id : String) (s : Saved)
-    {c : View} {p : LifecyclePatternInput.FittedPattern Unit} {t : LifecycleHoleRows.Row}
+theorem refusedTyping (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s : SavedOn V)
+    {c : ViewOn V} {p : LifecyclePatternInput.FittedPattern V} {t : LifecycleHoleRows.Row}
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
     (statement note : String) (named : heldFit c s t.hole.id p statement)
     (chosen : choose c s = .typeHole t.hole.id (key p)) :
-    feed (Function.update st id (some (LifecycleClick.click c s (.typing p statement note .inadequate)))) r =
-      feed (Function.update st id (some s)) r := by
+    feedOn (Function.update st id (some (LifecycleClick.click c s (.typing p statement note .inadequate)))) r =
+      feedOn (Function.update st id (some s)) r := by
   rw [clickTyping _ statement note .inadequate named ok chosen]
   apply sameFeed
   · rw [(rejectedWrite ok (fun _ => statement) note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]
 
-theorem failedFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (q : String)
+theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (q : String)
     (o : LifecycleTurn.HoleObservation) (bad : o.value = .recordedMismatch)
     (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u) :
-    feed (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
-      feed (Function.update st id (some s)) r := by
+    feedOn (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
+      feedOn (Function.update st id (some s)) r := by
   apply sameFeed <;> unfold LifecycleClick.click <;> generalize choose c s = a <;> cases a <;>
     simp only [LifecycleClick.apply] <;> try rfl
   · split
@@ -70,11 +72,11 @@ theorem failedFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (
   · simp
   · split <;> simp [writeFill]
 
-theorem partialFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (q : String)
+theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (q : String)
     (o : LifecycleTurn.HoleObservation) (before : delivered s = false)
     (after : delivered (LifecycleClick.click c s (.fill q o)) = false) :
-    feed (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
-      feed (Function.update st id (some s)) r := by
+    feedOn (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
+      feedOn (Function.update st id (some s)) r := by
   apply sameFeed _ _ _ _ _ (after.trans before.symm)
   unfold LifecycleClick.click
   cases choose c s <;> simp [LifecycleClick.apply,pending,judgments]
@@ -82,22 +84,22 @@ theorem partialFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) 
   · simp
   · split <;> simp [writeFill]
 
-theorem operatorAnswer {ι : Type} (st : Store) (r : Raw) (event : LifecycleAnswerRule.Event ι)
+theorem operatorAnswer {ι : Type} (st : WholeClick.StoreOn V) (r : Raw) (event : LifecycleAnswerRule.Event ι)
     (n : ℕ) (step : Fin 2) (before after : LifecycleAnswerRule.Ledger)
     (advanced : LifecycleAnswerRule.advance n step event before = some after) :
-    (LifecycleAnswerRule.advance n step event before).map (fun ledger => feed (st,ledger).1 r) =
-      some (feed (st,before).1 r) := by rw [advanced]; rfl
+    (LifecycleAnswerRule.advance n step event before).map (fun ledger => feedOn (st,ledger).1 r) =
+      some (feedOn (st,before).1 r) := by rw [advanced]; rfl
 
-theorem dated (st : Store) (r : Raw) (x : Row String) (h : own r x ≠ []) :
-    reports (feed st r) x = reports r x := by
+theorem dated (st : WholeClick.StoreOn V) (r : Raw) (x : Row String) (h : own r x ≠ []) :
+    reports (feedOn st r) x = reports r x := by
   have e : (own r x).isEmpty ≠ true := fun he => h (List.isEmpty_iff.mp he)
   exact (if_neg e).trans (if_neg e).symm
 
-theorem undated (st : Store) (r : Raw) (x : Row String) (h : own r x = []) (named : names x.kind ≠ [])
+theorem undated (st : WholeClick.StoreOn V) (r : Raw) (x : Row String) (h : own r x = []) (named : names x.kind ≠ [])
     (quiet : r.pending x.id = false) (typed : (st x.id).any pending = true) :
-    reports r x = [] ∧ reports (feed st r) x = [true] := by
-  simp only [reports,show own (feed st r) x = [] from h,h]
-  simp [quiet,named,feed,typed]
+    reports r x = [] ∧ reports (feedOn st r) x = [true] := by
+  simp only [reports,show own (feedOn st r) x = [] from h,h]
+  simp [quiet,named,feedOn,typed]
 
 namespace Peers
 open WholeClickDelivered.Example (peerBefore peersBefore)
