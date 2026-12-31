@@ -243,7 +243,7 @@ theorem order : sx < sy ∧ sy < typeG ∧ typeG < stopG := by
     norm_num at h
     linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 5379/1520) (by norm_num : (5379:ℝ)/1520 < 891/190)]
 
-def pass (t : Part F) : VerdictOn F := .fill t.statement {evidence .passingWitness with holeId := t.id}
+def pass (t : Part F) : VerdictOn F := .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 def firstClick := work library two (pass x)
 def secondClick := work library firstClick (pass y)
 def endStep := work library secondClick (pass b)
@@ -272,6 +272,18 @@ theorem baseScores :
 
 theorem different : ("X" == "Y") = false ∧ ("X" == "B") = false ∧ ("Y" == "B") = false := by decide
 
+/-- The example uses one new revision for work. None of the accepted parts
+has a feasibility or built reading on that revision. -/
+theorem freshWork (l : Ledger F) (same : l.splits = two.splits) (t : Part F) :
+    (work library l (pass t)).saved = click library l.saved (pass t) := by
+  have clean (i : String) : ¬ repeatedRevision l i {evidence .passingWitness with
+      holeId := t.id, artifactRevision := "fill"} := by
+    rw [repeatedRevision,same]
+    simp [two,one,split,start,outer,inner,plan,x,y,a,b,part,Example.reading,evidence,LifecycleTurn.Examples.obs]
+  simp only [work,click,pass]
+  rw [if_neg]
+  cases choose library l.saved <;> simp [repeats,clean]
+
 theorem choices :
     choose library two.saved = .attemptFill "X" ∧ choose library firstClick.saved = .attemptFill "Y" ∧
     choose library secondClick.saved = .attemptFill "B" := by
@@ -296,14 +308,16 @@ theorem choices :
       · rw [baseScores.2,EReal.coe_lt_coe_iff]
         exact order.1.trans (order.2.1.trans order.2.2)
     · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,rows,child,x,y,b,part]
+  have cleanX : firstClick.saved = apply library two.saved (.attemptFill "X") (pass x) := by
+    rw [firstClick,freshWork two rfl,click,hy]
   have hx : choose library firstClick.saved = .attemptFill "Y" := by
     have act' : actions library firstClick.saved = {.attemptFill "Y",.attemptFill "B",.stop} := by
-      simp [firstClick,work,click,hy,apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
+      simp [cleanX,apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
         Filled,Finset.subset_iff,rows,child,x,y,b,part,LifecycleHoleWork.CanWork,canFill,Available,
         JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
       ext t; simp; tauto
     apply win _ _ ?_ (by simp [act']) sy
-    · simp [firstClick,work,click,hy,apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
+    · simp [cleanX,apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
         JudgeIndependent,evidence,LifecycleTurn.Examples.obs,prior,Part.posterior,Example.reading,
         update,provisional,LifecycleTurn.Examples.instrument]
       norm_num
@@ -311,7 +325,7 @@ theorem choices :
     · intro t ht ne
       simp [act',ne] at ht
       rcases ht with rfl|rfl <;>
-        simp [firstClick,work,click,hy,apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
+        simp [cleanX,apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
           JudgeIndependent,evidence,LifecycleTurn.Examples.obs,prior,different,Part.posterior,Example.reading,
           update,provisional,LifecycleTurn.Examples.instrument,channel]
       · norm_num
@@ -319,23 +333,23 @@ theorem choices :
         exact order.2.1
       · rw [show (2:ℚ)⁻¹ = 1/2 by norm_num,baseScores.2,EReal.coe_lt_coe_iff]
         exact order.2.1.trans order.2.2
-    · simp [firstClick,work,click,hy,apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
+    · simp [cleanX,apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
         Filled,Finset.subset_iff,rows,child,x,y,b,part,canFill,Available,JudgeIndependent,evidence,
         LifecycleTurn.Examples.obs,provisional]
   refine ⟨hy,hx,?_⟩
   have act'' : actions library secondClick.saved = {.attemptFill "B",.stop} := by
-    rw [secondClick,work,click,hx,firstClick,work,click,hy]
+    rw [secondClick,freshWork firstClick rfl,click,hx,firstClick,freshWork two rfl,click,hy]
     simp [apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       held,Filled,Finset.subset_iff,rows,child,x,y,b,part,LifecycleHoleWork.CanWork,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
     exact Finset.pair_comm _ _
   have openRow : delivered secondClick.saved = false := by
-    rw [secondClick,work,click,hx,firstClick,work,click,hy]
+    rw [secondClick,freshWork firstClick rfl,click,hx,firstClick,freshWork two rfl,click,hy]
     simp [apply,writeFill,pass,delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,
       Filled,Finset.subset_iff,rows,child,x,y,b,part,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional]
   have hp : prior secondClick.saved (.attemptFill "B") = 1/2 := by
-    rw [secondClick,work,click,hx,firstClick,work,click,hy]
+    rw [secondClick,freshWork firstClick rfl,click,hx,firstClick,freshWork two rfl,click,hy]
     simp [apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,prior,different,Part.posterior,Example.reading,
       update,provisional,LifecycleTurn.Examples.instrument]
@@ -345,7 +359,7 @@ theorem choices :
 /-- A reply for the former first choice is now rejected. -/
 theorem oldFirst : (work library two (pass y)).saved.mission = two.saved.mission ∧
     (work library two (pass y)).saved.trail.length = two.saved.trail.length + 1 := by
-  rw [work, click, choices.1]
+  rw [freshWork two rfl, click, choices.1]
   simp [apply,pass,rows,child,x,y,b,part,canFill,Available]
 
 theorem stages :
@@ -363,11 +377,11 @@ theorem stages :
     rw [two,split,decide_eq_true second,one,split,decide_eq_true first]
     rfl
   have oneClick : firstClick.saved = apply library two.saved (.attemptFill "X") (pass x) := by
-    rw [firstClick,work,click,choices.1]
+    rw [firstClick,freshWork two rfl,click,choices.1]
   have nextClick : secondClick.saved = apply library firstClick.saved (.attemptFill "Y") (pass y) := by
-    rw [secondClick,work,click,choices.2.1]
+    rw [secondClick,freshWork firstClick rfl,click,choices.2.1]
   have lastClick : endStep.saved = apply library secondClick.saved (.attemptFill "B") (pass b) := by
-    rw [endStep,work,click,choices.2.2]
+    rw [endStep,freshWork secondClick rfl,click,choices.2.2]
   simp only [readAll,lastClick,nextClick,oneClick,show endStep.splits = two.splits from rfl,
     show firstClick.splits = two.splits from rfl,show secondClick.splits = two.splits from rfl,es,
     List.foldr_cons,List.foldr_nil]
@@ -452,7 +466,7 @@ def beforeX := {installed with mission := {installed.mission with rows := [untyp
 def afterX := apply library installed (.attemptFill "X") (pass x)
 def afterY := apply library afterX (.attemptFill "Y") (pass dependentPart)
 def waitingY := apply library installed (.attemptFill "Y")
-  (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y"} ["X"])
+  (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y", artifactRevision := "fill"} ["X"])
 def releasedY := apply library waitingY (.attemptFill "X") (pass x)
 
 theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧

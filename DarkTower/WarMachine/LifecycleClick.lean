@@ -169,7 +169,7 @@ def key (p : FittedPattern V) :=
   (p.patternId,p.patternHash)
 
 inductive Rejection where
-  | wrongAction | outsideLibrary | noUsablePattern | wrongRow | invalidFill
+  | wrongAction | outsideLibrary | noUsablePattern | wrongRow | invalidFill | reusedRevision
   | refusedBefore | invalidReading | noFitInHand | emptyFit | invalidFitJudge | invalidOmission
 
 inductive Answer (V : Type) [Fintype V] [DecidableEq V] where

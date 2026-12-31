@@ -7,8 +7,9 @@ The click sees only the open work. The split record retains the parent and
 the assembly. The judge decides the text, while the model checks fact
 coverage and multiplies part beliefs. A dependent part's belief is its
 chance given what it assumes. The feasibility reading updates the fill belief.
-Credit for a fill on an assumption is immediate today. Delaying credit, the
-click action for splitting, its saved ledger and the refusal reason are separate.
+Credit waits for the needs to be settled. The ledger checks the work revision
+before a fill can count. The click action for splitting and its saved ledger
+are separate.
 -/
 namespace DarkTower.WarMachine.LifecycleSplit
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
@@ -281,11 +282,36 @@ def restored (s : SavedOn V) (p : Proposal V) :=
     {s with mission := {s.mission with rows := parentNow s p :: rest.map (back p)}}
   else s
 
-/-- A click consumes the current rows and leaves the split record intact. -/
+/-- Only the accepted entry for this part can rule out a revision.
+A sibling may use the same revision. Neither refusal nor a failed fill
+can turn feasibility evidence into a second observation. -/
+def repeatedRevision (l : Ledger V) (id : String) (o : HoleObservation) :=
+  ∃ e ∈ l.splits, e.accepted = true ∧ ∃ a ∈ e.proposal.parts, a.id = id ∧
+    ((∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision) ∨
+     (∃ q f, a.built = some (q,f) ∧ f.artifactRevision = o.artifactRevision))
+
+def repeats (l : Ledger V) (action : Action) (v : VerdictOn V) : Prop :=
+  match action, v with
+  | .attemptFill id, .fill _ o _ => o.holeId = id ∧ repeatedRevision l id o
+  | _, _ => False
+
+/-- The selected action and the split entry are available together here.
+The complete answer remains in the ordinary rejection trail. -/
 def work (view : ViewOn V) (l : Ledger V) (v : VerdictOn V) : Ledger V :=
-  {l with saved := click view l.saved v}
+  let a := choose view l.saved
+  {l with saved := if repeats l a v then
+      {l.saved with trail := l.saved.trail ++ [.rejected a .reusedRevision (describe v)]}
+    else apply view l.saved a v}
 
 variable {l : Ledger V} {p : Proposal V}
+
+theorem refusedRevision (view : ViewOn V) (q : HoleStatement) (o : HoleObservation)
+    (ids : List String) (chosen : choose view l.saved = .attemptFill o.holeId)
+    (same : repeatedRevision l o.holeId o) :
+    (work view l (.fill q o ids)).saved.mission = l.saved.mission ∧
+    (work view l (.fill q o ids)).saved.trail = l.saved.trail ++
+      [.rejected (.attemptFill o.holeId) .reusedRevision (.fill q o ids)] := by
+  simp [work,chosen,repeats,same,describe]
 
 theorem keepsRecord (view : ViewOn V) (v : VerdictOn V) : (work view l v).splits = l.splits := rfl
 
@@ -403,8 +429,12 @@ theorem work_step (view : ViewOn V) (v : VerdictOn V) (ok : UniqueIds l.saved.mi
     let ts := (work view l v).saved.mission.rows
     Stable l.saved.mission.rows ts ∧ UniqueIds ts ∧
     ∀ r, selected (choose view l.saved) ≠ some r.hole.id → (r ∈ ts ↔ r ∈ l.saved.mission.rows) := by
-  have h := preserves view l.saved (choose view l.saved) v ok
-  exact ⟨h.1,by change UniqueIds (apply view l.saved (choose view l.saved) v).mission.rows; unfold UniqueIds; rw [← h.1.1]; exact ok,h.2⟩
+  unfold work
+  dsimp only
+  split
+  · exact ⟨⟨rfl,fun r hr _ h => ⟨r,hr,rfl,h⟩⟩,ok,fun _ _ => Iff.rfl⟩
+  · have h := preserves view l.saved (choose view l.saved) v ok
+    exact ⟨h.1,by unfold UniqueIds; rw [← h.1.1]; exact ok,h.2⟩
 
 theorem work_list (view : ViewOn V) (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) :
     let ts := (vs.foldl (work view) l).saved.mission.rows
@@ -1077,7 +1107,7 @@ theorem refusedFits :
 
 def library : ViewOn Bool := ⟨"","",[]⟩
 def pass (t : Part Bool) : VerdictOn Bool :=
-  .fill t.statement {evidence .passingWitness with holeId := t.id}
+  .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 def filled (t : Part Bool) : Row :=
   {fill (child plan t) with belief := some (9/10)}
 def firstA := apply library openParts (.attemptFill a.id) (pass a)
@@ -1160,6 +1190,27 @@ theorem afterMismatch :
   ext t
   simp
   tauto
+
+theorem repeatedAttempt :
+    let l := split initial plan
+    let i := if choose library openParts = .attemptFill a.id then a else b
+    let o := {evidence .passingWitness with holeId := i.id}
+    (work library l (.fill i.statement o)).saved.mission = l.saved.mission ∧
+    (work library l (.fill i.statement o)).saved.trail = l.saved.trail ++
+      [.rejected (.attemptFill i.id) .reusedRevision (.fill i.statement o)] := by
+  dsimp only
+  apply refusedRevision
+  · rcases scores.1 with h|h
+    · rw [if_pos h]
+      exact h
+    · have ne : choose library openParts ≠ .attemptFill a.id := by rw [h]; decide
+      rw [if_neg ne]
+      exact h
+  · let i := if choose library openParts = .attemptFill a.id then a else b
+    have mem : i ∈ plan.parts := by unfold i; split <;> simp [plan]
+    refine ⟨_,List.mem_append_right _ (List.mem_singleton_self _),by simp [acceptedPlan],i,mem,rfl,.inl ?_⟩
+    unfold i
+    split <;> exact ⟨_,rfl,rfl⟩
 
 theorem secondScores : Wins library firstA (.attemptFill b.id) typeG ∧ Wins library firstB (.attemptFill a.id) typeG := by
   have winning (s : SavedOn Bool) (i : String) (openRow : delivered s = false)
