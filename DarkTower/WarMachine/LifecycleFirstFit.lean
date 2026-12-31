@@ -9,6 +9,10 @@ fit verdict. LifecycleFirstStep records a separate adequacy judgment. The
 judging seat supplies its own receipt. The observation records the pattern
 identifier and hash separately. An eligible catalogue index can be added by
 CascadeBuild.step. The judgment writes the row and its goal after the move.
+Joe’s S5 warning about trying exactly the same failed fill again concerns
+fills. Applying it to refused typing is claude-67’s extension. The last
+judgment on the same row, pattern and reading decides this condition.
+A later adequate judgment lifts it. There is no rebuttal writer yet.
 -/
 namespace DarkTower.WarMachine.LifecycleFirstFit
 open DarkTower.AIF LifecycleHole LifecycleHoleRows LifecycleHoleContext LifecyclePatternInput
@@ -168,7 +172,22 @@ abbrev Index (cat : Catalogue V) := Fin cat.length
 
 def facts (m : Mission V B) := contextOf m.stated m.wantOf m.rows
 
-structure EligibleIndex (text : String) (m : Mission V B) (cat : Catalogue V)
+def question (p : FittedPattern V) :=
+  (p.rowId, some (p.patternId,p.patternHash), p.reading.contentHash)
+
+def asked (b : TypingBreadcrumb) :=
+  (b.before.id, b.observation.pattern, b.observation.evidence.artifactRevision)
+
+def openQuestion (p : FittedPattern V) (trail : List TypingBreadcrumb) : Prop :=
+  ∀ b, trail.reverse.find? (fun t => decide (asked t = question p)) = some b →
+    b.observation.verdict ≠ .inadequate
+
+theorem latest (p : FittedPattern V) (trail : List TypingBreadcrumb) (b : TypingBreadcrumb) :
+    openQuestion p (trail ++ [b]) ↔
+      if asked b = question p then b.observation.verdict ≠ .inadequate else openQuestion p trail := by
+  by_cases h : asked b = question p <;> simp [openQuestion,h]
+
+structure EligibleIndex (text : String) (m : Mission V B) (trail : List TypingBreadcrumb) (cat : Catalogue V)
     (i : Index cat) (r : Row) : Prop where
   listed : r ∈ m.rows
   unique : ∀ t ∈ m.rows, t.hole.id = r.hole.id → t = r
@@ -176,16 +195,17 @@ structure EligibleIndex (text : String) (m : Mission V B) (cat : Catalogue V)
   fit : CitedFit text (facts m) (m.wantOf r.hole.id) r (cat.get i).1 (cat.get i).2
   work : ∀ q, LifecycleHoleWork.CanWork m.rows r (.typeHole r.hole.id q)
   outstanding : ¬ (cat.get i).1.square.thenYields ⊆ (facts m).holds
+  fresh : openQuestion (cat.get i).1 trail
 
-def good {J : Type} (text : String) (m : Mission V B) (cat : Catalogue V)
+def good {J : Type} (text : String) (m : Mission V B) (trail : List TypingBreadcrumb) (cat : Catalogue V)
     (sq : Finset (Index cat)) (_ : Finset J) : Prop :=
-  (∀ i ∈ sq, ∃ t, EligibleIndex text m cat i t) ∧
+  (∀ i ∈ sq, ∃ t, EligibleIndex text m trail cat i t) ∧
   ∀ i ∈ sq, ∀ j ∈ sq, (cat.get i).1.rowId = (cat.get j).1.rowId → i = j
 
-variable {m : Mission V B} {cat : Catalogue V} {i : Index cat}
-  (ok : EligibleIndex body m cat i r)
+variable {m : Mission V B} {trail : List TypingBreadcrumb} {cat : Catalogue V} {i : Index cat}
+  (ok : EligibleIndex body m trail cat i r)
 
-theorem addedSquare (_ok : EligibleIndex body m cat i r) {J : Type} [DecidableEq J]
+theorem addedSquare (_ok : EligibleIndex body m trail cat i r) {J : Type} [DecidableEq J]
     (s : Partial (Index cat) J) (hs : s.phase = .building) :
     i ∈ (step (.addSquare i) s).squares ∧ (step (.addSquare i) s).last = some i := by
   rw [step_addSquare hs]
@@ -196,7 +216,7 @@ def sequence {J : Type} {T : ℕ} (i : Index cat) : Policy (Move (Index cat) J) 
 
 include ok in
 theorem allowable {J : Type} [DecidableEq J] {T : ℕ} (ht : 2 ≤ T) :
-    Allowable (good body m cat) (sequence (J := J) (T := T) i) := by
+    Allowable (good body m trail cat) (sequence (J := J) (T := T) i) := by
   obtain ⟨n,rfl⟩ : ∃ n, T = n + 2 := ⟨T-2,by omega⟩
   let s : Partial (Index cat) J := DarkTower.AIF.CascadeBuild.start
   let a := step (.addSquare i) s
@@ -224,7 +244,7 @@ theorem allowable {J : Type} [DecidableEq J] {T : ℕ} (ht : 2 ≤ T) :
 include ok in
 theorem weight {J : Type} [DecidableEq J] {T : ℕ} (ht : 2 ≤ T)
     (E : Habit (Policy (Move (Index cat) J) T)) :
-    (buildHabit (good body m cat) E).weight (sequence i) = E.weight (sequence i) :=
+    (buildHabit (good body m trail cat) E).weight (sequence i) = E.weight (sequence i) :=
   buildHabit_of_allowable _ _ _ (allowable ok ht)
 
 /-- The LifecycleFirstStep.entry update at an arbitrary row. -/
@@ -250,7 +270,7 @@ theorem validWrite (readThen : Finset V → HoleStatement) (receipt : String) (d
 def replaceRow (t : Row) (b : TypingBreadcrumb) (u : Row) :=
   if u.hole.id = t.hole.id then { t with hole := b.after } else u
 
-def write (_ok : EligibleIndex body m cat i r) (readThen : Finset V → HoleStatement)
+def write (_ok : EligibleIndex body m trail cat i r) (readThen : Finset V → HoleStatement)
     (receipt : String) (d : TypingVerdict) : Mission V B × List TypingBreadcrumb :=
   let p := (cat.get i).1
   let b := breadcrumb r p readThen receipt d
@@ -260,7 +280,7 @@ def write (_ok : EligibleIndex body m cat i r) (readThen : Finset V → HoleStat
 
 theorem fresh_agrees (x : StartInput) {q : FittedPattern Unit} {c : Context Unit} {w : Finset Unit}
     (h : CitedFit body c w (row x) q .fits)
-    {cs : Catalogue Unit} {j : Index cs} (e : EligibleIndex body (start x) cs j (row x))
+    {cs : Catalogue Unit} {j : Index cs} (e : EligibleIndex body (start x) trail cs j (row x))
     (eq : (cs.get j).1 = q)
     (reader : Finset Unit → HoleStatement) (note : String) (verdict : TypingVerdict) :
     (write e reader note verdict).1.rows = (firstTyping x h reader note verdict).1.rows ∧
@@ -276,6 +296,32 @@ theorem rejectedWrite :
     (breadcrumb r (cat.get i).1 reader note .inadequate).observation.pattern =
       some ((cat.get i).1.patternId,(cat.get i).1.patternHash) :=
   ⟨rfl,rfl⟩
+
+include ok in
+theorem refusalQuestion :
+    asked (breadcrumb r (cat.get i).1 reader note .inadequate) = question (cat.get i).1 := by
+  exact congrArg (fun id => (id, some ((cat.get i).1.patternId,(cat.get i).1.patternHash), (cat.get i).1.reading.contentHash)) ok.fit.2.2.1.2.1
+
+theorem refusedAgain (j : Index cat) (same : question (cat.get j).1 = question (cat.get i).1)
+    (t : Row) :
+    ¬ EligibleIndex body (write ok reader note .inadequate).1
+      (trail ++ (write ok reader note .inadequate).2) cat j t := by
+  intro h
+  have fresh := h.fresh
+  rw [(rejectedWrite ok reader note).1] at fresh
+  rw [latest,same,refusalQuestion ok reader note,if_pos rfl] at fresh
+  exact fresh rfl
+
+theorem otherQuestion (j : Index cat) (different : question (cat.get j).1 ≠ question (cat.get i).1)
+    (t : Row) :
+    EligibleIndex body (write ok reader note .inadequate).1
+      (trail ++ (write ok reader note .inadequate).2) cat j t ↔
+    EligibleIndex body m trail cat j t := by
+  rw [(rejectedWrite ok reader note).1]
+  have same := latest (cat.get j).1 trail (breadcrumb r (cat.get i).1 reader note .inadequate)
+  rw [refusalQuestion ok reader note,if_neg (Ne.symm different)] at same
+  exact ⟨fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mp h.fresh⟩,
+    fun h => ⟨h.listed,h.unique,h.untyped,h.fit,h.work,h.outstanding,same.mpr h.fresh⟩⟩
 
 theorem acceptedWrite :
     let b := breadcrumb r (cat.get i).1 reader note .adequate
@@ -351,7 +397,7 @@ theorem partialReport :
   exact if_neg (fun e => Finset.notMem_empty _ (e ▸ h))
 
 theorem noRetyping (j : Index cat) (id : (cat.get j).1.rowId = (cat.get i).1.rowId)
-    (t : Row) : ¬ EligibleIndex body (after ok reader note) cat j t := by
+    (t : Row) : ¬ EligibleIndex body (after ok reader note) (trail ++ (write ok reader note .adequate).2) cat j t := by
   intro h
   have same := h.fit.2.2.1.2.1.trans (id.trans ok.fit.2.2.1.2.1.symm)
   obtain ⟨u,_,eq⟩ := List.mem_map.mp h.listed
@@ -480,8 +526,8 @@ def i0 : Index catalogue := ⟨0,by decide⟩
 def i1 : Index catalogue := ⟨1,by decide⟩
 def i2 : Index catalogue := ⟨2,by decide⟩
 
-theorem eligible0 : EligibleIndex text two catalogue i0 (row input) := by
-  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,row],cited,rfl,?_,joint⟩,?_,?_⟩
+theorem eligible0 : EligibleIndex text two [] catalogue i0 (row input) := by
+  refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,row],cited,rfl,?_,joint⟩,?_,?_,by simp [openQuestion]⟩
   · intro t h eq
     rcases List.mem_cons.mp h with e|e
     · exact e
@@ -496,12 +542,12 @@ theorem eligible0 : EligibleIndex text two catalogue i0 (row input) := by
     have e := held.mp (h (show (2 : Fin 3) ∈ (catalogue.get i0).1.square.thenYields by decide))
     simp [two,ctx0,mission,other,row,Filled] at e
 
-theorem eligible1 : EligibleIndex text two catalogue i1 (row input) :=
-  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding⟩
+theorem eligible1 : EligibleIndex text two [] catalogue i1 (row input) :=
+  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,by simp [openQuestion]⟩
 
-theorem eligible2 : EligibleIndex text two catalogue i2 other := by
+theorem eligible2 : EligibleIndex text two [] catalogue i2 other := by
   refine ⟨by simp [two],?_,rfl,⟨rfl,by simp [Filled,other,row],
-    ⟨rfl,rfl,cited.2.2⟩,rfl,?_,joint⟩,?_,eligible0.outstanding⟩
+    ⟨rfl,rfl,cited.2.2⟩,rfl,?_,joint⟩,?_,eligible0.outstanding,by simp [openQuestion]⟩
   · intro t h eq
     rcases List.mem_cons.mp h with e|e
     · rw [e] at eq
@@ -532,15 +578,39 @@ theorem refusedValues :
     refused.2 = [LifecycleFirstStep.entry input (proposal pattern readingThen judgmentReceipt .inadequate)] :=
   ⟨rfl,rfl,rfl,rfl⟩
 
-theorem alternativeBlocked (t : Row) : ¬ EligibleIndex text accepted.1 catalogue i1 t :=
+theorem alternativeBlocked (t : Row) : ¬ EligibleIndex text accepted.1 accepted.2 catalogue i1 t :=
   noRetyping eligible0 readingThen judgmentReceipt i1 rfl t
+
+theorem trailExample :
+    ¬ EligibleIndex text two refused.2 catalogue i0 (row input) ∧
+    EligibleIndex text two refused.2 catalogue i1 (row input) ∧
+    EligibleIndex text two refused.2 catalogue i2 other ∧
+    openQuestion pattern (refused.2 ++ accepted.2) := by
+  refine ⟨refusedAgain eligible0 _ _ i0 rfl _,(otherQuestion eligible0 _ _ i1 ?_ _).mpr eligible1,
+    (otherQuestion eligible0 _ _ i2 ?_ _).mpr eligible2,?_⟩
+  · simp [question,catalogue,i0,i1,alt,pattern]
+  · simp [question,catalogue,i0,i2,second,pattern]
+  · simp [openQuestion,refused,accepted,write,breadcrumb,entryFor,proposal,asked,question,
+      pattern,catalogue,i0,row]
+
+theorem duplicateBlocked :
+    let twins : Catalogue (Fin 3) := [(pattern,.fits),(pattern,.fits)]
+    ¬ EligibleIndex text two refused.2 twins ⟨1,by decide⟩ (row input) := by
+  let twins : Catalogue (Fin 3) := [(pattern,.fits),(pattern,.fits)]
+  have ok : EligibleIndex text two [] twins ⟨0,by decide⟩ (row input) :=
+    ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,eligible0.fresh⟩
+  exact refusedAgain ok readingThen judgmentReceipt ⟨1,by decide⟩ rfl _
+
+theorem laterAdequate : EligibleIndex text two (refused.2 ++ accepted.2) catalogue i0 (row input) :=
+  ⟨eligible0.listed,eligible0.unique,rfl,eligible0.fit,eligible0.work,eligible0.outstanding,
+    trailExample.2.2.2⟩
 
 def emptyThen : FittedPattern (Fin 3) :=
   { pattern with square := { pattern.square with thenYields := ∅ }, result := fun _ _ _ _ y => y = ∅ }
 
 theorem premature :
     CitedFit text (facts mission) (mission.wantOf "initial") (row input) emptyThen .fits ∧
-    ¬ EligibleIndex text mission [(emptyThen,.fits)] 0 (row input) ∧
+    ¬ EligibleIndex text mission [] [(emptyThen,.fits)] 0 (row input) ∧
     let t := { row input with hole := { (row input).hole with typing := .typed (readingThen ∅) } }
     let bad := { mission with rows := [t], wantOf := Function.update mission.wantOf "initial" ∅ }
     ¬ Filled t ∧ report (fun _ : Unit => bad) () ∅ = .delivered := by

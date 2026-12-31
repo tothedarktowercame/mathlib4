@@ -117,9 +117,9 @@ theorem massSum (total : ∑ a, f a = 1) : ∑ h, mass f h = 1 := by
 def model := extend reader (∅ : Finset (Fin 3)) (mass f) (fun h => mul_nonneg (nn _) (by norm_num [provisional]))
   (massSum f total)
 def wanted : Finset (Fin 3) := {0,1}
-def trial : Trial State Out M 2 where
+def trial (trail : List TypingBreadcrumb) : Trial State Out M 2 where
   gen := ⟨model f nn total, preference wanted,
-    buildHabit (LifecycleFirstFit.good text two catalogue) (Habit.uniform _)⟩
+    buildHabit (LifecycleFirstFit.good text two trail catalogue) (Habit.uniform _)⟩
   betaPrior := ⟨1,by norm_num⟩
   horizon_pos := by decide
 def point (p : P) (h : H) : State := (∅,∅,p,h)
@@ -281,7 +281,7 @@ theorem flatComparison (a b : ℝ) (ha : 0 < a) (hb : 0 < b) (q : D → ℝ)
     flat a < flat b ↔ Real.log (1/a) < Real.log (1/b) := by
   dsimp only
   rw [flatStep a ha q hs,flatStep b hb q hs,add_lt_add_iff_right]
-def G (π : Plan) := expectedFreeEnergy (trial f nn total).gen.model (trial f nn total).horizon_pos π (trial f nn total).gen.C
+def G (π : Plan) := expectedFreeEnergy (trial f nn total []).gen.model (trial f nn total []).horizon_pos π (trial f nn total []).gen.C
 def hand : Plan := fun _ => .handOver
 def add (i : A) : Plan := LifecycleFirstFit.sequence i
 theorem scores (i : A) :
@@ -307,12 +307,12 @@ theorem strict (i : A) : G f nn total (add i) < G f nn total hand := by
     norm_num
   rw [e]
   linarith [bound (9/10) (by norm_num), Real.log_two_gt_d9]
-theorem handAllowed : DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two catalogue) hand := by
+theorem handAllowed : DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two [] catalogue) hand := by
   simp [DarkTower.AIF.CascadeBuild.Allowable,HandsOver,Tidy,Fresh,hand,stateOf,run,step,start,built,LifecycleFirstFit.good]
 
 theorem exampleWins :
-    DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two catalogue) hand ∧
-    DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two catalogue) (add i0) ∧
+    DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two [] catalogue) hand ∧
+    DarkTower.AIF.CascadeBuild.Allowable (LifecycleFirstFit.good text two [] catalogue) (add i0) ∧
     G settled (by intro a; unfold settled; split <;> norm_num) (by simp [settled]) (add i0) <
       G settled (by intro a; unfold settled; split <;> norm_num) (by simp [settled]) hand :=
   ⟨handAllowed,LifecycleFirstFit.allowable eligible0 le_rfl,strict _ _ _ _⟩
