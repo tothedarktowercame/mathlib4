@@ -257,7 +257,7 @@ def decide (i : ClickInput) : Decision :=
       | none => .error r (.missingTarget t)
       | some row => hand z r t row
 
-def click (i : ClickInput) (v : WholeClick.Reply) := WholeClick.complete (decide i) v
+def click (i : ClickInput) (v : WholeClick.Reply) := WholeClick.complete (decide i) v (WholeClick.startIssue i)
 def store' (i : ClickInput) (v : WholeClick.Reply) : WholeClick.Store :=
   WholeClick.storeAt i.saved (click i v) WholeClick.plannedLength
 
@@ -663,6 +663,8 @@ theorem fixture_click1 :
   have c : click i1 replies = .work (run mixed) "a" (.fitRow "initial")
       (WholeClick.drive replies WholeClick.plannedLength (LifecycleClick.resume x none) (LifecycleClick.seen x)) := by
     rw [click,d,show i1.view a.id = LifecycleClick.seen x from rfl,t.1.1]
+    simp only [WholeClick.complete,show WholeClick.startIssue i1 a.id = some .noList from rfl]
+    rw [← WholeClick.driveIssue replies WholeClick.plannedLength (LifecycleClick.resume x none) (LifecycleClick.seen x)]
     rfl
   refine ⟨c,?_⟩
   have h := WholeClick.Example.fixture_click1.2.1

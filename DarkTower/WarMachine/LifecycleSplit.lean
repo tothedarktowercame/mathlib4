@@ -166,6 +166,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
   splits : List (Entry V)
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
+  | .conditions _ => []
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
   | .noneFits id .. | .written id .. => [id]
@@ -179,6 +180,17 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
      | .fill _ o ids => o.holeId :: ids
      | .supply ps => ps.map Citation.row
      | _ => [])
+
+/-- The initial parent's statement is the judged list in the first
+entry. A citation into it uses the original place, including the tick. -/
+def parentStatement (s : SavedOn V) (r : Row) : Option (JudgedList V) :=
+  match s.trail.head? with
+  | some (.conditions l) =>
+    if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = l.textHash then some l else none
+  | _ => none
+
+def parentQuote (s : SavedOn V) (r : Row) (place : ReadingSpan) : Option (QuotedCondition V) :=
+  (parentStatement s r).bind fun l => l.conditions.find? fun q => q.place == place
 
 def used (l : Ledger V) :=
   l.saved.mission.rows.map (·.hole.id) ++ l.saved.trail.flatMap mentioned ++

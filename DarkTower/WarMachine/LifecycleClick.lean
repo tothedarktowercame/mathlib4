@@ -16,6 +16,8 @@ The reading records disagreement and requires three yes answers for a fit.
 Provisionally, a negative or uncertain verdict with three yes answers
 keeps its stated outcome and shows disagreement.
 A typing judge may name outstanding facts left out of the statement.
+An adequate answer can shrink the goal and allow delivery with an open
+condition unheld. This is open pending item 56.
 Provisionally, adequate with omissions reads as inadequate and shows
 disagreement. A refusal can supply a part for a later split only if it
 covers something. With one wanted fact there is no such part. Asking for
@@ -180,7 +182,46 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
   | nothing
 
+structure QuotedCondition (V : Type) where
+  words : String
+  place : ReadingSpan
+  /-- Ticked in the file, not checked by us. -/
+  ticked : Bool
+  fact : V
+
+structure JudgedList (V : Type) where
+  textHash : String
+  lister : Identity
+  judge : Identity
+  receipt : String
+  conditions : List (QuotedCondition V)
+
+inductive ListIssue where
+  | noList | alreadySaved | wrongText | unnamedLister | unnamedJudge
+  | sameSeat | duplicateFact | fewerThanTwoOpen
+  deriving DecidableEq
+
+def JudgedList.goals (l : JudgedList V) : Finset V :=
+  ((l.conditions.filter fun q => !q.ticked).map QuotedCondition.fact).toFinset
+
+def JudgedList.issue (l : JudgedList V) (textHash : String) : Option ListIssue :=
+  if l.textHash ≠ textHash then some .wrongText
+  else if l.lister = "" then some .unnamedLister
+  else if l.judge = "" then some .unnamedJudge
+  else if l.lister = l.judge then some .sameSeat
+  else if ¬ (l.conditions.map QuotedCondition.fact).Nodup then some .duplicateFact
+  else if l.goals.card < 2 then some .fewerThanTwoOpen
+  else none
+
+omit [Fintype V] in
+theorem JudgedList.enough (l : JudgedList V) {hash : String} (ok : l.issue hash = none) :
+    2 ≤ l.goals.card := by
+  by_contra h
+  simp only [issue,if_pos (not_le.mp h)] at ok
+  split_ifs at ok
+
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
+  | conditions (list : JudgedList V)
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
   | noneFits (row textHash fitter tension : String)
@@ -218,18 +259,29 @@ def typingBelief (s : SavedOn V) (i : String) : ℚ :=
     | .typing b .. => if b.before.id = i then some b.posteriorAdequate else none
     | _ => none).getD provisional.adequacy
 
-/-- The caller supplies the particular realisation of this mission's benefit. -/
-def fresh (x : StartInput) (fact : V) : SavedOn V :=
+/-- The selected mission starts with one row and no held facts. -/
+abbrev freshFor (x : StartInput) (goal : Finset V) : SavedOn V :=
   ⟨⟨(start x).entry,(start x).rows,⟨∅,fun _ h => (Finset.notMem_empty _ h).elim⟩,
-    fun id => if id = (row x).hole.id then {fact} else ∅⟩,[]⟩
+    fun id => if id = (row x).hole.id then goal else ∅⟩,[]⟩
+
+def fresh (x : StartInput) (fact : V) := freshFor x {fact}
 
 theorem freshGoal (x : StartInput) (fact : V) :
     (fresh x fact).mission.wantOf (row x).hole.id = {fact} ∧
     LifecycleFirstFit.DistinctGoals (fresh x fact).mission := by
   simp [fresh,LifecycleFirstFit.DistinctGoals,start]
 
-def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V)) : SavedOn V :=
-  saved.getD (fresh x fact)
+/-- A list arriving after the first save cannot change the goal. Entry 11
+will handle changed text. A list is judged outside the click. -/
+def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V))
+    (list : Option (JudgedList V) := none) : SavedOn V :=
+  match saved, list with
+  | some s, _ => s
+  | none, none => fresh x fact
+  | none, some l =>
+    if l.issue x.text.contentHash = none then
+      {freshFor x l.goals with trail := [.conditions l]}
+    else fresh x fact
 
 abbrev resume (x : StartInput) := resumeOn x ()
 
@@ -271,6 +323,20 @@ theorem agrees (s : SavedOn V) (h : ∀ r ∈ s.mission.rows, r.scope = .inScope
 theorem freshOpen (x : StartInput) (v : V) : delivered (fresh x v) = false := by
   simp [delivered,settled,fresh,start,row,LifecycleFirstFit.facts,creditedRows,
     LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+
+theorem resumeOpen (x : StartInput) (v : V) (list : Option (JudgedList V)) :
+    delivered (resumeOn x v none list) = false := by
+  cases list with
+  | none => exact freshOpen x v
+  | some l =>
+    simp only [resumeOn]
+    split
+    · rename_i ok
+      have ne : l.goals.Nonempty := Finset.card_pos.mp (lt_of_lt_of_le (by decide) (l.enough ok))
+      simp [delivered,settled,start,row,LifecycleFirstFit.facts,creditedRows,
+        LifecycleHoleContext.held,LifecycleHoleContext.Filled,ne,Finset.subset_iff]
+      exact ne
+    · exact freshOpen x v
 
 def met (s : SavedOn V) (i : String) :=
   ∃ t ∈ s.mission.rows, t.hole.id = i ∧ settled s t
@@ -1741,7 +1807,7 @@ theorem freshFitting (c : View) (x : StartInput) :
     (∀ k, Action.typeHole "initial" k ∉ actions c (resume x none)) ∧
     Action.writePattern "initial" ∉ actions c (resume x none) := by
   have h := askChoice c x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
-  exact ⟨by simpa [state,row,resume,resumeOn,fresh,start] using h.1,by
+  exact ⟨by simpa [state,row,resume,resumeOn,fresh,freshFor,start] using h.1,by
     simp [actions,menu,offer,needsWrite,fitsInHand,resume,resumeOn,fresh,start,row,CanWork,canFill,Available]⟩
 
 theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v : ObservationValue) :
@@ -1910,7 +1976,7 @@ theorem run_two (x : StartInput) (q : String) :
     norm_num [update,provisional,LifecycleTurn.Examples.instrument]
   rw [one,two]
   refine ⟨?_,rfl,?_,?_,?_,rfl,?_⟩
-  · simpa [state,row,resume,resumeOn,fresh,start] using
+  · simpa [state,row,resume,resumeOn,fresh,freshFor,start] using
       askChoice (seen x) x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
   · norm_num [typingBelief,state,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
       LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,LifecycleTurn.Examples.instrument]

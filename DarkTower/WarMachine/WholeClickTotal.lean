@@ -136,9 +136,14 @@ theorem feed_kept (i : ClickInput) (h : Consistent i) : Consistent (ready i) := 
   exact h.1 x hx
 
 theorem resume_id (i : ClickInput) (h : Consistent i) (x : LifecycleStart.StartInput) :
-    (LifecycleClick.resume x (i.saved x.id)).mission.entry.id = x.id := by
+    (LifecycleClick.resumeOn x (i.fact x.id) (i.saved x.id) (i.conditions x.id)).mission.entry.id = x.id := by
   cases e : i.saved x.id with
-  | none => rfl
+  | none =>
+    cases i.conditions x.id with
+    | none => rfl
+    | some l =>
+      simp only [LifecycleClick.resumeOn]
+      split <;> rfl
   | some s => exact h.2 _ _ e
 
 theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
