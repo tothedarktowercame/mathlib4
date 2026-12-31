@@ -2,6 +2,7 @@ import DarkTower.WarMachine.SituatedHandOver
 
 /-! # Fitting an open row in the situated plan
 
+A fit request uses the row’s saved typing belief, including a refusal.
 One entry stands for the fit, typing and eventual fill. No plan adds a later
 typing for the same row. The extra move has no charge yet. Writing a pattern
 waits outside this trial under 24(d). The hand-over forecast counts offered
@@ -69,9 +70,60 @@ def allowed (sq : Finset (Entry fits rs)) (_ : Finset Empty) : Prop :=
   ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs i = owner fits rs j ∨
     yields fits s rs i = yields fits s rs j → i = j
 
+open SituatedTypingChoice.Forecast (chance adequateValue passing)
+open SituatedHandOver (bound)
+
+/-- The fit is forecast as one answer on this row, using its saved typing belief. -/
+def requestChance (i : String) := chance 1 (bound (LifecycleClick.typingBelief s i)) (1/2)
+
+theorem requestBounds (i : String) : 0 ≤ requestChance s i ∧ requestChance s i ≤ 1 := by
+  let b := LifecycleClick.typingBelief s i
+  have lo : (0:ℝ) ≤ bound b := by exact_mod_cast le_max_left (0:ℚ) (min 1 b)
+  have hi : (bound b : ℝ) ≤ 1 := by
+    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 b)
+  rw [requestChance,chance,adequateValue,passing]
+  norm_num
+  dsimp [b] at lo hi
+  constructor <;> linarith
+
+theorem freshRequestChance (i : String)
+    (h : ∀ b omitted said, LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
+    requestChance s i = added := by
+  unfold requestChance LifecycleClick.typingBelief
+  rw [List.findSome?_eq_none_iff.mpr]
+  · norm_num [added,bound,LifecycleFirstStep.Defaults.provisional]
+  intro a ha
+  cases a <;> try rfl
+  rename_i b omitted said
+  exact if_neg (h b omitted said (List.mem_reverse.mp ha))
+
+def chanceOf : Entry fits rs → ℝ :=
+  Sum.elim (fun _ => added) (fun i => requestChance s i.val)
+
+theorem chanceBounds (i : Entry fits rs) : 0 ≤ chanceOf fits s rs i ∧ chanceOf fits s rs i ≤ 1 := by
+  cases i with
+  | inl i => rw [chanceOf,Sum.elim_inl,added,SituatedTypingChoice.Forecast.fresh]; norm_num
+  | inr i => exact requestBounds s i.val
+
 def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
-  (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
-  (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num)
+  (yields fits s rs) (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
+
+theorem freshPrediction (h : ∀ i ∈ rs, ∀ b omitted said,
+    LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
+    prediction c fits s rs = SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
+      (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
+      (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num) := by
+  have eq : chanceOf fits s rs = fun _ => added := by
+    funext i
+    cases i with
+    | inl _ => rfl
+    | inr i => exact freshRequestChance s i.val (h _ i.property)
+  unfold prediction
+  generalize chanceBounds fits s rs = hb
+  revert hb
+  rw [eq]
+  intro
+  rfl
 
 variable {T : ℕ} (ht : 2 ≤ T)
 abbrev ModelTrial (V A : Type) [Fintype V] [DecidableEq V] [Fintype A] [DecidableEq A] (T : ℕ) :=
@@ -201,7 +253,7 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
         unfold allowed
         rw [elig]
         simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
+      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingBelief,trail,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order

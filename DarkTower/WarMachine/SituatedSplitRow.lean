@@ -6,7 +6,7 @@ import DarkTower.WarMachine.LifecycleSplit
 A proposal stands for one entry, with one adequacy reading. The parts are
 independent and still to be worked. Feasibility passes come before fills.
 This forecasts later work, without testing a parent statement or enacting a
-split. A fit request starts at the prior because its statement is new.
+split. A fit request reads the saved typing belief just as a typing does.
 -/
 namespace DarkTower.WarMachine.SituatedSplitRow
 open DarkTower.AIF DarkTower.AIF.CascadeBuild
@@ -218,31 +218,17 @@ variable (fits : Catalogue V) (rs : Finset String) (ps : Finset (Proposal V))
 abbrev Base := SituatedFitRow.Entry fits rs
 abbrev Entry := Base fits rs ⊕ ↥ps
 
-def typingChance (i : String) := chance 1 (bound (typingBelief s i)) (1/2)
+def typingChance (i : String) := SituatedFitRow.requestChance s i
 theorem fresh (i : String) (h : ∀ b omitted said, LifecycleClick.EntryOn.typing b omitted said ∈ s.trail → b.before.id ≠ i) :
-    typingChance s i = added := by
-  unfold typingChance typingBelief
-  have clean {A : Type} (f : LifecycleClick.EntryOn V → Option A)
-      (off : ∀ a ∈ s.trail.reverse, f a = none) : s.trail.reverse.findSome? f = none :=
-    List.findSome?_eq_none_iff.mpr off
-  rw [clean _ ?_]
-  · norm_num [added, bound, provisional]
-  intro a ha
-  cases a <;> try rfl
-  rename_i b omitted said
-  exact if_neg (h b omitted said (List.mem_reverse.mp ha))
+    typingChance s i = added :=
+  SituatedFitRow.freshRequestChance s i h
 
 def q : Base fits rs → ℝ :=
-  Sum.elim (fun i => typingChance s (fits.get i).1.rowId) (fun _ => added)
+  Sum.elim (fun i => typingChance s (fits.get i).1.rowId) (fun i => typingChance s i.val)
 theorem qBounds (i : Base fits rs) : 0 ≤ q s fits rs i ∧ q s fits rs i ≤ 1 := by
   cases i with
-  | inr i => rw [q,Sum.elim_inr,added,SituatedTypingChoice.Forecast.fresh]; norm_num
-  | inl i =>
-    have h := bounds (typingBelief s (fits.get i).1.rowId)
-    rw [prob, passing] at h
-    rw [q,Sum.elim_inl,typingChance,chance,adequateValue,passing]
-    norm_num at h ⊢
-    constructor <;> linarith
+  | inr i => exact SituatedFitRow.requestBounds s i.val
+  | inl i => exact SituatedFitRow.requestBounds s (fits.get i).1.rowId
 
 def ordinary (rows : Finset String) :=
   SituatedHandOver.predict rows s.mission.wantOf (rate s)
@@ -291,11 +277,11 @@ theorem noProposals (d : Partial (Entry fits rs ∅) Empty) (x z : Finset V) :
 
 theorem unchanged (h : ∀ i : I fits, typingBelief s (fits.get i).1.rowId = provisional.adequacy) :
     ordinary s fits rs (attempts c s) = SituatedFitRow.prediction c fits s rs := by
-  have eq : q s fits rs = fun _ => added := by
+  have eq : q s fits rs = SituatedFitRow.chanceOf fits s rs := by
     funext i
     cases i with
     | inr i => rfl
-    | inl i => rw [q,Sum.elim_inl,typingChance,h]; norm_num [added,bound,provisional]
+    | inl i => rw [q,Sum.elim_inl,typingChance,SituatedFitRow.requestChance,h,SituatedFitRow.chanceOf,Sum.elim_inl]; norm_num [added,bound,provisional]
   have changeQ (f g : Base fits rs → ℝ) (hf : ∀ i, 0 ≤ f i ∧ f i ≤ 1) (hg : ∀ i, 0 ≤ g i ∧ g i ≤ 1)
       (e : f = g) : SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
         (SituatedFitRow.yields fits s rs) f (SituatedHandOver.rateBounds s) hf =
@@ -351,7 +337,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     funext fun i => funext fun r => propext (SituatedFitRow.eligibility c s t perm same held trail fits i r)
   have beliefs := SituatedHandOver.permPrior s t perm unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
-  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, typingBelief,trail]
+  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,typingBelief,trail]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
@@ -385,7 +371,7 @@ def afterRefusal : SavedOn Bool :=
     "review" .inadequate),.fitted (LifecycleClick.note other "Both") .fits] }
 
 theorem typing : typingChance startSave "initial" = 1/4 ∧ typingChance afterRefusal "initial" = 9/100 := by
-  unfold typingChance
+  unfold typingChance SituatedFitRow.requestChance
   rw [show typingBelief startSave "initial" = 1/2 from rfl]
   have low : typingBelief afterRefusal "initial" = 1/10 := by
     norm_num [typingBelief,afterRefusal, LifecycleFirstFit.breadcrumb, LifecycleFirstFit.entryFor,
@@ -507,6 +493,63 @@ theorem options (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
       (Finset.mem_insert_of_mem (Finset.mem_singleton_self split)) rfl
     dsimp only [type,split] at e
     cases e
+
+/-- The actual omission answer leaves the same prior for the row's next
+request and its next typing. A request to split is still external to this trial. -/
+theorem nextRequest (x : LifecycleStart.StartInput) (text receipt : String) :
+    let c := LifecycleClick.oneView x true
+    let p := LifecycleClick.patternOn x true
+    let s := LifecycleClick.click c (LifecycleClick.OmissionExample.startTwo x) (.fit [(p,text,.fits)])
+    let t := LifecycleClick.click c s (.typing p text receipt .inadequate {false})
+    LifecycleClick.maySplit c t (row x) ∧
+      SituatedFitRow.requestChance t "initial" = 9/100 ∧ typingChance t "initial" = 9/100 := by
+  dsimp only
+  have h := LifecycleClick.OmissionExample.narrowTyping x text receipt
+  refine ⟨h.2.2.1,?_,?_⟩
+  all_goals
+    simp only [typingChance,SituatedFitRow.requestChance,LifecycleClick.typingBelief]
+    rw [h.1]
+    norm_num [show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide,row,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,provisional,
+      LifecycleTurn.Examples.instrument,chance,adequateValue,passing,bound]
+
+/-- Comparison of the two finish contributions to the length-four score.
+The shared first verdict and normalizer cancel. The binary request has
+mass 9/100 on both facts. The separate split masses are those in masses. -/
+theorem finishOrder :
+    let a : ℝ := 9/100
+    let b : ℝ := 46943/60000
+    let c : ℝ := 549/20000
+    let d : ℝ := 489/20000
+    let e : ℝ := 9943/60000
+    a * Real.log a + (1-a) * Real.log (1-a) - 2*a*Real.log 3 >
+      b * Real.log b + c * Real.log c + d * Real.log d + e * Real.log e -
+      (c+d+2*e)*Real.log 3 := by
+  intro a b c d e
+  have boundLog (x y : ℝ) (hx : 0 < x) (hy : 0 < y) :
+      x * Real.log x - x * Real.log y ≤ x - y + (x-y) * (x-y) / y := by
+    have h := Real.log_le_sub_one_of_pos (div_pos hx hy)
+    rw [Real.log_div hx.ne' hy.ne'] at h
+    rw [← mul_sub]
+    apply (mul_le_mul_of_nonneg_left h hx.le).trans
+    apply le_of_eq
+    field_simp
+    ring
+  have h := boundLog b (1-a) (by norm_num [b]) (by norm_num [a])
+  have k := boundLog (c+d+e) a (by norm_num [c,d,e]) (by norm_num [a])
+  have small (x : ℝ) (hx : 0 < x) (hi : x ≤ c+d+e) :
+      x * Real.log x ≤ x * Real.log (c+d+e) :=
+    mul_le_mul_of_nonneg_left (Real.log_le_log hx hi) hx.le
+  have c1 := small c (by norm_num [c]) (by norm_num [c,d,e])
+  have d1 := small d (by norm_num [d]) (by norm_num [c,d,e])
+  have e1 := small e (by norm_num [e]) (by norm_num [c,d,e])
+  have lo : Real.log 3 ≥ 2/3 := by
+    have v := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 1/3)
+    rw [Real.log_div one_ne_zero (by norm_num),Real.log_one] at v
+    linarith
+  have hl := Real.log_le_sub_one_of_pos (show 0 < a/(1-a) by norm_num [a])
+  rw [Real.log_div (by norm_num [a]) (by norm_num [a])] at hl
+  norm_num [a,b,c,d,e] at h k c1 d1 e1 hl ⊢
+  linarith
 
 end Example
 end
