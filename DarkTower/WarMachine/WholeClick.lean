@@ -664,7 +664,7 @@ def four := [offered 0,offered 1,offered 2,offered 3]
 def fourView : LifecycleClick.View := ⟨LifecycleClick.passage,x.text.contentHash,LifecycleClick.keys four⟩
 def decline (n : ℕ) : Verdict := .fit [(offered n,q,.doesNot)]
 def declines : Reply := fun s _ _ => decline s.trail.length
-def declined (n : ℕ) : LifecycleClick.Entry := .fitted (LifecycleClick.note (offered n) q) .doesNot
+def declined (n : ℕ) : LifecycleClick.Entry := .fitted (LifecycleClick.note (offered n) q (offered n).judge .doesNot) .doesNot
 def declinedState (n : ℕ) := LifecycleClick.state x .untyped (1/2) ((List.range n).map declined)
 
 theorem declineStep (n : ℕ) (h : n < 4) :
