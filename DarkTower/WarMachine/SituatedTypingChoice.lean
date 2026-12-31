@@ -513,36 +513,36 @@ abbrev F := Finset (Fin 3)
 def seq3 (i : Id) := policySeq (by decide : 0 < 3) (add i)
 def visible3 (i : Id) (z : F) : O3 := (((z,step .handOver (handed i)),none,none),none)
 
+theorem atOne (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (t : S3) :
+    rolloutState (model3 q h) (seq3 i) 1 t =
+      if t.1 = ∅ ∧ t.2.1 = ∅ ∧ t.2.2.1 = first i then 1/16 else 0 := by
+  rcases t with ⟨x,y,p,u,v⟩
+  simp [rolloutState,model3,extend,Readers.situatedOpenModel,situatedBuildKernel,
+    SituatedBuildState.start,SituatedBuildState.finish,SituatedBuildState.build,
+    seq3,policySeq,add,LifecycleFirstFit.sequence,stay,first, Q,forecast,step,start,ite_and,Fintype.sum_prod_type]
+  split_ifs <;> rfl
+
+theorem atTwo (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (t : S3) :
+    rolloutState (model3 q h) (seq3 i) 2 t =
+      if t.1 = ∅ ∧ t.2.2.1 = handed i then (Q q h).mass (handed i) ∅ t.2.1 * (1/16) else 0 := by
+  rcases t with ⟨x,y,p,u,v⟩
+  rw [rolloutState_succ _ _ 1]
+  simp_rw [atOne]
+  simp [model3, situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
+    SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,handed,ite_and,Fintype.sum_prod_type]
+
 theorem atThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (s : S3) :
     rolloutState (model3 q h) (seq3 i) 3 s =
       if s.2.1 = s.1 ∧ s.2.2.1 = step .handOver (handed i) then
         (Q q h).mass (handed i) ∅ s.1 * (1/16) else 0 := by
-  let m := model3 q h
-  let a := first i
-  let b := handed i
-  have one (t : S3) : rolloutState m (seq3 i) 1 t =
-      if t.1 = ∅ ∧ t.2.1 = ∅ ∧ t.2.2.1 = a then 1/16 else 0 := by
-    rcases t with ⟨x,y,p,u,v⟩
-    simp [m,rolloutState,model3,extend,Readers.situatedOpenModel,situatedBuildKernel,
-      SituatedBuildState.start,SituatedBuildState.finish,SituatedBuildState.build,
-      seq3,policySeq,add,LifecycleFirstFit.sequence,stay,a,first, Q,forecast,step,start,ite_and,Fintype.sum_prod_type]
-    split_ifs <;> rfl
-  have two (t : S3) : rolloutState m (seq3 i) 2 t =
-      if t.1 = ∅ ∧ t.2.2.1 = b then (Q q h).mass b ∅ t.2.1 * (1/16) else 0 := by
-    rcases t with ⟨x,y,p,u,v⟩
-    rw [rolloutState_succ _ _ 1]
-    simp_rw [one]
-    simp [m,model3, situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
-      SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,a,b,handed,ite_and,Fintype.sum_prod_type]
-  change rolloutState m (seq3 i) 3 s = _
   rw [rolloutState_succ _ _ 2]
-  simp_rw [two]
+  simp_rw [atTwo]
   rcases s with ⟨x,y,p,u,v⟩
   have last (s z : F) : (Q q h).mass (step .handOver (handed i)) s z = if z = s then 1 else 0 :=
     noSlot yieldOf (fun _ => q) (fun _ => h) (step .handOver (handed i))
     (.inl (by simp [handed,first,step,start])) s z
-  simp [m,model3,situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
-    SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,b,handed,ite_and,Fintype.sum_prod_type]
+  simp [model3,situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.finish,
+    SituatedBuildState.build,seq3,policySeq,add,LifecycleFirstFit.sequence,handed,ite_and,Fintype.sum_prod_type]
   rw [show (Q q h).mass (step .handOver (step .handOver (first i))) x y = _ from last x y]
   split_ifs <;> simp
 theorem readThree (i : Id) (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) (o : O3) (z : F) (u v : Bits Id) :
@@ -641,6 +641,228 @@ theorem partTies : offset + riskAt wanted ∅ {0} (1/4) = G b (1/4) := by
   rw [riskPair _ _ _ _ (by decide +kernel),riskPair _ _ _ _ (by decide +kernel)]
   norm_num [grade,wanted,yieldOf,cat,b,alt,pattern,show ({0,1} : Finset (Fin 3)) ≠ {2} by decide +kernel,
     show ({0,1} : Finset (Fin 3)) ≠ {0} by decide +kernel]
+/-! The first two terms of scored and the three terms of handG, evaluated
+on the same trial3 rollouts as riskThree. Finish is hidden at these steps. -/
+variable (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1)
+
+def handPath : ℕ → P
+  | 0 => start
+  | n+1 => step .handOver (handPath n)
+
+theorem atHand (n : ℕ) (s : S3) :
+    rolloutState (model3 q h) (policySeq (by decide : 0 < 3) hand) n s =
+      if s.1 = ∅ ∧ s.2.1 = ∅ ∧ s.2.2.1 = handPath n then 1/16 else 0 := by
+  rcases s with ⟨x,y,p,u,v⟩
+  induction n generalizing x y p u v with
+  | zero =>
+    simp [rolloutState,model3,extend,Readers.situatedOpenModel,stay,handPath,ite_and,
+      SituatedBuildState.start,SituatedBuildState.finish,SituatedBuildState.build]
+    split_ifs <;> simp_all
+  | succ n ih =>
+    have empty (k : ℕ) : (handPath k).squares = ∅ := by
+      induction k with
+      | zero => rfl
+      | succ k hk => rw [handPath]; unfold step; split <;> exact hk
+    have point (z : F) : (Q q h).mass (step .handOver (handPath n)) ∅ z = if z = ∅ then 1 else 0 :=
+      noSlot _ _ _ _ (.inr (empty (n+1))) _ _
+    rw [rolloutState_succ]
+    simp_rw [ih]
+    simp [model3,situatedBuildKernel,SituatedBuildState.start,SituatedBuildState.build,
+      SituatedBuildState.finish,policySeq,hand,ite_and,Fintype.sum_prod_type,handPath,point]
+    split_ifs <;> simp_all
+
+def seen (p : P) : SituatedOpenOutcome (Fin 3) Id Empty :=
+  ((∅,p),p.last.map (fun _ => .fits),if p.phase = .justHanded then some .fits else none)
+
+theorem readEarly (p : P) (y : F) (u v : Bits Id) (o : O3) :
+    (model3 q h).A (∅,y,p,u,v) o = if o.1 = seen p then adequacy p v o.2 else 0 := by
+  rcases o with ⟨⟨a,b,c⟩,d⟩
+  cases e : p.last <;> cases b <;> cases c <;>
+    simp [model3,extend,likelihood,Readers.situatedOpenA,Readers.fitA,Readers.reviewA,rd,seen,
+      SituatedBuildState.start,SituatedBuildState.build,e,dueMass,noneDueMass,SituatedPlanSeparation.readers] <;>
+    split_ifs <;> simp_all [dueMass,noneDueMass]
+
+theorem rowEarly (p : P) (y : F) (u v : Bits Id) :
+    rowEntropy (model3 q h) (∅,y,p,u,v) = if p.last = none then 0 else entropy := by
+  rw [rowEntropy,Fintype.sum_prod_type]
+  simp_rw [readEarly]
+  simp only [ite_mul,zero_mul,Finset.sum_ite_irrel]
+  simp
+  cases e : p.last with
+  | none => simp [adequacy,e,noneDueMass]
+  | some i =>
+    simp [adequacy,e,dueMass,sumVerdicts,entropy,(channelValues _).1,(channelValues _).2]
+    split <;> rw [Real.log_inv] <;> ring
+
+def predicted (p : P) (d : D) : ℝ :=
+  if p.last = none then noneDueMass d else if d = none then 0 else 1/2
+
+theorem averageEarly (p : P) (d : D) :
+    (∑ v : Bits Id, adequacy p v d) = 4 * predicted p d := by
+  cases e : p.last with
+  | none => norm_num [adequacy,e,predicted,Bits,cat]
+  | some i =>
+    let flip : Bits Id ≃ Bits Id := ⟨fun v j => !(v j), fun v j => !(v j),
+      by intro v; funext j; simp, by intro v; funext j; simp⟩
+    rw [← mul_left_cancel_iff_of_pos (by norm_num : (0:ℝ) < 2),two_mul]
+    conv_lhs => rhs; rw [← Equiv.sum_comp flip (fun v => adequacy p v d)]
+    rw [← Finset.sum_add_distrib]
+    have eq (v : Bits Id) : adequacy p v d + adequacy p (flip v) d = 2 * predicted p d := by
+      change adequacy p v d + adequacy p (fun j => !(v j)) d = _
+      cases d <;> simp [adequacy,e,predicted,dueMass]
+      rename_i w
+      cases w <;> cases v i <;> norm_num [(channelValues _).1,(channelValues _).2]
+    simp_rw [eq]
+    norm_num [Bits,cat]
+    ring
+
+theorem earlyTerm (σ : ℕ → M) (n : ℕ) (p : P) (d : F → ℝ) (sum : ∑ y, d y = 1)
+    (roll : ∀ s, rolloutState (model3 q h) σ n s =
+      if s.1 = ∅ ∧ s.2.2.1 = p then d s.2.1 * (1/16) else 0) :
+    stepTerm (model3 q h) σ n (preference wanted).mass =
+      ↑(if p.last = none then Real.log scale else Real.log (scale/2) + entropy) := by
+  have pred (o : O3) : predictedOutcome (model3 q h) σ n o =
+      if o.1 = seen p then predicted p o.2 else 0 := by
+    unfold predictedOutcome
+    simp_rw [roll]
+    simp only [Fintype.sum_prod_type,ite_and,mul_ite,mul_zero]
+    simp [Finset.sum_ite_irrel,readEarly,← Finset.sum_mul,averageEarly,Bits,cat]
+    split
+    · rw [← Finset.mul_sum,← Finset.sum_mul,sum]
+      ring
+    · simp
+  have amb : stepAmbiguity (model3 q h) σ n = if p.last = none then 0 else entropy := by
+    unfold stepAmbiguity
+    simp_rw [roll]
+    simp only [Fintype.sum_prod_type,ite_and,ite_mul,zero_mul]
+    simp [Finset.sum_ite_irrel,rowEarly,Bits,cat]
+    split
+    · simp
+    · ring_nf
+      rw [← Finset.sum_mul,sum,one_mul]
+  rw [stepTerm,amb,stepRisk,if_neg]
+  · simp_rw [pred]
+    rw [Fintype.sum_prod_type,Finset.sum_eq_single (seen p)]
+    · have price (v : D) : (preference wanted).mass n (seen p,v) = 1/scale := by
+        rw [price3]
+        norm_num [seen,grade,wanted]
+      simp [price,predicted]
+      split <;> norm_num [noneDueMass,show Fintype.card TypingVerdict = 2 by decide, ← EReal.coe_mul,
+        ← EReal.coe_add,scale]
+      ring
+    · intro x _ ne; simp [ne]
+    · simp
+  · rintro ⟨o,_,ho⟩
+    rw [price3] at ho
+    unfold grade scale at ho
+    split at ho <;> norm_num at ho
+
+theorem firstTwo (i : Id) :
+    stepTerm (trial3 q h).gen.model (seq3 i) 1 (trial3 q h).gen.C.mass +
+      stepTerm (trial3 q h).gen.model (seq3 i) 2 (trial3 q h).gen.C.mass =
+      ↑(2 * Real.log scale + entropy - Real.log 2) := by
+  let d : F → ℝ := fun y => if y = ∅ then 1 else 0
+  have one := earlyTerm q h (seq3 i) 1 (first i) d (by simp [d]) (by
+    intro s
+    rw [atOne]
+    simp [d,ite_and]
+    split_ifs <;> simp_all)
+  have two := earlyTerm q h (seq3 i) 2 (handed i) ((Q q h).mass (handed i) ∅)
+    ((Q q h).rowsum _ _) (atTwo i q h)
+  change stepTerm (model3 q h) (seq3 i) 1 (preference wanted).mass +
+    stepTerm (model3 q h) (seq3 i) 2 (preference wanted).mass = _
+  rw [one,two]
+  simp only [show (first i).last = some i from rfl,show (handed i).last = none from rfl,
+    reduceCtorEq,if_false,if_true,← EReal.coe_add]
+  rw [Real.log_div (by norm_num [scale]) (by norm_num)]
+  apply congrArg (fun r : ℝ => (r : EReal))
+  ring
+
+theorem handTerm (n : ℕ) :
+    stepTerm (trial3 q h).gen.model (policySeq (by decide : 0 < 3) hand) n (trial3 q h).gen.C.mass =
+      ↑(Real.log scale) := by
+  have e := earlyTerm q h (policySeq (by decide : 0 < 3) hand) n (handPath n)
+    (fun y => if y = ∅ then 1 else 0) (by simp) (by
+      intro s
+      rw [atHand]
+      simp [ite_and]
+      split_ifs <;> simp_all)
+  have last : (handPath n).last = none := by
+    cases n with
+    | zero => rfl
+    | succ k => rw [handPath]; unfold step; split <;> rfl
+  rw [if_pos last] at e
+  exact e
+
+def initial : O3 := (seen start,none)
+
+theorem initialBelief (o : ℕ → O3) (obs : o 0 = initial) (π : Plan) :
+    (trial3 q h).beliefUnder o π 0 = some (initialBeliefAsBelief (model3 q h)) := by
+  let m := model3 q h
+  have law (s : S3) : m.A s initial * m.q₀ s = m.q₀ s := by
+    rcases s with ⟨x,y,p,u,v⟩
+    change m.A (x,y,p,u,v) initial * (if x = ∅ ∧ p = start then
+      stay.mass start ∅ y * (1/16) else 0) =
+      if x = ∅ ∧ p = start then stay.mass start ∅ y * (1/16) else 0
+    split
+    · rename_i e
+      obtain ⟨rfl,rfl⟩ := e
+      simp [m,readEarly,initial,adequacy,start,noneDueMass]
+    · simp
+  have prob : ExactBeliefTrajectory.observationProbability m.A noTransition initial (initialBeliefAsBelief m).p = 1 := by
+    rw [ExactBeliefTrajectory.observationProbability,predictedState_noTransition]
+    change (∑ s, m.A s initial * m.q₀ s) = 1
+    simp_rw [law]
+    exact m.q₀_sum
+  rw [Trial.beliefUnder,obs]
+  change bayesUpdate m noTransition _ initial (initialBeliefAsBelief m) = _
+  have eq := bayesUpdate_p m noTransition noTransition_nonneg initial (initialBeliefAsBelief m)
+  rw [exactBeliefUpdate_def,ExactBeliefTrajectory.exactUpdate,predictedState_noTransition,prob,
+    if_neg one_ne_zero] at eq
+  generalize bayesUpdate m noTransition noTransition_nonneg initial (initialBeliefAsBelief m) = b at eq ⊢
+  simp only [initialBeliefAsBelief,law,div_one] at eq
+  cases b with
+  | none => cases eq
+  | some x =>
+    have same (u v : Belief S3) (e : u.p = v.p) : u = v := by
+      cases u
+      cases v
+      cases e
+      rfl
+    exact congrArg some (same _ _ (Option.some.inj eq))
+
+theorem trialSum (o : ℕ → O3) (obs : o 0 = initial) (π : Plan) :
+    (trial3 q h).expectedFreeEnergy o π 0 =
+      stepTerm (trial3 q h).gen.model (policySeq (by decide : 0 < 3) π) 1 (trial3 q h).gen.C.mass +
+      stepTerm (trial3 q h).gen.model (policySeq (by decide : 0 < 3) π) 2 (trial3 q h).gen.C.mass +
+      stepTerm (trial3 q h).gen.model (policySeq (by decide : 0 < 3) π) 3 (trial3 q h).gen.C.mass := by
+  rw [Trial.expectedFreeEnergy,initialBelief q h o obs]
+  simp only [trial3, show 0 < 3 by decide, dif_pos,planningModel_initial,Trial.noveltyFrom,
+    Trial.noveltyStep,mul_zero,Finset.sum_const_zero,EReal.coe_zero,sub_zero]
+  rw [expectedFreeEnergy_def,horizonEFE,Fin.sum_univ_three]
+  have rest : restOfPolicy π 0 = π := by funext i; simp [restOfPolicy]
+  rw [rest]
+  rfl
+
+theorem typingG (o : ℕ → O3) (obs : o 0 = initial) (i : Id) :
+    (trial3 q h).expectedFreeEnergy o (add i) 0 = ↑(G i q) := by
+  rw [trialSum q h o obs,← scored i q h,← firstTwo q h i]
+  rfl
+
+theorem handScore (o : ℕ → O3) (obs : o 0 = initial) :
+    (trial3 q h).expectedFreeEnergy o hand 0 = ↑handG := by
+  rw [trialSum q h o obs,handTerm q h 1,handTerm q h 2,handTerm q h 3]
+  simp only [handG,← EReal.coe_add]
+  apply congrArg (fun r : ℝ => (r : EReal))
+  ring
+
+theorem trialStrict (o : ℕ → O3) (obs : o 0 = initial)
+    (bounds : 0 ≤ chance 1 provisional.adequacy (1/2) ∧ chance 1 provisional.adequacy (1/2) ≤ 1) :
+    (trial3 _ bounds).expectedFreeEnergy o (add a) 0 <
+      (trial3 _ bounds).expectedFreeEnergy o (add b) 0 := by
+  rw [typingG _ _ o obs,typingG _ _ o obs,EReal.coe_lt_coe_iff]
+  exact strict
+
 end Forecast
 end
 end DarkTower.WarMachine.SituatedTypingChoice
