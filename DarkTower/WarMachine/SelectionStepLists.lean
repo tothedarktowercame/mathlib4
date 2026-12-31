@@ -107,7 +107,7 @@ theorem score (b : Bool) :
       some ⟨if b then 1 else 2, 1⟩ := by cases b; exact picks.1; exact picks.2.1
   let e := pickEnding 2 R20Step.outerExampleRelation (some ⟨if b then 1 else 2, 1⟩)
   have ht : initialTokens (facts (if b then 1 else 2)) = {undetermined} := by cases b <;> decide
-  unfold SelectionCascadeScores.scorePolicy
+  rw [SelectionCascadeScores.defaultPolicy]
   dsimp only [p] at hp
   rw [hp]; simp only [Option.map_some, Option.bind_some, Option.elim, ht]
   congr 2
@@ -156,8 +156,9 @@ theorem empty :
   constructor
   · simp [compile, SelectionPolicyConstruction.compile, patterns, base, coding, lift, old, single, unit, Except.map]
   · have h := score true
-    unfold SelectionCascadeScores.scorePolicy at h
+    rw [SelectionCascadeScores.defaultPolicy] at h
     rw [show cascadePick (policy true).steps (fun t => (facts t).giraffe) field = some ⟨1, 1⟩ from picks.2.1] at h
+    rw [SelectionCascadeScores.defaultPolicy]
     exact h
 end Example
 end

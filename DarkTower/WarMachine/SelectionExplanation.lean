@@ -88,8 +88,8 @@ def components (i : Fin n) : Option (ℝ × ℝ) := do
   let .ok _ ← score (m x) i | none
   let c ← SelectionCascadeTrial.source (m x) i
   let p := SelectionBenefitScore.pat ((m x).policies i)
-  let law := CascadeEFE.push (CascadeEFE.prediction c.initial (CascadeCoApplyG.coKernel p) 1) c.observation
-  return (∑ z, CascadeEFE.klTerm (law.mass () z) (((m x).C 0).mass () z),
+  let law := forecastOf (m x) i c
+  return (∑ z, CascadeEFE.klTerm (law z) (((m x).C 0).mass () z),
     CascadeCoApplyGNovelty.expectedNovelty p c.counts c.initial 0)
 theorem splitScore (h : Admitted (m x)) (i : Fin n) {g} (hg : score (m x) i = some (.ok g)) :
     (components x i).map (fun v => v.1 - v.2) = some g := by

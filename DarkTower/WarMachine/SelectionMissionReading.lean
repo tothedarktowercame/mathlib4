@@ -65,13 +65,14 @@ def menu {n : ℕ} (pol : Fin n → SelectionPolicy) (focus : Target)
     (rel : Target → Target → R20Step.TargetRelation) (C : Fin 1 → ProbabilityKernel Unit EndingClass) :
     SelectionCascadeTrial.Menu n (Key B) :=
   let inputs := menuInputs store obs A promised xs
-  ⟨pol, field xs, facts xs, inputs.1, inputs.2, focus, rel, C⟩
+  ⟨pol, field xs, facts xs, inputs.1, inputs.2, focus, rel, C, fun _ => SelectionLumped.certainChance⟩
 
 theorem allRead {n : ℕ} (pol : Fin n → SelectionPolicy) (focus : Target)
     (rel : Target → Target → R20Step.TargetRelation) (C : Fin 1 → ProbabilityKernel Unit EndingClass)
     (h : ∀ a ∈ field xs, ∃ r, readAt store obs A promised (kind xs a.target) = .ok r)
     (i : Fin n) : (SelectionCascadeTrial.score (menu store obs A promised xs pol focus rel C) i).isSome := by
-  unfold SelectionCascadeTrial.score SelectionCascadeTrial.row menu SelectionCascadeScores.scorePolicy
+  unfold SelectionCascadeTrial.score SelectionCascadeTrial.row menu
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
   dsimp only [menuInputs]
   cases hp : R20Step.cascadePick (pol i).steps (fun t => (facts xs t).giraffe) (field xs) with
   | none => exact rfl
@@ -109,6 +110,7 @@ theorem priorScore :
       1 R20Step.outerExampleRelation 1 pref =
       (some 1, some (.ok (riskTwo (3/5) (11/23) (1/23) - 1/4))) := by
   refine ⟨priorQ, ?_⟩
+  rw [SelectionCascadeScores.defaultPolicy]
   change (some 1, some (benefitScore policy {.ready, .placedWork} (belowMass uniform)
     _ _ .focused 1 pref)) = _
   rw [SelectionCascadeScores.Example.firstPlaced, priorQ]

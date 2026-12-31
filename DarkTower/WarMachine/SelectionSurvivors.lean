@@ -105,7 +105,7 @@ def targetPolicy (i : Fin n) (t : Target) : SelectionPolicy :=
   ⟨(m.policies i).patterns, [.gate fun a => decide (a.target = t)]⟩
 def pack (xs : List (Fin n × Target)) : Menu xs.length B :=
   ⟨fun j => targetPolicy m (xs.get j).1 (xs.get j).2,canonical m.field,
-    m.facts,m.link,m.reading,m.focus,m.rel,m.C⟩
+    m.facts,m.link,m.reading,m.focus,m.rel,m.C,m.feasible⟩
 def expand := pack m (pairs m)
 theorem packEq {xs ys} (e : xs = ys) : pack m xs ≍ pack m ys := by cases e; rfl
 theorem orderFree (ys) (h : m.field.Perm ys) : expand {m with field := ys} ≍ expand m := by
@@ -135,7 +135,7 @@ theorem forced (j : Fin (pairs m).length) : pick (expand m) j = some ((pairs m).
     have hc := List.mem_filter.mp (e.symm ▸ List.mem_cons_self : c ∈ (canonical m.field).filter fun z => decide (z.target = t))
     simp [of_decide_eq_true hc.2]
 def atTarget (i : Fin n) (t : Target) := SelectionCascadeScores.scorePolicy (targetPolicy m i t)
-  [⟨t,0⟩] m.facts m.link m.reading m.focus m.rel 1 m.C
+  [⟨t,0⟩] m.facts m.link m.reading m.focus m.rel 1 m.C m.feasible
 theorem scoreAt (j : Fin (pairs m).length) :
     row (expand m) j = atTarget m ((pairs m).get j).1 ((pairs m).get j).2 := by
   have hp := forced m j
@@ -261,6 +261,8 @@ def M := pack A [(0,1),(0,2)]
 def k : SelectionDecision.Keying M := ⟨SelectionDecision.code,fun i j hp _ => by
   fin_cases i <;> fin_cases j <;> first | rfl | cases hp⟩
 theorem scores (i : Fin 2) : score M i = some (.ok G) := by
+  unfold score row
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
   fin_cases i <;> change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
     (SelectionR1.belowMass R1ThreeAxesWitness.uniform) (SelectionR1.belowMass_mem _).1 (SelectionR1.belowMass_mem _).2 .focused 1 SelectionBenefitScore.pref) = _
   all_goals rw [SelectionBenefitScore.score,SelectionMissionReading.priorQ]; rfl

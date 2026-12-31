@@ -32,10 +32,11 @@ def missionInputs (xs : Ledger B) : (Target → Option (Lookup B)) × (Lookup B 
     fun k => (readFor store obs A promised k.1 (decode k.2)).toOption.bind Read.belief)
 
 def missionMenu {n : ℕ} (xs : Ledger B) (pol : Fin n → SelectionPolicy) (focus : Target)
-    (rel : Target → Target → R20Step.TargetRelation) (C : Fin 1 → ProbabilityKernel Unit EndingClass) :
+    (rel : Target → Target → R20Step.TargetRelation) (C : Fin 1 → ProbabilityKernel Unit EndingClass)
+    (feasible : Target → SelectionLumped.Chance := fun _ => SelectionLumped.certainChance) :
     SelectionCascadeTrial.Menu n (Lookup B) :=
   let inputs := missionInputs store obs A promised xs
-  ⟨pol,field xs,facts xs,inputs.1,inputs.2,focus,rel,C⟩
+  ⟨pol,field xs,facts xs,inputs.1,inputs.2,focus,rel,C,feasible⟩
 
 omit [DecidableEq B] in
 theorem sameRead (id : String) (b : B) (old : B → Option (Belief BenefitState))

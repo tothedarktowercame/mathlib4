@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.SelectionMissionChoice
+import DarkTower.WarMachine.SelectionForecast
 
 /-!
 One supplied cascade makes one pick from a field. That pick supplies the benefit
@@ -20,15 +20,73 @@ variable {B : Type} (p : SelectionPolicy) (field : List R20Step.Candidate)
   (reading : B → Option (Belief BenefitState)) (focus : Target)
   (rel : Target → Target → R20Step.TargetRelation) (H : ℕ)
   (C : Fin H → ProbabilityKernel Unit EndingClass)
-def scorePolicy : Option Target × SelectionMissionChoice.Score :=
+open SelectionLumped (Chance certainChance)
+
+def rate (p : Target → Chance) (t : Option Target) := t.elim certainChance p
+
+/-- At one step the forecast of the pick is the full law used for scoring.
+Longer rollouts retain their existing benefit model. No pick has no mission
+to which a feasibility reading could apply. -/
+def scorePolicy (feasible : Target → Chance := fun _ => certainChance) :
+    Option Target × SelectionMissionChoice.Score :=
   let chosen := cascadePick p.steps (fun t => (facts t).giraffe) field
   let target := chosen.map (·.target)
   let base := target.elim ∅ (fun t => initialTokens (facts t))
   let ending := pickEnding focus rel chosen
+  let assessPick := fun (q : ℝ) (lo : 0 ≤ q) (hi : q ≤ 1) =>
+    if h : H = 1 then
+      SelectionLumped.evaluate (h ▸ C) (SelectionLumped.shape p base ending q) (rate feasible target).val
+    else some (benefitScore p base q lo hi ending H C)
   (target, match target.bind link with
-    | none => some (benefitScore p base 1 zero_le_one le_rfl ending H C)
-    | some b => (reading b).map fun r =>
-        benefitScore p base (belowMass r) (belowMass_mem r).1 (belowMass_mem r).2 ending H C)
+    | none => assessPick 1 zero_le_one le_rfl
+    | some b => (reading b).bind fun r =>
+        assessPick (belowMass r) (belowMass_mem r).1 (belowMass_mem r).2)
+
+theorem certainPolicy (feasible : Target → Chance)
+    (h : ∀ t, (cascadePick p.steps (fun t => (facts t).giraffe) field).map (·.target) = some t →
+      feasible t = certainChance) :
+    scorePolicy p field facts link reading focus rel H C feasible =
+      let chosen := cascadePick p.steps (fun t => (facts t).giraffe) field
+      let target := chosen.map (·.target)
+      let base := target.elim ∅ (fun t => initialTokens (facts t))
+      let ending := pickEnding focus rel chosen
+      (target, match target.bind link with
+        | none => some (benefitScore p base 1 zero_le_one le_rfl ending H C)
+        | some b => (reading b).map fun r =>
+            benefitScore p base (belowMass r) (belowMass_mem r).1 (belowMass_mem r).2 ending H C) := by
+  let t := (cascadePick p.steps (fun t => (facts t).giraffe) field).map (·.target)
+  have hc : rate feasible t = certainChance := by
+    cases e : t with
+    | none => rfl
+    | some u => exact h u e
+  have hb : benefitBelow ∉ t.elim ∅ (fun i => initialTokens (facts i)) := by
+    cases t <;> simp [initialTokens,apply_ite (fun x : Finset SelectionToken => benefitBelow ∈ x)]
+  have eq (q : ℝ) (lo : 0 ≤ q) (hi : q ≤ 1) :
+      (if h : H = 1 then
+        SelectionLumped.evaluate (h ▸ C) (SelectionLumped.shape p (t.elim ∅ (fun i => initialTokens (facts i)))
+          (pickEnding focus rel (cascadePick p.steps (fun i => (facts i).giraffe) field)) q) (rate feasible t).val
+      else some (benefitScore p (t.elim ∅ (fun i => initialTokens (facts i))) q lo hi
+        (pickEnding focus rel (cascadePick p.steps (fun i => (facts i).giraffe) field)) H C)) =
+        some (benefitScore p (t.elim ∅ (fun i => initialTokens (facts i))) q lo hi
+          (pickEnding focus rel (cascadePick p.steps (fun i => (facts i).giraffe) field)) H C) := by
+    by_cases e : H = 1
+    · subst H
+      rw [dif_pos rfl,hc]
+      exact (SelectionLumped.formula _ _ hb _ _ lo hi _).symm
+    · rw [dif_neg e]
+  unfold scorePolicy
+  dsimp only
+  cases hlink : (cascadePick p.steps (fun t => (facts t).giraffe) field).map (·.target) |>.bind link with
+  | none => exact congrArg (fun x => (t,x)) (eq 1 zero_le_one le_rfl)
+  | some b =>
+    cases hr : reading b with
+    | none => simp only [hr]; rfl
+    | some r =>
+      simp only [hr,Option.bind_some,Option.map_some]
+      exact congrArg (fun x => (t,x)) (eq _ (belowMass_mem r).1 (belowMass_mem r).2)
+
+def defaultPolicy := certainPolicy p field facts link reading focus rel H C
+  (fun _ => certainChance) (fun _ _ => rfl)
 
 theorem unlinkedField
     (h : ((cascadePick p.steps (fun t => (facts t).giraffe) field).map (·.target)).bind link = none) :
@@ -36,13 +94,15 @@ theorem unlinkedField
       some (selectionG p facts focus rel field H C) := by
   have eq := noLink (fun _ : Unit => none) (fun _ : Unit => readings false)
     (fun _ => p) H C () rfl facts focus rel field
-  simp only [scorePolicy, h, ← eq, missionScore]
+  rw [defaultPolicy]
+  simp only [h, ← eq, missionScore]
   cases cascadePick p.steps (fun t => (facts t).giraffe) field <;> rfl
 
 theorem noPick (h : cascadePick p.steps (fun t => (facts t).giraffe) field = none) :
     scorePolicy p field facts link reading focus rel H C =
       (none, some (benefitScore p ∅ 1 zero_le_one le_rfl .stopTheLine H C)) := by
-  simp [scorePolicy, h, pickEnding]
+  rw [defaultPolicy]
+  simp [h, pickEnding]
 
 namespace Example
 def targetLink (l : Bool → Option Bool) (t : Target) := l (decide (t = 2))
@@ -53,7 +113,8 @@ theorem singleton (l : Bool → Option Bool) (m : Bool) :
       1 R20Step.outerExampleRelation 1 pref = (some (ticket m).target, some (scores l m)) := by
   have ht : targetLink l (ticket m).target = l m := by cases m <;> rfl
   have hp := picked m; unfold pick at hp
-  simp only [scorePolicy, scores, missionScore, pick, hp, Option.map_some, Option.bind_some, ht]
+  rw [defaultPolicy]
+  simp only [scores, missionScore, pick, hp, Option.map_some, Option.bind_some, ht]
   cases l m <;> rfl
 
 def roster := [ticket false, ticket true]
@@ -119,6 +180,7 @@ theorem firstPlaced (q : ℝ) (lo : 0 ≤ q) (hi : q ≤ 1) :
     (by intro i; fin_cases i; decide) ⟨⟨0, by decide⟩, by decide⟩
 
 theorem firstScore : run policy = (some 1, some (.ok (riskTwo (1 / 7) (11 / 23) (1 / 23) - 1 / 4))) := by
+  rw [run,defaultPolicy]
   have h := firstPlaced (1/7) (by norm_num) (by norm_num)
   change (some 1, some (benefitScore policy {ready, placedWork} (belowMass (readings false))
     _ _ .focused 1 pref)) = _
@@ -126,6 +188,7 @@ theorem firstScore : run policy = (some 1, some (.ok (riskTwo (1 / 7) (11 / 23) 
   simpa [readings, belowMass, capability, b17_below, policy] using h
 
 theorem extraScore : run extra = (some 1, some (.ok (riskTwo (1 / 7) (11 / 23) (1 / 23) - 1 / 2))) := by
+  rw [run,defaultPolicy]
   have h := placedScore extra (1/7) (by norm_num) (by norm_num)
     (by intro i j; fin_cases i <;> fin_cases j <;> simp [containmentOrder, pat, extra, interpret, mkPattern])
     (by intro i; fin_cases i <;> decide) ⟨⟨0, by decide⟩, by decide⟩
@@ -136,6 +199,7 @@ theorem extraScore : run extra = (some 1, some (.ok (riskTwo (1 / 7) (11 / 23) (
   simpa [readings, belowMass, capability, b17_below, extra] using h
 
 theorem secondScore : run second = (some 2, some (.ok (riskTwo (11 / 12) (11 / 23) (1 / 23) - 1 / 4))) := by
+  rw [run,defaultPolicy]
   exact congrArg (fun x => (some 2, some x)) exampleScore
 
 theorem different : (run second).2 ≠ (run policy).2 ∧ (run extra).2 ≠ (run policy).2 := by
@@ -150,6 +214,7 @@ theorem missingReading : scorePolicy policy roster placed (targetLink links)
 theorem absentLink : scorePolicy policy roster placed (fun _ => none)
     (fun _ : Bool => none) 1 R20Step.outerExampleRelation 1 pref =
       (some 1, some (.ok (riskTwo 1 (11 / 23) (1 / 23) - 1 / 4))) := by
+  rw [defaultPolicy]
   exact congrArg (fun x => (some 1, some x)) (firstPlaced 1 zero_le_one le_rfl)
 
 end Example

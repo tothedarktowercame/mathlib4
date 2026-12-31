@@ -186,7 +186,9 @@ def certain : Menu 1 (SelectionMissionEvidence.Lookup String) :=
 theorem aboveStop : pick certain 0 = some 1 ∧ stopValue certain.facts 1 certain.C = some stop ∧
     score certain 0 = some (.ok (Real.log 23 - 1/4)) ∧ stop < Real.log 23 - 1/4 := by
   refine ⟨rfl,value A.facts,?_,?_⟩
-  · change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
+  · unfold score row
+    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
+    change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}
       (belowMass (SelectionMissionScore.belief 1 zero_le_one le_rfl)) _ _ .focused 1 pref) = _
     rw [SelectionBenefitScore.score]
     norm_num [belowMass,SelectionMissionScore.capability,riskTwo]

@@ -9,7 +9,7 @@ Menu construction, rank, ties, budget, explanation and longer rollouts are open.
 -/
 namespace DarkTower.WarMachine.SelectionCascadeTrial
 open DarkTower.AIF PolicyPrecision PolicyRollout PolicyHorizon
-open SelectionCascadeScores SelectionGOverCascades SelectionBenefitScore SelectionR1
+open SelectionCascadeScores SelectionGOverCascades SelectionToken SelectionBenefitScore SelectionR1
 open R1ThreeAxes CTauClassPreference CascadeEFE CascadeCoApplyG CascadeCoApplyGNovelty
 open Holes Proof2.ContainmentOrder
 open R20Step (Target cascadePick)
@@ -23,8 +23,9 @@ structure Menu (n : ℕ) (B : Type) where
   focus : Target
   rel : Target → Target → R20Step.TargetRelation
   C : Fin 1 → ProbabilityKernel Unit EndingClass
+  feasible : Target → SelectionLumped.Chance := fun _ => SelectionLumped.certainChance
 variable {n : ℕ} {B : Type} (m : Menu n B)
-def row (i : Fin n) := scorePolicy (m.policies i) m.field m.facts m.link m.reading m.focus m.rel 1 m.C
+def row (i : Fin n) := scorePolicy (m.policies i) m.field m.facts m.link m.reading m.focus m.rel 1 m.C m.feasible
 def pick (i : Fin n) := (row m i).1
 def score (i : Fin n) := (row m i).2
 def Admitted := ∀ i, ∃ g, score m i = some (.ok g)
@@ -39,53 +40,55 @@ def source (i : Fin n) : Option (CandidateN (Fin (m.policies i).patterns.length)
   | none => some (benefitCandidate (m.policies i) s 1 zero_le_one le_rfl e)
   | some b => (m.reading b).map fun r =>
       benefitCandidate (m.policies i) s (belowMass r) (belowMass_mem r).1 (belowMass_mem r).2 e
-theorem scored (i : Fin n) : score m i = (source m i).map (fun c => scoreCascadeCoN c 1 m.C) := by
-  unfold score row scorePolicy source; dsimp only
-  split
-  · rename_i eq; rw [eq]; rfl
-  · rename_i b eq; rw [eq]; cases hr : m.reading b <;> simp only [hr] <;> rfl
+def predictionOf (i : Fin n) (c : CandidateN (Fin (m.policies i).patterns.length) SelectionToken) :=
+  push (prediction c.initial (coKernel (pat (m.policies i))) 1) c.observation
+
+def forecastOf (i : Fin n) (c : CandidateN (Fin (m.policies i).patterns.length) SelectionToken) :=
+  SelectionFeasibility.mix (rate m.feasible (pick m i)).val ((predictionOf m i c).mass ())
+
+def inputs (i : Fin n) := (source m i).map fun c =>
+  (forecastOf m i c, expectedNovelty (pat (m.policies i)) c.counts c.initial 0)
+
+theorem scored (i : Fin n) : score m i = SelectionLumped.assess m.C (inputs m i) := by
+  unfold score inputs forecastOf predictionOf pick row scorePolicy source
+  dsimp only
+  let t := (cascadePick (m.policies i).steps (fun t => (m.facts t).giraffe) m.field).map (·.target)
+  have hb : benefitBelow ∉ t.elim ∅ (fun j => initialTokens (m.facts j)) := by
+    cases t <;> simp [initialTokens,apply_ite (fun x : Finset SelectionToken => benefitBelow ∈ x)]
+  cases e : (cascadePick (m.policies i).steps (fun t => (m.facts t).giraffe) m.field).map (·.target) |>.bind m.link with
+  | none =>
+    simp only [Option.map_some,dif_pos trivial,SelectionLumped.evaluate]
+    rw [SelectionLumped.forecastTerms _ _ hb _ _ zero_le_one le_rfl]
+  | some b =>
+    cases h : m.reading b with
+    | none => simp only [h]; rfl
+    | some v =>
+      simp only [h,Option.bind_some,Option.map_some,dif_pos trivial,SelectionLumped.evaluate]
+      rw [SelectionLumped.forecastTerms _ _ hb _ _ (belowMass_mem v).1 (belowMass_mem v).2]
+
 variable (h : Admitted m)
 def candidate (i : Fin n) := (source m i).get (by
-  obtain ⟨g, hg⟩ := h i; rw [scored] at hg
-  cases hs : source m i <;> simp_all)
+  obtain ⟨g, hg⟩ := h i; rw [scored,inputs] at hg
+  cases hs : source m i <;> simp_all [SelectionLumped.assess])
 def law (i : Fin n) :=
-  push (prediction (candidate m h i).initial (coKernel (pat (m.policies i))) 1)
-    (candidate m h i).observation
+  let c := candidate m h i
+  let r := rate m.feasible (pick m i)
+  finiteKernel (fun _ : Unit => forecastOf m i c)
+    (fun _ d => add_nonneg (mul_nonneg r.property.1 ((predictionOf m i c).nonnegative () d))
+      (ite_nonneg (sub_nonneg.mpr r.property.2) le_rfl))
+    (fun _ => by simp [forecastOf,SelectionFeasibility.mix,Finset.sum_add_distrib,← Finset.mul_sum,kernel_sum])
 def info (i : Fin n) := expectedNovelty (pat (m.policies i)) (candidate m h i).counts
   (candidate m h i).initial 0
 theorem terms (i : Fin n) {g : ℝ} (hg : score m i = some (.ok g)) :
     PreferenceRiskSeparation.riskAdmissible (law m h i) (m.C 0) ∧
     (∑ d, klTerm ((law m h i).mass () d) ((m.C 0).mass () d)) - info m h i = g := by
-  classical
   let c := candidate m h i
   have hs : source m i = some c := (Option.some_get _).symm
-  rw [scored, hs] at hg
-  have hc : scoreCascadeCoN c 1 m.C = .ok g := Option.some.inj hg
-  have hd : c.patterns = some (pat (m.policies i)) ∧
-      ∀ s d, c.observation.mass s d = 0 ∨ c.observation.mass s d = 1 := by
-    unfold source at hs; dsimp only at hs
-    split at hs
-    · rw [← Option.some.inj hs]
-      refine ⟨rfl, ?_⟩; intros; simp only [benefitCandidate, finiteKernel]; split <;> simp
-    · rename_i b _; cases hr : m.reading b <;> simp [hr] at hs
-      rw [← hs]
-      refine ⟨rfl, ?_⟩; intros; simp only [benefitCandidate, finiteKernel]; split <;> simp
-  have amb (a : ProbabilityKernel Unit (Finset SelectionToken)) : CascadeEFE.ambiguity a c.observation = 0 := by
-    have hz (s) : CascadeEFE.entropy (c.observation.mass s) = 0 := by
-      unfold CascadeEFE.entropy; rw [Finset.sum_eq_zero, neg_zero]
-      exact fun d _ => by rcases hd.2 s d with z | z <;> simp [z]
-    simp [CascadeEFE.ambiguity, hz]
-  simp only [scoreCascadeCoN, scoreCascadeCo, hd.1] at hc
-  by_cases ac : acyclicDescent (containmentOrder (pat (m.policies i)))
-  · rw [dif_pos ac, scoreWithKernel] at hc
-    by_cases adm : ∀ t : Fin 1, PreferenceRiskSeparation.riskAdmissible
-      (push (prediction c.initial (coKernel (pat (m.policies i))) (t.val + 1)) c.observation) (m.C t)
-    · rw [dif_pos adm] at hc; refine ⟨adm 0, ?_⟩
-      simp only [totalG, totalNovelty, Fin.sum_univ_one, stepG, CascadeEFE.risk, amb, add_zero,
-        Except.ok.injEq] at hc
-      exact hc
-    · rw [dif_neg adm] at hc; cases hc
-  · rw [dif_neg ac] at hc; cases hc
+  rw [scored,inputs,hs,Option.map_some,SelectionLumped.assess] at hg
+  split at hg
+  · rename_i adm
+    exact ⟨fun _ d _ hd => adm d hd,Except.ok.inj (Option.some.inj hg)⟩
+  · cases hg
 variable [NeZero n] (E : Habit (Policy (Fin n) 1)) (β : PolicyTemperature)
 abbrev S (n : ℕ) := Fin n × EndingClass
 def trial : Trial (S n) EndingClass (Fin n) 1 where
@@ -129,7 +132,7 @@ theorem exactG (π : Policy (Fin n) 1) {g : ℝ} (hg : score m (π 0) = some (.o
     Trial.noveltyFrom, Nat.sub_zero, Fin.sum_univ_one]
   change stepTerm M σ 1 (x.gen.C.shift 0).mass - ↑(x.noveltyStep M σ 1) = _
   unfold stepTerm stepRisk
-  rw [if_neg (fun ⟨d, hd, he⟩ => (t.1 () d (by simp [law, push, finiteKernel])
+  rw [if_neg (fun ⟨d, hd, he⟩ => (t.1 () d (by simp [law, finiteKernel])
     (by rw [← pred]; exact hd.ne')).ne' he)]
   simp only [pred, stepAmbiguity, rowEntropy, Trial.noveltyStep, r, M, planningModel_A]
   simp [x, trial, Fintype.sum_prod_type, Preference.shift, ← Finset.sum_mul, kernel_sum]
@@ -180,7 +183,7 @@ namespace Example
 variable (β : PolicyTemperature)
 open SelectionCascadeScores.Example SelectionMissionScore
 def menu : Menu 3 Bool :=
-  ⟨![policy, second, extra], roster, placed, targetLink links, store, 1, R20Step.outerExampleRelation, pref⟩
+  ⟨![policy, second, extra], roster, placed, targetLink links, store, 1, R20Step.outerExampleRelation, pref, fun _ => SelectionLumped.certainChance⟩
 def R (q : ℝ) := riskTwo q (11/23) (1/23)
 def values : Fin 3 → ℝ := ![R (1/7) - 1/4, R (11/12) - 1/4, R (1/7) - 1/2]
 theorem ok3 (i : Fin 3) : score menu i = some (.ok (values i)) := by

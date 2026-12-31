@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.SelectionSurvivors
+import DarkTower.WarMachine.SelectionLumped
 import DarkTower.WarMachine.SelectionBenefitObservations
 /-!
 The live explanation retains every structural row, including empty ones,
@@ -12,7 +12,7 @@ open SelectionExplanation (Input m ledger counts supports groups rankStep readVa
 open SelectionMissionField (Link kind rankKey)
 open SelectionMissionReading (Origin)
 open SelectionLiveInputs (Live Failure)
-open DarkTower.AIF PolicyPrecision
+open DarkTower.AIF Carriers PolicyPrecision
 open R20Step (Target SelectionStep)
 open scoped Classical
 noncomputable section
@@ -31,6 +31,9 @@ structure Alternative (B : Type) (n : ℕ) where
   risk : Option ℝ
   novelty : Option ℝ
   G : SelectionMissionChoice.Score
+  chance : ℝ
+  key : SelectionLumped.Key
+  preference : Fin 1 → ProbabilityKernel Unit CTauClassPreference.EndingClass
 abbrev Result (p : ℕ) := Except (Failure p) (SelectionBudget.Outcome p)
 structure Explanation (B : Type) (n p : ℕ) where
   ref : LiveField.FieldRef
@@ -62,13 +65,20 @@ def components (j : Fin (P x)) : Option (ℝ × ℝ) := do
   let .ok _ ← score (y x) j | none
   let c ← SelectionCascadeTrial.source (y x) j
   let p := SelectionBenefitScore.pat ((y x).policies j)
-  let law := CascadeEFE.push (CascadeEFE.prediction c.initial (CascadeCoApplyG.coKernel p) 1) c.observation
-  return (∑ z, CascadeEFE.klTerm (law.mass () z) (((y x).C 0).mass () z),
+  let law := forecastOf (y x) j c
+  return (∑ z, CascadeEFE.klTerm (law z) (((y x).C 0).mass () z),
     CascadeCoApplyGNovelty.expectedNovelty p c.counts c.initial 0)
 def alternative (j : Fin (P x)) : Alternative B n :=
   let u := (pairs (m x)).get j
   ⟨u,kind (ledger x) u.2,readValue x u.2,(components x j).map Prod.fst,
-    (components x j).map Prod.snd,score (y x) j⟩
+    (components x j).map Prod.snd,score (y x) j,
+    SelectionLumped.chanceAt (m x) j,SelectionLumped.label (m x) j,(m x).C⟩
+
+def Alternative.recompute (a : Alternative B n) :=
+  SelectionLumped.evaluate a.preference a.key a.chance
+
+theorem recompute (j : Fin (P x)) : (alternative x j).G = (alternative x j).recompute :=
+  SelectionLumped.scoredBy (m x) j
 def reached {T : Type} (xs : List T) := if work (m x) x.d ≤ x.budget then some xs else none
 def used {p} : Result p → Option SelectionDraw.Draw
   | .ok ⟨_,_,.chosen _ _ _ d⟩ => d
@@ -121,6 +131,16 @@ theorem complete (h : Live x) : Valid x (explain x) :=
   ⟨h,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 theorem unique {e f} (h : Valid x e) (k : Valid x f) : e = f := by
   cases e; cases f; cases h; cases k; simp_all
+theorem recorded {e} (h : Valid x e) {xs} (eq : e.alternatives = some xs) :
+    ∀ a ∈ xs, a.G = a.recompute := by
+  rw [h.alternatives,reached] at eq
+  split at eq
+  · cases eq
+    intro a ha
+    obtain ⟨j,rfl⟩ := List.mem_ofFn.mp ha
+    exact recompute _ _
+  · cases eq
+
 theorem everyTied (i : Fin n) (t : Target) (h : t ∈ bestTied (m x) i) :
     ∃! j : Fin (P x), (alternative x j).pair = (i,t) := by
   have nd : (pairs (m x)).Nodup := by
@@ -271,6 +291,8 @@ theorem pairScores (z : ℕ) (i : Fin 2) : score (pairMenu z) i = some (.ok (g z
         split_ifs at t <;> cases t <;> exact ⟨_,rfl⟩
       obtain ⟨v,hv⟩ := someB
       rw [hv] at read
+      unfold score row
+      rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intro t ht; rfl)]
       change ((base z).reading ("c",.inl "y")).map _ = _
       rw [read,Option.map_some]
       change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionToken.ready}

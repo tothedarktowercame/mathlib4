@@ -2,7 +2,7 @@ import DarkTower.WarMachine.SelectionSurvivors
 
 /-!
 For the five selection patterns there are no containment edges. A class
-needs just q, the ending, the canBegin bit and the number of enabled
+needs q, the ending, the canBegin bit, the feasibility chance and the number of enabled
 occurrences. Missing readings share a separate class. Grouping uses an
 explicit equality test for the reading carrier. The decision retains the
 original indices and keys, and compares individual masses as in unit 5.
@@ -17,82 +17,6 @@ open Proof2.CoApplicationKernel Holes DarkTower.AIF PolicyPrecision
 open scoped Classical
 noncomputable section
 
-abbrev Key := Option (ℝ × EndingClass × Bool × ℕ)
-def firing (p : SelectionPolicy) (s : Finset SelectionToken) :=
-  Finset.univ.filter fun i => CascadeTransition.guard (pat p i) s
-def shape (p : SelectionPolicy) (s : Finset SelectionToken) (e : EndingClass) (q : ℝ) : Key :=
-  let f := firing p s
-  some (q,e,decide (canBegin ∈ s ∪ f.biUnion (fun i => (pat p i).produces)),f.card)
-def predictMass (q : ℝ) (e : EndingClass) (b : Bool) (d : EndingClass) :=
-  if b then (if e = d then q else 0) + (if .unrelated = d then 1-q else 0)
-  else if .notYetEvaluated = d then (1:ℝ) else 0
-def termsOf (k : Key) := k.map fun (q,e,b,n) => (predictMass q e b, n * (1/4:ℝ))
-def assess (C : Fin 1 → ProbabilityKernel Unit EndingClass) :
-    Option ((EndingClass → ℝ) × ℝ) → SelectionMissionChoice.Score
-  | none => none
-  | some (P,nov) =>
-    if ∀ d, P d ≠ 0 → 0 < (C 0).mass () d then
-      some (.ok ((∑ d, klTerm (P d) ((C 0).mass () d)) - nov))
-    else some (.error .inadmissibleRisk)
-def evaluate (C : Fin 1 → ProbabilityKernel Unit EndingClass) (k : Key) := assess C (termsOf k)
-
-theorem formula (p : SelectionPolicy) (s : Finset SelectionToken) (hb : benefitBelow ∉ s)
-    (e : EndingClass) (q : ℝ) (lo : 0 ≤ q) (hi : q ≤ 1) (C : Fin 1 → ProbabilityKernel Unit EndingClass) :
-    some (benefitScore p s q lo hi e 1 C) = evaluate C (shape p s e q) := by
-  have no (i j) : ¬ containmentOrder (pat p) i j := by
-    intro h
-    have dis (x y : SelectionPattern) : ¬ ((interpret x).produces ∩ (interpret y).consumes).Nonempty := by
-      cases x <;> cases y <;> decide
-    exact dis _ _ h.2
-  have ac : acyclicDescent (containmentOrder (pat p)) :=
-    fun i => not_reach_of_none i (no i) i
-  have fr : enabledFrontier (pat p) (containmentOrder (pat p)) s = firing p s := by
-    ext i
-    simp [enabledFrontier,firing,show ∀ j, ¬ Reach (containmentOrder (pat p)) i j from
-      fun j => not_reach_of_none i (no i) j]
-  let c := benefitCandidate p s q lo hi e
-  let P := push (prediction c.initial (coKernel (pat p)) 1) c.observation
-  let b := decide (canBegin ∈ coStep (pat p) s)
-  have law (d) : P.mass () d = predictMass q e b d := by
-    change outcome p s q lo hi e d = _
-    rw [outcome,predict]
-    have hn : benefitBelow ∉ coStep (pat p) s := by
-      simp [coStep,hb,pat]
-      exact fun i _ => (benefitBelow_inert _).2.2
-    simp only [predEnding, initialR1, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
-      Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    by_cases h : canBegin ∈ coStep (pat p) s <;>
-      simp [observedClassR1,predictMass,b,h,hn,show canBegin ≠ benefitBelow by decide]
-    all_goals split_ifs <;> ring
-  have nov : expectedNovelty (pat p) c.counts c.initial 0 = (firing p s).card * (1/4:ℝ) := by
-    simp only [expectedNovelty,prediction,c,benefitCandidate,finiteKernel,initialR1,add_mul,
-      Finset.sum_add_distrib,ite_mul,zero_mul,Finset.sum_ite_eq',Finset.mem_univ,if_true]
-    rw [SelectionBenefitScore.frontier,fr]
-    simp [novelty_11]; ring
-  have amb (a : ProbabilityKernel Unit (Finset SelectionToken)) : CascadeEFE.ambiguity a c.observation = 0 := by
-    have hz (t) : CascadeEFE.entropy (c.observation.mass t) = 0 := by
-      unfold CascadeEFE.entropy; rw [Finset.sum_eq_zero,neg_zero]
-      exact fun d _ => by simp only [c,benefitCandidate,finiteKernel]; split <;> simp
-    simp [CascadeEFE.ambiguity,hz]
-  have adm : (∀ t : Fin 1, PreferenceRiskSeparation.riskAdmissible
-      (push (prediction c.initial (coKernel (pat p)) (t.val+1)) c.observation) (C t)) ↔
-      ∀ d, predictMass q e b d ≠ 0 → 0 < (C 0).mass () d := by
-    rw [Fin.forall_fin_one]
-    change PreferenceRiskSeparation.riskAdmissible P (C 0) ↔ _
-    simp [PreferenceRiskSeparation.riskAdmissible,show P.support () = Finset.univ.toList from rfl,law]
-  change some (scoreCascadeCoN c 1 C) = _
-  simp only [scoreCascadeCoN,scoreCascadeCo,show c.patterns = some (pat p) from rfl,
-    dif_pos ac,scoreWithKernel,shape,evaluate,termsOf,Option.map_some,assess]
-  have eb : decide (canBegin ∈ s ∪ (firing p s).biUnion (fun i => (pat p i).produces)) = b := by
-    simp [b,coStep,fr]
-  rw [eb]
-  by_cases h : ∀ d, predictMass q e b d ≠ 0 → 0 < (C 0).mass () d
-  · rw [dif_pos (adm.mpr h),if_pos h]
-    simp only [totalG,totalNovelty,Fin.sum_univ_one,Fin.val_zero,zero_add,stepG,CascadeEFE.risk,amb,add_zero,nov]
-    simp_rw [show ∀ d, (push (prediction c.initial (coKernel (pat p)) 1) c.observation).mass () d =
-        predictMass q e b d from law]
-  · rw [dif_neg (mt adm.mp h),if_neg h]
-
 variable {n : ℕ} {B : Type} (m : Menu n B)
 abbrev I := Fin (N m)
 def label (i : I m) : Key :=
@@ -102,27 +26,23 @@ def label (i : I m) : Key :=
   | none => f 1
   | some l => (m.reading l).bind fun b => f (belowMass b)
 
-theorem scoredBy (i : I m) : score (expand m) i = evaluate m.C (label m i) := by
+def chanceAt (i : I m) := (m.feasible ((pairs m).get i).2).val
+theorem scoredBy (i : I m) : score (expand m) i = evaluate m.C (label m i) (chanceAt m i) := by
   rw [score,scoreAt]
   simp only [atTarget,SelectionCascadeScores.scorePolicy,targetPolicy,R20Step.cascadePick,
-    R20Step.applySelectionCascade,R20Step.applySelectionStep,label,List.foldl_cons,List.foldl_nil,
+    R20Step.applySelectionCascade,R20Step.applySelectionStep,label,chanceAt,SelectionCascadeScores.rate,dif_pos trivial,List.foldl_cons,List.foldl_nil,
     List.filter_cons,List.filter_nil,decide_true,ite_true,List.head?_cons,Option.map_some,Option.bind_some,Option.elim_some]
-  have hb (t) : benefitBelow ∉ initialTokens (m.facts t) := by
-    simp [initialTokens,apply_ite (fun x : Finset SelectionToken => benefitBelow ∈ x)]
   cases h : m.link ((pairs m).get i).2 with
-  | none => exact formula _ _ (hb _) _ _ zero_le_one le_rfl _
+  | none => rfl
   | some l =>
-    simp only [Option.bind]
-    cases m.reading l with
-    | none => rfl
-    | some b => exact formula _ _ (hb _) _ _ (belowMass_mem b).1 (belowMass_mem b).2 _
+    cases e : m.reading l <;> simp only [e] <;> rfl
 
-theorem sameTerms (i j : I m) (h : termsOf (label m i) = termsOf (label m j)) :
+theorem sameTerms (i j : I m) (h : termsOf (label m i) (chanceAt m i) = termsOf (label m j) (chanceAt m j)) :
     score (expand m) i = score (expand m) j := by
   rw [scoredBy,scoredBy,evaluate,evaluate,h]
 
-theorem sameScore (i j : I m) (h : label m i = label m j) : score (expand m) i = score (expand m) j :=
-  sameTerms m i j (congrArg termsOf h)
+theorem sameScore (i j : I m) (h : label m i = label m j) (hp : chanceAt m i = chanceAt m j) : score (expand m) i = score (expand m) j :=
+  sameTerms m i j (by rw [h,hp])
 
 def classes {K : Type} [DecidableEq K] (f : Fin n → K) := Finset.univ.image f
 def members {K : Type} [DecidableEq K] (f : Fin n → K) (k : K) := Finset.univ.filter fun i => f i = k
@@ -142,43 +62,47 @@ theorem regroup {K R : Type} [DecidableEq K] [AddCommMonoid R] (f : Fin n → K)
 
 def weight (β : PolicyTemperature) (g : ℝ) : ENNReal := ENNReal.ofReal (Real.exp (-g/β.beta))
 def value (s : SelectionMissionChoice.Score) := (s.bind Except.toOption).getD 0
-def g (k : Key) := value (evaluate m.C k)
-def Z (β : PolicyTemperature) := ∑ k ∈ classes (label m), size (label m) k • weight β (g m k)
-def share (β : PolicyTemperature) (k : Key) := weight β (g m k) / Z m β
+abbrev ClassKey := Key × ℝ
+def classOf (i : I m) : ClassKey := (label m i,chanceAt m i)
+def classScore (C : Fin 1 → ProbabilityKernel Unit EndingClass) (k : ClassKey) :=
+  evaluate C k.1 k.2
+def g (k : ClassKey) := value (classScore m.C k)
+def Z (β : PolicyTemperature) := ∑ k ∈ classes (classOf m), size (classOf m) k • weight β (g m k)
+def share (β : PolicyTemperature) (k : ClassKey) := weight β (g m k) / Z m β
 
 variable (h : Admitted (expand m)) (β : PolicyTemperature)
 include h
-theorem valid (i : I m) : score (expand m) i = some (.ok (g m (label m i))) := by
+theorem valid (i : I m) : score (expand m) i = some (.ok (g m (classOf m i))) := by
   obtain ⟨v,hv⟩ := h i
   rw [scoredBy] at hv
-  simp [scoredBy,g,hv,value,Except.toOption]
+  simp [scoredBy,g,classScore,classOf,hv,value,Except.toOption]
 
 variable [NeZero (N m)]
 theorem lumpedMass (i : I m) :
-    mass (expand m) h (Habit.uniform _) β i = share m β (label m i) := by
+    mass (expand m) h (Habit.uniform _) β i = share m β (classOf m i) := by
   rw [taskMass _ _ _ _ _ (valid m h)]
   unfold extendedPolicyPosterior share Z
   have hw (π : Policy (I m) 1) :
-      extendedPolicyWeight β (Habit.uniform _) (fun _ => 0) (fun p => ↑(g m (label m (p 0)))) π =
-        weight β (g m (label m (π 0))) := by
+      extendedPolicyWeight β (Habit.uniform _) (fun _ => 0) (fun p => ↑(g m (classOf m (p 0)))) π =
+        weight β (g m (classOf m (π 0))) := by
     simp [extendedPolicyWeight,Habit.uniform,← EReal.coe_mul,← EReal.coe_neg,EReal.exp_coe,
       weight,policyPrecision,div_eq_mul_inv,mul_comm]
   simp_rw [hw]
   congr 1
-  exact (Fintype.sum_equiv (Equiv.funUnique (Fin 1) (I m)) (fun p => weight β (g m (label m (p 0))))
-    (fun j => weight β (g m (label m j))) (fun _ => rfl)).trans (regroup (label m) (fun k => weight β (g m k)))
+  exact (Fintype.sum_equiv (Equiv.funUnique (Fin 1) (I m)) (fun p => weight β (g m (classOf m (p 0))))
+    (fun j => weight β (g m (classOf m j))) (fun _ => rfl)).trans (regroup (classOf m) (fun k => weight β (g m k)))
 
-theorem classMass (k : Key) :
-    (∑ i ∈ members (label m) k, mass (expand m) h (Habit.uniform _) β i) =
-      size (label m) k • share m β k := by
+theorem classMass (k : ClassKey) :
+    (∑ i ∈ members (classOf m) k, mass (expand m) h (Habit.uniform _) β i) =
+      size (classOf m) k • share m β k := by
   unfold size
   rw [← Finset.sum_const]
   exact Finset.sum_congr rfl fun i hi => by rw [lumpedMass,(partition _ _ _).mp hi]
 
 theorem prefers (i j : I m) :
     mass (expand m) h (Habit.uniform _) β j ≤ mass (expand m) h (Habit.uniform _) β i ↔
-      g m (label m i) ≤ g m (label m j) := by
-  have lt {i j : I m} (a : g m (label m i) < g m (label m j)) :=
+      g m (classOf m i) ≤ g m (classOf m j) := by
+  have lt {i j : I m} (a : g m (classOf m i) < g m (classOf m j)) :=
     massLt _ h (Habit.uniform _) β _ (valid m h) (fun _ => rfl) one_pos a
   refine ⟨fun a => le_of_not_gt fun b => (lt b).not_ge a,fun a => ?_⟩
   rcases a.eq_or_lt with e|e
@@ -186,13 +110,13 @@ theorem prefers (i j : I m) :
   · exact (lt e).le
 
 omit [NeZero (N m)] in
-theorem good (s : ℝ) (i : I m) : SelectionDecision.eligible (expand m) s i ↔ g m (label m i) < s := by
+theorem good (s : ℝ) (i : I m) : SelectionDecision.eligible (expand m) s i ↔ g m (classOf m i) < s := by
   simp [SelectionDecision.eligible,forced,valid m h]
 
-theorem eligibleMass (s : ℝ) (k : Key) :
-    (∑ i ∈ (members (label m) k).filter (SelectionDecision.eligible (expand m) s),
+theorem eligibleMass (s : ℝ) (k : ClassKey) :
+    (∑ i ∈ (members (classOf m) k).filter (SelectionDecision.eligible (expand m) s),
       mass (expand m) h (Habit.uniform _) β i) =
-    if g m k < s then size (label m) k • share m β k else 0 := by
+    if g m k < s then size (classOf m) k • share m β k else 0 := by
   by_cases hk : g m k < s
   · rw [if_pos hk,Finset.filter_true_of_mem, classMass]
     intro i hi
@@ -215,7 +139,13 @@ def fault {p : ℕ} (v : SelectionMissionChoice.Score) (i : Fin p) : Option (Ref
 the member-to-class map f and the original decision keys a. The size of
 each class is the cardinality of its fibre. Unit 5 compares individual
 masses, so sizes enter the normalizer, not the winning-key comparison. -/
-def choose {p : ℕ} (f : Fin p → Key) (v : Key → SelectionMissionChoice.Score)
+def winners {p : ℕ} {K : Type} [DecidableEq K] (f : Fin p → K)
+    (v : K → SelectionMissionChoice.Score) (s : ℝ) :=
+  let active := (classes f).filter fun k => value (v k) < s
+  let win := active.filter fun k => ∀ j ∈ active, value (v k) ≤ value (v j)
+  Finset.univ.filter fun i => f i ∈ win
+
+def choose {p : ℕ} {K : Type} [DecidableEq K] (f : Fin p → K) (v : K → SelectionMissionChoice.Score)
     (a : Fin p → Alternative) (empty : Bool) (s : ℝ) (d : Option SelectionDraw.Draw) :
     Except (Refusal p) (Outcome p) :=
   if p = 0 then if empty then .ok .abstainEmptyField else .error .emptyMenu
@@ -228,20 +158,20 @@ def choose {p : ℕ} (f : Fin p → Key) (v : Key → SelectionMissionChoice.Sco
       let active := (classes f).filter fun k => value (v k) < s
       if ¬ active.Nonempty then .ok .stopEpoch
       else
-        let win := active.filter fun k => ∀ j ∈ active, value (v k) ≤ value (v j)
-        let tied := (Finset.univ.filter fun i => f i ∈ win).image a
+        let tied := (winners f v s).image a
         match SelectionDecision.drawAt tied d with
         | none => .error .draw
         | some (u,r) => .ok (.chosen u (members a u) tied r)
 
 omit [NeZero (N m)] in
 theorem lumpedDecision (β : PolicyTemperature) (s : ℝ) (d : Option SelectionDraw.Draw) :
-    choose (label m) (evaluate m.C) (SelectionDecision.key (expand m) (keys m))
+    choose (classOf m) (classScore m.C) (SelectionDecision.key (expand m) (keys m))
       (decide ((expand m).field = [])) s d =
     SelectionDecision.run (expand m) (keys m) (Habit.uniform _) β s d := by
   let y := expand m
   let bad := Finset.univ.filter fun i => (SelectionDecision.fault y i).isSome
-  have faults (i : I m) : fault (evaluate m.C (label m i)) i = SelectionDecision.fault y i := by
+  have faults (i : I m) : fault (classScore m.C (classOf m i)) i = SelectionDecision.fault y i := by
+    unfold classScore classOf
     rw [← scoredBy]; rfl
   unfold choose SelectionDecision.run
   simp only [faults,decide_eq_true_eq]
@@ -256,19 +186,19 @@ theorem lumpedDecision (β : PolicyTemperature) (s : ℝ) (d : Option SelectionD
       obtain ⟨g,hg⟩ := ok i
       simp [SelectionDecision.fault,hg] at hh
     rw [dif_neg clean,dif_pos ok,SelectionDecision.decide]
-    let active := (classes (label m)).filter fun k => g m k < s
+    let active := (classes (classOf m)).filter fun k => g m k < s
     have ea : active.Nonempty ↔ ∃ i, SelectionDecision.eligible y s i := by
       simp [active,classes,Finset.Nonempty,y,good m ok]
-    have win : (Finset.univ.filter fun i => label m i ∈
-        (active.filter fun k => ∀ j ∈ active, g m k ≤ g m j)) =
+    have win : winners (classOf m) (classScore m.C) s =
         Finset.univ.filter (SelectionDecision.best y ok (Habit.uniform _) β s) := by
       ext i
-      simp only [active,classes,Finset.mem_filter,Finset.mem_image,Finset.mem_univ,true_and,
-        SelectionDecision.best,y,good m ok,prefers m ok β]
+      simp only [winners,classes,Finset.mem_filter,Finset.mem_image,Finset.mem_univ,true_and,
+        SelectionDecision.best,y,good m ok,prefers m ok β,g]
       refine ⟨fun h => ⟨h.1.2,fun j hj => h.2 _ ⟨⟨j,rfl⟩,hj⟩⟩,fun h => ⟨⟨⟨i,rfl⟩,h.1⟩,?_⟩⟩
       rintro _ ⟨⟨j,rfl⟩,hj⟩; exact h.2 j hj
     simp only [active,g,y] at ea win
-    simp only [ea,win,SelectionDecision.tied]
+    simp only [ea,SelectionDecision.tied]
+    rw [win]
     rfl
   · have hb : bad.Nonempty := by
       by_contra he
@@ -288,12 +218,12 @@ variable {n : ℕ} {B : Type} (m : Menu n B)
 variable {L : CascadeSpec.Library} (d : SelectionStepLists.StepCode L)
 def lumpedWork :=
   SelectionBoundedChoice.work d m.facts m.field +
-    (classes (label m)).card * (SelectionBudget.longest d * L.card * m.field.length + L.card - 1) + N m
+    (classes (classOf m)).card * (SelectionBudget.longest d * L.card * m.field.length + L.card - 1) + N m
 
 theorem workLe (hl : 0 < L.card) : lumpedWork m d ≤ work m d := by
   let c := SelectionBudget.longest d * L.card * m.field.length + L.card
   have pos : 0 < c := by unfold c; omega
-  have le : (classes (label m)).card ≤ N m := Finset.card_image_le.trans (by simp [N])
+  have le : (classes (classOf m)).card ≤ N m := Finset.card_image_le.trans (by simp [N])
   unfold lumpedWork work
   change _ + _ * (c-1) + N m ≤ _ + N m * c
   rw [Nat.add_assoc]
@@ -308,7 +238,7 @@ def run (_β : PolicyTemperature) (draw : Option SelectionDraw.Draw) (budget : �
   else match SelectionLiveInputs.stopScore m.facts 1 m.C with
     | .error e => .error (.inl e)
     | .ok s => receipt (lumpedWork m d) budget
-        (choose (label m) (evaluate m.C) (SelectionDecision.key (expand m) (keys m))
+        (choose (classOf m) (classScore m.C) (SelectionDecision.key (expand m) (keys m))
           (decide ((expand m).field = [])) s draw)
 
 theorem refusesOver (β : PolicyTemperature) (draw) (budget) (h : budget < lumpedWork m d) :
@@ -331,24 +261,24 @@ open SelectionDecision.Example (a b)
 open SelectionMissionReading.Example (empty absent)
 abbrev G₀ := SelectionBenefitRequired.Example.G
 open SelectionBenefitScore (policy pref)
-def K (q : ℝ) : Key := some (q,.focused,true,1)
-theorem readyShape (q : ℝ) : shape policy {ready} .focused q = K q := by
+def K (q : ℝ) : ClassKey := (some (q,.focused,true,1),1)
+theorem readyShape (q : ℝ) : shape policy {ready} .focused q = (K q).1 := by
   have f : firing policy {ready} = {0} := by
     ext i; fin_cases i; decide
   simp [shape,K,f,pat,policy,interpret,mkPattern]
 
-theorem first (i : I A) : label A i = K (3/5) := by
+theorem first (i : I A) : classOf A i = K (3/5) := by
   have e := SelectionSurvivors.Example.two
-  unfold label
+  unfold classOf label chanceAt
   generalize hp : (pairs A).get i = x
   have hx : x ∈ [(0,1),(0,2)] := by rw [← e,← hp]; exact List.get_mem _ _
   simp at hx
-  rcases hx with rfl|rfl <;> change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = _ <;>
+  rcases hx with rfl|rfl <;> refine Prod.ext ?_ rfl <;> change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = _ <;>
     rw [readyShape,SelectionMissionReading.priorQ]
-theorem oneClass : classes (label A) = {K (3/5)} ∧ size (label A) (K (3/5)) = 2 := by
+theorem oneClass : classes (classOf A) = {K (3/5)} ∧ size (classOf A) (K (3/5)) = 2 := by
   have len : N A = 2 := congrArg List.length SelectionSurvivors.Example.two
   haveI : NeZero (N A) := ⟨by omega⟩
-  rw [show label A = fun _ => K (3/5) from funext first]
+  rw [show classOf A = fun _ => K (3/5) from funext first]
   simp [classes,size,members,Finset.image_const,len,I]
 
 def trial : Menu 1 (SelectionMissionEvidence.Lookup String) :=
@@ -367,41 +297,42 @@ def ix : Fin 3 ≃ I trial := finCongr (congrArg List.length three).symm
 theorem pairAt (i : Fin 3) : (pairs trial).get (ix i) = (0,i.val+1) := by
   change (pairs trial)[i.val]'(ix i).isLt = _
   fin_cases i <;> simp [three]
-theorem triple (i : Fin 3) : label trial (ix i) = if i = 2 then K (5/7) else K (3/5) := by
-  unfold label
+theorem triple (i : Fin 3) : classOf trial (ix i) = if i = 2 then K (5/7) else K (3/5) := by
+  unfold classOf label chanceAt
   rw [pairAt]
-  fin_cases i
-  · change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = K (3/5)
+  fin_cases i <;> refine Prod.ext ?_ rfl
+  · change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = (K (3/5)).1
     rw [readyShape,SelectionMissionReading.priorQ]
-  · change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = K (3/5)
+  · change shape policy {ready} .focused (belowMass R1ThreeAxesWitness.uniform) = (K (3/5)).1
     rw [readyShape,SelectionMissionReading.priorQ]
   · have er : trial.reading ("z",.inl "z") = some (R1ThreeAxes.update R1ThreeAxesWitness.uniform
         R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num)) := by
       simp [trial,SelectionMissionEvidence.missionMenu,SelectionMissionEvidence.missionInputs,SelectionMissionEvidence.readFor,Except.map,SelectionMissionReading.decode,
         SelectionMissionReading.readAt,empty,absent,R1ThreeAxesWitness.evid_pending,Except.toOption]
-    change (trial.reading ("z",.inl "z")).bind (fun b => shape policy {ready} .focused (belowMass b)) = K (5/7)
+    change (trial.reading ("z",.inl "z")).bind (fun b => shape policy {ready} .focused (belowMass b)) = (K (5/7)).1
     rw [er]
     change shape policy {ready} .focused (belowMass (R1ThreeAxes.update R1ThreeAxesWitness.uniform
-      R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num))) = K (5/7)
+      R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num))) = (K (5/7)).1
     rw [readyShape,SelectionMissionReading.pendingQ]
 
-theorem twoClasses : classes (label trial) = {K (3/5),K (5/7)} ∧
-    size (label trial) (K (3/5)) = 2 ∧ size (label trial) (K (5/7)) = 1 := by
-  have eq (k : Key) : k ∈ classes (label trial) ↔ k = K (3/5) ∨ k = K (5/7) := by
+theorem twoClasses : classes (classOf trial) = {K (3/5),K (5/7)} ∧
+    size (classOf trial) (K (3/5)) = 2 ∧ size (classOf trial) (K (5/7)) = 1 := by
+  have eq (k : ClassKey) : k ∈ classes (classOf trial) ↔ k = K (3/5) ∨ k = K (5/7) := by
     simp [classes,← ix.exists_congr_right,triple,Fin.exists_fin_succ]
     grind
-  have count (k : Key) : size (label trial) k =
-      ∑ i : Fin 3, if label trial (ix i) = k then 1 else 0 := by
+  have count (k : ClassKey) : size (classOf trial) k =
+      ∑ i : Fin 3, if classOf trial (ix i) = k then 1 else 0 := by
     rw [size,members,Finset.card_filter]
     exact Fintype.sum_equiv ix.symm _ _ fun i => by rw [Equiv.apply_symm_apply]
   refine ⟨Finset.ext fun k => by simpa using eq k, ?_, ?_⟩ <;>
     rw [count,Fin.sum_univ_three] <;> norm_num [triple,K] <;> decide
 
 theorem val (q : ℝ) (lo : 0 ≤ q) (hi : q ≤ 1) :
-    evaluate pref (K q) = some (.ok (riskTwo q (11/23) (1/23) - 1/4)) := by
+    classScore pref (K q) = some (.ok (riskTwo q (11/23) (1/23) - 1/4)) := by
+  change evaluate pref (K q).1 = _
   rw [← readyShape,← formula _ _ (by simp) _ _ lo hi,SelectionBenefitScore.score]
 theorem Gs (i : Fin 3) : score (expand trial) (ix i) = some (.ok (if i = 2 then H else G₀)) := by
-  rw [scoredBy,triple]
+  rw [show score (expand trial) (ix i) = classScore trial.C (classOf trial (ix i)) from scoredBy _ _,triple]
   split
   · exact val (5/7) (by norm_num) (by norm_num)
   · exact val (3/5) (by norm_num) (by norm_num)
@@ -433,7 +364,7 @@ theorem lower : H < G₀ := by
   norm_num at a b c ⊢
   linarith [Real.log_two_gt_d9]
 
-theorem picked : choose (label trial) (evaluate trial.C) (SelectionDecision.key (expand trial) (keys trial))
+theorem picked : choose (classOf trial) (classScore trial.C) (SelectionDecision.key (expand trial) (keys trial))
     (decide ((expand trial).field = [])) stop none =
     .ok (.chosen (toLex (some 3,[0])) {ix 2} {toLex (some 3,[0])} none) := by
   rw [lumpedDecision _ temp, SelectionDecision.run,dif_neg (NeZero.ne _),dif_pos ok,SelectionDecision.decide]
@@ -446,7 +377,7 @@ theorem picked : choose (label trial) (evaluate trial.C) (SelectionDecision.key 
     ext j; obtain ⟨i,rfl⟩ := ix.surjective j
     rw [Finset.mem_filter,Finset.mem_singleton,ix.injective.eq_iff]
     simp only [Finset.mem_univ,true_and,SelectionDecision.best,eligible,true_and]
-    have eq (k : Fin 3) : g trial (label trial (ix k)) = if k = 2 then H else G₀ :=
+    have eq (k : Fin 3) : g trial (classOf trial (ix k)) = if k = 2 then H else G₀ :=
       Except.ok.inj (Option.some.inj ((valid trial ok _).symm.trans (Gs k)))
     constructor
     · intro h
@@ -474,7 +405,7 @@ theorem picked : choose (label trial) (evaluate trial.C) (SelectionDecision.key 
   exact ⟨rfl,group,rfl⟩
 
 theorem firstScore (i : I A) : score (expand A) i = some (.ok G₀) := by
-  rw [scoredBy,first]
+  rw [show score (expand A) i = classScore A.C (classOf A i) from scoredBy _ _,first]
   exact val (3/5) (by norm_num) (by norm_num)
 def firstOK : Admitted (expand A) := fun i => ⟨_,firstScore i⟩
 instance : NeZero (N A) := ⟨by rw [N,SelectionSurvivors.Example.two]; decide⟩
@@ -485,7 +416,7 @@ theorem half (β : PolicyTemperature) (i : I A) :
   conv_lhs => lhs; rw [← one_mul (weight _ _)]
   rw [ENNReal.mul_div_mul_right] <;> simp [weight,Real.exp_pos]
 theorem firstDraw (β : PolicyTemperature) :
-    choose (label A) (evaluate A.C) (SelectionDecision.key (expand A) (keys A))
+    choose (classOf A) (classScore A.C) (SelectionDecision.key (expand A) (keys A))
       (decide ((expand A).field = [])) stop (some ⟨0⟩) ≍
     (Except.ok (.chosen a (SelectionDecision.group SelectionSurvivors.Example.M
       SelectionSurvivors.Example.k a) {a,b} (some ⟨0⟩)) : Except (SelectionDecision.Refusal 2) (SelectionDecision.Outcome 2)) := by

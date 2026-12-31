@@ -137,6 +137,8 @@ def keys : SelectionDecision.Keying m := ⟨SelectionDecision.code, fun _ _ _ _ 
 def G := riskTwo (3/5) (11/23) (1/23) - 1/4
 theorem scoreNow : pick m 0 = some 1 ∧ SelectionCascadeTrial.score m 0 = some (.ok G) := by
   refine ⟨rfl, ?_⟩
+  unfold SelectionCascadeTrial.score SelectionCascadeTrial.row
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
   change some (benefitScore policy {SelectionToken.ready} (belowMass R1ThreeAxesWitness.uniform)
     _ _ .focused 1 pref) = _
   rw [SelectionBenefitScore.score, priorQ]; rfl

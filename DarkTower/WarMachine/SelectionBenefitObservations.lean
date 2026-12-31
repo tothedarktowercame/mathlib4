@@ -258,6 +258,8 @@ theorem scoreNow : pick menu 0 = some 1 ∧ score menu 0 = some (.ok G) := by
       (by rw [evid_pending]; norm_num)) := by
     simp [menu,SelectionMissionReading.menu,SelectionMissionReading.menuInputs,SelectionMissionReading.decode,
       SelectionMissionReading.readAt,empty,absent,h,evid_pending,Except.toOption]
+  unfold score row
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
   change (menu.reading (.inl "x")).map _ = _
   rw [e,Option.map_some]
   change some (SelectionBenefitScore.benefitScore SelectionBenefitScore.policy {SelectionGOverCascades.SelectionToken.ready}

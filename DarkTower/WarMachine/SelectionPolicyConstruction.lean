@@ -100,7 +100,7 @@ def menu {B : Type} (field : List R20Step.Candidate) (facts : Target → Selecti
     (focus : Target) (rel : Target → Target → R20Step.TargetRelation)
     (C : Fin 1 → Holes.ProbabilityKernel Unit EndingClass)
     (ok : ∀ i, ∃ pol, table code r g p ret i = .ok pol) : Menu (members r g p ret).length B :=
-  ⟨fun i => (ok i).choose, field, facts, link, reading, focus, rel, C⟩
+  ⟨fun i => (ok i).choose, field, facts, link, reading, focus, rel, C, fun _ => SelectionLumped.certainChance⟩
 
 theorem compiled {B : Type} (field : List R20Step.Candidate) (facts : Target → SelectionFacts)
     (link : Target → Option B) (reading : B → Option (Belief BenefitState))

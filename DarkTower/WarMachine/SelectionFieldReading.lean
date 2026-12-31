@@ -208,7 +208,8 @@ theorem admitted : Admitted m := by
   intro i
   have hp := noPick i
   unfold pick row SelectionCascadeScores.scorePolicy at hp
-  unfold SelectionCascadeTrial.score row SelectionCascadeScores.scorePolicy
+  unfold SelectionCascadeTrial.score row
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
   dsimp only at hp ⊢
   rw [hp]; simp only [Option.bind_none, Option.some.injEq]
   let a := benefitCandidate pol ∅ 1 zero_le_one le_rfl .stopTheLine
@@ -271,7 +272,7 @@ theorem noGuard : (reading code blank xs).fragments = [] ∧
   have e : (reading code blank xs).fragments = [] := by rw [reading, fieldReading, h]; rfl
   exact ⟨e, empty_reading_empty_policy_set _ _ _ _ e⟩
 def vacant : Menu (members code blank xs graph params ret0).length String :=
-  ⟨fun _ => pol, xs, blank, fun _ => none, fun _ => none, 1, R20Step.outerExampleRelation, pref⟩
+  ⟨fun _ => pol, xs, blank, fun _ => none, fun _ => none, 1, R20Step.outerExampleRelation, pref, fun _ => SelectionLumped.certainChance⟩
 theorem emptyMenu (β : PolicyTemperature) (s : ℝ) :
     SelectionDecision.run vacant ⟨SelectionDecision.code, fun _ _ _ _ => rfl⟩
       (Habit.uniform _) β s none = .error .emptyMenu := by

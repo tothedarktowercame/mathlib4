@@ -67,7 +67,7 @@ def ranks (swap : Bool) := rankOf (publication swap)
 def ranked (r : Rank) : SelectionPolicy := ⟨policy.patterns, [.readyGate, rankStep r]⟩
 def menu (r : Rank) (read : Bool → Bool) (useRank : Bool) : Menu 2 Bool :=
   ⟨![if useRank then ranked r else policy, second], roster, facts, targetLink links,
-    fun b => store (read b), 1, R20Step.outerExampleRelation, pref⟩
+    fun b => store (read b), 1, R20Step.outerExampleRelation, pref, fun _ => SelectionLumped.certainChance⟩
 
 theorem rankRead :
     pick (menu (ranks false) id true) 0 = some 1 ∧ pick (menu (ranks true) id true) 0 = some 2 ∧
@@ -95,14 +95,18 @@ theorem scores (read : Bool → Bool) (i : Fin 2) :
       roster, ticket, second, facts, cascadePick, R20Step.applySelectionCascade, applySelectionStep,
       R20Step.GiraffeFacts.ready]
   have ht : targetLink links (ticket b).target = some b := by cases b <;> rfl
-  change (scorePolicy ((rankedMenu read).policies i) roster facts (targetLink links)
-    (fun z => store (read z)) 1 R20Step.outerExampleRelation 1 pref).2 = _
-  simp only [scorePolicy, hp, Option.map_some, Option.bind_some, ht, store]
+  unfold SelectionCascadeTrial.score row
+  rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
+  dsimp only [rankedMenu,menu] at hp ⊢
+  rw [hp]
+  simp only [Option.map_some, Option.bind_some, ht, store]
   have hs : ((rankedMenu read).policies i).patterns = policy.patterns := by fin_cases i <;> rfl
   have he : pickEnding 1 R20Step.outerExampleRelation (some (ticket b)) = .focused := by cases b <;> rfl
   rw [he]
   have hw : ((rankedMenu read).policies i) = ⟨policy.patterns, ((rankedMenu read).policies i).steps⟩ :=
     by rw [← hs]
+  dsimp only [rankedMenu,menu] at hw
+  simp only [if_true] at hw ⊢
   rw [hw]
   change some (benefitScore policy {SelectionToken.ready} (belowMass (SelectionMissionScore.readings (read b)))
     (belowMass_mem _).1 (belowMass_mem _).2 .focused 1 pref) = _

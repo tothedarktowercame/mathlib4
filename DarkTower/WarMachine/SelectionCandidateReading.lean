@@ -203,7 +203,8 @@ theorem scores (b : Bool) (i : Fin 2) : SelectionCascadeTrial.score (m (stream b
           R1ThreeAxesWitness.evid_pending, Except.toOption]
     have hp := (picks b).1
     unfold pick row SelectionCascadeScores.scorePolicy at hp
-    unfold SelectionCascadeTrial.score row SelectionCascadeScores.scorePolicy
+    unfold SelectionCascadeTrial.score row
+    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
     dsimp only at hp ⊢
     rw [hp]
     change ((m (stream b)).reading (.inl "x")).map _ = _
@@ -211,13 +212,14 @@ theorem scores (b : Bool) (i : Fin 2) : SelectionCascadeTrial.score (m (stream b
     · exact congrArg (fun z => some z) ((SelectionBenefitScore.score _ _ _).trans (by simp [SelectionMissionReading.priorQ, G, q]))
     · exact congrArg (fun z => some z) ((SelectionBenefitScore.score _ _ _).trans (by simp [SelectionMissionReading.pendingQ, G, q]))
   · have h := SelectionStepLists.Example.score false
-    unfold SelectionCascadeScores.scorePolicy at h
+    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)] at h
     rw [show R20Step.cascadePick (SelectionStepLists.Example.policy false).steps
       (fun t => (SelectionStepLists.Example.facts t).giraffe) SelectionStepLists.Example.field = _ from
         SelectionStepLists.Example.picks.1] at h
     have hp := (picks b).2
     unfold pick row SelectionCascadeScores.scorePolicy at hp
-    unfold SelectionCascadeTrial.score row SelectionCascadeScores.scorePolicy
+    unfold SelectionCascadeTrial.score row
+    rw [SelectionCascadeScores.certainPolicy _ _ _ _ _ _ _ _ _ _ (by intros; rfl)]
     dsimp only at hp ⊢
     rw [hp]
     exact congrArg Prod.snd h
