@@ -160,12 +160,7 @@ theorem scanPerm (qs : List (FittedPattern V)) (perm : ps.Perm qs)
           rw [ij]
     rw [scan,scan,same,ih]
 
-inductive Cause where
-  | operator
-  | waiting (need : String)
-  | notBetter
-  | nothingToAsk
-  deriving DecidableEq, Repr
+open LifecycleClick (Cause)
 
 open LifecycleClick (settled canFill met assumed waitingNeed)
 open LifecycleHoleWork (CanWork)

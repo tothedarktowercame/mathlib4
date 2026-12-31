@@ -176,22 +176,19 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
   all_goals try split <;> try rfl
   all_goals simp only [apply_ite, LifecycleFirstFit.write, ite_self]
 
-theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) :
-    let t := drive v n s c
+theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) :
+    let t := drive v n s c ps
     t.last.mission.entry.id = s.mission.entry.id ∧
     ∀ m ∈ t.moves, m.before.mission.entry.id = s.mission.entry.id ∧ m.after.mission.entry.id = s.mission.entry.id := by
-  induction n generalizing s c with
+  induction n generalizing s c ps with
   | zero => exact ⟨rfl,by simp [drive]⟩
   | succ n ih =>
     rw [drive]
-    dsimp only
-    split
-    · exact ⟨rfl,by simp⟩
-    split
-    · exact ⟨rfl,by simp⟩
-    let m := WholeClick.step s c (LifecycleClick.choose c s) (v s c (LifecycleClick.choose c s))
+    split <;> try exact ⟨rfl,by simp⟩
+    rename_i a p b _
+    let m := WholeClick.step s c a (v s c a) p b
     have same : m.after.mission.entry.id = s.mission.entry.id := apply_id _ _ _ _
-    have rest := ih m.after (LifecycleClick.next c s m.verdict)
+    have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict)
     refine ⟨rest.1.trans same,fun u hu => ?_⟩
     rcases List.mem_cons.mp hu with rfl|hu
     · exact ⟨rfl,same⟩
@@ -205,27 +202,51 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
   unfold WholeClickDelivered.store' WholeClick.store' WholeClick.click WholeClick.storeAt
   cases d : WholeClick.decide (ready i) with
   | noMission | error => exact h.2 id z
-  | work r t row x s c a =>
+  | work r t row x s c a ps =>
     have w := WholeClick.chosen_is_layer1 _ d
     have same : s.mission.entry.id = row.id := by
       rw [w.2.2.2.2.1, ← w.2.2.2.1]
       exact resume_id (ready i) (feed_kept i h) x
-    let run := drive v WholeClick.plannedLength s c
-    change WholeClick.saveMoves i.saved row.id (run.moves.take WholeClick.plannedLength) id = some z → _
-    rw [List.take_of_length_le (WholeClick.bounded v _ _ _).1,WholeClick.savedLast]
+    let run := drive v WholeClick.plannedLength s c ps
+    change WholeClick.closeStore (WholeClick.saveMoves i.saved row.id (run.moves.take WholeClick.plannedLength))
+      row.id run WholeClick.plannedLength id = some z → _
+    have eq := (trace_id v WholeClick.plannedLength s c ps).1.trans same
+    have saved : run.saved.mission.entry.id = row.id := by
+      unfold WholeClick.TraceOn.saved
+      split <;> try exact eq
+      unfold LifecycleClick.saveReturn
+      split <;> try exact eq
+      split <;> exact eq
+    rw [List.take_of_length_le (WholeClick.bounded v _ _ _ ps).1,WholeClick.savedLast v _ s c _ _ ps]
+    have last : ∀ t : Saved, t.mission.entry.id = row.id →
+        Function.update i.saved row.id (some t) id = some z → z.mission.entry.id = id := by
+      intro t ok
+      by_cases e : id = row.id
+      · subst id
+        rw [Function.update_self]
+        rintro h
+        cases h
+        exact ok
+      · rw [Function.update_of_ne e]; exact h.2 id z
+    have intermediate :
+        (if run.moves.isEmpty then i.saved else Function.update i.saved row.id (some run.last)) id =
+          some z → z.mission.entry.id = id := by
+      split
+      · exact h.2 id z
+      · exact last _ eq
+    unfold WholeClick.closeStore
     split
-    · exact h.2 id z
-    by_cases e : id = row.id
-    · subst id
-      simp only [Function.update_self, Option.some.injEq]
-      rintro rfl
-      exact (trace_id v _ s c).1.trans same
-    · rw [Function.update_of_ne e]
-      exact h.2 id z
+    · cases run.ending <;> try exact intermediate
+      dsimp only
+      by_cases e : id = row.id
+      · subst id
+        exact (by rw [Function.update_self]; rintro h; cases h; exact saved)
+      · exact (by rw [Function.update_of_ne e]; exact intermediate)
+    · exact intermediate
 
 inductive Record where
   | noMission (r : RunRecord)
-  | work (r : RunRecord) (id : MissionId) (action : Action) (trace : Trace)
+  | work (r : RunRecord) (id : MissionId) (action : SituatedMove.Result) (trace : Trace)
 
 def Record.original : Record → ClickRecord
   | .noMission r => .noMission r

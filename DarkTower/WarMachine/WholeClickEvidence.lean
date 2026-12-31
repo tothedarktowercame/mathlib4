@@ -29,21 +29,21 @@ theorem refusedTyping (st : WholeClick.StoreOn V) (r : Raw) (id : String) (s : S
     {c : ViewOn V} {p : LifecyclePatternInput.FittedPattern V} {t : LifecycleHoleRows.Row}
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
     (statement note : String) (named : heldFit c s t.hole.id p statement)
-    (chosen : choose c s = .typeHole t.hole.id (key p)) :
-    feedOn (Function.update st id (some (LifecycleClick.click c s (.typing p statement note .inadequate)))) r =
+    (_chosen : WholeClick.plan s c [p] = .act (.typeHole t.hole.id (key p)) [] []) :
+    feedOn (Function.update st id (some (LifecycleClick.apply c s (.typeHole t.hole.id (key p)) (.typing p statement note .inadequate)))) r =
       feedOn (Function.update st id (some s)) r := by
-  rw [clickTyping _ statement note .inadequate named ok chosen]
+  rw [applyTyping _ statement note .inadequate named ok]
   apply sameFeed
   · rw [(rejectedWrite ok (fun _ => statement) note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]
 
-theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (q : String)
+theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (a : Action) (q : String)
     (o : LifecycleTurn.HoleObservation) (bad : o.value = .recordedMismatch)
     (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u)
     (free : ∀ t ∈ s.mission.rows, t.needs.getD [] = []) :
-    feedOn (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
+    feedOn (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
       feedOn (Function.update st id (some s)) r := by
-  apply sameFeed <;> unfold LifecycleClick.click <;> generalize choose c s = a <;> cases a <;>
+  apply sameFeed <;> cases a <;>
     simp only [LifecycleClick.apply] <;> try rfl
   · split
     · rfl
@@ -104,14 +104,13 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
   · simp
   · split <;> simp [writeFill]
 
-theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (q : String)
+theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (a : Action) (q : String)
     (o : LifecycleTurn.HoleObservation) (before : delivered s = false)
-    (after : delivered (LifecycleClick.click c s (.fill q o)) = false) :
-    feedOn (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
+    (after : delivered (LifecycleClick.apply c s a (.fill q o)) = false) :
+    feedOn (Function.update st id (some (LifecycleClick.apply c s a (.fill q o)))) r =
       feedOn (Function.update st id (some s)) r := by
   apply sameFeed _ _ _ _ _ (after.trans before.symm)
-  unfold LifecycleClick.click
-  cases choose c s <;> simp [LifecycleClick.apply,pending,judgments]
+  cases a <;> simp [LifecycleClick.apply,pending,judgments]
   split
   · simp
   · split <;> simp [writeFill]

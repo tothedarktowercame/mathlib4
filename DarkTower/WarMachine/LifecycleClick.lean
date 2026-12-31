@@ -28,7 +28,8 @@ is what the caller read, and the record names what was cited. There is no
 cap on fits returned or on repeated writes and refusals except run length.
 Fit, type and write use the same prior and score. Two typings for one row
 tie here. There is no draw. Entry 13 compares their THENs in the plan and
-must report a remaining tie by name.
+reports a remaining tie by name. WholeClick does not use this one-list
+chooser. The standalone click, its proofs and examples retain it.
 
 A need is met by a settled row. An earlier in-scope typed statement can be assumed only
 when its attempt beats stop. A filled statement awaiting credit can be assumed. The click keeps a fill idle while
@@ -220,7 +221,17 @@ theorem JudgedList.enough (l : JudgedList V) {hash : String} (ok : l.issue hash 
   simp only [issue,if_pos (not_le.mp h)] at ok
   split_ifs at ok
 
+inductive Cause where
+  | operator
+  | waiting (need : String)
+  | notBetter
+  | nothingToAsk
+  deriving DecidableEq, Repr
+
+abbrev ReturnReasons := List (String × List Cause)
+
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
+  | returned (reasons : ReturnReasons)
   | conditions (list : JudgedList V)
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
@@ -232,6 +243,25 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
 structure SavedOn (V : Type) [Fintype V] [DecidableEq V] where
   mission : LifecyclePlanBoundary.Mission V (SelectionMissionReading.Key String)
   trail : List (EntryOn V)
+
+/-- A return is a record of what was left open, not another judgment. -/
+def appendReturn (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
+  {s with trail := s.trail ++ [.returned ds]}
+
+def saveReturn (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
+  match s.trail.getLast? with
+  | some (.returned old) => if old = ds then s else appendReturn s ds
+  | _ => appendReturn s ds
+
+theorem once (s : SavedOn V) (ds : ReturnReasons) :
+    saveReturn (saveReturn s ds) ds = saveReturn s ds := by
+  have e : saveReturn s ds = s ∨ saveReturn s ds = appendReturn s ds := by
+    unfold saveReturn
+    split <;> try exact .inr rfl
+    split <;> first | exact .inl rfl | exact .inr rfl
+  rcases e with h|h
+  · rw [h]; exact h
+  · rw [h]; simp [saveReturn,appendReturn]
 
 abbrev Verdict := VerdictOn Unit
 abbrev Entry := EntryOn Unit
@@ -952,6 +982,51 @@ def recordFit (id : String) (s : SavedOn V) (answer : FittedPattern V × String 
 def heldFit (s : SavedOn V) (id : String) (p : FittedPattern V) (q : String) :=
   listedPattern c id p ∧ (∃ j d, EntryOn.fitted (note p q j d) .fits ∈ s.trail ∧ (note p q j d).positive) ∧
     p.patternHash ∉ refused id c.textHash s
+
+section ReturnReaders
+variable (s : SavedOn V) (ds : ReturnReasons)
+
+@[simp] theorem returnJudgments :
+    judgments (appendReturn s ds).trail = judgments s.trail := by
+  simp [appendReturn,judgments]
+
+@[simp] theorem returnBelief (id : String) :
+    typingBelief (appendReturn s ds) id = typingBelief s id := by
+  simp [appendReturn,typingBelief]
+
+@[simp] theorem returnRefused (id hash : String) :
+    refused id hash (appendReturn s ds) = refused id hash s := by
+  simp [appendReturn,refused]
+
+@[simp] theorem returnNarrow (r : Row) :
+    narrow c (appendReturn s ds) r = narrow c s r := by
+  simp [appendReturn,narrow]
+
+@[simp] theorem returnNeeds (id hash : String) :
+    needsWrite id hash (appendReturn s ds).trail.reverse = needsWrite id hash s.trail.reverse := by
+  simp [appendReturn,needsWrite]
+
+@[simp] theorem returnFits (r : Row) :
+    fitsInHand c (appendReturn s ds) r = fitsInHand c s r := by
+  unfold fitsInHand
+  rw [returnRefused,returnJudgments]
+  simp [appendReturn]
+
+@[simp] theorem returnOffers (r : Row) :
+    offer c (appendReturn s ds) r = offer c s r := by
+  simp only [offer,returnFits,returnNeeds]
+
+@[simp] theorem returnActions :
+    actions c (appendReturn s ds) = actions c s := by
+  unfold actions
+  rw [show offer c (appendReturn s ds) = offer c s from funext (returnOffers c s ds)]
+  rfl
+
+@[simp] theorem returnHeld (id : String) (p : FittedPattern V) (q : String) :
+    heldFit c (appendReturn s ds) id p q ↔ heldFit c s id p q := by
+  simp [heldFit,appendReturn,refused]
+
+end ReturnReaders
 
 def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   let reject := fun (reason : Rejection) (answer : Answer V) => { s with trail := s.trail ++ [.rejected a reason answer] }

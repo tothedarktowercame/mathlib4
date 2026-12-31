@@ -445,17 +445,12 @@ theorem focusedReading (i : I m) :
 /-- The click's own final store supplies the feasibility reading. -/
 theorem focusedRun (i : I m) :
     let next := SelectionRunRecord.menu {raw with pending := (· == "a")} account
-    WholeClick.store' i₁ misses "a" = some tried ∧
+    WholeClick.store' i₁ misses "a" = some (LifecycleClick.saveReturn tried reason) ∧
     ∃ g, (label next i).bind (fun (q,e,b,n) => score preference (chance (read tried)) q e b n) =
       some (.ok g) ∧ stop < g := by
   intro next
   refine ⟨?_,?_⟩
-  · have finish : (WholeClick.step (LifecycleClick.first x q) (LifecycleClick.seen x)
-        (.attemptFill "initial") bad).after = tried := by
-      rw [tried,LifecycleClick.click,(LifecycleClick.run_two x q).2.2.2.2.1.1]
-      rfl
-    rw [WholeClick.store',failedRun.1]
-    simp [WholeClick.storeAt,WholeClick.saveMoves,WholeClick.plannedLength,finish]
+  · exact repeatedReturn.1
   · rw [(focusedReading i).2,Option.bind_some]
     exact focusedAfterTyping
 
