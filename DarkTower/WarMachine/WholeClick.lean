@@ -685,8 +685,7 @@ theorem declineStep (n : ℕ) (h : n < 4) :
     rw [declines,len]
     simp only [
       decline,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil,
-      LifecycleClick.recordFit,if_neg old,if_neg (not_not.mpr listed),show AIF.CascadeBuild.Verdict.doesNot ≠ .fits by decide,
-      false_and]
+      LifecycleClick.recordFit,if_neg old,if_neg (not_not.mpr listed)]
     simp only [declinedState,List.range_succ,List.map_append,List.map_singleton]
     rfl
 
