@@ -1,7 +1,7 @@
 import DarkTower.WarMachine.LifecycleClick
 import DarkTower.WarMachine.LifecycleProperties
 
-/-! # Judged splits (provisional on V-LEAN-58)
+/-! # Judged splits (provisional on V-LEAN-62)
 
 The click sees only the open work. The split record retains the parent and
 the assembly. The judge decides the text, while the model checks fact
@@ -20,7 +20,8 @@ structure Part (V : Type) where
   resolver : Resolver
   goal : Finset V
   share : ℚ
-  vote : Option TypingVerdict
+  /-- Review of this statement. The pattern stays absent until 5b. -/
+  vote : Option TypingObservation
 
 structure Proposal (V : Type) where
   parent : Row
@@ -34,7 +35,7 @@ variable {V : Type} [Fintype V] [DecidableEq V]
 def Part.posterior (a : Part V) : ℚ :=
   match a.vote with
   | none => a.share
-  | some v => update a.share v.asObservationValue
+  | some v => update a.share v.verdict.asObservationValue
 
 def before (p : Proposal V) := (p.parts.map Part.share).prod
 def after (p : Proposal V) :=
@@ -95,10 +96,16 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
       a.goal ≠ e.original.mission.wantOf e.proposal.parent.hole.id
   covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal
 
+def voteOK (p : Proposal V) (a : Part V) (v : TypingObservation) :=
+  v.proposal = a.statement ∧ v.evidence.holeId = a.id ∧ v.evidence.author = p.proposer ∧
+  v.evidence.judge ≠ "" ∧ JudgeIndependent v.evidence ∧
+  v.evidence.instrument = provisional.instrument ∧ v.evidence.value = v.verdict.asObservationValue ∧
+  v.pattern = none
+
 def approved (p : Proposal V) :=
   ∃ o, p.review = some o ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
     JudgeIndependent o ∧ o.holeId = p.parent.hole.id ∧ o.instrument = provisional.instrument ∧
-    o.value = .passingWitness ∧ ∀ a ∈ p.parts, a.vote = some .adequate
+    o.value = .passingWitness ∧ ∀ a ∈ p.parts, ∃ v, a.vote = some v ∧ v.verdict = .adequate ∧ voteOK p a v
 
 def accepts (l : Ledger V) (p : Proposal V) :=
   Valid l p ∧ approved p ∧ before p < after p
@@ -132,6 +139,132 @@ def work (l : Ledger V) (v : VerdictOn V) : Ledger V :=
 variable {l : Ledger V} {p : Proposal V}
 
 theorem keepsRecord (v : VerdictOn V) : (work l v).splits = l.splits := rfl
+
+def UniqueIds (rs : List Row) := (rs.map (·.hole.id)).Nodup
+
+theorem install_unique (ok : Valid l p) : UniqueIds (install l.saved p).mission.rows := by
+  unfold UniqueIds
+  rw [install, List.map_flatMap, List.nodup_flatMap]
+  have fresh (r : Row) (hr : r ∈ l.saved.mission.rows) : r.hole.id ∉ p.parts.map Part.id := by
+    intro h
+    obtain ⟨a,ha,eq⟩ := List.mem_map.mp h
+    exact (ok.parts a ha).2.1 (by simp only [used,List.mem_append,List.mem_map]; exact .inl (.inl ⟨r,hr,eq.symm⟩))
+  constructor
+  · intro r _
+    by_cases h : r.hole.id = p.parent.hole.id
+    · simp only [replace,h,if_true,List.map_map]
+      exact ok.ids
+    · simp [replace,h]
+  · have pairs := List.pairwise_map.mp ok.unique
+    apply List.Pairwise.imp_of_mem _ pairs
+    intro r t hr ht ne
+    rw [Function.onFun,List.disjoint_left]
+    by_cases x : r.hole.id = p.parent.hole.id <;> by_cases y : t.hole.id = p.parent.hole.id
+    · exact (ne (x.trans y.symm)).elim
+    · simpa [replace,x,y,List.map_map,Function.comp_def,child] using fresh t ht
+    · simpa [replace,x,y,List.map_map,Function.comp_def,child] using fresh r hr
+    · simp [replace,x,y,ne]
+
+def claim (r : Row) : Option HoleStatement :=
+  match r.hole.typing with
+  | .untyped => none
+  | .typed q | .filled q => some q
+
+def Stable (rs ts : List Row) :=
+  rs.map (·.hole.id) = ts.map (·.hole.id) ∧
+  ∀ r ∈ rs, ∀ q, claim r = some q → ∃ t ∈ ts, t.hole.id = r.hole.id ∧ claim t = some q
+
+theorem Stable.trans {rs ts us : List Row} (a : Stable rs ts) (b : Stable ts us) : Stable rs us := by
+  refine ⟨a.1.trans b.1,fun r hr q h => ?_⟩
+  obtain ⟨t,ht,id,c⟩ := a.2 r hr q h
+  obtain ⟨u,hu,eq,d⟩ := b.2 t ht q c
+  exact ⟨u,hu,eq.trans id,d⟩
+
+def selected : Action → Option String
+  | .typeHole i | .attemptFill i => some i
+  | _ => none
+
+theorem preserves (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds s.mission.rows) :
+    let ts := (apply s a v).mission.rows
+    Stable s.mission.rows ts ∧ ∀ r, selected a ≠ some r.hole.id → (r ∈ ts ↔ r ∈ s.mission.rows) := by
+  have same (rs : List Row) (i : Option String) :
+      Stable rs rs ∧ ∀ r, i ≠ some r.hole.id → (r ∈ rs ↔ r ∈ rs) :=
+    ⟨⟨rfl,fun r hr _ h => ⟨r,hr,rfl,h⟩⟩,fun _ _ => Iff.rfl⟩
+  have changeOne (t : Row) (i : String) (id : i = t.hole.id) (f : Row → Row)
+      (fixed : ∀ r, r.hole.id ≠ t.hole.id → f r = r)
+      (hid : ∀ r, (f r).hole.id = r.hole.id)
+      (keep : ∀ r ∈ s.mission.rows, ∀ q, claim r = some q → claim (f r) = some q) :
+      Stable s.mission.rows (s.mission.rows.map f) ∧
+      ∀ r, some i ≠ some r.hole.id → (r ∈ s.mission.rows.map f ↔ r ∈ s.mission.rows) := by
+    refine ⟨⟨?_,fun r hr q h => ⟨f r,List.mem_map_of_mem hr,hid r,keep r hr q h⟩⟩,fun r ne => ?_⟩
+    · rw [List.map_map]
+      exact List.map_congr_left fun r _ => (hid r).symm
+    · have diff : r.hole.id ≠ t.hole.id := fun e => ne (congrArg some (id.trans e.symm))
+      rw [List.mem_map]
+      constructor
+      · rintro ⟨u,hu,rfl⟩
+        rwa [fixed u (by rw [hid] at diff; exact diff)]
+      · exact fun hr => ⟨r,hr,fixed r diff⟩
+  cases a <;> cases v <;> dsimp only [apply] <;> try exact same _ _
+  · split
+    · rename_i d h
+      cases d
+      · refine changeOne h.choose _ h.choose_spec.2.symm _ ?_ ?_ ?_
+        · intro r ne
+          simp [LifecycleFirstFit.replaceRow,ne]
+        · intro r
+          by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
+            LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
+        · intro r hr q hc
+          have diff : r.hole.id ≠ h.choose.hole.id := by
+            intro eq
+            rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
+            contradiction
+          simpa [LifecycleFirstFit.replaceRow,diff] using hc
+      · exact same _ _
+    · exact same _ _
+  · split
+    · exact same _ _
+    · rename_i o _ t find
+      split
+      · rename_i good
+        refine changeOne t _ good.1.2.2.1 _ ?_ ?_ ?_
+        · intro r ne
+          cases o.value <;> simp [ne]
+        · intro r
+          by_cases eq : r.hole.id = t.hole.id <;> cases o.value <;> simp [eq]
+        · intro r hr q hc
+          by_cases eq : r.hole.id = t.hole.id
+          · have e := List.inj_on_of_nodup_map ok hr good.1.1.1 eq
+            subst r
+            simp [claim,good.2.1] at hc
+            cases o.value <;> simp [claim,good.2.1,hc]
+          · cases o.value <;> simpa [eq] using hc
+      · exact same _ _
+
+theorem work_step (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) :
+    let ts := (work l v).saved.mission.rows
+    Stable l.saved.mission.rows ts ∧ UniqueIds ts ∧
+    ∀ r, selected (choose l.saved) ≠ some r.hole.id → (r ∈ ts ↔ r ∈ l.saved.mission.rows) := by
+  have h := preserves l.saved (choose l.saved) v ok
+  exact ⟨h.1,by change UniqueIds (apply l.saved (choose l.saved) v).mission.rows; unfold UniqueIds; rw [← h.1.1]; exact ok,h.2⟩
+
+theorem work_list (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) :
+    let ts := (vs.foldl work l).saved.mission.rows
+    Stable l.saved.mission.rows ts ∧ UniqueIds ts := by
+  induction vs generalizing l with
+  | nil => exact ⟨⟨rfl,fun r hr _ h => ⟨r,hr,rfl,h⟩⟩,ok⟩
+  | cons v vs ih =>
+    have step := work_step v ok
+    have rest := ih step.2.1
+    exact ⟨step.1.trans rest.1,rest.2⟩
+
+theorem part_statements (ok : Valid l p) (vs : List (VerdictOn V)) (a : Part V) (ha : a ∈ p.parts) :
+    let ts := (vs.foldl work {l with saved := install l.saved p}).saved.mission.rows
+    ∃ r ∈ ts, r.hole.id = a.id ∧ claim r = some a.statement := by
+  have mem : child p a ∈ (install l.saved p).mission.rows :=
+    List.mem_flatMap.mpr ⟨p.parent,ok.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
+  exact (work_list (l := {l with saved := install l.saved p}) vs (install_unique ok)).1.2 _ mem _ rfl
 
 theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.mission.rows.map Row.hole = s.holes)
     (same : ∀ a ∈ p.parts, a.resolver = p.parent.hole.resolver) :
@@ -213,18 +346,18 @@ theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
 
 omit [Fintype V] [DecidableEq V] in
 theorem growth (xs : List (Part V))
-    (ok : ∀ a ∈ xs, 0 ≤ a.share ∧ a.share ≤ 1 ∧ a.vote = some .adequate) :
+    (ok : ∀ a ∈ xs, 0 ≤ a.share ∧ a.share ≤ 1 ∧ ∃ v, a.vote = some v ∧ v.verdict = .adequate) :
     let b := (xs.map Part.share).prod
     let d := (xs.map Part.posterior).prod
     0 ≤ b ∧ b ≤ 1 ∧ b ≤ d ∧ (b < d ↔ 0 < b ∧ b < 1) := by
   induction xs with
   | nil => simp
   | cons a xs ih =>
-    obtain ⟨lo,hi,v⟩ := ok a (by simp)
+    obtain ⟨lo,hi,v,hv,yes⟩ := ok a (by simp)
     obtain ⟨l,h,le,iff⟩ := ih (fun t ht => ok t (by simp [ht]))
     have den : 0 < 1 + 8*a.share := by linarith
     have eq : a.posterior = 9*a.share / (1 + 8*a.share) := by
-      simp only [Part.posterior, v, TypingVerdict.asObservationValue, update, provisional,
+      simp only [Part.posterior, hv, yes, TypingVerdict.asObservationValue, update, provisional,
         LifecycleTurn.Examples.instrument, if_true]
       rw [div_eq_div_iff (by linarith : 9/10 * a.share + (1 - 9/10) * (1 - a.share) ≠ 0) den.ne']
       ring
@@ -269,8 +402,10 @@ theorem rise (ok : Valid l p) (yes : approved p) :
     before p < after p ↔ 0 < before p ∧ before p < 1 := by
   obtain ⟨o,ho,_,_,_,_,_,_,votes⟩ := yes
   simp only [after, ho, Option.isSome_some, if_true]
-  exact (growth p.parts fun a ha =>
-    ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1,votes a ha⟩).2.2.2
+  refine (growth p.parts ?_).2.2.2
+  intro a ha
+  obtain ⟨v,hv,good,_⟩ := votes a ha
+  exact ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1,v,hv,good⟩
 
 theorem unjudged (h : p.review = none) : after p = before p ∧ ¬ accepts l p := by
   have eq : after p = before p := by simp [after,h]
@@ -299,8 +434,11 @@ def whole : Row :=
   {r with hole := {r.hole with typing := .typed "Show both facts"}, belief := some (1/100)}
 def initial : Ledger Bool :=
   ⟨{base with mission := {base.mission with rows := [whole], wantOf := fun _ => Finset.univ}}, []⟩
-def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some .adequate⟩
-def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some .adequate⟩
+def ballot (i q : String) (d : TypingVerdict := .adequate) : TypingObservation :=
+  ⟨q,d,{evidence d.asObservationValue with holeId := i},none⟩
+
+def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true")⟩
+def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false")⟩
 def plan : Proposal Bool :=
   ⟨whole,"author","Together the two facts exhaust Bool",some (evidence .passingWitness),[a,b]⟩
 def openParts := (split initial plan).saved
@@ -318,33 +456,48 @@ theorem acceptedPlan : accepts initial plan := by
     cases v
     · exact ⟨b,by simp [plan],by simp [b]⟩
     · exact ⟨a,by simp [plan],by simp [a]⟩
-  · simp [plan,a,b]
-  · norm_num [after,before,plan,a,b,Part.posterior,TypingVerdict.asObservationValue,
+  · simp [plan,a,b,ballot,voteOK,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  · norm_num [after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
       update, provisional, LifecycleTurn.Examples.instrument]
 
 theorem controls :
     (split initial {plan with review := none}).saved = initial.saved ∧
     (split initial {plan with review := some (evidence .recordedMismatch)}).saved = initial.saved ∧
     before plan = 1/100 ∧ after plan = 1/4 ∧
-    after {plan with parts := [a,{b with vote := some .inadequate}]} = 1/164 := by
+    after {plan with parts := [a,{b with vote := some (ballot "B" "Show false" .inadequate)}]} = 1/164 := by
   refine ⟨(rejected (unjudged rfl).2).1,(rejected ?_).1,?_⟩
   · rintro ⟨_,⟨o,h,_,_,_,_,_,v,_⟩,_⟩
     cases h
     contradiction
   · norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,
-      after,before,plan,a,b,Part.posterior,TypingVerdict.asObservationValue,
+      after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
       update, provisional, LifecycleTurn.Examples.instrument]
 
 theorem mixed :
     let q := {plan with
       parent := {whole with belief := some (9/10000)}
       parts := [{a with share := 1/1000},
-      {b with share := 9/10, vote := some .inadequate}]}
+      {b with share := 9/10, vote := some (ballot "B" "Show false" .inadequate)}]}
     before q = 9/10000 ∧ after q = 1/224 ∧ before q < after q ∧ ¬ approved q := by
   dsimp only
   norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,
-    after,before,plan,a,b,Part.posterior,TypingVerdict.asObservationValue,
+    after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
     update, provisional, LifecycleTurn.Examples.instrument, approved, show TypingVerdict.inadequate ≠ .adequate by decide]
+
+def changed (v : TypingObservation) := {plan with parts := [{a with vote := some v},b]}
+
+theorem refusedVotes :
+    let v := ballot "A" "Show true"
+    (split initial (changed {v with evidence := {v.evidence with judge := "author"}})).saved = initial.saved ∧
+    (split initial (changed {v with evidence := {v.evidence with holeId := "B"}})).saved = initial.saved ∧
+    (split initial (changed {v with proposal := "Show false"})).saved = initial.saved := by
+  dsimp only
+  refine ⟨(rejected ?_).1,(rejected ?_).1,(rejected ?_).1⟩
+  all_goals
+    rintro ⟨_,⟨_,_,_,_,_,_,_,_,votes⟩,_⟩
+    obtain ⟨_,hv,_,good⟩ := votes _ (List.mem_cons_self ..)
+    cases hv
+    simp [voteOK,changed,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
 
 def pass (t : Part Bool) : VerdictOn Bool :=
   .fill t.statement {evidence .passingWitness with holeId := t.id}
@@ -362,7 +515,7 @@ theorem rows :
     simp [install,replace,initial,plan,whole,LifecycleStart.row]
   refine ⟨op,?_⟩
   simp [firstA,firstB,op,apply,writeFill,pass,child,a,b,filled,fill,canFill,Available,
-    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,ballot,
     TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
 
@@ -400,7 +553,7 @@ theorem scores :
   have score (w : Work openParts) (ne : w.val ≠ .stop) : G openParts w = ↑typeG := by
     have mem : w.val = .attemptFill a.id ∨ w.val = .attemptFill b.id := by simpa [act,ne] using w.property
     rw [directG]
-    rcases mem with h|h <;> rw [h] <;> simp [prior,rows.1,child,a,b,Part.posterior,
+    rcases mem with h|h <;> rw [h] <;> simp [prior,rows.1,child,a,b,Part.posterior,ballot,
       TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument,channel] <;>
       norm_num <;> rw [half, ← (LifecycleFirstStep.scores LifecycleStart.Example.single).1,
         LifecycleFirstStep.projection] <;> rfl
@@ -426,12 +579,12 @@ theorem secondScores : Wins firstA (.attemptFill b.id) typeG ∧ Wins firstB (.a
     · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,rows.2.1,child,filled,fill,a,b,
-        Part.posterior,TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
+        Part.posterior,ballot,TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
   · apply winning
     · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b]
     · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
-    · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,
+    · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,ballot,
         TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
 
 def run (x y : Part Bool) := click (click openParts (pass x)) (pass y)
@@ -450,7 +603,7 @@ theorem deliveredBoth :
   all_goals
     simp [apply,writeFill,pass,List.find?_cons,rows.1,rows.2.1,rows.2.2,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,delivered,settled,restored,parentNow,complete,Filled,belief,prior,plan,
-      child,a,b,filled,fill,Part.posterior,TypingVerdict.asObservationValue,update,provisional,
+      child,a,b,filled,fill,Part.posterior,ballot,TypingVerdict.asObservationValue,update,provisional,
       LifecycleTurn.Examples.instrument]
     norm_num
 end Example
