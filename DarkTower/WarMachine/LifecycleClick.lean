@@ -424,20 +424,36 @@ theorem freshGoal (x : StartInput) (fact : V) :
     LifecycleFirstFit.DistinctGoals (fresh x fact).mission := by
   simp [fresh,LifecycleFirstFit.DistinctGoals,start]
 
-/-- Re-anchor only an untyped row on a different content hash. Its old
-span is in the old file, so use the starting hole's empty span. A typed or
+/-- Re-anchor only an untyped row. On a new hash use the starting
+hole's empty span. A move of the same bytes keeps the span and earlier
+answers, but takes the new path and receipt. A typed or
 filled row retains its statement and its reading. -/
 def reanchor (x : StartInput) (r : Row) : Row :=
   if r.hole.typing = .untyped ∧ r.hole.place.reading.contentHash ≠ x.text.contentHash then
     {r with hole := {r.hole with place := (row x).hole.place}}
+  else if r.hole.typing = .untyped ∧ r.hole.place.reading.source.path ≠ x.text.source.path then
+    {r with hole := {r.hole with place := {r.hole.place with reading := x.text}}}
   else r
 
 def refresh (x : StartInput) (s : SavedOn V) : SavedOn V :=
   {s with mission := {s.mission with rows := s.mission.rows.map (reanchor x)}}
 
 theorem reanchorSame (x : StartInput) (r : Row)
+    (h : r.hole.place.reading.contentHash = x.text.contentHash)
+    (path : r.hole.place.reading.source.path = x.text.source.path) :
+    reanchor x r = r := by simp [reanchor,h,path]
+
+theorem reanchorMoved (x : StartInput) (r : Row) (h : r.hole.typing = .untyped)
+    (same : r.hole.place.reading.contentHash = x.text.contentHash)
+    (moved : r.hole.place.reading.source.path ≠ x.text.source.path) :
+    (reanchor x r).hole.place = {r.hole.place with reading := x.text} := by
+  simp [reanchor,h,same,moved]
+
+theorem reanchorHash (x : StartInput) (r : Row)
     (h : r.hole.place.reading.contentHash = x.text.contentHash) :
-    reanchor x r = r := by simp [reanchor,h]
+    (reanchor x r).hole.place.reading.contentHash = r.hole.place.reading.contentHash := by
+  simp [reanchor,h]
+  split <;> simp [h]
 
 theorem reanchorTyped (x : StartInput) (r : Row) (h : r.hole.typing ≠ .untyped) :
     reanchor x r = r := by simp [reanchor,h]
@@ -451,12 +467,15 @@ theorem reanchorFields (x : StartInput) (r : Row) :
     (reanchor x r).hole.resolver = r.hole.resolver ∧ (reanchor x r).scope = r.scope ∧
     (reanchor x r).needs = r.needs ∧ (reanchor x r).belief = r.belief := by
   unfold reanchor
-  split <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+  split
+  · exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+  · split <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem refreshSame (x : StartInput) (s : SavedOn V)
-    (h : ∀ r ∈ s.mission.rows, r.hole.place.reading.contentHash = x.text.contentHash) :
+    (h : ∀ r ∈ s.mission.rows, r.hole.place.reading.contentHash = x.text.contentHash ∧
+      r.hole.place.reading.source.path = x.text.source.path) :
     refresh x s = s := by
-  have eq := List.map_congr_left (g := id) fun r hr => reanchorSame x r (h r hr)
+  have eq := List.map_congr_left (g := id) fun r hr => reanchorSame x r (h r hr).1 (h r hr).2
   unfold refresh
   rw [eq,List.map_id]
   cases s; rfl
@@ -470,7 +489,7 @@ theorem refreshIdem (x : StartInput) (s : SavedOn V) : refresh x (refresh x s) =
     unfold reanchor
     split
     · simp [row]
-    · rfl
+    · split <;> simp
   rw [eq]
 
 /-- The trail keeps the old judgment. An untyped row starts at the prior
@@ -619,13 +638,13 @@ theorem refreshFields :
       rcases same r hr id with h|h
       · rw [reanchorTyped _ _ h] at eq
         exact ⟨r,hr,id,eq⟩
-      · rw [reanchorSame _ _ h] at eq
+      · rw [reanchorHash _ _ h] at eq
         exact ⟨r,hr,id,eq⟩
     · rintro ⟨r,hr,id,eq⟩
       refine ⟨reanchor x r,⟨r,hr,rfl⟩,?_⟩
       rcases same r hr id with h|h
       · rw [reanchorTyped _ _ h]; exact ⟨id,eq⟩
-      · rw [reanchorSame _ _ h]; exact ⟨id,eq⟩
+      · rw [reanchorHash _ _ h]; exact ⟨(reanchorFields x r).1.trans id,eq⟩
   simp only [typingBelief,show (refresh x s).trail = s.trail from rfl,rows]
 
 theorem refreshTyped (h : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) :
@@ -3558,7 +3577,8 @@ theorem priorRefusal (x y : StartInput) (q : String) :
     typingBelief (resume y (some t)) "initial" =
       (if x.text.contentHash = y.text.contentHash then 1/10 else provisional.adequacy) := by
   by_cases same : x.text.contentHash = y.text.contentHash <;>
-    norm_num [typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
+    by_cases path : x.text.source.path = y.text.source.path <;>
+    norm_num [path,typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,same,
       LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
 
@@ -3567,7 +3587,8 @@ theorem refusedOnNewText (x y : StartInput) (q : String) :
     let u := resume y (some t)
     typingBelief {u with trail := u.trail ++ [.typing (judge y q .inadequate)]} "initial" = 1/10 := by
   by_cases same : x.text.contentHash = y.text.contentHash <;>
-    norm_num [typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
+    by_cases path : x.text.source.path = y.text.source.path <;>
+    norm_num [path,typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,same,
       LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
 

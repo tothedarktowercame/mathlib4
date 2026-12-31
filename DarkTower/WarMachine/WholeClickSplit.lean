@@ -164,7 +164,8 @@ theorem nextClick : WholeClick.click laterInput reply =
   have same : laterInput.saved "a" = some sent.1 := by simp [laterInput,savedFirst]
   have resumed : resumeOn input true (laterInput.saved "a") (some conditions) = sent.1 := by
     rw [same]
-    have pin : ∀ r ∈ sent.1.mission.rows, r.hole.place.reading.contentHash = input.text.contentHash := by
+    have pin : ∀ r ∈ sent.1.mission.rows, r.hole.place.reading.contentHash = input.text.contentHash ∧
+        r.hole.place.reading.source.path = input.text.source.path := by
       rw [hasWritten.1,rowList.1,rowList.2.1]
       simp [parent,LifecycleStart.row]
     exact refreshSame _ _ pin

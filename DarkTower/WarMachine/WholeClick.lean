@@ -2623,6 +2623,46 @@ theorem oldClick : store' i₁ oldReply "a" = some oldSave := by
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,row,LifecycleStart.start]]
 
+def moved : StartInput :=
+  {x with text := {x.text with source := {x.text.source with path := "elsewhere"}, receiptHash := "new"}}
+
+theorem movedFile :
+    let s := LifecycleClick.resume moved (some oldSave)
+    s.mission.rows = (state moved .untyped (1/2) oldSave.trail).mission.rows ∧
+    LifecycleClick.typingBelief s "initial" = 1/10 ∧
+    (pattern x).patternHash ∈ LifecycleClick.refused "initial" moved.text.contentHash s ∧
+    plan s (seen moved) [] = .act (.fitRow "initial") [] [] := by
+  dsimp only
+  have resumed : LifecycleClick.resume moved (some oldSave) = state moved .untyped (1/2) oldSave.trail := by
+    simp [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.reanchor,
+      oldSave,state,row,LifecycleStart.start,moved,x,input3,pin,fromRow]
+  rw [resumed]
+  refine ⟨rfl,?_,?_,?_⟩
+  · norm_num [LifecycleClick.typingBelief,oldSave,declined,mismatch,state,row,LifecycleClick.judge,
+      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+      pattern,LifecycleClick.patternOn,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument,
+      show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide,moved]
+  · simp [LifecycleClick.refused,oldSave,declined,mismatch,state,row,LifecycleClick.judge,
+      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+      pattern,LifecycleClick.patternOn,moved]
+  · apply askPlan _ _ _ _ (by simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start])
+    have one : LifecycleClick.offer (seen moved) (state moved .untyped (1/2) oldSave.trail) (row moved) =
+        [.fitRow "initial"] := by
+      simp [LifecycleClick.offer,LifecycleClick.fitsInHand,oldSave,declined,state,LifecycleClick.refused,
+        LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+        LifecycleClick.note,LifecycleClick.citation,pattern,LifecycleClick.patternOn,seen,row,mismatch,moved,
+        LifecycleClick.needsWrite]
+      grind
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
+      LifecycleHoleRows.Available] at one ⊢
+    exact (congrArg (fun z => insert Action.stop z.toFinset) one).trans (Finset.pair_comm _ _)
+    apply SituatedNextMove.noTextList
+    simp [LifecycleSplit.parentStatement,state,oldSave,declined]
+
 theorem typingChanged :
     let i := input₂ (store' i₁ oldReply)
     let s := LifecycleClick.resume y (i.saved "a")
