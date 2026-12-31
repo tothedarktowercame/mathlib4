@@ -71,29 +71,42 @@ theorem predict (u : U) (o : O) :
   simp only [predictedOutcome, roll, law]
   rcases u with _|(_|_) <;> cases r <;> simp [fav, cell, z, A, B, pass, fail, back] <;> split_ifs <;> first | solve_by_elim | grind
 def L (x y : ℝ) := x/15 * Real.log (x/y)
-theorem risk (u : U) : R r k hk u = ↑(L (z r u pass) 4 + L (z r u fail) 1 + L (z r u back) 1) := by
-  have t : ∑ o, (C r k hk).c o = 15 := by
-    change ∑ o, provisionalPreference o = _
-    have h := total pass
-    norm_num [cell, provisionalPreference, pass, ite_add] at h ⊢; exact h
+def K := (∑ o, L 1 (provisionalPreference o)) - L 1 4 - L 1 (1/4) - L 1 1 + Real.log (11/10)
+
+theorem risk (u : U) : R r k hk u = ↑(L (z r u pass) 4 + L (z r u fail) (1/4) + L (z r u back) 1 + K) := by
+  have t : ∑ o, (C r k hk).c o = 33/2 := LifecycleHoleChoice.totalWeight
   unfold R stepRisk
   rw [if_neg (fun ⟨o, _, h⟩ => (div_pos ((C r k hk).c_pos o) (Finset.sum_pos (fun _ _ => (C r k hk).c_pos _) Finset.univ_nonempty)).ne' h)]
   simp only [predict, Concentrations.preference, Preference.constant_mass, t]
-  have e (o : O) : (if 0 < z r u o / 15 then z r u o / 15 * Real.log (z r u o / 15 / ((C r k hk).c o / 15)) else 0) =
-      (if o = pass then L (z r u pass) 4 else 0) + (if o = fail then L (z r u fail) 1 else 0) +
-      (if o = back then L (z r u back) 1 else 0) := by
+  have e (o : O) : (if 0 < z r u o / 15 then z r u o / 15 * Real.log (z r u o / 15 / ((C r k hk).c o / (33/2))) else 0) =
+      (if o = pass then L (z r u pass) 4 else 0) + (if o = fail then L (z r u fail) (1/4) else 0) +
+      (if o = back then L (z r u back) 1 else 0) + L 1 (provisionalPreference o) -
+      (if o = pass then L 1 4 else 0) - (if o = fail then L 1 (1/4) else 0) -
+      (if o = back then L 1 1 else 0) + z r u o / 15 * Real.log (11/10) := by
     have pos : 0 < z r u o := by unfold z; split_ifs <;> norm_num
     rw [if_pos (div_pos pos (by norm_num : (15:ℝ) > 0))]
-    change _ * Real.log (_ / (provisionalPreference o / 15)) = _
-    rw [div_div_div_cancel_right₀ (by norm_num : (15:ℝ) ≠ 0)]
+    change _ * Real.log (_ / (provisionalPreference o / (33/2))) = _
+    rw [show z r u o / 15 / (provisionalPreference o / (33/2)) =
+      z r u o / provisionalPreference o * (11/10) by field_simp; ring_nf,
+      Real.log_mul (div_pos pos (positive o)).ne' (by norm_num), mul_add]
     by_cases h : o = pass
-    · subst o; simp [L, provisionalPreference, pass, fail, back]
+    · subst o; simp [L, provisionalPreference, pass, fail, back, LifecycleHoleAttemptModel.passWeight]
     by_cases h' : o = fail
-    · subst o; simp [L, provisionalPreference, fail, pass, back]
+    · subst o; simp [L, provisionalPreference, fail, pass, back, LifecycleHoleAttemptModel.failedWeight,
+        LifecycleHoleAttemptModel.expensiveFactor]
+      ring_nf
     by_cases h'' : o = back
     · subst o; simp [L, provisionalPreference, fail, pass, back]
-    simp [z, h, h', h'', provisionalPreference, show o ≠ (some .passingWitness, .low) from h]
-  simp only [e, Finset.sum_add_distrib]; simp
+    simp [z, h, h', h'', L]
+  have sum : ∑ o, z r u o / 15 = 1 := by
+    simp_rw [← predict r k hk u]
+    exact predictedOutcome_sum _ _ _
+  simp only [e, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.sum_mul, sum]
+  simp only [Finset.sum_ite_eq',Finset.mem_univ,if_true,one_mul]
+  congr 1
+  unfold K
+  ring
+
 def g (u : U) := (R r k hk u).toReal + H r k hk u - N r k hk β u
 def bel (_ : Policy U 1) (_ : ℕ) := some (initialBeliefAsBelief (M r k hk))
 def free (_ : Policy U 1) (_ : ℕ) : EReal := 0
@@ -110,6 +123,10 @@ theorem choose (u : U) (h : ∀ v, g r k hk β u ≤ g r k hk β v) : pick r k h
   have hw (x : U) : (X r k hk β).gen.E.weight (fun _ => x) = 1 := by cases x with | none => rfl | some y => cases y <;> rfl
   simp only [extendedPolicyWeight, hw, free, exactG, sub_zero, ← EReal.coe_mul, ← EReal.coe_neg, EReal.exp_coe, ENNReal.ofReal_one, one_mul]
   exact ENNReal.ofReal_le_ofReal (Real.exp_le_exp.mpr (neg_le_neg (mul_le_mul_of_nonneg_left (h v) (policyPrecision_pos β).le)))
+theorem shift (x : ℝ) (hx : 0 < x) : L x (1/4) = L x 1 + x/15 * Real.log 4 := by
+  unfold L
+  rw [show x / (1/4) = x * 4 by ring, Real.log_mul hx.ne' (by norm_num), div_one, mul_add]
+
 theorem gap : L (13/4) 4 + L (7/4) 1 < L (5/2) 4 + L (5/2) 1 := by
   have h := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (13/16)/(5/8))
   have j := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (7/4)/(5/2))
@@ -118,6 +135,13 @@ theorem gap : L (13/4) 4 + L (7/4) 1 < L (5/2) 4 + L (5/2) 1 := by
   have e : Real.log (5/2) - Real.log (5/8) = 2 * Real.log 2 := by
     rw [← Real.log_div (by norm_num) (by norm_num), show (5:ℝ)/2/(5/8) = 2^2 by norm_num, Real.log_pow]; norm_num
   norm_num [L] at *; linarith
+theorem failGap : L (5/2) 4 + L (7/4) (1/4) + 33/900 < L (7/4) 4 + L (5/2) (1/4) := by
+  rw [shift _ (by norm_num), shift _ (by norm_num)]
+  have t4 := Real.log_pos (by norm_num : (1:ℝ) < 4)
+  have t := Real.log_two_gt_d9; norm_num [L]
+  rw [show (5:ℝ)/2 = (5/8)*2^2 by norm_num, show (7:ℝ)/4 = (7/16)*2^2 by norm_num,
+    Real.log_mul (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num), Real.log_pow]
+  norm_num; linarith
 theorem reverseGap : L (5/2) 4 + L (7/4) 1 + 33/900 < L (7/4) 4 + L (5/2) 1 := by
   have t := Real.log_two_gt_d9; norm_num [L]
   rw [show (5:ℝ)/2 = (5/8)*2^2 by norm_num, show (7:ℝ)/4 = (7/16)*2^2 by norm_num,
@@ -137,7 +161,7 @@ theorem tie (v : Bool) : pick false 10 (by norm_num) β (some v) := by
   rintro (_|(_|_)) <;> cases v <;> simp only [g, novelty, ambiguity, risk, EReal.toReal_coe] <;> simp [z, A, pass, fail, back] <;> norm_num <;> linarith [gap]
 theorem reversed : pick true 2 (by norm_num) β B := by
   apply choose
-  rintro (_|(_|_)) <;> simp only [g, novelty, ambiguity, risk, EReal.toReal_coe] <;> simp [z, A, B, pass, fail, back] <;> norm_num <;> linarith [reverseGap]
+  rintro (_|(_|_)) <;> simp only [g, novelty, ambiguity, risk, EReal.toReal_coe] <;> simp [z, A, B, pass, fail, back] <;> norm_num <;> linarith [reverseGap, failGap]
 def updated (c : Concentrations U O U 1) : Concentrations U O U 1 :=
   { c with
     a := DirichletLearning.step c.a (fun o => if o = pass then 1 else 0, fun s => if s = A then 1 else 0)

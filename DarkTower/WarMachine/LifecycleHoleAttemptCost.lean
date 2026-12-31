@@ -99,12 +99,13 @@ private theorem costs (f : CostBucket → ℝ) :
   simp [Finset.sum_insert, add_assoc]
 
 theorem values :
-    risk (attemptWith "A4" high uniform) = 3/16 * Real.log (45/64) + 9/16 * Real.log (45/16) +
-      1/4 * Real.log (15/16) ∧
-    risk (attemptWith "A9" low uniform) = 1/16 * Real.log (15/64) + 3/16 * Real.log (15/16) +
-      3/4 * Real.log (45/16) ∧
-    risk (returningWith uniform) = Real.log (15/4) := by
-  simp [risk, cells, costs, attemptWith, returningWith, uniform, high, low, pref, provisionalPreference]
+    risk (attemptWith "A4" high uniform) =
+      3/8 * (Real.log (99/128) + Real.log (99/64)) + 1/8 * (Real.log (33/16) + Real.log (33/8)) ∧
+    risk (attemptWith "A9" low uniform) =
+      1/8 * (Real.log (33/128) + Real.log (33/64)) + 3/8 * (Real.log (99/16) + Real.log (99/8)) ∧
+    risk (returningWith uniform) = 1/2 * (Real.log (33/8) + Real.log (33/4)) := by
+  simp [risk, cells, costs, attemptWith, returningWith, uniform, high, low, pref_eq,
+    provisionalPreference, passWeight, failedWeight, expensiveFactor]
   norm_num [show Fintype.card CostBucket = 4 by decide]
   ring_nf
   simp
@@ -113,13 +114,23 @@ theorem ordered :
     risk (attemptWith "A4" high uniform) < risk (attemptWith "A9" low uniform) ∧
     risk (attemptWith "A9" low uniform) < risk (returningWith uniform) := by
   rw [values.1, values.2.1, values.2.2]
-  rw [show (45:ℝ)/64 = (45/16)/4 by norm_num, show (15:ℝ)/64 = (15/16)/4 by norm_num,
-    Real.log_div (by norm_num : (45:ℝ)/16 ≠ 0) (by norm_num : (4:ℝ) ≠ 0),
-    Real.log_div (by norm_num : (15:ℝ)/16 ≠ 0) (by norm_num : (4:ℝ) ≠ 0)]
-  have a := Real.log_lt_log (by norm_num : (0:ℝ) < 45/16) (by norm_num : (45:ℝ)/16 < 15/4)
-  have b := Real.log_lt_log (by norm_num : (0:ℝ) < 15/16) (by norm_num : (15:ℝ)/16 < 15/4)
-  have c := Real.log_pos (by norm_num : (1:ℝ) < 4)
-  constructor <;> linarith only [a, b, c]
+  have pair (x y : ℝ) (hx : 0 < x) (h : y = x * 2) :
+      Real.log x + Real.log y = 2 * Real.log x + Real.log 2 := by
+    rw [h, Real.log_mul hx.ne' (by norm_num)]
+    ring
+  rw [pair _ _ (by norm_num) (by norm_num), pair _ _ (by norm_num) (by norm_num),
+    pair _ _ (by norm_num) (by norm_num), pair _ _ (by norm_num) (by norm_num),
+    pair _ _ (by norm_num) (by norm_num),
+    show (99:ℝ)/128 = (99/16)/8 by norm_num, show (33:ℝ)/128 = (33/16)/8 by norm_num,
+    Real.log_div (by norm_num : (99:ℝ)/16 ≠ 0) (by norm_num),
+    Real.log_div (by norm_num : (33:ℝ)/16 ≠ 0) (by norm_num)]
+  constructor
+  · linarith [Real.log_pos (by norm_num : (1:ℝ) < 8)]
+  · rw [show (33:ℝ)/16 = (33/8)/2 by norm_num, show (99:ℝ)/16 = (33/8)*(3/2) by norm_num,
+      Real.log_div (by norm_num : (33:ℝ)/8 ≠ 0) (by norm_num), Real.log_mul (by norm_num) (by norm_num),
+      show (8:ℝ) = 2^3 by norm_num, Real.log_pow]
+    norm_num
+    linarith [Real.log_pos (by norm_num : (1:ℝ) < 2), Real.log_lt_log (by norm_num : (0:ℝ) < 3/2) (by norm_num : (3:ℝ)/2 < 2)]
 
 theorem uniformPositive (k : CostBucket) : 0 < uniform.mass k := by norm_num [uniform]
 

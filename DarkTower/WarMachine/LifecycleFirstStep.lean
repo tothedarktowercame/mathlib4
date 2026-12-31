@@ -27,7 +27,7 @@ structure Defaults where
 def Defaults.provisional : Defaults :=
   ⟨LifecycleTurn.Examples.instrument (9/10) (by norm_num) (by norm_num), lowPoint,
     ⟨"joe", fun _ => LifecycleHoleChoice.pref,
-      fun _ o => (div_pos (LifecycleHoleAttemptModel.positive o) (by norm_num)).le⟩,
+      fun _ o => (LifecycleHoleChoice.prefPos o).le⟩,
     LifecycleTurn.Examples.threshold, 1/2, by norm_num, by norm_num⟩
 
 open Defaults (provisional)
@@ -94,8 +94,8 @@ theorem projection (m : State) (a : AvailableAction m) :
       Trial.noveltyStep, firstStep, stepRisk, stepAmbiguity, predictedOutcome, rolloutState,
       policySeq, restOfPolicy, planningModel, rowEntropy, base, LifecycleTurnModel.trial]
 
-def typeG : ℝ := Real.log (15/4) - (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10))
-def stopG : ℝ := Real.log 15
+def typeG : ℝ := Real.log (33/2) - 3/2 * Real.log 2 - (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10))
+def stopG : ℝ := Real.log (33/2)
 
 private theorem states : (Finset.univ : Finset SliceState) =
     {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} := by decide
@@ -113,17 +113,18 @@ theorem scores (x : StartInput) :
     return_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, lowPoint])]
   simp only [attempt_stepAmbiguity_closed, return_stepAmbiguity_eq_costEntropy,
     stepRisk, attempt_predictedOutcome, return_predictedOutcome]
-  constructor <;> rw [if_neg (by rintro ⟨o, _, h⟩; exact (div_pos (LifecycleHoleAttemptModel.positive o) (by norm_num)).ne' h)] <;>
+  constructor <;> rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)] <;>
     simp (disch := decide) [typeG, stopG, attemptPrediction, returnPrediction, massEntropy,
       M, forwardModel, rowEntropy, LifecycleTurnModel.likelihood, adapterLikelihood,
       instrumentLikelihood, provisional, lowPoint, LifecycleTurn.Examples.instrument,
-      LifecycleHoleChoice.pref, LifecycleHoleAttemptModel.provisionalPreference,
+      LifecycleHoleChoice.pref_eq, LifecycleHoleAttemptModel.provisionalPreference,
+      LifecycleHoleAttemptModel.passWeight, LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor,
       Fintype.sum_prod_type, Finset.sum_insert, states, verdicts, costs]
   norm_num
   norm_cast
-  have hr := Real.log_mul (show (15/8 : ℝ) ≠ 0 by norm_num) (show (15/2 : ℝ) ≠ 0 by norm_num)
-  rw [show (15/8 : ℝ) * (15/2) = 15/4 * (15/4) by norm_num, Real.log_mul (by norm_num) (by norm_num)] at hr
-  rw [Real.log_div (show (1:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num), Real.log_one]
+  rw [show (33:ℝ)/16 = (33/2)/2^3 by norm_num, Real.log_div (by norm_num) (by norm_num),
+    Real.log_pow, Real.log_div (show (1:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num), Real.log_one]
+  norm_num
   linarith
 
 theorem free (m : State) (p : Policy (AvailableAction m) 1) :
@@ -169,8 +170,6 @@ theorem first_defined (x : StartInput) :
 
 theorem order : typeG < stopG := by
   unfold typeG stopG
-  rw [Real.log_div (by norm_num) (by norm_num), show (4:ℝ) = 2 * 2 by norm_num,
-    Real.log_mul (by norm_num) (by norm_num)]
   have bound (z : ℝ) (hz : 0 < z) : -z * Real.log z ≤ 1 - z := by
     have h := mul_le_mul_of_nonneg_left (Real.log_le_sub_one_of_pos (one_div_pos.mpr hz)) hz.le
     rw [Real.log_div one_ne_zero hz.ne', Real.log_one, mul_sub z (1/z), mul_one_div, div_self hz.ne'] at h

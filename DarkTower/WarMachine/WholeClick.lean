@@ -529,16 +529,14 @@ theorem fixture_click3 (v : Reply) :
 def bad : Verdict := .fill q (LifecycleClick.evidence .recordedMismatch)
 def misses : Reply := fun _ _ a => if a = .typeHole "initial" then v₁ else bad
 def tried := LifecycleClick.click (LifecycleClick.seen x) (LifecycleClick.first x q) bad
-def retried := LifecycleClick.click (LifecycleClick.seen x) tried bad
 
 theorem failedRun :
     click i₁ misses = .work (run raw) "a" (.typeHole "initial")
       ⟨[step (LifecycleClick.resume x none) (LifecycleClick.seen x) (.typeHole "initial") v₁,
-        step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad,
-        step tried (LifecycleClick.seen x) (.attemptFill "initial") bad],
-       retried, LifecycleClick.seen x, .lengthReached 3⟩ ∧
+        step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad],
+       tried, LifecycleClick.seen x, .stopped⟩ ∧
     LifecycleClick.prior tried (.attemptFill "initial") = 1/10 ∧
-    LifecycleClick.prior retried (.attemptFill "initial") = 1/82 := by
+    LifecycleClick.choose (LifecycleClick.seen x) tried = .stop := by
   have t := LifecycleClick.run_two x q
   have fail : tried = LifecycleClick.state x (.typed q) (1/10)
       ([.typing (LifecycleClick.judge x q .adequate)] ++
@@ -546,24 +544,13 @@ theorem failedRun :
     rw [tried,t.2.1,bad,LifecycleClick.fillClick]
     norm_num [LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument,
       show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide]
-  have retry : LifecycleClick.choose (LifecycleClick.seen x) tried = .attemptFill "initial" := by
-    rw [fail]
-    exact (LifecycleClick.fillChoice _ _ _ _ _ (.inr rfl)).1
+  have retry : LifecycleClick.choose (LifecycleClick.seen x) tried = .stop :=
+    (LifecycleClick.run_failed_fill x q).2.1
   have again : LifecycleClick.delivered tried = false := by
     simp [fail,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,
       LifecycleStart.row,LifecycleStart.start]
-  have finish : LifecycleClick.delivered retried = false ∧
-      LifecycleClick.prior retried (.attemptFill "initial") = 1/82 := by
-    rw [retried,LifecycleClick.click,retry,fail]
-    simp [bad,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,
-      LifecycleHoleRows.Available,LifecycleClick.writeFill,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
-      LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
-      LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleStart.start,LifecycleClick.prior,
-      LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
-      LifecycleTurn.Examples.instrument,show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide]
-    norm_num
-  refine ⟨?_,by rw [fail]; rfl,finish.2⟩
+  refine ⟨?_,by rw [fail]; rfl,retry⟩
   rw [click,i₁,handoff _ (LifecycleClick.resume x none) rfl rfl,complete,
     show fixtureView "a" = LifecycleClick.seen x from rfl,t.1.1]
   have openRow : LifecycleClick.delivered (LifecycleClick.resume x none) = false :=
@@ -572,13 +559,11 @@ theorem failedRun :
       LifecycleClick.first x q := by rw [LifecycleClick.first,LifecycleClick.click,t.1.1]; rfl
   have second : (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad).after =
       tried := by rw [tried,LifecycleClick.click,t.2.2.2.2.1.1]; rfl
-  have third : (step tried (LifecycleClick.seen x) (.attemptFill "initial") bad).after =
-      retried := by rw [retried,LifecycleClick.click,retry]; rfl
   simp only [show plannedLength = 3 from rfl,drive,openRow,Bool.false_eq_true,if_false,t.1.1,
     show Action.typeHole "initial" ≠ .stop by decide,misses,if_true,first,LifecycleClick.next,
     LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append,t.2.2.2.1,t.2.2.2.2.1.1,
     show Action.attemptFill "initial" ≠ .stop by decide,
-    show Action.attemptFill "initial" ≠ .typeHole "initial" by decide,second,again,retry,third,finish.1]
+    show Action.attemptFill "initial" ≠ .typeHole "initial" by decide,second,again,retry]
   rfl
 
 def emptyView : LifecycleClick.View := ⟨"",x.text.contentHash,[]⟩

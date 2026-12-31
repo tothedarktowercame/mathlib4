@@ -776,11 +776,27 @@ theorem scores :
   rw [choose_eq, if_neg (by simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b])]
   simpa [act,ne] using (best library openParts).property
 
+theorem afterMismatch :
+    let s := apply library openParts (.attemptFill a.id)
+      (.fill a.statement {evidence .recordedMismatch with holeId := a.id})
+    prior s (.attemptFill a.id) = 1/10 ∧ prior s (.attemptFill b.id) = 1/2 ∧
+    choose library s = .attemptFill b.id := by
+  dsimp only
+  have p := rows.1
+  refine ⟨?_,?_,freshWins _ _ _ (.attemptFill a.id) ?_ ?_ rfl rfl ?_ ?_⟩ <;>
+    simp [apply,writeFill,prior,actions,menu,delivered,settled,LifecycleFirstFit.facts,held,
+      Filled,Finset.subset_iff,wants,p,child,a,b,LifecycleHoleWork.CanWork,canFill,Available,
+      JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,update,
+      provisional,LifecycleTurn.Examples.instrument,show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide] <;> norm_num
+  ext t
+  simp
+  tauto
+
 theorem secondScores : Wins library firstA (.attemptFill b.id) typeG ∧ Wins library firstB (.attemptFill a.id) typeG := by
   have winning (s : SavedOn Bool) (i : String) (openRow : delivered s = false)
       (act : actions library s = {.attemptFill i, .stop}) (hp : prior s (.attemptFill i) = 1/2) :
       Wins library s (.attemptFill i) typeG := by
-    simpa [hp] using two library s (.attemptFill i) openRow act rfl (.inl hp)
+    simpa [hp] using two library s (.attemptFill i) openRow act rfl hp
   constructor
   · apply winning
     · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b]

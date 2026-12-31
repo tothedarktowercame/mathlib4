@@ -8,20 +8,52 @@ open LifecycleHoleCandidates LifecycleHoleRows
 set_option autoImplicit false
 noncomputable section
 
-/-- Provisional preference counts for all twelve cells. Joe, 2026-12-29:
-“we could set any of these settings ... let's see if we can get it to run at all”. -/
+/-- Provisional settings, with no source for the values themselves. Adopted
+by claude-67 on 2026-12-31. Joe may change them. With matched low cost and
+the 9/10 instrument, a failed-attempt weight below about 0.62 stops after
+one failure and one above about 0.857 never stops at any belief (calculated).
+
+Stopping saves nothing about the mission. Layer 1 can choose it again until
+it has a feasibility belief. With finite weights a 90% chance can score
+better than certainty. The direct click still forecasts every action as cheap,
+so the cost rows do not yet distinguish its actions. -/
+def passWeight : ℝ := 4
+def failedWeight : ℝ := 1/2
+def expensiveFactor : ℝ := 1/2
+
 def provisionalPreference (o : SliceObservation) : ℝ :=
-  if o = (some .passingWitness, .low) then 4 else 1
+  (match o.1 with
+   | some .passingWitness => passWeight
+   | some .recordedMismatch => failedWeight
+   | none => 1) *
+  (match o.2 with
+   | .low | .medium => 1
+   | .high | .overBudget => expensiveFactor)
 
 theorem positive (o : SliceObservation) : 0 < provisionalPreference o := by
-  unfold provisionalPreference
-  split <;> norm_num
+  rcases o with ⟨(_|(_|_)),k⟩ <;> cases k <;>
+    norm_num [provisionalPreference,passWeight,failedWeight,expensiveFactor]
+
+theorem verdictOrder (k : LifecycleTurn.CostBucket) :
+    provisionalPreference (some .recordedMismatch,k) < provisionalPreference (none,k) ∧
+    provisionalPreference (none,k) < provisionalPreference (some .passingWitness,k) := by
+  cases k <;> norm_num [provisionalPreference,passWeight,failedWeight,expensiveFactor]
+
+theorem costOrder (v : Option LifecycleTurn.ObservationValue) :
+    provisionalPreference (v,.high) = provisionalPreference (v,.overBudget) ∧
+    provisionalPreference (v,.low) = provisionalPreference (v,.medium) ∧
+    provisionalPreference (v,.high) < provisionalPreference (v,.low) := by
+  rcases v with _|(_|_) <;> norm_num [provisionalPreference,passWeight,failedWeight,expensiveFactor]
+
+theorem crossTie : provisionalPreference (some .recordedMismatch,.low) = 1/2 ∧
+    provisionalPreference (none,.high) = 1/2 := by
+  norm_num [provisionalPreference,failedWeight,expensiveFactor]
 
 theorem preferred :
     provisionalPreference (some .passingWitness, .low) >
       provisionalPreference (some .recordedMismatch, .high) ∧
     provisionalPreference (some .passingWitness, .low) > provisionalPreference (none, .high) := by
-  simp [provisionalPreference, show LifecycleTurn.CostBucket.high ≠ .low by decide]
+  norm_num [provisionalPreference,passWeight,failedWeight,expensiveFactor]
 
 abbrev Claim := {q : ℚ // 0 ≤ q ∧ q ≤ 1}
 

@@ -3,10 +3,10 @@ import DarkTower.WarMachine.LifecycleHoleStartCounts
 namespace DarkTower.WarMachine.LifecycleHoleStartRisk
 open DarkTower.AIF
 open LifecycleTurn (CostBucket HoleId)
-open LifecycleHoleAttemptModel (AttemptModel Claim provisionalPreference)
+open LifecycleHoleAttemptModel (AttemptModel Claim provisionalPreference passWeight failedWeight expensiveFactor)
 open LifecycleHoleAttemptCost (attemptWith returningWith uniform CostMass)
 open LifecycleHoleStartCounts (floored floorPositive floorForecast)
-open LifecycleHoleChoice (O U high low pref risk)
+open LifecycleHoleChoice (O U high low pref_eq risk)
 open LifecycleHoleNovelty (A B)
 noncomputable section
 local instance : Nonempty O := ⟨(none, .low)⟩
@@ -68,43 +68,48 @@ private theorem costs (f : CostBucket → ℝ) :
   simp [Finset.sum_insert, add_assoc]
 
 theorem values :
-    risk (forecast A) = 4/23 * (Real.log (15/23) + 3 * Real.log (60/23)) +
-      6/23 * Real.log (45/46) + 1/23 * Real.log (15/92) ∧
-    risk (forecast B) = 3/46 * (Real.log (45/184) + 3 * Real.log (45/46)) +
-      16/23 * Real.log (60/23) + 1/23 * Real.log (15/92) ∧
-    risk (forecast none) = 1/92 * (Real.log (15/368) + 7 * Real.log (15/92)) +
-      21/23 * Real.log (315/92) := by
+    risk (forecast A) = 8/23 * (Real.log (33/46) + Real.log (33/23)) +
+      3/23 * (Real.log (99/46) + Real.log (99/23)) + 1/46 * (Real.log (33/184) + Real.log (33/92)) ∧
+    risk (forecast B) = 3/23 * (Real.log (99/368) + Real.log (99/184)) +
+      8/23 * (Real.log (132/23) + Real.log (264/23)) + 1/46 * (Real.log (33/184) + Real.log (33/92)) ∧
+    risk (forecast none) = 1/46 * (Real.log (33/736) + Real.log (33/368) + Real.log (33/92) + Real.log (33/46)) +
+      21/46 * (Real.log (693/184) + Real.log (693/92)) := by
   simp [LifecycleHoleChoice.risk, sumCells, costs, fun k => (cells k).1.1,
     fun k => (cells k).1.2.1, fun k => (cells k).1.2.2, fun k => (cells k).2.1.1,
     fun k => (cells k).2.1.2.1, fun k => (cells k).2.1.2.2, fun k => (cells k).2.2.1,
-    fun k => (cells k).2.2.2.1, fun k => (cells k).2.2.2.2, pref, provisionalPreference]
+    fun k => (cells k).2.2.2.1, fun k => (cells k).2.2.2.2, pref_eq, provisionalPreference, passWeight, failedWeight, expensiveFactor]
   norm_num [show Fintype.card CostBucket = 4 by decide]
   ring_nf
   simp
 
-theorem gap : risk (forecast B) - risk (forecast A) = 5/46 * Real.log 4 := by
-  rw [values.1, values.2.1, show (15:ℝ)/23 = (60/23)/4 by norm_num,
-    show (45:ℝ)/184 = (45/46)/4 by norm_num,
-    Real.log_div (by norm_num : (60:ℝ)/23 ≠ 0) (by norm_num : (4:ℝ) ≠ 0),
-    Real.log_div (by norm_num : (45:ℝ)/46 ≠ 0) (by norm_num : (4:ℝ) ≠ 0)]
+private theorem pair (x y : ℝ) (hx : 0 < x) (h : y = x * 2) :
+    Real.log x + Real.log y = 2 * Real.log x + Real.log 2 := by
+  rw [h, Real.log_mul hx.ne' (by norm_num)]
+  ring
+
+theorem gap : risk (forecast B) - risk (forecast A) = 10/23 * Real.log 8 := by
+  rw [values.1, values.2.1, pair (33/46) _ (by norm_num) (by norm_num), pair (99/46) _ (by norm_num) (by norm_num),
+    pair (99/368) _ (by norm_num) (by norm_num), pair (132/23) _ (by norm_num) (by norm_num),
+    show (132:ℝ)/23 = (33/46)*8 by norm_num, show (99:ℝ)/368 = (99/46)/8 by norm_num,
+    Real.log_mul (by norm_num : (33:ℝ)/46 ≠ 0) (by norm_num), Real.log_div (by norm_num : (99:ℝ)/46 ≠ 0) (by norm_num)]
   ring
 
 theorem ordered :
     risk (forecast A) < risk (forecast B) ∧ risk (forecast B) < risk (forecast none) := by
-  have a := Real.log_pos (by norm_num : (1:ℝ) < 4)
-  refine ⟨sub_pos.mp (gap.symm ▸ mul_pos (by norm_num : (0:ℝ) < 5/46) a), ?_⟩
-  rw [values.2.1, values.2.2]
-  rw [show (45:ℝ)/184 = (45/46)/4 by norm_num, show (15:ℝ)/368 = (15/92)/4 by norm_num,
-    Real.log_div (by norm_num : (45:ℝ)/46 ≠ 0) (by norm_num : (4:ℝ) ≠ 0),
-    Real.log_div (by norm_num : (15:ℝ)/92 ≠ 0) (by norm_num : (4:ℝ) ≠ 0)]
-  have b := Real.log_lt_log (by norm_num : (0:ℝ) < 60/23) (by norm_num : (60:ℝ)/23 < 315/92)
-  have c := Real.log_lt_log (by norm_num : (0:ℝ) < 15/92) (by norm_num : (15:ℝ)/92 < 315/92)
-  have d := Real.log_neg (by norm_num : (0:ℝ) < 45/46) (by norm_num : (45:ℝ)/46 < 1)
-  have e := Real.log_pos (by norm_num : (1:ℝ) < (15/92) * (315/92)^2)
-  rw [Real.log_mul (by norm_num) (by norm_num), Real.log_pow] at e
-  norm_num at e
-  have g := Real.log_pos (by norm_num : (1:ℝ) < 315/92)
-  linarith only [a, b, c, d, e, g]
+  refine ⟨sub_pos.mp (gap.symm ▸ mul_pos (by norm_num : (0:ℝ) < 10/23)
+    (Real.log_pos (by norm_num : (1:ℝ) < 8))), ?_⟩
+  rw [values.2.1, values.2.2, pair _ _ (by norm_num) (by norm_num), pair _ _ (by norm_num) (by norm_num),
+    pair _ _ (by norm_num) (by norm_num), add_assoc (Real.log (33/736) + Real.log (33/368)), pair _ _ (by norm_num) (by norm_num),
+    pair _ _ (by norm_num) (by norm_num), pair _ _ (by norm_num) (by norm_num)]
+  have a := Real.log_lt_log (by norm_num : (0:ℝ) < (99/368)^6 * (132/23)^16 * (33/184))
+    (by norm_num : ((99:ℝ)/368)^6 * (132/23)^16 * (33/184) < (33/736) * (33/92) * (693/184)^21)
+  rw [Real.log_mul (by norm_num : (0:ℝ) < (99/368)^6 * (132/23)^16).ne' (by norm_num),
+    Real.log_mul (by norm_num : (0:ℝ) < (99/368)^6).ne' (by norm_num),
+    Real.log_mul (by norm_num : (0:ℝ) < (33/736)*(33/92)).ne' (by norm_num),
+    Real.log_mul (by norm_num : (0:ℝ) < (33/736)).ne' (by norm_num),
+    Real.log_pow, Real.log_pow, Real.log_pow] at a
+  norm_num at a
+  linarith
 
 end
 end DarkTower.WarMachine.LifecycleHoleStartRisk

@@ -166,9 +166,9 @@ theorem rows :
 
 open DarkTower.AIF PolicyRollout PolicyHorizon LifecycleTurnModel LifecycleTurnEFE
 open LifecycleFirstStep (base obs typeG stopG)
-def sx : ℝ := 61/70 * Real.log (183/56) + 9/70 * Real.log (27/14) -
+def sx : ℝ := 61/70 * Real.log (2013/560) + 9/70 * Real.log (297/70) -
   (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10))
-def sy : ℝ := 163/190 * Real.log (489/152) + 27/190 * Real.log (81/38) -
+def sy : ℝ := 163/190 * Real.log (5379/1520) + 27/190 * Real.log (891/190) -
   (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10))
 
 theorem scores :
@@ -178,11 +178,12 @@ theorem scores :
   all_goals
     rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
     simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
-    rw [if_neg (by rintro ⟨o, _, h⟩; exact (div_pos (LifecycleHoleAttemptModel.positive o) (by norm_num)).ne' h)]
+    rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
     simp (disch := decide) [sx,sy, attemptPrediction, M, forwardModel, rowEntropy,
       LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
-      LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref,
-      LifecycleHoleAttemptModel.provisionalPreference, Fintype.sum_prod_type, Finset.sum_insert,
+      LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
+      LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
+      LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
       show (Finset.univ : Finset SliceState) =
         {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
       show (Finset.univ : Finset (Option ObservationValue)) =
@@ -193,24 +194,27 @@ theorem scores :
     rw [Real.log_div (show (1:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num), Real.log_one]
     ring
 
-theorem order : sy < sx ∧ sx < typeG ∧ typeG < stopG := by
-  unfold sx sy typeG
-  have x1 := Real.log_lt_log (show (0:ℝ) < 183/56 by norm_num) (show (183/56:ℝ) < 15/4 by norm_num)
-  have x2 := Real.log_lt_log (show (0:ℝ) < 27/14 by norm_num) (show (27/14:ℝ) < 15/4 by norm_num)
-  refine ⟨?_,by linarith,LifecycleFirstStep.order⟩
-  have l := Real.log_le_sub_one_of_pos (show (0:ℝ) < 1141/1159 by norm_num)
-  have t := Real.log_le_sub_one_of_pos (show (0:ℝ) < 21/19 by norm_num)
-  rw [show (1141/1159:ℝ) = (1159/1141)⁻¹ by norm_num,Real.log_inv] at l
-  rw [show (21/19:ℝ) = (19/21)⁻¹ by norm_num,Real.log_inv] at t
-  norm_num at l t
-  rw [show (183/56:ℝ) = (1159/1141)*(489/152) by norm_num,
-      show (27/14:ℝ) = (19/21)*(81/38) by norm_num,
+theorem order : sx < sy ∧ sy < typeG ∧ typeG < stopG := by
+  refine ⟨?_,?_,LifecycleFirstStep.order⟩
+  · unfold sx sy
+    have l := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 1159/1141)
+    have t := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 19/21)
+    rw [show (2013:ℝ)/560 = (1159/1141)*(5379/1520) by norm_num,
+      show (297:ℝ)/70 = (19/21)*(891/190) by norm_num,
       Real.log_mul (by norm_num) (by norm_num),Real.log_mul (by norm_num) (by norm_num)]
-  linarith [Real.log_lt_log (show (0:ℝ) < 81/38 by norm_num) (show (81/38:ℝ) < 489/152 by norm_num)]
+    have d := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (5379/1520)/(891/190))
+    rw [Real.log_div (by norm_num) (by norm_num)] at d
+    linarith
+  · unfold sy typeG
+    have h := Real.log_lt_log (by norm_num : (0:ℝ) < (891/190)^2 * 2^3)
+      (by norm_num : ((891:ℝ)/190)^2 * 2^3 < (33/2)^2)
+    rw [Real.log_mul (by norm_num) (by norm_num),Real.log_pow,Real.log_pow,Real.log_pow] at h
+    norm_num at h
+    linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 5379/1520) (by norm_num : (5379:ℝ)/1520 < 891/190)]
 
 def pass (t : Part F) : VerdictOn F := .fill t.statement {evidence .passingWitness with holeId := t.id}
-def firstClick := work library two (pass y)
-def secondClick := work library firstClick (pass x)
+def firstClick := work library two (pass x)
+def secondClick := work library firstClick (pass y)
 def endStep := work library secondClick (pass b)
 def filled (p : Proposal F) (t : Part F) (v : ℚ) : Row := {fill (child p t) with belief := some v}
 
@@ -238,41 +242,41 @@ theorem baseScores :
 theorem different : ("X" == "Y") = false ∧ ("X" == "B") = false ∧ ("Y" == "B") = false := by decide
 
 theorem choices :
-    choose library two.saved = .attemptFill "Y" ∧ choose library firstClick.saved = .attemptFill "X" ∧
+    choose library two.saved = .attemptFill "X" ∧ choose library firstClick.saved = .attemptFill "Y" ∧
     choose library secondClick.saved = .attemptFill "B" := by
-  have act : actions library two.saved = {.attemptFill "X",.attemptFill "Y",.attemptFill "B",.stop} := by
+  have act : actions library two.saved = {.attemptFill "Y",.attemptFill "X",.attemptFill "B",.stop} := by
     simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows,child,x,y,b,part,
       LifecycleHoleWork.CanWork,canFill,Available]
     ext t; simp; tauto
-  have hy : choose library two.saved = .attemptFill "Y" := by
-    apply win _ _ ?_ (by simp [act]) sy
+  have hy : choose library two.saved = .attemptFill "X" := by
+    apply win _ _ ?_ (by simp [act]) sx
     · norm_num [prior,List.find?_cons,different,rows,child,x,y,b,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
-      exact scores.2
+      exact scores.1
     · intro t ht ne
       simp [act,ne] at ht
       rcases ht with rfl|rfl|rfl <;>
         norm_num [prior,List.find?_cons,different,rows,child,x,y,b,part,Part.posterior,Example.reading,evidence,
           update,provisional,LifecycleTurn.Examples.instrument,channel]
-      · rw [show (fun _ => SliceAction.attempt) = attemptPolicy from rfl,scores.1,EReal.coe_lt_coe_iff]
+      · rw [show (fun _ => SliceAction.attempt) = attemptPolicy from rfl,scores.2,EReal.coe_lt_coe_iff]
         exact order.1
       · rw [show (fun _ => SliceAction.attempt) = attemptPolicy from rfl,baseScores.1,EReal.coe_lt_coe_iff]
         exact order.1.trans order.2.1
       · rw [baseScores.2,EReal.coe_lt_coe_iff]
         exact order.1.trans (order.2.1.trans order.2.2)
     · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,rows,child,x,y,b,part]
-  have hx : choose library firstClick.saved = .attemptFill "X" := by
-    have act' : actions library firstClick.saved = {.attemptFill "X",.attemptFill "B",.stop} := by
+  have hx : choose library firstClick.saved = .attemptFill "Y" := by
+    have act' : actions library firstClick.saved = {.attemptFill "Y",.attemptFill "B",.stop} := by
       simp [firstClick,work,click,hy,apply,writeFill,pass,actions,menu,settled,LifecycleFirstFit.facts,held,
         Filled,Finset.subset_iff,rows,child,x,y,b,part,LifecycleHoleWork.CanWork,canFill,Available,
         JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
       ext t; simp; tauto
-    apply win _ _ ?_ (by simp [act']) sx
+    apply win _ _ ?_ (by simp [act']) sy
     · simp [firstClick,work,click,hy,apply,writeFill,pass,rows,child,x,y,b,part,canFill,Available,
         JudgeIndependent,evidence,LifecycleTurn.Examples.obs,prior,Part.posterior,Example.reading,
         update,provisional,LifecycleTurn.Examples.instrument]
       norm_num
-      exact scores.1
+      exact scores.2
     · intro t ht ne
       simp [act',ne] at ht
       rcases ht with rfl|rfl <;>
@@ -305,12 +309,18 @@ theorem choices :
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,prior,different,Part.posterior,Example.reading,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
-  exact (LifecycleClick.two library _ _ openRow act'' rfl (.inl hp)).1
+  exact (LifecycleClick.two library _ _ openRow act'' rfl hp).1
+
+/-- A reply for the former first choice is now rejected. -/
+theorem oldFirst : (work library two (pass y)).saved.mission = two.saved.mission ∧
+    (work library two (pass y)).saved.trail.length = two.saved.trail.length + 1 := by
+  rw [work, click, choices.1]
+  simp [apply,pass,rows,child,x,y,b,part,canFill,Available]
 
 theorem stages :
     before outer = 1/100 ∧ belief one.saved outer = 1/4 ∧
     prior (readAll two) (.attemptFill root.hole.id) = 243/532 ∧
-    prior (readAll firstClick) (.attemptFill root.hole.id) = 2187/4564 ∧
+    prior (readAll firstClick) (.attemptFill root.hole.id) = 2187/4636 ∧
     prior (readAll secondClick) (.attemptFill root.hole.id) = 19683/39772 ∧
     prior (readAll endStep) (.attemptFill root.hole.id) = 177147/198860 ∧
     delivered endStep.saved = true ∧
@@ -321,9 +331,9 @@ theorem stages :
       ⟨one.saved,inner,true,[x.posterior,y.posterior]⟩] := by
     rw [two,split,decide_eq_true second,one,split,decide_eq_true first]
     rfl
-  have oneClick : firstClick.saved = apply library two.saved (.attemptFill "Y") (pass y) := by
+  have oneClick : firstClick.saved = apply library two.saved (.attemptFill "X") (pass x) := by
     rw [firstClick,work,click,choices.1]
-  have nextClick : secondClick.saved = apply library firstClick.saved (.attemptFill "X") (pass x) := by
+  have nextClick : secondClick.saved = apply library firstClick.saved (.attemptFill "Y") (pass y) := by
     rw [secondClick,work,click,choices.2.1]
   have lastClick : endStep.saved = apply library secondClick.saved (.attemptFill "B") (pass b) := by
     rw [endStep,work,click,choices.2.2]

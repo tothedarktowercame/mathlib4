@@ -22,13 +22,29 @@ theorem sourced (k : String) (a b : Claim) (E : Handed Index) (u : U) (pos : 0 <
     cases v
     · exact singleton _ (Or.inr ⟨pos, nine, rfl, _, (targets k).2⟩)
     · exact singleton _ (Or.inr ⟨pos, four, rfl, _, (targets k).1⟩)
-def pref (o : O) := provisionalPreference o / 15
-theorem prefSum : ∑ o, pref o = 1 := by
-  have h (o : O) : provisionalPreference o = (if o = (some .passingWitness, .low) then 3 else 0) + 1 := by
-    unfold provisionalPreference
-    split <;> norm_num
-  simp [pref, h, ← Finset.sum_div, Finset.sum_add_distrib, show Fintype.card O = 12 by decide]
+def pref (o : O) := provisionalPreference o / ∑ x, provisionalPreference x
+
+theorem totalWeight : ∑ x : O, provisionalPreference x = 33/2 := by
+  rw [Fintype.sum_prod_type, show (Finset.univ : Finset (Option LifecycleTurn.ObservationValue)) =
+    {none, some .passingWitness, some .recordedMismatch} by decide,
+    show (Finset.univ : Finset LifecycleTurn.CostBucket) = {.low, .medium, .high, .overBudget} by decide]
+  simp [Finset.sum_insert, provisionalPreference, passWeight, failedWeight, expensiveFactor]
   norm_num
+
+theorem pref_eq (o : O) : pref o = provisionalPreference o / (33/2) := by
+  unfold pref
+  rw [totalWeight]
+
+theorem prefSum : ∑ o, pref o = 1 := by
+  unfold pref
+  rw [← Finset.sum_div, totalWeight]
+  norm_num
+
+theorem prefPos (o : O) : 0 < pref o := by
+  unfold pref
+  rw [totalWeight]
+  exact div_pos (positive o) (by norm_num)
+
 def risk (m : AttemptModel) := ∑ o, m.predicted.p o * Real.log (m.predicted.p o / pref o)
 def score (m : Option AttemptModel) := m.map risk
 def weight (β : PolicyTemperature) (E : Handed Index) (u : Finset Index) (m : Option AttemptModel) :=
@@ -41,7 +57,7 @@ def trial : Trial O O U 1 where
     fun u _ => (forecast a b u).predicted.sum_one, fun x o => if o = x then 1 else 0,
     fun _ _ => ite_nonneg zero_le_one le_rfl, fun _ => by simp, returning.predicted.p,
     returning.predicted.nonneg, returning.predicted.sum_one⟩,
-    Preference.constant pref (fun o => (div_pos (positive o) (by norm_num)).le),
+    Preference.constant pref (fun o => (prefPos o).le),
     ⟨fun p => E.weight (fun _ => unit (p 0)), fun _ => E.nonneg _⟩⟩
   betaPrior := β
   horizon_pos := Nat.one_pos
@@ -71,7 +87,7 @@ theorem exactG (p : Policy U 1) :
     Trial.noveltyFrom, Nat.sub_zero, Fin.sum_univ_one]
   change stepTerm M σ 1 ((trial a b E β).gen.C.shift 0).mass - ↑((trial a b E β).noveltyStep M σ 1) = _
   unfold stepTerm stepRisk
-  rw [if_neg (fun ⟨o, _, ho⟩ => (div_pos (positive o) (by norm_num : (0:ℝ) < 15)).ne' ho)]
+  rw [if_neg (fun ⟨o, _, ho⟩ => (prefPos o).ne' ho)]
   simp only [h]
   simp [stepAmbiguity, rowEntropy, Trial.noveltyStep, M, trial, Preference.shift, risk]
   apply Finset.sum_congr rfl
@@ -79,25 +95,24 @@ theorem exactG (p : Policy U 1) :
   split
   · rfl
   · rw [le_antisymm (not_lt.mp ‹_›) ((forecast a b (p 0)).predicted.nonneg o), zero_mul]
-def G (q : ℝ) := q * Real.log (q / (4/15)) + (1-q) * Real.log ((1-q) / (1/15))
+def G (q : ℝ) := q * Real.log (q / (8/33)) + (1-q) * Real.log ((1-q) / (1/66))
 theorem attemptG (h : String) (q : Claim) : risk (attempt h q) = G q.val := by
   simp only [risk, attempt, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul, Finset.sum_ite_eq',
     Finset.mem_univ, if_true]
-  simp [G, pref, provisionalPreference, show LifecycleTurn.CostBucket.high ≠ .low by decide]
-theorem returnG : risk returning = Real.log 15 := by
-  simp [risk, returning, pref, provisionalPreference]
+  simp [G, pref_eq, provisionalPreference, passWeight, failedWeight, expensiveFactor, show LifecycleTurn.CostBucket.high ≠ .low by decide]
+  norm_num [div_eq_mul_inv]
+theorem returnG : risk returning = Real.log (33/2) := by
+  simp [risk, returning, pref_eq, provisionalPreference, passWeight, failedWeight, expensiveFactor]
 theorem order : G (3/4) < G (1/4) := by
   norm_num [G]
-  rw [show (45:ℝ)/4 = 45/16 * 4 by norm_num, show (15:ℝ)/4 = 15/16 * 4 by norm_num,
+  rw [show (99:ℝ)/2 = (99/32)*16 by norm_num, show (33:ℝ)/2 = (33/32)*16 by norm_num,
     Real.log_mul (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num)]
-  linarith [Real.log_pos (by norm_num : (1:ℝ) < 4)]
-theorem beatsReturn (q : ℝ) (lo : 0 < q) (hi : q ≤ 1) : G q < Real.log 15 := by
-  have p := Real.log_lt_log (show 0 < q / (4/15) by positivity) (show q / (4/15) < 15 by linarith)
-  have m : (1-q) * Real.log ((1-q) / (1/15)) ≤ (1-q) * Real.log 15 := by
-    rcases hi.eq_or_lt with rfl | lt
-    · simp
-    · exact mul_le_mul_of_nonneg_left (Real.log_le_log (by positivity) (by linarith)) (by linarith)
-  unfold G; linarith [mul_lt_mul_of_pos_left p lo]
+  linarith [Real.log_pos (by norm_num : (1:ℝ) < 16)]
+
+theorem beatsReturn : G (3/4) < Real.log (33/2) := by
+  norm_num [G]
+  linarith [Real.log_lt_log (by norm_num : (0:ℝ) < 99/32) (by norm_num : (99:ℝ)/32 < 33/2)]
+
 def mass := (trial a b E β).actionMassFrom (bel a b E β) (free a b E β) β 0 Nat.one_pos
 def picks := (trial a b E β).SelectsFrom (bel a b E β) (free a b E β) β 0 Nat.one_pos
 theorem excluded (u : U) (hz : E.weight (fun _ => unit u) = 0) : mass a b E β u = 0 := by
@@ -120,23 +135,25 @@ theorem compare (u : U) (h : ∀ v, risk (forecast a b u) ≤ risk (forecast a b
 def high : Claim := ⟨3/4, by norm_num⟩
 def low : Claim := ⟨1/4, by norm_num⟩
 theorem scores : risk (forecast high low (some true)) = G (3/4) ∧
-    risk (forecast high low (some false)) = G (1/4) ∧ risk (forecast high low none) = Real.log 15 :=
+    risk (forecast high low (some false)) = G (1/4) ∧ risk (forecast high low none) = Real.log (33/2) :=
   ⟨by simpa [high, forecast] using attemptG "A4" high, by simpa [low, forecast] using attemptG "A9" low, returnG⟩
 theorem chosen : picks high low equal β (some true) := by
   apply compare
   rintro (_|(_|_)) <;> simp [forecast, attemptG, returnG, high, low]
-  · exact (beatsReturn _ (by norm_num) (by norm_num)).le
+  · exact beatsReturn.le
   · simpa using order.le
 theorem swapped : picks low high equal β (some false) := by
   apply compare
   rintro (_|(_|_)) <;> simp [forecast, attemptG, returnG, high, low]
-  · exact (beatsReturn _ (by norm_num) (by norm_num)).le
+  · exact beatsReturn.le
   · simpa using order.le
 theorem tied (v : Bool) : picks high high equal β (some v) := by
   apply compare
   rintro (_|(_|_)) <;> cases v <;> simp [forecast, attemptG, returnG, high]
-  all_goals exact (beatsReturn _ (by norm_num) (by norm_num)).le
-theorem atZero : G 0 = Real.log 15 := by norm_num [G]
+  all_goals exact beatsReturn.le
+theorem atZero : Real.log (33/2) < G 0 := by
+  norm_num [G]
+  exact Real.log_lt_log (by norm_num) (by norm_num)
 def ratio := Real.exp (G (1/4) - G (3/4)) + 1
 theorem biased : picks high low (handed ratio (by unfold ratio; positivity)) ⟨1, one_pos⟩ (some false) := by
   apply pick
@@ -144,7 +161,7 @@ theorem biased : picks high low (handed ratio (by unfold ratio; positivity)) ⟨
     rw [ratio, add_mul, ← Real.exp_add, show G (1/4) - G (3/4) + -G (1/4) = -G (3/4) by ring]
     exact lt_add_of_pos_right _ (by positivity)
   rintro (_|(_|_)) <;> simp [W, handed, unit, policyPrecision, forecast, attemptG, returnG, high, low]
-  · exact (Real.exp_le_exp.mpr (neg_le_neg (beatsReturn (3/4) (by norm_num) (by norm_num)).le)).trans (by simpa using h.le)
+  · exact (Real.exp_le_exp.mpr (neg_le_neg beatsReturn.le)).trans (by simpa using h.le)
   · simpa using h.le
 end
 end DarkTower.WarMachine.LifecycleHoleChoice

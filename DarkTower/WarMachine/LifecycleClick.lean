@@ -652,18 +652,19 @@ theorem click_total (s : SavedOn V) (v : VerdictOn V) : ∃ t, click c s v = t :
 theorem done_stays (s : SavedOn V) (h : delivered s = true) (v : VerdictOn V) :
     choose c s = .done ∧ click c s v = s := by simp [click, choose_eq, h, apply]
 
-def retryG : ℝ := 9/50 * Real.log (27/40) + 41/50 * Real.log (123/10) -
+def retryG : ℝ := 9/50 * Real.log (297/400) + 41/50 * Real.log (1353/50) -
   (9/10 * Real.log (9/10) + 1/10 * Real.log (1/10))
 
 theorem retryScore : (direct (1/10)).expectedFreeEnergy obs attemptPolicy 0 = ↑retryG := by
   unfold direct base obs
   rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
   simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
-  rw [if_neg (by rintro ⟨o, _, h⟩; exact (div_pos (LifecycleHoleAttemptModel.positive o) (by norm_num)).ne' h)]
+  rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
   simp (disch := decide) [retryG, attemptPrediction, M, forwardModel, rowEntropy,
     LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
-    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref,
-    LifecycleHoleAttemptModel.provisionalPreference, Fintype.sum_prod_type, Finset.sum_insert,
+    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
+    LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
+    LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
     show (Finset.univ : Finset SliceState) =
       {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
     show (Finset.univ : Finset (Option ObservationValue)) =
@@ -674,22 +675,49 @@ theorem retryScore : (direct (1/10)).expectedFreeEnergy obs attemptPolicy 0 = �
   rw [Real.log_div (show (1:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num), Real.log_one]
   ring
 
-theorem retryOrder : retryG < stopG := by
+theorem retryOrder : stopG < retryG := by
   unfold retryG stopG
-  have a := Real.log_le_sub_one_of_pos (show (0:ℝ) < 27/40 by norm_num)
-  have b := Real.log_le_sub_one_of_pos (show (0:ℝ) < 10/9 by norm_num)
-  have c := Real.log_le_sub_one_of_pos (show (0:ℝ) < 41/50 by norm_num)
-  have d := Real.log_le_sub_one_of_pos (show (0:ℝ) < 5/4 by norm_num)
-  rw [Real.log_div (by norm_num) (by norm_num)] at b
-  rw [show (41/50:ℝ) = (123/10)/15 by norm_num, Real.log_div (by norm_num) (by norm_num)] at c
-  rw [show (5/4:ℝ) = 10 / 2^3 by norm_num, Real.log_div (by norm_num) (by norm_num), Real.log_pow] at d
-  rw [Real.log_div (show (1:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num), Real.log_one,
-    Real.log_div (show (9:ℝ) ≠ 0 by norm_num) (show (10:ℝ) ≠ 0 by norm_num)]
+  have a := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 9/10)
+  have b := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 25/41)
+  have d := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 5/4)
+  rw [show (25:ℝ)/41 = (41/25)⁻¹ by norm_num, Real.log_inv] at b
+  rw [show (5:ℝ)/4 = 10 / 2^3 by norm_num, Real.log_div (by norm_num) (by norm_num), Real.log_pow] at d
+  rw [show (297:ℝ)/400 = (33/2)*(9/10)*(1/10)/2 by norm_num,
+    show (1353:ℝ)/50 = (33/2)*(41/25) by norm_num,
+    Real.log_div (by norm_num : (33:ℝ)/2*(9/10)*(1/10) ≠ 0) (by norm_num),
+    Real.log_mul (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num),
+    Real.log_mul (by norm_num) (by norm_num), Real.log_div one_ne_zero (by norm_num), Real.log_one]
   norm_num at d
-  have f := Real.log_le_sub_one_of_pos (show (0:ℝ) < 16/15 by norm_num)
-  rw [show (16/15:ℝ) = 2^4 / 15 by norm_num, Real.log_div (by norm_num) (by norm_num), Real.log_pow] at f
-  norm_num at f
-  linarith [Real.log_two_gt_d9, Real.log_two_lt_d9]
+  linarith [Real.log_two_lt_d9]
+
+theorem zeroScore : (direct 0).expectedFreeEnergy obs attemptPolicy 0 = ↑(stopG + 7/10 * Real.log 2) := by
+  unfold direct base obs
+  rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
+  simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
+  rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
+  simp (disch := decide) [stopG, attemptPrediction, M, forwardModel, rowEntropy,
+    LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
+    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
+    LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
+    LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
+    show (Finset.univ : Finset SliceState) =
+      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
+    show (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} by decide,
+    show (Finset.univ : Finset CostBucket) = {.low,.medium,.high,.overBudget} by decide]
+  norm_num
+  norm_cast
+  rw [show (33:ℝ)/80 = (33/2)*(1/10) / 4 by norm_num,
+    show (297:ℝ)/10 = (33/2)*(9/10)*2 by norm_num,
+    Real.log_div (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num),
+    Real.log_mul (by norm_num) (by norm_num), Real.log_mul (by norm_num) (by norm_num),
+    show (4:ℝ) = 2^2 by norm_num, Real.log_pow]
+  norm_num
+  ring
+
+theorem zeroOrder : (↑stopG : EReal) < (direct 0).expectedFreeEnergy obs attemptPolicy 0 := by
+  rw [zeroScore, EReal.coe_lt_coe_iff]
+  exact lt_add_of_pos_right _ (mul_pos (by norm_num) (Real.log_pos (by norm_num)))
 
 theorem half : direct (1/2) = base provisional := by
   unfold direct
@@ -703,24 +731,18 @@ def Wins (s : SavedOn V) (a : Action) (g : ℝ) : Prop :=
 
 theorem two (s : SavedOn V) (a : Action) (h : delivered s = false)
     (ha : actions c s = {a, .stop}) (hc : channel a = .attempt)
-    (hp : prior s a = 1/2 ∨ prior s a = 1/10) :
-    Wins c s a (if prior s a = 1/2 then typeG else retryG) := by
+    (hp : prior s a = 1/2) :
+    Wins c s a typeG := by
   let w : Work c s := ⟨a, by simp [ha]⟩
   have stop : G c s (idle c s) = ↑stopG := by
     rw [directG, show prior s (idle c s).val = 1/2 from rfl, half]
     rw [← (LifecycleFirstStep.scores Example.single).2, LifecycleFirstStep.projection]
     rfl
-  have work (u : Work c s) (hu : u.val = a) : G c s u = ↑(if prior s a = 1/2 then typeG else retryG) := by
+  have work (u : Work c s) (hu : u.val = a) : G c s u = ↑typeG := by
     rw [directG, hu, hc]
-    rcases hp with p | p
-    · rw [p, if_pos rfl, half, ← (LifecycleFirstStep.scores Example.single).1, LifecycleFirstStep.projection]
-      rfl
-    · rw [p, if_neg (by norm_num)]
-      exact retryScore
-  have lt : (if prior s a = 1/2 then typeG else retryG) < stopG := by
-    split
-    · exact LifecycleFirstStep.order
-    · exact retryOrder
+    rw [hp, half, ← (LifecycleFirstStep.scores Example.single).1, LifecycleFirstStep.projection]
+    rfl
+  have lt := LifecycleFirstStep.order
   refine ⟨chooses c s h w ?_, stop, lt, work⟩
   intro u ne
   have eq : u = idle c s := by
@@ -730,20 +752,39 @@ theorem two (s : SavedOn V) (a : Action) (h : delivered s = false)
   rw [eq, stop, work w rfl, EReal.coe_lt_coe_iff]
   exact lt
 
+theorem freshWins (s : SavedOn V) (a b : Action) (h : delivered s = false)
+    (ha : actions c s = {a,b,.stop}) (ca : channel a = .attempt) (cb : channel b = .attempt)
+    (pa : prior s a = 1/2) (pb : prior s b = 1/10) : choose c s = a := by
+  let w : Work c s := ⟨a, by simp [ha]⟩
+  apply chooses c s h w
+  intro u ne
+  have mem : u.val = b ∨ u.val = .stop := by simpa [ha,show u.val ≠ a from fun e => ne (Subtype.ext e)] using u.property
+  rw [directG, directG, show w.val = a from rfl, ca, pa, half,
+    show (fun _ => SliceAction.attempt) = attemptPolicy from rfl]
+  have t : (base provisional).expectedFreeEnergy obs attemptPolicy 0 = ↑typeG := by
+    rw [← (LifecycleFirstStep.scores Example.single).1, LifecycleFirstStep.projection]; rfl
+  rw [t]
+  rcases mem with e|e
+  · rw [e,cb,pb,show (fun _ => SliceAction.attempt) = attemptPolicy from rfl, retryScore]
+    exact EReal.coe_lt_coe_iff.mpr (LifecycleFirstStep.order.trans retryOrder)
+  · rw [e, show prior s .stop = 1/2 from rfl, half]
+    have tStop : (base provisional).expectedFreeEnergy obs returnPolicy 0 = ↑stopG := by
+      rw [← (LifecycleFirstStep.scores Example.single).2, LifecycleFirstStep.projection]; rfl
+    rw [show (fun _ => channel .stop) = returnPolicy from rfl, tStop]
+    exact EReal.coe_lt_coe_iff.mpr LifecycleFirstStep.order
+
 def state (x : StartInput) (k : HoleTyping) (b : ℚ) (l : List Entry) : Saved :=
   ⟨{ start x with
       rows := [{ row x with hole := { (row x).hole with typing := k }, belief := some b }]
       wantOf := if k = .untyped then (start x).wantOf else Function.update (start x).wantOf "initial" {()} }, l⟩
 
-theorem fillChoice (c : View) (x : StartInput) (q : String) (b : ℚ) (l : List Entry) (h : b = 1/2 ∨ b = 1/10) :
-    Wins c (state x (.typed q) b l) (.attemptFill "initial") (if b = 1/2 then typeG else retryG) := by
-  have p : prior (state x (.typed q) b l) (.attemptFill "initial") = b := by simp [prior, state, row]
-  rw [← p]
+theorem fillChoice (c : View) (x : StartInput) (q : String) (b : ℚ) (l : List Entry) (h : b = 1/2) :
+    Wins c (state x (.typed q) b l) (.attemptFill "initial") typeG := by
   refine two c _ _ ?_ ?_ rfl ?_
   · simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]
   · simp [actions, menu, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available]
     exact Finset.pair_comm _ _
-  · rw [p]; exact h
+  · simp [prior, state, row, h]
 
 def evidence (v : ObservationValue) : HoleObservation :=
   { LifecycleTurn.Examples.obs (9/10) (by norm_num) (by norm_num) with holeId := "initial", value := v }
@@ -791,9 +832,7 @@ theorem eligible (x : StartInput) (l : List Entry)
 theorem askChoice (c : View) (x : StartInput) (l : List Entry) :
     Wins c (state x .untyped (1/2) l) (offer c (state x .untyped (1/2) l) (row x)) typeG := by
   have h := two c (state x .untyped (1/2) l) (offer c (state x .untyped (1/2) l) (row x)) (by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start])
-    (by simp [actions, menu, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available]; exact Finset.pair_comm _ _) (by unfold offer; split <;> rfl) (by unfold offer; split <;> exact .inl rfl)
-  rw [show prior (state x .untyped (1/2) l) (offer c (state x .untyped (1/2) l) (row x)) = 1/2 by
-    unfold offer; split <;> rfl,if_pos rfl] at h
+    (by simp [actions, menu, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start, CanWork, canFill, Available]; exact Finset.pair_comm _ _) (by unfold offer; split <;> rfl) (by unfold offer; split <;> rfl)
   exact h
 
 theorem typingChoice (x : StartInput) (l : List Entry)
@@ -845,7 +884,7 @@ theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v :
     click c (state x (.typed q) (1/2) l) (.fill q (evidence v)) =
       state x (if v = .passingWitness then .filled q else .typed q) (update (1/2) v)
         (l ++ [.fill q (evidence v) (1/2) (update (1/2) v)]) := by
-  rw [click, (fillChoice c _ _ _ _ (.inl rfl)).1]
+  rw [click, (fillChoice c _ _ _ _ rfl).1]
   cases v <;> simp [apply, state, row, canFill, Available, writeFill, evidence, JudgeIndependent,
     provisional, LifecycleTurn.Examples.obs, show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
@@ -868,7 +907,7 @@ theorem run_two (x : StartInput) (q : String) :
   rw [one, two]
   exact ⟨typingChoice x [] rfl, rfl, by norm_num [typingBelief, state, judge, LifecycleFirstFit.breadcrumb, LifecycleFirstFit.entryFor,
     LifecycleFirstFit.proposal, pattern, patternOn, row, provisional, LifecycleTurn.Examples.instrument], by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start],
-    by simpa using fillChoice (seen x) x q (1/2) [.typing (judge x q .adequate)] (.inl rfl), rfl, by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]⟩
+    by simpa using fillChoice (seen x) x q (1/2) [.typing (judge x q .adequate)] rfl, rfl, by simp [delivered, settled, LifecycleFirstFit.facts, LifecycleHoleContext.held, LifecycleHoleContext.Filled, Finset.subset_iff, state, row, start]⟩
 
 def alternative (x : StartInput) := { pattern x with patternId := "name-alt", patternHash := "name-v2" }
 
@@ -977,7 +1016,7 @@ theorem fourClicks (x : StartInput) (q : String) :
     delivered (click (enlarged x) (state x (.typed q) (1/2) trail) _) = _ ∧
     (click (enlarged x) (state x (.typed q) (1/2) trail) _).trail.length = _
   rw [fillClick]
-  exact ⟨(fillChoice _ _ _ _ _ (.inl rfl)).1,by
+  exact ⟨(fillChoice _ _ _ _ _ rfl).1,by
     simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start],rfl⟩
 
@@ -1010,12 +1049,32 @@ theorem run_failed_fill (x : StartInput) (q : String) :
     let f := click (seen x) (first x q) (.fill q (evidence .recordedMismatch))
     f = state x (.typed q) (1/10) [.typing (judge x q .adequate),
       .fill q (evidence .recordedMismatch) (1/2) (1/10)] ∧
-    Wins (seen x) f (.attemptFill "initial") retryG := by
+    choose (seen x) f = .stop ∧ G (seen x) f (idle (seen x) f) = ↑stopG ∧
+    ∀ w : Work (seen x) f, w.val = .attemptFill "initial" → G (seen x) f w = ↑retryG := by
   dsimp only
   rw [(run_two x q).2.1, fillClick]
-  norm_num [update,provisional,LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
-  simpa using fillChoice (seen x) x q (1/10) [.typing (judge x q .adequate),
-    .fill q (evidence .recordedMismatch) (1/2) (1/10)] (.inr rfl)
+  rw [show update (1/2) .recordedMismatch = 1/10 by
+    norm_num [update,provisional,LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]]
+  refine ⟨rfl,?_⟩
+  let c := seen x
+  let s := state x (.typed q) (1/10) [.typing (judge x q .adequate),
+    .fill q (evidence .recordedMismatch) (1/2) (1/10)]
+  have idleG : G c s (idle c s) = ↑stopG := by
+    rw [directG, show prior s (idle c s).val = 1/2 from rfl, half,
+      ← (LifecycleFirstStep.scores Example.single).2, LifecycleFirstStep.projection]
+    rfl
+  have attempt (w : Work c s) (hw : w.val = .attemptFill "initial") : G c s w = ↑retryG := by
+    rw [directG, hw, show prior s (.attemptFill "initial") = 1/10 from rfl]
+    exact retryScore
+  refine ⟨chooses c s ?_ (idle c s) ?_, idleG, attempt⟩
+  · simp [s,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
+  · intro w ne
+    have mem := w.property
+    simp [s,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start,CanWork,canFill,Available] at mem
+    rw [idleG, attempt w (mem.resolve_left (fun e => ne (Subtype.ext e))), EReal.coe_lt_coe_iff]
+    exact retryOrder
 
 theorem unnamed_run (q : String) :
     (startingHole Example.unnamed).2 = .nameBenefit ∧
@@ -1217,7 +1276,7 @@ theorem deliveredSecond :
   have a : Wins library before (.typeHole "other") typeG := by
     have h := two library before (.typeHole "other") (by simp [delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row])
       (by simp [actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop ({z} : Finset Action)) ask).trans (Finset.pair_comm _ _))
-      rfl (.inl rfl)
+      rfl rfl
     simpa [prior,provisional] using h
   let s : SavedOn (Fin 3) := ⟨{before.mission with
       rows := [done,{other with hole := {other.hole with typing := .typed statement}}]
@@ -1316,7 +1375,7 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
   have ask : offer (oneView x v) a (row x) = .typeHole "initial" := rfl
   have w : Wins (oneView x v) a (.typeHole "initial") typeG := by
     have h := two (oneView x v) a (.typeHole "initial") (by simp [a,fresh,start,delivered,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
-      (by simp [a,fresh,start,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop ({z} : Finset Action)) ask).trans (Finset.pair_comm _ _)) rfl (.inl rfl)
+      (by simp [a,fresh,start,actions,menu,settled,LifecycleFirstFit.facts,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop ({z} : Finset Action)) ask).trans (Finset.pair_comm _ _)) rfl rfl
     simpa [prior,provisional] using h
   have one : click (oneView x v) a (oneProposal x v q) = b :=
     (clickTyping (oneView x v) (s := a) (p := patternOn x v) (by simp [askable,listedPattern,oneView,keys,a,fresh,refused,row,patternOn]) (oneEligible x v) w.1 q "adequacy-review" .adequate).trans rfl

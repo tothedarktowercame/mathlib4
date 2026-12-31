@@ -73,7 +73,7 @@ def risk : ℝ := ∑ o, (forecast a ha u).p o * Real.log ((forecast a ha u).p o
 theorem riskEq : stepRisk M₀ (fun _ => u) 1 ((T₀).gen.C.mass 1) = ↑(risk a ha u) := by
   have pos (o) : 0 < (forecast a ha u).p o :=
     div_pos (ha u o) (Finset.sum_pos (fun i _ => ha u i) Finset.univ_nonempty)
-  have h (o) : 0 < pref o := div_pos (LifecycleHoleAttemptModel.positive o) (by norm_num)
+  have h (o) : 0 < pref o := LifecycleHoleChoice.prefPos o
   unfold stepRisk
   rw [predict, if_neg (fun ⟨o, _, e⟩ => (h o).ne' e)]
   simp only [pos, if_true]

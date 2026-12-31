@@ -14,7 +14,7 @@ open LifecycleHoleAscent (point holeUp pointUp dest)
 open LifecycleHoleChoice (O U unit pref high low equal)
 open LifecycleHoleCandidates (Handed)
 open LifecycleHoleCandidates.Examples (Index)
-open LifecycleHoleAttemptModel (positive returning)
+open LifecycleHoleAttemptModel (returning)
 noncomputable section
 
 def cellTrial (f : U → Belief O) (q : Belief O) (E : Handed Index) (β : PolicyTemperature) :
@@ -22,7 +22,7 @@ def cellTrial (f : U → Belief O) (q : Belief O) (E : Handed Index) (β : Polic
   gen := ⟨⟨fun u _ => (f u).p, fun u _ => (f u).nonneg, fun u _ => (f u).sum_one,
     fun x o => if o = x then 1 else 0, fun _ _ => ite_nonneg zero_le_one le_rfl,
     fun _ => by simp, q.p, q.nonneg, q.sum_one⟩,
-    Preference.constant pref (fun o => (div_pos (positive o) (by norm_num)).le),
+    Preference.constant pref (fun o => (LifecycleHoleChoice.prefPos o).le),
     ⟨fun p => E.weight (fun _ => unit (p 0)), fun _ => E.nonneg _⟩⟩
   betaPrior := β
   horizon_pos := Nat.one_pos
