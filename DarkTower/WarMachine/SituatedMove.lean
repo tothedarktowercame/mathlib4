@@ -1,0 +1,647 @@
+import DarkTower.WarMachine.SituatedNoReturn
+import DarkTower.WarMachine.LifecycleClick
+
+/-! # One planned move
+
+Complete SituatedFitRow.InHand from the current LifecycleClick actions,
+the caller's full patterns and the saved notes. Scan in row and trail order.
+For equal keys and matching notes take the first eligible supplied pattern.
+The predicates can still differ (LifecycleClick.predicateMatters).
+The list scan is executable given its tests. The existing actions and
+EligibleIndex use classical decisions, including caller predicates in Prop.
+This file does not turn those decisions into executable tests.
+
+Use SituatedNextMove.choose at the full supplied length each time. A stop
+is a return, with no scored move. The plan's hand-over is recorded as none,
+last after additions. The hole trial lists attempts before stop. The order is provisional.
+An operator row can also wait for a need. Preserve both causes.
+-/
+namespace DarkTower.WarMachine.SituatedMove
+open LifecycleClick (Action ViewOn SavedOn VerdictOn actions delivered key heldFit)
+open LifecycleFirstFit (Catalogue EligibleIndex)
+open LifecyclePatternInput (FittedPattern)
+open LifecycleHoleRows (Row)
+open SituatedFitRow (InHand requests)
+open scoped Classical
+
+abbrev Name := String × (String × String)
+variable {V : Type} [Fintype V] [DecidableEq V]
+def name (p : FittedPattern V) : Name := (p.rowId,key p)
+def naming : Action → Option Name
+  | .typeHole id k => some (id,k)
+  | _ => none
+
+/-- Keep the first occurrence of every offered typing. -/
+noncomputable def names (c : ViewOn V) (s : SavedOn V) :=
+  ((SituatedNextMove.ordered c s).filterMap naming).reverse.dedup.reverse
+
+def scan (test : Name → FittedPattern V → Bool) (ps : List (FittedPattern V)) :
+    List Name → Name ⊕ Catalogue V
+  | [] => .inr []
+  | k::ks => match ps.find? (test k) with
+    | none => .inl k
+    | some p => match scan test ps ks with
+      | .inl err => .inl err
+      | .inr l => .inr ((p,.fits)::l)
+
+noncomputable section
+variable (c : ViewOn V) (s : SavedOn V) (ps : List (FittedPattern V))
+
+theorem needed (k : Name) : k ∈ names c s ↔ Action.typeHole k.1 k.2 ∈ actions c s := by
+  simp only [names,List.mem_reverse,List.mem_dedup,List.mem_filterMap]
+  constructor
+  · rintro ⟨a,mem,eq⟩
+    cases a <;> simp [naming] at eq
+    obtain ⟨rfl,rfl⟩ := eq
+    exact Finset.mem_insert_of_mem (List.mem_toFinset.mpr mem)
+  · intro h
+    exact ⟨_,SituatedNextMove.covers c s h (by simp),rfl⟩
+
+def matchesFit (k : Name) (p : FittedPattern V) :=
+  name p = k ∧ (∃ q, heldFit c s p.rowId p q) ∧
+  ∃ r, EligibleIndex c.text s.mission (LifecycleClick.judgments s.trail)
+    (LifecycleClick.single p) (LifecycleClick.only p) r
+
+def test (k : Name) (p : FittedPattern V) := decide (matchesFit c s k p)
+def catalogue := scan (test c s) ps (names c s)
+
+theorem scanned (ks : List Name) (l : Catalogue V) (h : scan (test c s) ps ks = .inr l) :
+    l.map (fun e => name e.1) = ks ∧
+    ∀ e ∈ l, e.2 = .fits ∧ e.1 ∈ ps ∧ matchesFit c s (name e.1) e.1 := by
+  induction ks generalizing l with
+  | nil => cases h; simp
+  | cons k ks ih =>
+    rw [scan] at h
+    cases f : ps.find? (test c s k) with
+    | none => simp [f] at h
+    | some p =>
+      rw [f] at h
+      cases g : scan (test c s) ps ks with
+      | inl => simp [g] at h
+      | inr rest =>
+        simp only [g,Sum.inr.injEq] at h
+        subst l
+        obtain ⟨eq,ok⟩ := ih _ g
+        have m : matchesFit c s k p := of_decide_eq_true (List.find?_some (p := test c s k) f)
+        refine ⟨by simp [eq,m.1],fun e he => ?_⟩
+        rcases List.mem_cons.mp he with rfl|he
+        · exact ⟨rfl,List.mem_of_find?_eq_some f,by rw [m.1]; exact m⟩
+        · exact ok e he
+
+theorem absent (ks : List Name) (k : Name) (h : scan (test c s) ps ks = .inl k) :
+    k ∈ ks ∧ ∀ p ∈ ps, ¬ matchesFit c s k p := by
+  induction ks with
+  | nil => cases h
+  | cons a ks ih =>
+    rw [scan] at h
+    cases f : ps.find? (test c s a) with
+    | none =>
+      simp only [f,Sum.inl.injEq] at h
+      subst a
+      exact ⟨List.mem_cons_self,fun p hp m => List.find?_eq_none.mp f p hp (decide_eq_true m)⟩
+    | some p =>
+      rw [f] at h
+      cases g : scan (test c s) ps ks with
+      | inr => simp [g] at h
+      | inl j =>
+        simp only [g,Sum.inl.injEq] at h
+        subst j
+        exact ⟨List.mem_cons_of_mem _ (ih g).1,(ih g).2⟩
+
+theorem missing (k : Name) (h : catalogue c s ps = .inl k) :
+    Action.typeHole k.1 k.2 ∈ actions c s ∧ ∀ p ∈ ps, ¬ matchesFit c s k p :=
+  ⟨(needed c s k).mp (absent c s ps _ _ h).1,(absent c s ps _ _ h).2⟩
+
+theorem inHand (l : Catalogue V) (h : catalogue c s ps = .inr l) : InHand c l s := by
+  obtain ⟨namesEq,ok⟩ := scanned c s ps _ _ h
+  have item (i : LifecycleFirstFit.Index l) := ok _ (List.get_mem l i)
+  refine ⟨?_,?_,fun i => (item i).2.2.2.1,?_⟩
+  · intro i
+    obtain ⟨r,e⟩ := (item i).2.2.2.2
+    have mem : name (l.get i).1 ∈ names c s :=
+      namesEq ▸ List.mem_map.mpr ⟨_,List.get_mem l i,rfl⟩
+    refine ⟨r,LifecycleFirstFit.transfer e (Prod.ext rfl (item i).1),?_⟩
+    rw [e.fit.2.2.1.2.1]
+    exact (needed _ _ _).mp mem
+  · intro id k a
+    have mem := (needed c s (id,k)).mpr a
+    rw [← namesEq] at mem
+    obtain ⟨e,he,eq⟩ := List.mem_map.mp mem
+    obtain ⟨i,rfl⟩ := List.mem_iff_get.mp he
+    exact ⟨i,(Prod.mk.inj eq).1,(Prod.mk.inj eq).2⟩
+  · intro i j eq
+    have nd : (l.map (fun e => name e.1)).Nodup := by
+      rw [namesEq,names,List.nodup_reverse]
+      exact List.nodup_dedup _
+    exact Fin.ext (nd.getElem_inj_iff (hi := by simp [i.isLt]) (hj := by simp [j.isLt])
+      |>.mp (by rw [List.getElem_map,List.getElem_map]; exact eq))
+
+theorem scanPerm (qs : List (FittedPattern V)) (perm : ps.Perm qs)
+    (unique : (ps.map name).Nodup) (ks : List Name) :
+    scan (test c s) ps ks = scan (test c s) qs ks := by
+  induction ks with
+  | nil => rfl
+  | cons k ks ih =>
+    have same : ps.find? (test c s k) = qs.find? (test c s k) := by
+      cases a : ps.find? (test c s k) with
+      | none => exact (List.find?_eq_none.mpr fun p hp => List.find?_eq_none.mp a p (perm.mem_iff.mpr hp)).symm
+      | some p =>
+        cases b : qs.find? (test c s k) with
+        | none => exact (List.find?_eq_none.mp b p (perm.mem_iff.mp (List.mem_of_find?_eq_some a))
+            (List.find?_some a)).elim
+        | some u =>
+          have eq : name p = name u :=
+            (of_decide_eq_true (List.find?_some (p := test c s k) a) : matchesFit c s k p).1.trans
+              (of_decide_eq_true (List.find?_some (p := test c s k) b) : matchesFit c s k u).1.symm
+          obtain ⟨i,rfl⟩ := List.mem_iff_get.mp (List.mem_of_find?_eq_some a)
+          obtain ⟨j,rfl⟩ := List.mem_iff_get.mp (perm.mem_iff.mpr (List.mem_of_find?_eq_some b))
+          have ij : i = j := Fin.ext (unique.getElem_inj_iff (hi := by simp [i.isLt])
+            (hj := by simp [j.isLt]) |>.mp (by rw [List.getElem_map,List.getElem_map]; exact eq))
+          rw [ij]
+    rw [scan,scan,same,ih]
+
+inductive Cause where
+  | operator
+  | waiting (need : String)
+  | notBetter
+  | nothingToAsk
+  deriving DecidableEq, Repr
+
+open LifecycleClick (settled canFill met assumed waitingNeed)
+open LifecycleHoleWork (CanWork)
+open SituatedHandOver (beats attempts)
+
+def why (s : SavedOn V) (r : Row) : List Cause :=
+  (if r.hole.resolver = .operator then [.operator] else []) ++
+  ((r.needs.getD []).filter fun i => decide (¬ met s i ∧ i ∉ assumed s r)).map Cause.waiting ++
+  (if canFill s r r.hole.id ∧ ¬ beats s r.hole.id then [.notBetter] else []) ++
+  (if r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ canFill s r r.hole.id ∧
+    ¬ CanWork s.mission.rows r (.typeHole r.hole.id "") then [.nothingToAsk] else [])
+
+def reasons (s : SavedOn V) :=
+  (s.mission.rows.filter fun r => decide (r.scope = .inScope ∧ ¬ settled s r)).map
+    fun r => (r.hole.id,why s r)
+
+def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
+  | .operator => r.hole.resolver = .operator
+  | .waiting i => i ∈ r.needs.getD [] ∧ ¬ met s i ∧ i ∉ assumed s r
+  | .notBetter => canFill s r r.hole.id ∧ ¬ beats s r.hole.id
+  | .nothingToAsk => r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧
+      ¬ canFill s r r.hole.id ∧ ¬ CanWork s.mission.rows r (.typeHole r.hole.id "")
+
+theorem trueWhy (r : Row) (d : Cause) : d ∈ why s r ↔ trueOf s r d := by
+  cases d <;> simp [why,trueOf]
+
+theorem openRows (id : String) (ds : List Cause) :
+    (id,ds) ∈ reasons s ↔ ∃ r ∈ s.mission.rows, r.scope = .inScope ∧ ¬ settled s r ∧
+      r.hole.id = id ∧ why s r = ds := by simp [reasons,and_assoc]
+
+open SituatedNextMove (ordered first holeTies winners additions handOver writes)
+variable {T : ℕ} (ht : 2 ≤ T) {l : Catalogue V}
+
+theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand = .stop)
+    (r : Row) (openRow : ¬ settled s r) :
+    ¬ CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
+    (canFill s r r.hole.id → ¬ beats s r.hole.id) := by
+  obtain ⟨empty,noReq⟩ := SituatedNoReturn.stopOnly ht c l s hand h
+  obtain ⟨only,idle⟩ := SituatedNextMove.returns c l s ht hand h
+  have work : ¬ ∃ a ∈ actions c s, (∃ i, a = .fitRow i) ∨ ∃ i k, a = .typeHole i k := by
+    rintro ⟨a,mem,⟨id,rfl⟩|⟨id,k,rfl⟩⟩
+    · have req := (SituatedFitRow.offered c s id).mpr mem
+      simp [noReq] at req
+    · obtain ⟨i,_⟩ := hand.2.1 id k mem
+      rw [empty] at i
+      exact Fin.elim0 i
+  have noWrite (id : String) : Action.writePattern id ∉ actions c s := by
+    intro mem
+    have wh : handOver c s = .stop := by
+      unfold SituatedNextMove.choose at h
+      split at h
+      · contradiction
+      have eq : additions c l s ht hand = ∅ := by simp [additions,only]
+      rw [eq,show first (ordered c s) ∅ = none from List.find?_eq_none.mpr (by simp)] at h
+      exact h
+    have wm : Action.writePattern id ∈ writes c s := by rw [writes,if_neg work]; exact Finset.mem_filter.mpr ⟨mem,id,rfl⟩
+    have hit := SituatedNextMove.covers c s mem (by simp)
+    unfold handOver at wh
+    dsimp only at wh
+    split at wh
+    · cases e : first (ordered c s) (writes c s) with
+      | none => exact SituatedNextMove.firstMiss e hit wm
+      | some a =>
+        rw [e] at wh
+        have m := SituatedNextMove.member e
+        rw [writes,if_neg work,show a = .stop from wh] at m
+        simp at m
+    · contradiction
+  constructor
+  · intro w
+    have each (a : Action) (mem : a ∈ LifecycleClick.offer c s r) : a ∈ actions c s := by
+      simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
+      exact .inr ⟨r,w.1.1,by simp [openRow,w,mem]⟩
+    cases e : LifecycleClick.fitsInHand c s r with
+    | nil =>
+      cases f : LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse
+      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [LifecycleClick.offer,e,f]),.inl ⟨_,rfl⟩⟩
+      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [LifecycleClick.offer,e,f]))
+    | cons k ks =>
+      exact work ⟨_,each (.typeHole r.hole.id k) (by simp [LifecycleClick.offer,e]),.inr ⟨_,k,rfl⟩⟩
+  · intro fill win
+    have mem : Action.attemptFill r.hole.id ∈ actions c s := by
+      simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
+      exact .inr ⟨r,fill.1.1,by simp [openRow,fill]⟩
+    have a := (SituatedHandOver.offered c s _).mpr ⟨mem,win⟩
+    simp [idle] at a
+
+theorem explained (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand = .stop)
+    (r : Row) (openRow : ¬ settled s r) : why s r ≠ [] := by
+  obtain ⟨ask,fill⟩ := noWork c s ht hand h r openRow
+  by_cases op : r.hole.resolver = .operator
+  · exact List.ne_nil_of_mem ((trueWhy s r .operator).mpr op)
+  by_cases wait : waitingNeed s r
+  · obtain ⟨i,w⟩ := wait
+    exact List.ne_nil_of_mem ((trueWhy s r (.waiting i)).mpr w)
+  by_cases f : canFill s r r.hole.id
+  · exact List.ne_nil_of_mem ((trueWhy s r .notBetter).mpr ⟨f,fill f⟩)
+  · exact List.ne_nil_of_mem ((trueWhy s r .nothingToAsk).mpr ⟨op,wait,f,ask⟩)
+
+inductive Result where
+  | heldAlready
+  | missingPattern (row : String) (key : String × String)
+  | returned (openRows : List (String × List Cause))
+  | act (action : Action) (planTies : List (Option Action)) (holeTies : List Action)
+  deriving DecidableEq
+
+def ties {X : Type} [DecidableEq X] (xs : List X) (best : Finset X) :=
+  let tied := (xs.filter fun a => decide (a ∈ best)).reverse.dedup.reverse
+  if 1 < tied.length then tied else []
+
+def move (hand : InHand c l s) : Result :=
+  let a := SituatedNextMove.choose c l s ht hand
+  if a = .stop then .returned (reasons s) else
+  .act a (ties ((ordered c s).map some ++ [none]) (winners c l s ht hand))
+    (if first (ordered c s) (additions c l s ht hand) = none then
+      ties (ordered c s ++ [.stop]) (holeTies c s) else [])
+
+def finish (x : Name ⊕ Catalogue V) (ok : ∀ l, x = .inr l → InHand c l s) : Result :=
+  match x with
+  | .inl k => .missingPattern k.1 k.2
+  | .inr l => move c s ht (ok l rfl)
+
+def decideMove : Result :=
+  if delivered s then .heldAlready else finish c s ht (catalogue c s ps) (inHand c s ps)
+
+theorem finishEq {x y : Name ⊕ Catalogue V} (eq : x = y)
+    (f : ∀ l, x = .inr l → InHand c l s) (g : ∀ l, y = .inr l → InHand c l s) :
+    finish c s ht x f = finish c s ht y g := by subst y; rfl
+
+theorem held (h : delivered s = true) : decideMove c s ps ht = .heldAlready := by
+  simp [decideMove,h]
+
+theorem missingResult (id : String) (k : String × String)
+    (h : decideMove c s ps ht = .missingPattern id k) :
+    Action.typeHole id k ∈ actions c s ∧ ∀ p ∈ ps, ¬ matchesFit c s (id,k) p := by
+  unfold decideMove at h
+  split at h
+  · contradiction
+  unfold finish at h
+  split at h
+  · rename_i pair _ eq _
+    cases h
+    exact missing _ _ _ pair eq
+  · unfold move at h
+    dsimp only at h
+    split at h <;> contradiction
+
+theorem heldGoals (h : ∀ r ∈ s.mission.rows, r.scope = .inScope →
+    (s.mission.wantOf r.hole.id).Nonempty ∧ s.mission.wantOf r.hole.id ⊆
+      (LifecycleFirstFit.facts s.mission).holds) :
+    decideMove c s ps ht = .heldAlready := by
+  apply held
+  exact List.all_eq_true.mpr fun r hr => decide_eq_true fun scope => .inr (h r hr scope)
+
+theorem resolved (h : delivered s = false) (ok : catalogue c s ps = .inr l) :
+    decideMove c s ps ht = move c s ht (inHand c s ps l ok) := by
+  rw [decideMove, if_neg (by simp [h])]
+  exact finishEq c s ht ok _ (fun _ e => by cases e; exact inHand c s ps l ok)
+
+theorem permuted (qs : List (FittedPattern V)) (perm : ps.Perm qs)
+    (unique : (ps.map name).Nodup) : decideMove c s ps ht = decideMove c s qs ht := by
+  have eq : catalogue c s ps = catalogue c s qs := scanPerm c s ps qs perm unique _
+  unfold decideMove
+  split
+  · rfl
+  · congr 1
+
+theorem chosenOffered (hand : InHand c l s) (openRow : delivered s = false) :
+    SituatedNextMove.choose c l s ht hand ∈ actions c s := by
+  unfold SituatedNextMove.choose
+  rw [if_neg (by simp [openRow])]
+  cases e : first (ordered c s) (additions c l s ht hand) with
+  | none => exact SituatedNextMove.handOffered c s
+  | some a =>
+    exact SituatedNextMove.planOffered _ _ _ _ hand
+      ((SituatedNextMove.addition _ _ _ _ hand a).mp (SituatedNextMove.member e))
+
+theorem offered (a : Action) (p : List (Option Action)) (b : List Action)
+    (h : decideMove c s ps ht = .act a p b) : a ≠ .stop ∧ a ∈ actions c s := by
+  unfold decideMove at h
+  split at h
+  · contradiction
+  · rename_i d
+    unfold finish at h
+    split at h
+    · contradiction
+    · rename_i l eq
+      unfold move at h
+      dsimp only at h
+      split at h
+      · contradiction
+      · cases h
+        exact ⟨by assumption,chosenOffered c s ht _ (by simpa using d)⟩
+
+theorem returned (ds : List (String × List Cause)) (h : decideMove c s ps ht = .returned ds) :
+    names c s = [] ∧ requests c s = ∅ ∧ attempts c s = ∅ ∧ ds = reasons s ∧
+    ∀ r ∈ s.mission.rows, r.scope = .inScope → ¬ settled s r →
+      (r.hole.id,why s r) ∈ ds ∧ why s r ≠ [] ∧ ∀ d ∈ why s r, trueOf s r d := by
+  unfold decideMove at h
+  split at h
+  · contradiction
+  unfold finish at h
+  split at h
+  · contradiction
+  · rename_i l _ eq _
+    unfold move at h
+    dsimp only at h
+    split at h
+    · rename_i stop
+      cases h
+      let hand := inHand c s ps l eq
+      obtain ⟨empty,req⟩ := SituatedNoReturn.stopOnly ht c l s hand stop
+      have namesEq := (scanned c s ps _ _ eq).1
+      refine ⟨by rw [← namesEq,empty]; rfl,req,(SituatedNextMove.returns c l s ht hand stop).2,
+        rfl,fun r hr scope openRow => ?_⟩
+      exact ⟨(openRows _ _ _).mpr ⟨r,hr,scope,openRow,rfl,rfl⟩,
+        explained c s ht hand stop r openRow,fun d hd => (trueWhy _ _ _).mp hd⟩
+    · contradiction
+
+def step (a : Action) (v : VerdictOn V) : SavedOn V × ViewOn V :=
+  (LifecycleClick.apply c s a v,
+    {c with library := LifecycleClick.keys (LifecycleClick.proposed c s a v) ++ c.library})
+
+theorem sameStep (a : Action) (v : VerdictOn V) (eq : a = LifecycleClick.choose c s) :
+    step c s a v = (LifecycleClick.click c s v,LifecycleClick.next c s v) := by rw [eq]; rfl
+
+theorem singleAction (a : Action) (openRow : delivered s = false)
+    (one : actions c s = {a,.stop})
+    (full : ∀ k ∈ names c s, ∃ p ∈ ps, matchesFit c s k p)
+    (work : names c s ≠ [] ∨ requests c s ≠ ∅ ∨ attempts c s ≠ ∅) :
+    ∃ p b, decideMove c s ps ht = .act a p b := by
+  cases eq : catalogue c s ps with
+  | inl k =>
+    obtain ⟨mem,miss⟩ := absent c s ps _ _ eq
+    obtain ⟨p,hp,m⟩ := full k mem
+    exact (miss p hp m).elim
+  | inr l =>
+    let hand := inHand c s ps l eq
+    have ne : SituatedNextMove.choose c l s ht hand ≠ .stop := by
+      intro stop
+      obtain ⟨nil,req⟩ := SituatedNoReturn.stopOnly ht c l s hand stop
+      have namesEq := (scanned c s ps _ _ eq).1
+      rw [nil] at namesEq
+      exact work.elim (fun h => h namesEq.symm) fun h =>
+        h.elim (fun h => h req) fun h => h (SituatedNextMove.returns c l s ht hand stop).2
+    rw [resolved c s ps ht openRow eq]
+    have mem := chosenOffered c s ht hand openRow
+    rw [one] at mem
+    have win : SituatedNextMove.choose c l s ht hand = a := by simpa [ne] using mem
+    unfold move
+    dsimp only
+    rw [if_neg ne,win]
+    exact ⟨_,_,rfl⟩
+
+theorem returning (h : InHand c [] s) (openRow : delivered s = false)
+    (menu : actions c s = {Action.stop} ∨ ∃ i, actions c s = {.attemptFill i,.stop})
+    (idle : ∀ a ∈ actions c s, a ≠ .stop → a ∉ holeTies c s ∧ a ∉ writes c s) :
+    move c s ht h = .returned (reasons s) := by
+  have empty : additions c [] s ht h = ∅ := by
+    apply Finset.eq_empty_iff_forall_notMem.mpr
+    intro a mem
+    have win := (SituatedNextMove.addition _ _ _ _ h a).mp mem
+    have offered := SituatedNextMove.planOffered _ _ _ _ h win
+    rcases SituatedNextMove.planKind _ _ _ _ h win with ⟨i,rfl⟩|⟨i,rfl⟩
+    · rcases menu with m|⟨j,m⟩ <;> simp [m] at offered
+    · exact Fin.elim0 i
+  have miss (a) (ha : a ∈ ordered c s) : a ≠ .stop ∧ a ∈ actions c s := by
+    refine ⟨?_,Finset.mem_insert_of_mem (List.mem_toFinset.mpr ha)⟩
+    rintro rfl
+    simp [ordered,LifecycleClick.offer] at ha
+    grind
+  have firstNone (w : Finset Action) (off : ∀ a ∈ ordered c s, a ∉ w) :
+      first (ordered c s) w = none := List.find?_eq_none.mpr fun a ha => by simp [off a ha]
+  have stop : SituatedNextMove.choose c [] s ht h = .stop := by
+    unfold SituatedNextMove.choose handOver
+    dsimp only
+    rw [if_neg (by simp [openRow]),empty,firstNone _ (by simp),
+      firstNone _ (fun a ha => (idle a (miss a ha).2 (miss a ha).1).1),
+      firstNone _ (fun a ha => (idle a (miss a ha).2 (miss a ha).1).2)]
+    rfl
+  simp [move,stop]
+
+namespace Example
+open LifecycleClick (seen pattern fitReply proposal fitted second evidence resume run_two)
+open LifecycleStart (StartInput row start)
+
+variable (x : StartInput) (q : String) {T : ℕ} (ht : 2 ≤ T)
+def v := seen x
+def initial := resume x none
+def supplied := [pattern x]
+
+theorem fresh : ∃ p b, decideMove (v x) (initial x) (supplied x) ht = .act (.fitRow "initial") p b := by
+  have menu : actions (v x) (initial x) = {.fitRow "initial",.stop} :=
+    (LifecycleClick.freshMenu _ _ _).trans (Finset.pair_comm _ _)
+  apply singleAction _ _ _ _ _ (show delivered (initial x) = false from LifecycleClick.freshOpen x ()) menu
+  · intro k hk
+    have m := (needed _ _ _).mp hk
+    rcases k with ⟨id,k⟩
+    simp [menu] at m
+  · right; left
+    intro h
+    have req := (SituatedFitRow.offered (v x) (initial x) "initial").mpr (by simp [menu])
+    rw [h] at req
+    exact Finset.notMem_empty _ req
+
+theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
+    .act (.typeHole "initial" (key (pattern x))) p b := by
+  have hand := SituatedNextMove.Example.oneInHand x q
+  have menu : actions (v x) (fitted x q) = {.typeHole "initial" (key (pattern x)),.stop} := by
+    rw [LifecycleClick.fittedOne]
+    let t : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits]
+    have ok := LifecycleClick.eligible x t (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,t])
+    have held : heldFit (seen x) (LifecycleClick.state x .untyped (1/2) t) "initial" (pattern x) q :=
+      ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.state,t],by simp [LifecycleClick.refused,LifecycleClick.state,t]⟩
+    have single : LifecycleClick.offer (seen x) (LifecycleClick.state x .untyped (1/2) t) (row x) =
+        [.typeHole "initial" (key (pattern x))] := by
+      rw [LifecycleClick.offer,LifecycleClick.lastFit (seen x) (s := LifecycleClick.state x .untyped (1/2) t)
+        (r := row x) held ok [] rfl (by simp)]
+      rfl
+    have noFill : ¬ canFill (LifecycleClick.state x .untyped (1/2) t) (row x) (row x).hole.id := by
+      intro h
+      obtain ⟨_,eq⟩ := h.2.2.2.1
+      cases eq
+    simp only [actions,LifecycleClick.menu]
+    rw [show (LifecycleClick.state x .untyped (1/2) t).mission.rows = [row x] from rfl]
+    simp only [List.flatMap_cons,List.flatMap_nil]
+    rw [if_neg noFill]
+    simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,
+      row,start,CanWork,LifecycleHoleRows.Available] at single ⊢
+    exact (congrArg (fun z => insert Action.stop z.toFinset) single).trans (Finset.pair_comm _ _)
+  have openRow : delivered (fitted x q) = false := by rw [LifecycleClick.fittedOne]; exact LifecycleClick.freshOpen x ()
+  apply singleAction _ _ _ _ _ openRow menu
+  · intro k hk
+    have m := (needed _ _ _).mp hk
+    simp [menu] at m
+    obtain ⟨id,b⟩ := k
+    simp at m
+    obtain ⟨rfl,rfl⟩ := m
+    exact ⟨pattern x,by simp [supplied],rfl,hand.2.2.1 ⟨0,by simp [LifecycleClick.catalogue,LifecycleClick.single]⟩,
+      (hand.1 ⟨0,by simp [LifecycleClick.catalogue,LifecycleClick.single]⟩).choose,
+      (hand.1 ⟨0,by simp [LifecycleClick.catalogue,LifecycleClick.single]⟩).choose_spec.1⟩
+  · left
+    intro h
+    have m := (needed (v x) (fitted x q) ("initial", key (pattern x))).mpr (by simp [menu])
+    simp [h] at m
+
+theorem typedMenu (b : ℚ) (t : List LifecycleClick.Entry) :
+    actions (v x) (LifecycleClick.state x (.typed q) b t) = {.attemptFill "initial",.stop} := by
+  simp [actions,LifecycleClick.menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+    LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start,
+    CanWork,canFill,LifecycleHoleRows.Available]
+  exact Finset.pair_comm _ _
+
+theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supplied x) ht =
+    .act (.attemptFill "initial") p b := by
+  have run := run_two x q
+  have menu : actions (v x) (LifecycleClick.first x q) = {.attemptFill "initial",.stop} := by
+    rw [run.2.1]; exact typedMenu _ _ _ _
+  apply singleAction _ _ _ _ _ run.2.2.2.1 menu
+  · intro k hk
+    have m := (needed _ _ _).mp hk
+    rcases k with ⟨id,k⟩
+    simp [menu] at m
+  · right; right
+    have mem := SituatedHandOver.halfIn (v x) (LifecycleClick.first x q) "initial" (by simp [menu])
+      (by rw [run.2.1]; rfl)
+    exact fun h => by simp [h] at mem
+
+theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
+  held _ _ _ _ (run_two x q).2.2.2.2.2.2
+
+def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
+
+theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
+    .returned [("initial",[.notBetter])] := by
+  have fail := LifecycleClick.run_failed_fill x q
+  have menu : actions (v x) (bad x q) = {.attemptFill "initial",.stop} := by
+    rw [bad,v,fail.1]
+    exact typedMenu _ _ _ _
+  have low : LifecycleClick.prior (bad x q) (.attemptFill "initial") = 1/10 := by
+    rw [bad,v,fail.1]; rfl
+  have stop : ¬ beats (bad x q) "initial" := by
+    intro h
+    exact SituatedHandOver.retryOut (v x) _ _ low ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [menu],h⟩)
+  have out : delivered (bad x q) = false := by
+    rw [bad,v,fail.1]
+    simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start]
+  have no : names (v x) (bad x q) = [] :=
+    by cases e : names (v x) (bad x q) with
+       | nil => rfl
+       | cons k ks => have m := (needed _ _ k).mp (by rw [e]; simp); rcases k with ⟨id,k⟩; simp [menu] at m
+  have table : catalogue (v x) (bad x q) (supplied x) = .inr [] := by rw [catalogue,no]; rfl
+  rw [resolved _ _ _ _ out table]
+  have whyBad : reasons (bad x q) = [("initial",[.notBetter])] := by
+    rw [bad,v,fail.1] at stop ⊢
+    simp [LifecycleClick.state,row,start] at stop
+    simp [reasons,why,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start,CanWork,canFill,
+      LifecycleHoleRows.Available,waitingNeed,stop]
+  rw [← whyBad]
+  have noWork : ∀ a ∈ actions (v x) (bad x q), a ≠ .stop →
+      a ∉ holeTies (v x) (bad x q) ∧ a ∉ writes (v x) (bad x q) := by
+    intro a ha ne
+    rw [menu] at ha
+    have eq : a = .attemptFill "initial" := by simpa [ne] using ha
+    subst a
+    refine ⟨?_,by unfold writes; split <;> simp⟩
+    intro mem
+    obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
+    let idle := (⟨Action.stop,SituatedNextMove.idle (v x) (bad x q)⟩ :
+      ↥(SituatedNextMove.holeMenu (v x) (bad x q)))
+    have least := (Finset.mem_filter.mp hu).2 idle
+    rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at least
+    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work (v x) (bad x q)) =
+      LifecycleClick.idle _ _ from Subtype.ext rfl] at least
+    have score := fail.2.2.2 ⟨u.val,(Finset.mem_filter.mp u.property).1⟩ eq
+    have bound := score.symm.trans_le least
+    exact (not_le_of_gt (EReal.coe_lt_coe_iff.mpr LifecycleClick.retryOrder)) (bound.trans_eq fail.2.2.1)
+  exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork
+
+theorem noPattern : decideMove (v x) (fitted x q) [] ht =
+    .missingPattern "initial" (key (pattern x)) := by
+  have openRow : delivered (fitted x q) = false := by rw [LifecycleClick.fittedOne]; exact LifecycleClick.freshOpen x ()
+  have offer := SituatedNextMove.named _ _ _ (SituatedNextMove.Example.oneInHand x q)
+    ⟨0,by simp [LifecycleClick.catalogue,LifecycleClick.single]⟩
+  have one : names (v x) (fitted x q) = [("initial",key (pattern x))] := by
+    have mem : ("initial",key (pattern x)) ∈ names (v x) (fitted x q) :=
+      (needed _ _ _).mpr offer
+    have eq (k : Name) (h : k ∈ names (v x) (fitted x q)) : k = ("initial",key (pattern x)) := by
+      have m := (needed _ _ _).mp h
+      obtain ⟨i,id,ky⟩ := (SituatedNextMove.Example.oneInHand x q).2.1 _ _ m
+      fin_cases i
+      exact Prod.ext id.symm ky.symm
+    cases e : names (v x) (fitted x q) with
+    | nil => simp [e] at mem
+    | cons k ks =>
+      have same := eq k (by simp [e])
+      have nd : (k::ks).Nodup := by
+        rw [← e,names,List.nodup_reverse]
+        exact List.nodup_dedup _
+      cases ks with
+      | nil => exact congrArg (· :: []) same
+      | cons j js =>
+        have jEq := eq j (by simp [e])
+        exact ((List.nodup_cons.mp nd).1 (by simp [same,jEq])).elim
+  rw [decideMove,if_neg (by simp [openRow])]
+  have miss : catalogue (v x) (fitted x q) [] = .inl ("initial",key (pattern x)) := by
+    rw [catalogue,one]; rfl
+  exact finishEq _ _ _ miss _ (fun _ e => by cases e)
+
+def operator : SavedOn Unit :=
+  let r := row x
+  let s := initial x
+  {s with mission := {s.mission with rows := [{r with hole := {r.hole with resolver := .operator}}]}}
+
+theorem onlyOperator : decideMove (v x) (operator x) [] ht =
+    .returned [("initial",[.operator])] := by
+  have menu : actions (v x) (operator x) = {.stop} := by
+    simp [actions,LifecycleClick.menu,operator,initial,resume,LifecycleClick.resumeOn,
+      LifecycleClick.fresh,LifecycleClick.freshFor,start,row,CanWork,canFill]
+  have no : names (v x) (operator x) = [] :=
+    by cases e : names (v x) (operator x) with
+       | nil => rfl
+       | cons k ks => have m := (needed _ _ k).mp (by rw [e]; simp); rcases k with ⟨id,k⟩; simp [menu] at m
+  have table : catalogue (v x) (operator x) [] = .inr [] := by rw [catalogue,no]; rfl
+  have out : delivered (operator x) = false := by
+    simp [delivered,settled,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+      start,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff]
+  rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu])]
+  simp [reasons,why,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+    start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
+
+end Example
+end
+end DarkTower.WarMachine.SituatedMove
