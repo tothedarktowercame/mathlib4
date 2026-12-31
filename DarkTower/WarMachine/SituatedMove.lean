@@ -15,6 +15,11 @@ Use SituatedNextMove.choose at the full supplied length each time. A stop
 is a return, with no scored move. The plan's hand-over is recorded as none,
 last after additions. The hole trial lists attempts before stop. The order is provisional.
 An operator row can also wait for a need. Preserve both causes.
+An assumed need can permit an attempt, but cannot credit a filled row.
+For a filled row list every unmet need, even an assumed one.
+One missing full pattern ends the entire move even when other work is
+available. A write is unscored. Several eligible writes take the first
+in listed order and name no tie among writes.
 -/
 namespace DarkTower.WarMachine.SituatedMove
 open LifecycleClick (Action ViewOn SavedOn VerdictOn actions delivered key heldFit)
@@ -168,9 +173,9 @@ open SituatedHandOver (beats attempts)
 
 def why (s : SavedOn V) (r : Row) : List Cause :=
   (if r.hole.resolver = .operator then [.operator] else []) ++
-  ((r.needs.getD []).filter fun i => decide (¬ met s i ∧ i ∉ assumed s r)).map Cause.waiting ++
+  ((r.needs.getD []).filter fun i => decide (¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r))).map Cause.waiting ++
   (if canFill s r r.hole.id ∧ ¬ beats s r.hole.id then [.notBetter] else []) ++
-  (if r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ canFill s r r.hole.id ∧
+  (if r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ LifecycleHoleContext.Filled r ∧ ¬ canFill s r r.hole.id ∧
     ¬ CanWork s.mission.rows r (.typeHole r.hole.id "") then [.nothingToAsk] else [])
 
 def reasons (s : SavedOn V) :=
@@ -179,9 +184,9 @@ def reasons (s : SavedOn V) :=
 
 def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
   | .operator => r.hole.resolver = .operator
-  | .waiting i => i ∈ r.needs.getD [] ∧ ¬ met s i ∧ i ∉ assumed s r
+  | .waiting i => i ∈ r.needs.getD [] ∧ ¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r)
   | .notBetter => canFill s r r.hole.id ∧ ¬ beats s r.hole.id
-  | .nothingToAsk => r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧
+  | .nothingToAsk => r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ LifecycleHoleContext.Filled r ∧
       ¬ canFill s r r.hole.id ∧ ¬ CanWork s.mission.rows r (.typeHole r.hole.id "")
 
 theorem trueWhy (r : Row) (d : Cause) : d ∈ why s r ↔ trueOf s r d := by
@@ -253,12 +258,18 @@ theorem explained (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht ha
   obtain ⟨ask,fill⟩ := noWork c s ht hand h r openRow
   by_cases op : r.hole.resolver = .operator
   · exact List.ne_nil_of_mem ((trueWhy s r .operator).mpr op)
+  by_cases filled : LifecycleHoleContext.Filled r
+  · have missing : ∃ i ∈ r.needs.getD [], ¬ met s i := by
+      by_contra! ready
+      exact openRow (LifecycleClick.filledDone s r filled ready)
+    obtain ⟨i,hi,miss⟩ := missing
+    exact List.ne_nil_of_mem ((trueWhy s r (.waiting i)).mpr ⟨hi,miss,.inr filled⟩)
   by_cases wait : waitingNeed s r
-  · obtain ⟨i,w⟩ := wait
-    exact List.ne_nil_of_mem ((trueWhy s r (.waiting i)).mpr w)
+  · obtain ⟨i,hi,miss,unassumed⟩ := wait
+    exact List.ne_nil_of_mem ((trueWhy s r (.waiting i)).mpr ⟨hi,miss,.inl unassumed⟩)
   by_cases f : canFill s r r.hole.id
   · exact List.ne_nil_of_mem ((trueWhy s r .notBetter).mpr ⟨f,fill f⟩)
-  · exact List.ne_nil_of_mem ((trueWhy s r .nothingToAsk).mpr ⟨op,wait,f,ask⟩)
+  · exact List.ne_nil_of_mem ((trueWhy s r .nothingToAsk).mpr ⟨op,wait,filled,f,ask⟩)
 
 inductive Result where
   | heldAlready
@@ -637,6 +648,128 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
     start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
 
+open SituatedFitRow.Example (mixed view mixedMenu twoEntries)
+open LifecycleFirstFit.Example (alt two other input)
+open LifecycleStart (row)
+
+theorem missingWithWork (ht : 2 ≤ T) :
+    let s := SituatedFitRow.Example.mixed
+    let c := SituatedFitRow.Example.view
+    Action.fitRow "other" ∈ actions c s ∧
+    decideMove c s [] ht = .missingPattern "initial" (key alt) := by
+    dsimp only
+    have d : delivered mixed = false := by
+      simp [delivered,settled,mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,
+        LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff]
+    refine ⟨by simp [mixedMenu],?_⟩
+    have m : ("initial", key alt) ∈ names view mixed := (needed _ _ _).mpr twoEntries.2
+    have first : ∀ k ∈ names view mixed, k = ("initial",key alt) := by
+      rintro ⟨id,k⟩ h
+      have offered := (needed _ _ _).mp h
+      simp [mixedMenu] at offered
+      exact Prod.ext offered.1 offered.2
+    have miss : catalogue view mixed [] = .inl ("initial",key alt) := by
+      unfold catalogue
+      cases h : names view mixed with
+      | nil => simp [h] at m
+      | cons k ks =>
+        rw [first k (by simp [h])]
+        rfl
+    rw [decideMove,if_neg (by simp [d])]
+    exact finishEq _ _ _ miss _ (fun _ e => by cases e)
+
+namespace Chain
+open LifecycleHoleRows.Apparatus (a1 a9)
+open LifecyclePlanBoundary (credited supports)
+open LifecycleHoleContext (Filled)
+def root := {a1 "r" with belief := some (1/10)}
+def mid := {a9 "r" with hole := {(a9 "r").hole with typing := .filled "middle"}}
+def last := {mid with hole := {mid.hole with id := "C", typing := .filled "last"}, needs := some ["A9"]}
+def chain : SavedOn (Fin 3) :=
+  ⟨{(LifecycleClick.NeedsExample.startState "r").mission with rows := [root,mid,last]},[]⟩
+
+theorem noneCredited (r : Row) (hr : r ∈ chain.mission.rows) : ¬ credited chain.mission r := by
+  intro h
+  refine h (fun t => t ∉ chain.mission.rows) ?_ hr
+  intro t filled support listed
+  have blocked (i : String) (hi : i ∈ t.needs.getD []) : False := by
+    obtain ⟨u,hu,_,bad|⟨ne,all⟩⟩ := support i hi
+    · exact bad hu
+    obtain ⟨v,hv⟩ := ne
+    rcases all v hv with old|⟨w,hw,no,_⟩
+    · exact Finset.notMem_empty _ old
+    · exact no hw
+  rcases List.mem_cons.mp listed with rfl|h
+  · simp [root,a1,Filled] at filled
+  rcases List.mem_cons.mp h with rfl|h
+  · exact blocked "A1" (by simp [mid,a9])
+  · rw [List.mem_singleton.mp h] at blocked
+    exact blocked "A9" (by simp [last])
+
+theorem notSettled (r : Row) (hr : r ∈ chain.mission.rows) : ¬ settled chain r := by
+  rintro (done|⟨ne,all⟩)
+  · exact noneCredited _ hr done
+  obtain ⟨v,hv⟩ := ne
+  rcases LifecycleFirstFit.factsHeld.mp (all hv) with old|⟨u,hu,done,_⟩
+  · exact Finset.notMem_empty _ old
+  · exact noneCredited u hu done
+
+theorem chainReturn (ht : 2 ≤ T) :
+    decideMove view chain [] ht =
+      .returned [("A1",[.notBetter]),("A9",[.waiting "A1"]),("C",[.waiting "A9"])] := by
+  have openRow : delivered chain = false := by
+    apply Bool.eq_false_iff.mpr
+    intro h
+    exact notSettled root (by simp [chain]) (of_decide_eq_true (List.all_eq_true.mp h root (by simp [chain])) rfl)
+  have menu : actions view chain = {.attemptFill "A1",.stop} := by
+    have rootOpen := notSettled root (by simp [chain])
+    have midOpen := notSettled mid (by simp [chain])
+    have lastOpen := notSettled last (by simp [chain])
+    simp only [actions,LifecycleClick.menu,show chain.mission.rows = [root,mid,last] from rfl,
+      List.flatMap_cons,List.flatMap_nil,if_neg rootOpen,if_neg midOpen,if_neg lastOpen]
+    simp [CanWork,canFill,LifecycleHoleRows.Available,root,mid,last,a1,a9,waitingNeed]
+    ext a
+    simp [show chain.mission.rows = [root,mid,last] from rfl,root,a1]
+    tauto
+  have table : catalogue view chain [] = .inr [] := by
+    have no : names view chain = [] := by
+      cases h : names view chain with
+      | nil => rfl
+      | cons k ks =>
+        have m := (needed _ _ k).mp (by rw [h]; simp)
+        rcases k with ⟨id,k⟩
+        simp [menu] at m
+    rw [catalogue,no]; rfl
+  have stop : ¬ beats chain "A1" := LifecycleClick.losesRetry
+  rw [resolved _ _ _ _ openRow table,returning _ _ _ _ openRow (.inr ⟨_,menu⟩)]
+  · have no : ∀ i, ¬ met chain i := fun i ⟨r,hr,_,h⟩ => notSettled _ hr h
+    have a := notSettled root (by simp [chain])
+    have b := notSettled mid (by simp [chain])
+    have c := notSettled last (by simp [chain])
+    simp only [reasons,show chain.mission.rows = [root,mid,last] from rfl,List.filter_cons,
+      List.filter_nil,a,b,c,not_false_eq_true]
+    simp [why,root,mid,last,a1,a9,Filled,canFill,LifecycleHoleRows.Available,waitingNeed,no,stop,
+      show chain.mission.rows = [root,mid,last] from rfl,CanWork]
+  · intro a ha ne
+    have eq : a = .attemptFill "A1" := by simpa [menu,ne] using ha
+    subst a
+    refine ⟨?_,by unfold writes; split <;> simp⟩
+    unfold holeTies
+    intro mem
+    obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
+    let idle := (⟨Action.stop,SituatedNextMove.idle view chain⟩ : ↥(SituatedNextMove.holeMenu view chain))
+    have least := (Finset.mem_filter.mp hu).2 idle
+    rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at least
+    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work view chain) =
+      LifecycleClick.idle _ _ from Subtype.ext rfl] at least
+    have score := LifecycleClick.directG view chain ⟨u.val,(Finset.mem_filter.mp u.property).1⟩
+    have bound := score.symm.trans_le least
+    rw [eq,show LifecycleClick.prior chain (.attemptFill "A1") = 1/10 from rfl] at bound
+    rw [LifecycleClick.directG] at bound
+    exact (not_le_of_gt (EReal.coe_lt_coe_iff.mpr LifecycleClick.retryOrder))
+      (LifecycleClick.retryScore.symm.trans_le (bound.trans_eq (SituatedHandOver.stopScore chain)))
+end Chain
 end Example
 end
 end DarkTower.WarMachine.SituatedMove
