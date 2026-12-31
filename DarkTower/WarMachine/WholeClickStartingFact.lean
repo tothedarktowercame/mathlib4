@@ -774,8 +774,8 @@ theorem counterexample :
     exact ⟨by rw [same.1]; exact h.1,h.2.1,h.2.2.1,
       by unfold LifecycleClick.settled; rw [same.1]; exact h.2.2.2.1,
       by rw [same.2]; exact h.2.2.2.2⟩
-  · rw [eq]
-    simp [typingBelief,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+  · rw [eq,steps.1]
+    simp [start,resumeOn,usable.1,LifecycleStart.start,typingBelief,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
       LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument,row,p,patternOn]
     norm_num
   · simp only [plannedLength,drive,chosen,

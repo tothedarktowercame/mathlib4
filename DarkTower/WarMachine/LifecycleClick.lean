@@ -342,10 +342,60 @@ def judgments (trail : List (EntryOn V)) : List TypingBreadcrumb :=
     | .typing b .. => some b
     | _ => none
 
+/-- Read the last typing of the row on its present text. A row absent
+from the mission has only the prior. The record can show a text change by
+comparing the old typing's observation.evidence.artifactRevision with
+hole.place.reading.contentHash on the resumed row. -/
 def typingBelief (s : SavedOn V) (i : String) : ℚ :=
   (s.trail.reverse.findSome? fun
-    | .typing b .. => if b.before.id = i then some b.posteriorAdequate else none
+    | .typing b .. =>
+      if b.before.id = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
+          b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) then
+        some b.posteriorAdequate else none
     | _ => none).getD provisional.adequacy
+
+/-- On one reading the original row-only lookup gives the same answer. -/
+theorem oneReading (s : SavedOn V) (i : String)
+    (same : ∀ b ∈ judgments s.trail, b.before.id = i →
+      ∃ r ∈ s.mission.rows, r.hole.id = i ∧ r.hole.place.reading.contentHash = b.observation.evidence.artifactRevision) :
+    typingBelief s i = (s.trail.reverse.findSome? fun
+      | .typing b .. => if b.before.id = i then some b.posteriorAdequate else none
+      | _ => none).getD provisional.adequacy := by
+  unfold typingBelief
+  have eq (l : List (EntryOn V)) (seen : ∀ e ∈ l, e ∈ s.trail) :
+      (l.findSome? fun
+        | .typing b .. =>
+          if b.before.id = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
+              b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) then
+            some b.posteriorAdequate else none
+        | _ => none) = (l.findSome? fun
+        | .typing b .. => if b.before.id = i then some b.posteriorAdequate else none
+        | _ => none) := by
+    induction l with
+    | nil => rfl
+    | cons e l ih =>
+      have tail := ih fun a ha => seen a (List.mem_cons_of_mem _ ha)
+      have mem := seen e (List.mem_cons_self)
+      cases e <;> try exact tail
+      rename_i b omitted said found covered words
+      by_cases id : b.before.id = i
+      · obtain ⟨r,hr,ri,hash⟩ := same b (List.mem_filterMap.mpr ⟨_,mem,rfl⟩) id
+        have hit : s.mission.rows.any (fun r => r.hole.id == i &&
+            b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) = true :=
+          List.any_eq_true.mpr ⟨r,hr,by simp [ri,hash]⟩
+        simp only [List.findSome?_cons,id,hit,and_self,if_true]
+      · simp only [List.findSome?_cons,id,false_and,if_false,tail]
+  rw [eq _ (fun _ h => List.mem_reverse.mp h)]
+
+theorem typingOrder (s t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (trail : s.trail = t.trail) : typingBelief s = typingBelief t := by
+  funext i
+  have rows (hash : String) :
+      s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) =
+      t.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.any_eq_true,perm.mem_iff]
+  simp only [typingBelief,trail,rows]
 
 /-- The selected mission starts with one row and no held facts. -/
 abbrev freshFor (x : StartInput) (goal : Finset V) : SavedOn V :=
@@ -408,9 +458,10 @@ theorem refreshIdem (x : StartInput) (s : SavedOn V) : refresh x (refresh x s) =
     · rfl
   rw [eq]
 
-/-- The trail is kept, including the last typing belief even when its
-judgment came from the old text. A new list cannot replace the original
-goal. Old quotations no longer give the new parent's statement. -/
+/-- The trail keeps the old judgment. An untyped row starts at the prior
+on a new hash with no judgment. Returning to a former hash reads the last
+typing there again. A new list cannot replace the original goal. Old
+quotations no longer give the new parent's statement. -/
 def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V))
     (list : Option (JudgedList V) := none) : SavedOn V :=
   match saved, list with
@@ -536,8 +587,31 @@ theorem refreshFields :
     (refresh x s).mission.entry = s.mission.entry ∧
     (refresh x s).mission.wantOf = s.mission.wantOf ∧
     (refresh x s).mission.stated = s.mission.stated ∧
-    (refresh x s).trail = s.trail ∧ typingBelief (refresh x s) = typingBelief s :=
-  ⟨rfl,rfl,rfl,rfl,rfl⟩
+    (refresh x s).trail = s.trail ∧
+    ∀ i, (∀ r ∈ s.mission.rows, r.hole.id = i →
+        r.hole.typing ≠ .untyped ∨ r.hole.place.reading.contentHash = x.text.contentHash) →
+      typingBelief (refresh x s) i = typingBelief s i := by
+  refine ⟨rfl,rfl,rfl,rfl,?_⟩
+  intro i same
+  have rows (hash : String) :
+      (refresh x s).mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) =
+      s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [refresh,List.any_eq_true,List.mem_map,Bool.and_eq_true,beq_iff_eq]
+    constructor
+    · rintro ⟨_,⟨r,hr,rfl⟩,id,eq⟩
+      rw [(reanchorFields x r).1] at id
+      rcases same r hr id with h|h
+      · rw [reanchorTyped _ _ h] at eq
+        exact ⟨r,hr,id,eq⟩
+      · rw [reanchorSame _ _ h] at eq
+        exact ⟨r,hr,id,eq⟩
+    · rintro ⟨r,hr,id,eq⟩
+      refine ⟨reanchor x r,⟨r,hr,rfl⟩,?_⟩
+      rcases same r hr id with h|h
+      · rw [reanchorTyped _ _ h]; exact ⟨id,eq⟩
+      · rw [reanchorSame _ _ h]; exact ⟨id,eq⟩
+  simp only [typingBelief,show (refresh x s).trail = s.trail from rfl,rows]
 
 theorem refreshTyped (h : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) :
     refresh x s = s := by
@@ -2898,14 +2972,33 @@ theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
   rw [offer,noFits,clear s.trail.reverse (by simpa using different)]
   rfl
 
-/-- Old typing and fit judgments do not bar a new reading. The prior typing
-belief still follows the row id, even if the last verdict was inadequate. -/
 theorem priorRefusal (x y : StartInput) (q : String) :
     let t := state x .untyped (1/2) [.typing (judge x q .inadequate)]
-    typingBelief (resume y (some t)) "initial" = 1/10 := by
-  norm_num [typingBelief,resume,resumeOn,refresh,state,judge,LifecycleFirstFit.breadcrumb,
-    LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,
-    LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
+    typingBelief (resume y (some t)) "initial" =
+      (if x.text.contentHash = y.text.contentHash then 1/10 else provisional.adequacy) := by
+  by_cases same : x.text.contentHash = y.text.contentHash <;>
+    norm_num [typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
+      LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,same,
+      LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
+
+theorem refusedOnNewText (x y : StartInput) (q : String) :
+    let t := state x .untyped (1/2) [.typing (judge x q .inadequate)]
+    let u := resume y (some t)
+    typingBelief {u with trail := u.trail ++ [.typing (judge y q .inadequate)]} "initial" = 1/10 := by
+  by_cases same : x.text.contentHash = y.text.contentHash <;>
+    norm_num [typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
+      LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,same,
+      LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
+
+theorem returnsToText (x y : StartInput) (q : String) :
+    let t := state x .untyped (1/2) [.typing (judge x q .inadequate),.typing (judge y q .adequate)]
+    x.text.contentHash ≠ y.text.contentHash →
+    typingBelief (resume x (some (resume y (some t)))) "initial" = 1/10 := by
+  dsimp only
+  intro different
+  norm_num [typingBelief,resume,resumeOn,refresh,reanchor,state,judge,LifecycleFirstFit.breadcrumb,
+    LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,different,
+    Ne.symm different,LifecycleTurn.Examples.instrument, show TypingVerdict.inadequate ≠ .adequate by decide]
 
 theorem resetQuestion (p : FittedPattern V) (s : SavedOn V)
     (new : ∀ b ∈ judgments s.trail, b.observation.evidence.artifactRevision ≠ p.reading.contentHash) :

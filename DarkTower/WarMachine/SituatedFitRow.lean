@@ -99,7 +99,12 @@ theorem freshRequestChance (i : String)
   intro a ha
   cases a <;> try rfl
   rename_i b omitted said found covered words
-  exact if_neg (h b omitted said found covered words (List.mem_reverse.mp ha))
+  exact if_neg (fun m => h b omitted said found covered words (List.mem_reverse.mp ha) m.1)
+
+theorem restartedRequest (i : String) (h : LifecycleClick.typingBelief s i = LifecycleFirstStep.Defaults.provisional.adequacy) :
+    requestChance s i = 1/4 := by
+  rw [requestChance,h]
+  norm_num [chance,adequateValue,passing,bound,LifecycleFirstStep.Defaults.provisional]
 
 def chanceOf : Entry fits rs → ℝ :=
   Sum.elim (fun _ => added) (fun i => requestChance s i.val)
@@ -257,7 +262,7 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
         unfold allowed
         rw [elig]
         simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingBelief,trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order

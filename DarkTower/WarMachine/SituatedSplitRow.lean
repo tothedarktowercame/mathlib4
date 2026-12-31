@@ -266,7 +266,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     funext fun i => funext fun r => propext (SituatedFitRow.eligibility c s t perm same held trail fits i r)
   have beliefs := SituatedHandOver.permPrior s t perm unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
-  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,typingBelief,trail]
+  have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,LifecycleClick.typingOrder s t perm trail]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
@@ -304,7 +304,7 @@ theorem typing : typingChance startSave "initial" = 1/4 ∧ typingChance afterRe
   rw [show typingBelief startSave "initial" = 1/2 from rfl]
   have low : typingBelief afterRefusal "initial" = 1/10 := by
     norm_num [typingBelief,afterRefusal, LifecycleFirstFit.breadcrumb, LifecycleFirstFit.entryFor,
-      LifecycleFirstFit.proposal,r,row,provisional,LifecycleTurn.Examples.instrument]
+      LifecycleFirstFit.proposal,r,row,provisional,LifecycleTurn.Examples.instrument,startSave,narrow,pattern]
     decide
   rw [low]
   norm_num [chance,adequateValue,passing,bound]
@@ -438,8 +438,8 @@ theorem nextRequest (x : LifecycleStart.StartInput) (text receipt : String) :
   refine ⟨h.2.2.1,?_,?_⟩
   all_goals
     simp only [typingChance,SituatedFitRow.requestChance,LifecycleClick.typingBelief]
-    rw [h.1]
-    norm_num [show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide,row,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,provisional,
+    rw [h.1,h.2.2.2.2.2.2.2.2.2]
+    norm_num [LifecycleClick.OmissionExample.startTwo,LifecycleClick.fresh,LifecycleStart.start,show LifecycleHole.TypingVerdict.inadequate ≠ .adequate by decide,row,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,provisional,LifecycleClick.patternOn,
       LifecycleTurn.Examples.instrument,chance,adequateValue,passing,bound]
 
 /-- Comparison of the two finish contributions to the length-four score.
