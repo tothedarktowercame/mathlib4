@@ -1,11 +1,11 @@
 import DarkTower.WarMachine.LifecycleClick
 import DarkTower.WarMachine.LifecycleProperties
 
-/-! # Judged splits (provisional on V-LEAN-62)
+/-! # Judged splits (provisional on V-LEAN-62 and V-LEAN-63)
 
 The click sees only the open work. The split record retains the parent and
 the assembly. The judge decides the text, while the model checks fact
-coverage and multiplies independent part beliefs. Shares are supplied.
+coverage and multiplies independent part beliefs. Only the feasibility reading updates the fill belief.
 -/
 namespace DarkTower.WarMachine.LifecycleSplit
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
@@ -22,20 +22,41 @@ structure Part (V : Type) where
   share : ℚ
   /-- Review of this statement. The pattern stays absent until 5b. -/
   vote : Option TypingObservation
+  /-- Can this part be done as stated? -/
+  feasibility : Option HoleObservation
 
 structure Proposal (V : Type) where
   parent : Row
   proposer : Identity
   assembly : String
-  review : Option HoleObservation
+  review : Option TypingObservation
   parts : List (Part V)
 
 variable {V : Type} [Fintype V] [DecidableEq V]
 
 def Part.posterior (a : Part V) : ℚ :=
-  match a.vote with
+  match a.feasibility with
   | none => a.share
-  | some v => update a.share v.verdict.asObservationValue
+  | some v => update a.share v.value
+
+/-- Equal rational shares when exact. Otherwise the first part takes the
+parent belief and the remaining parts take one. A valid split has at least two parts. -/
+def shares (b : ℚ) (n : ℕ) : List ℚ :=
+  if n = 0 then [] else
+  if h : ∃ q : ℚ, 0 ≤ q ∧ q ^ n = b then List.replicate n h.choose
+  else b :: List.replicate (n - 1) 1
+
+theorem shares_product (b : ℚ) (n : ℕ) (hn : n ≠ 0) : (shares b n).prod = b := by
+  rw [shares,if_neg hn]
+  split
+  · rename_i h
+    rw [List.prod_replicate,h.choose_spec.2]
+  · simp
+
+theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
+    shares (q ^ n) n = List.replicate n q := by
+  have h : ∃ t : ℚ, 0 ≤ t ∧ t ^ n = q ^ n := ⟨q,hq,rfl⟩
+  rw [shares,if_neg hn,dif_pos h,(pow_left_inj₀ h.choose_spec.1 hq hn).mp h.choose_spec.2]
 
 def before (p : Proposal V) := (p.parts.map Part.share).prod
 def after (p : Proposal V) :=
@@ -95,17 +116,21 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
     ∀ e ∈ l.splits, ancestor l e.proposal.parent.hole.id p.parent.hole.id →
       a.goal ≠ e.original.mission.wantOf e.proposal.parent.hole.id
   covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal
+  allocation : p.parts.map Part.share = shares (before p) p.parts.length
 
-def voteOK (p : Proposal V) (a : Part V) (v : TypingObservation) :=
-  v.proposal = a.statement ∧ v.evidence.holeId = a.id ∧ v.evidence.author = p.proposer ∧
-  v.evidence.judge ≠ "" ∧ JudgeIndependent v.evidence ∧
-  v.evidence.instrument = provisional.instrument ∧ v.evidence.value = v.verdict.asObservationValue ∧
-  v.pattern = none
+def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
+  o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
+  JudgeIndependent o ∧ o.instrument = provisional.instrument
+
+def voteOK (p : Proposal V) (id text : String) (v : TypingObservation) :=
+  v.proposal = text ∧ observedBy p id v.evidence ∧
+  v.evidence.value = v.verdict.asObservationValue ∧ v.pattern = none
 
 def approved (p : Proposal V) :=
-  ∃ o, p.review = some o ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
-    JudgeIndependent o ∧ o.holeId = p.parent.hole.id ∧ o.instrument = provisional.instrument ∧
-    o.value = .passingWitness ∧ ∀ a ∈ p.parts, ∃ v, a.vote = some v ∧ v.verdict = .adequate ∧ voteOK p a v
+  ∃ v, p.review = some v ∧ v.verdict = .adequate ∧ voteOK p p.parent.hole.id p.assembly v ∧
+    ∀ a ∈ p.parts, ∃ t o, a.vote = some t ∧ t.verdict = .adequate ∧ voteOK p a.id a.statement t ∧
+      a.feasibility = some o ∧ observedBy p a.id o ∧ o.judge = t.evidence.judge ∧
+      o.artifactRevision = t.evidence.artifactRevision
 
 def accepts (l : Ledger V) (p : Proposal V) :=
   Valid l p ∧ approved p ∧ before p < after p
@@ -350,7 +375,7 @@ theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
 
 omit [Fintype V] [DecidableEq V] in
 theorem growth (xs : List (Part V))
-    (ok : ∀ a ∈ xs, 0 ≤ a.share ∧ a.share ≤ 1 ∧ ∃ v, a.vote = some v ∧ v.verdict = .adequate) :
+    (ok : ∀ a ∈ xs, 0 ≤ a.share ∧ a.share ≤ 1 ∧ ∃ o, a.feasibility = some o ∧ o.value = .passingWitness) :
     let b := (xs.map Part.share).prod
     let d := (xs.map Part.posterior).prod
     0 ≤ b ∧ b ≤ 1 ∧ b ≤ d ∧ (b < d ↔ 0 < b ∧ b < 1) := by
@@ -361,7 +386,7 @@ theorem growth (xs : List (Part V))
     obtain ⟨l,h,le,iff⟩ := ih (fun t ht => ok t (by simp [ht]))
     have den : 0 < 1 + 8*a.share := by linarith
     have eq : a.posterior = 9*a.share / (1 + 8*a.share) := by
-      simp only [Part.posterior, hv, yes, TypingVerdict.asObservationValue, update, provisional,
+      simp only [Part.posterior, hv, yes, update, provisional,
         LifecycleTurn.Examples.instrument, if_true]
       rw [div_eq_div_iff (by linarith : 9/10 * a.share + (1 - 9/10) * (1 - a.share) ≠ 0) den.ne']
       ring
@@ -402,22 +427,62 @@ theorem growth (xs : List (Part V))
       exact lt_of_lt_of_le (mul_lt_mul_of_pos_right (strict.mpr ⟨ap,less⟩) xp)
         (mul_le_mul_of_nonneg_left le (lo.trans inc))
 
-theorem rise (ok : Valid l p) (yes : approved p) :
+def readings (p : Proposal V) (v : ObservationValue) :=
+  ∀ a ∈ p.parts, ∃ o, a.feasibility = some o ∧ o.value = v
+
+theorem rise (ok : Valid l p) (yes : approved p) (pass : readings p .passingWitness) :
     before p < after p ↔ 0 < before p ∧ before p < 1 := by
-  obtain ⟨o,ho,_,_,_,_,_,_,votes⟩ := yes
+  obtain ⟨_,ho,_⟩ := yes
   simp only [after, ho, Option.isSome_some, if_true]
-  refine (growth p.parts ?_).2.2.2
-  intro a ha
-  obtain ⟨v,hv,good,_⟩ := votes a ha
-  exact ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1,v,hv,good⟩
+  exact (growth p.parts fun a ha =>
+    ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1,pass a ha⟩).2.2.2
+
+theorem noRise (h : after p ≤ before p) :
+    ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have bad : ¬ accepts l p := fun ok => h.not_gt ok.2.2
+  exact ⟨bad,by simp [split,bad]⟩
+
+theorem adequacyOnly (h : ∀ a ∈ p.parts, a.feasibility = none) :
+    after p = before p ∧ ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have same : p.parts.map Part.posterior = p.parts.map Part.share := by
+    apply List.map_congr_left
+    intro a ha
+    simp [Part.posterior,h a ha]
+  have eq : after p = before p := by simp [after,same,before]
+  exact ⟨eq,noRise eq.le⟩
+
+theorem mismatch (ok : Valid l p) (bad : readings p .recordedMismatch) :
+    after p ≤ before p ∧ ¬ accepts l p ∧ (split l p).saved = l.saved := by
+  have le : (p.parts.map Part.posterior).prod ≤ before p := by
+    unfold before
+    have bounds : ∀ a ∈ p.parts, 0 ≤ a.posterior ∧ a.posterior ≤ a.share := by
+      intro a ha
+      obtain ⟨o,ho,hv⟩ := bad a ha
+      have lo := (ok.parts a ha).2.2.2.1
+      have hi := (ok.parts a ha).2.2.2.2.1
+      have den : 0 < 9 - 8*a.share := by linarith
+      have eq : a.posterior = a.share / (9 - 8*a.share) := by
+        simp only [Part.posterior,ho,hv,update,provisional,LifecycleTurn.Examples.instrument,
+          show ObservationValue.recordedMismatch ≠ .passingWitness by decide,if_false]
+        rw [div_eq_div_iff (by linarith : (1 - 9/10) * a.share + (1 - (1 - 9/10)) * (1 - a.share) ≠ 0) den.ne']
+        ring
+      rw [eq]
+      exact ⟨div_nonneg lo den.le,(div_le_iff₀ den).mpr (by nlinarith [mul_nonneg lo (sub_nonneg.mpr hi)])⟩
+    exact List.prod_map_le_prod_map₀ _ _ (fun a ha => (bounds a ha).1) (fun a ha => (bounds a ha).2)
+  have h : after p ≤ before p := by
+    unfold after
+    split
+    · exact le
+    · exact le_rfl
+  exact ⟨h,noRise h⟩
 
 theorem unjudged (h : p.review = none) : after p = before p ∧ ¬ accepts l p := by
   have eq : after p = before p := by simp [after,h]
   exact ⟨eq, fun ok => (ne_of_lt ok.2.2) eq.symm⟩
 
-theorem selfJudged (o : HoleObservation) (h : p.review = some o) (self : o.judge = p.proposer) :
+theorem selfJudged (o : TypingObservation) (h : p.review = some o) (self : o.evidence.judge = p.proposer) :
     ¬ accepts l p := by
-  rintro ⟨_,⟨j,hj,author,_,ind,_⟩,_⟩
+  rintro ⟨_,⟨j,hj,_,⟨_,⟨_,author,_,ind,_⟩,_⟩,_⟩,_⟩
   cases h.symm.trans hj
   exact ind.1 (author.trans self.symm)
 
@@ -441,15 +506,18 @@ def initial : Ledger Bool :=
 def ballot (i q : String) (d : TypingVerdict := .adequate) : TypingObservation :=
   ⟨q,d,{evidence d.asObservationValue with holeId := i},none⟩
 
-def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true")⟩
-def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false")⟩
+def reading (i : String) (v : ObservationValue := .passingWitness) :=
+  some {evidence v with holeId := i}
+
+def a : Part Bool := ⟨"A","Show true",.agent "agent",{true},1/10,some (ballot "A" "Show true"),reading "A"⟩
+def b : Part Bool := ⟨"B","Show false",.agent "agent",{false},1/10,some (ballot "B" "Show false"),reading "B"⟩
 def plan : Proposal Bool :=
-  ⟨whole,"author","Together the two facts exhaust Bool",some (evidence .passingWitness),[a,b]⟩
+  let text := "Together the two facts exhaust Bool"
+  ⟨whole,"author",text,some (ballot "initial" text),[a,b]⟩
 def openParts := (split initial plan).saved
 
 theorem acceptedPlan : accepts initial plan := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_⟩,
-    ⟨_,rfl,rfl,by decide,⟨by decide,by simp [evidence,LifecycleTurn.Examples.obs]⟩,rfl,rfl,rfl,?_⟩,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_⟩,?_,?_⟩
   · exact ⟨by simp [initial,plan],rfl⟩
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
@@ -460,33 +528,82 @@ theorem acceptedPlan : accepts initial plan := by
     cases v
     · exact ⟨b,by simp [plan],by simp [b]⟩
     · exact ⟨a,by simp [plan],by simp [a]⟩
-  · simp [plan,a,b,ballot,voteOK,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
-  · norm_num [after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
-      update, provisional, LifecycleTurn.Examples.instrument]
+  · rw [show before plan = (1/10:ℚ)^2 by norm_num [before,plan,a,b],
+      show plan.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
+    rfl
+  · simp [approved,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
+      voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+  · norm_num [after,before,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+
+def votesOnly := {plan with parts := [{a with feasibility := none},{b with feasibility := none}]}
+def mixedPlan := {plan with parts := [a,{b with feasibility := reading "B" .recordedMismatch}]}
 
 theorem controls :
     (split initial {plan with review := none}).saved = initial.saved ∧
-    (split initial {plan with review := some (evidence .recordedMismatch)}).saved = initial.saved ∧
+    (split initial {plan with review := some (ballot "initial" plan.assembly .inadequate)}).saved = initial.saved ∧
+    (split initial {plan with review := some (ballot "initial" "Other assembly")}).saved = initial.saved ∧
     before plan = 1/100 ∧ after plan = 1/4 ∧
-    after {plan with parts := [a,{b with vote := some (ballot "B" "Show false" .inadequate)}]} = 1/164 := by
-  refine ⟨(rejected (unjudged rfl).2).1,(rejected ?_).1,?_⟩
-  · rintro ⟨_,⟨o,h,_,_,_,_,_,v,_⟩,_⟩
+    after votesOnly = 1/100 ∧ (split initial votesOnly).saved = initial.saved ∧
+    after mixedPlan = 1/164 ∧ (split initial mixedPlan).saved = initial.saved := by
+  have unmoved := adequacyOnly (l := initial) (p := votesOnly) (by simp [votesOnly])
+  have low : after mixedPlan = 1/164 := by
+    norm_num [mixedPlan,after,plan,a,b,Part.posterior,reading,evidence,update,provisional,
+      LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
+  refine ⟨(rejected (unjudged rfl).2).1,(rejected ?_).1,(rejected ?_).1,?_,?_,?_,unmoved.2.2,low,
+    (noRise (by rw [low]; norm_num [before,mixedPlan,a,b])).2⟩
+  · rintro ⟨_,⟨_,h,v,_⟩,_⟩
     cases h
     contradiction
-  · norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,
-      after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
-      update, provisional, LifecycleTurn.Examples.instrument]
+  · rintro ⟨_,⟨_,h,_,v,_⟩,_⟩
+    cases h
+    exact (by decide : "Other assembly" ≠ "Together the two facts exhaust Bool") v.1
+  · norm_num [before,plan,a,b]
+  · norm_num [after,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+  · rw [unmoved.1]
+    norm_num [before,votesOnly,a,b]
+
+theorem halfShares : shares (1/2) 2 = [1/2,1] := by
+  have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
+    rintro ⟨q,h,e⟩
+    apply irrational_sqrt_two
+    refine ⟨2*q,?_⟩
+    have eq : (q:ℝ)^2 = 1/2 := by simpa using congrArg (fun z : ℚ => (z:ℝ)) e
+    push_cast
+    rw [← Real.sqrt_sq (show 0 ≤ 2*(q:ℝ) by positivity)]
+    congr 1
+    nlinarith
+  rw [shares,if_neg (by decide),dif_neg no]
+  rfl
+
+def halfParent := {whole with belief := some (1/2)}
+def halfStart := {initial with saved := {initial.saved with mission :=
+  {initial.saved.mission with rows := [halfParent]}}}
+def mixedPlanHalf := {mixedPlan with
+  parent := halfParent
+  parts := [{a with share := 1/2},{b with share := 1, feasibility := reading "B" .recordedMismatch}]}
 
 theorem mixed :
-    let q := {plan with
-      parent := {whole with belief := some (9/10000)}
-      parts := [{a with share := 1/1000},
-      {b with share := 9/10, vote := some (ballot "B" "Show false" .inadequate)}]}
-    before q = 9/10000 ∧ after q = 1/224 ∧ before q < after q ∧ ¬ approved q := by
-  dsimp only
-  norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,
-    after,before,plan,a,b,Part.posterior,ballot,TypingVerdict.asObservationValue,
-    update, provisional, LifecycleTurn.Examples.instrument, approved, show TypingVerdict.inadequate ≠ .adequate by decide]
+    before mixedPlanHalf = 1/2 ∧ after mixedPlanHalf = 9/10 ∧ accepts halfStart mixedPlanHalf := by
+  have beforeEq : before mixedPlanHalf = 1/2 := by norm_num [before,mixedPlanHalf,a,b]
+  have afterEq : after mixedPlanHalf = 9/10 := by
+    norm_num [after,mixedPlanHalf,mixedPlan,plan,a,b,Part.posterior,reading,evidence,update,provisional,
+      LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
+  refine ⟨beforeEq,afterEq,⟨?_,?_,by rw [beforeEq,afterEq]; norm_num⟩⟩
+  · refine ⟨⟨by simp [halfStart,mixedPlanHalf],rfl⟩,rfl,by rw [beforeEq]; rfl,by decide,by decide,
+      by simp [halfStart],by decide,by decide,by decide,?_,?_,?_⟩
+    · simp [mixedPlanHalf,used,halfStart,halfParent,initial,whole,LifecycleStart.row,LifecycleStart.Example.single,
+        base,fresh,a,b]
+      norm_num
+      decide
+    · intro v _
+      cases v
+      · exact ⟨_,List.mem_cons_of_mem _ (List.mem_cons_self ..),by simp [b]⟩
+      · exact ⟨_,List.mem_cons_self ..,by simp [a]⟩
+    · rw [beforeEq,show mixedPlanHalf.parts.length = 2 from rfl,halfShares]
+      rfl
+  · simp [approved,mixedPlanHalf,mixedPlan,plan,halfParent,whole,LifecycleStart.row,
+      LifecycleStart.Example.single,a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,
+      LifecycleTurn.Examples.obs,provisional]
 
 def changed (v : TypingObservation) := {plan with parts := [{a with vote := some v},b]}
 
@@ -498,10 +615,27 @@ theorem refusedVotes :
   dsimp only
   refine ⟨(rejected ?_).1,(rejected ?_).1,(rejected ?_).1⟩
   all_goals
-    rintro ⟨_,⟨_,_,_,_,_,_,_,_,votes⟩,_⟩
-    obtain ⟨_,hv,_,good⟩ := votes _ (List.mem_cons_self ..)
+    rintro ⟨_,⟨_,_,_,_,votes⟩,_⟩
+    obtain ⟨_,_,hv,_,good,_⟩ := votes _ (List.mem_cons_self ..)
     cases hv
-    simp [voteOK,changed,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
+    simp [voteOK,observedBy,changed,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
+
+def changedReading (o : HoleObservation) :=
+  {plan with parts := [{a with feasibility := some o},b]}
+
+theorem refusedReadings :
+    let o := {evidence .passingWitness with holeId := "A"}
+    (split initial (changedReading {o with judge := "author"})).saved = initial.saved ∧
+    (split initial (changedReading {o with holeId := "B"})).saved = initial.saved ∧
+    (split initial (changedReading {o with artifactRevision := "other"})).saved = initial.saved := by
+  dsimp only
+  refine ⟨(rejected ?_).1,(rejected ?_).1,(rejected ?_).1⟩
+  all_goals
+    rintro ⟨_,⟨_,_,_,_,votes⟩,_⟩
+    obtain ⟨_,_,hv,_,_,ho,good⟩ := votes _ (List.mem_cons_self ..)
+    cases hv
+    cases ho
+    simp [observedBy,changedReading,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
 
 def library : ViewOn Bool := ⟨"",[]⟩
 def pass (t : Part Bool) : VerdictOn Bool :=
@@ -520,8 +654,8 @@ theorem rows :
     simp [install,replace,initial,plan,whole,LifecycleStart.row]
   refine ⟨op,?_⟩
   simp [firstA,firstB,op,apply,writeFill,pass,child,a,b,filled,fill,canFill,Available,
-    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,ballot,
-    TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,
+    update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
 
 theorem wants :
@@ -558,8 +692,8 @@ theorem scores :
   have score (w : Work library openParts) (ne : w.val ≠ .stop) : G library openParts w = ↑typeG := by
     have mem : w.val = .attemptFill a.id ∨ w.val = .attemptFill b.id := by simpa [act,ne] using w.property
     rw [directG]
-    rcases mem with h|h <;> rw [h] <;> simp [prior,rows.1,child,a,b,Part.posterior,ballot,
-      TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument,channel] <;>
+    rcases mem with h|h <;> rw [h] <;> simp [prior,rows.1,child,a,b,Part.posterior,reading,evidence,
+      update,provisional,LifecycleTurn.Examples.instrument,channel] <;>
       norm_num <;> rw [half, ← (LifecycleFirstStep.scores LifecycleStart.Example.single).1,
         LifecycleFirstStep.projection] <;> rfl
   refine ⟨?_,stop,LifecycleFirstStep.order,score⟩
@@ -584,13 +718,13 @@ theorem secondScores : Wins library firstA (.attemptFill b.id) typeG ∧ Wins li
     · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
     · norm_num [prior,List.find?_cons,show ("A" == "B") = false by decide,rows.2.1,child,filled,fill,a,b,
-        Part.posterior,ballot,TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
+        Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   · apply winning
     · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b]
     · simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterB,rows.2.2,child,filled,fill,a,b,LifecycleHoleWork.CanWork,canFill,Available]
       exact Finset.pair_comm _ _
-    · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,ballot,
-        TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
+    · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,reading,evidence,
+        update,provisional,LifecycleTurn.Examples.instrument]
 
 def run (x y : Part Bool) := click library (click library openParts (pass x)) (pass y)
 theorem deliveredBoth :
@@ -608,7 +742,7 @@ theorem deliveredBoth :
   all_goals
     simp [apply,writeFill,pass,List.find?_cons,rows.1,rows.2.1,rows.2.2,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,delivered,settled,restored,parentNow,complete,Filled,belief,prior,plan,
-      child,a,b,filled,fill,Part.posterior,ballot,TypingVerdict.asObservationValue,update,provisional,
+      child,a,b,filled,fill,Part.posterior,reading,update,provisional,
       LifecycleTurn.Examples.instrument]
     norm_num
 end Example
