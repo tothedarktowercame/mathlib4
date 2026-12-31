@@ -23,6 +23,7 @@ structure ClickInput where
   raw : Raw
   text : MissionId → MissionReading
   saved : Store
+  view : MissionId → LifecycleClick.View
 
 inductive Failure where
   | missingTarget (t : Target)
@@ -36,7 +37,7 @@ inductive Decision where
   | noMission (r : RunRecord)
   | error (r : RunRecord) (why : Failure)
   | work (r : RunRecord) (t : Target) (row : Row String) (start : StartInput)
-      (before : Saved) (action : Action)
+      (before : Saved) (view : LifecycleClick.View) (action : Action)
 
 def lookup (i : ClickInput) (t : Target) : Option (Row String) :=
   (dispose i.raw).toOption.bind fun a => atTarget (intake a) t
@@ -58,7 +59,7 @@ def decide (i : ClickInput) : Decision :=
             let x := fromRow row text h
             let s := LifecycleClick.resume x (i.saved row.id)
             if s.mission.entry.id ≠ row.id then .error r (.wrongSavedId row.id)
-            else .work r t row x s (LifecycleClick.choose s)
+            else .work r t row x s (i.view row.id) (LifecycleClick.choose (i.view row.id) s)
 
 inductive ClickRecord where
   | noMission (r : RunRecord)
@@ -70,8 +71,8 @@ def complete (d : Decision) (v : Verdict) : ClickRecord :=
   match d with
   | .noMission r => .noMission r
   | .error r e => .error r e
-  | .work r _ row _ s a =>
-    let after := LifecycleClick.apply s a v
+  | .work r _ row _ s view a =>
+    let after := LifecycleClick.apply view s a v
     .work r row.id a v s after (LifecycleClick.delivered after)
 
 def click (i : ClickInput) (v : Verdict) : ClickRecord := complete (decide i) v
@@ -89,7 +90,7 @@ inductive Case where
 def Decision.kind : Decision → Case
   | .noMission _ => .noMission
   | .error _ e => .error e
-  | .work _ _ row _ _ a => .work row.id a
+  | .work _ _ row _ _ _ a => .work row.id a
 
 def ClickRecord.kind : ClickRecord → Case
   | .noMission _ => .noMission
@@ -117,10 +118,10 @@ theorem others_untouched (i : ClickInput) (v : Verdict) (id : MissionId)
     have ne : id ≠ j := by intro eq; subst j; exact h a (by rw [e]; rfl)
     simp [ne]
 
-theorem chosen_is_layer1 (i : ClickInput) {r t row x s a}
-    (h : decide i = .work r t row x s a) :
+theorem chosen_is_layer1 (i : ClickInput) {r t row x s c a}
+    (h : decide i = .work r t row x s c a) :
     r = run i.raw ∧ selected r = some t ∧ lookup i t = some row ∧
-    x.id = row.id ∧ s = LifecycleClick.resume x (i.saved row.id) ∧ a = LifecycleClick.choose s := by
+    x.id = row.id ∧ s = LifecycleClick.resume x (i.saved row.id) ∧ a = LifecycleClick.choose (i.view row.id) s ∧ c = i.view row.id := by
   unfold decide at h
   dsimp only at h
   split at h <;> try contradiction
@@ -130,7 +131,7 @@ theorem chosen_is_layer1 (i : ClickInput) {r t row x s a}
   split at h <;> try contradiction
   split at h <;> try contradiction
   cases h
-  exact ⟨rfl, by assumption, by assumption, rfl, rfl, rfl⟩
+  exact ⟨rfl, by assumption, by assumption, rfl, rfl, rfl,rfl⟩
 
 theorem worked (i : ClickInput) (v : Verdict) {r id a u s z b}
     (h : click i v = .work r id a u s z b) :
@@ -138,7 +139,7 @@ theorem worked (i : ClickInput) (v : Verdict) {r id a u s z b}
   unfold click at h
   cases d : decide i with
   | noMission | error => rw [d] at h; cases h
-  | work r' t row x before act =>
+  | work r' t row x before view act =>
     rw [d] at h
     cases h
     have e := chosen_is_layer1 i d
@@ -286,7 +287,9 @@ theorem result3 : (selected (run raw) = some 1 ∧ used (run raw) = none) ∧
   rw [runEq]
   exact chosen
 
-def input3 (st : Store) : ClickInput := ⟨raw, fun _ => ⟨pin,pin.sha256,"receipt"⟩, st⟩
+def fixtureView (id : String) : LifecycleClick.View :=
+  LifecycleClick.seen ⟨id,⟨pin,pin.sha256,"receipt"⟩,.none,by decide⟩
+def input3 (st : Store) : ClickInput := ⟨raw, fun _ => ⟨pin,pin.sha256,"receipt"⟩, st,fixtureView⟩
 def x := fromRow a ((input3 (fun _ => none)).text "a") (by decide)
 def q := "The checker rejects empty names and accepts x"
 def v₁ : Verdict := LifecycleClick.proposal x q .adequate
@@ -301,7 +304,7 @@ theorem found3 (st : Store) : lookup (input3 st) 1 = some a := by
 
 theorem handoff (st : Store) (z : Saved) (h : LifecycleClick.resume x (st "a") = z)
     (id : z.mission.entry.id = "a") :
-    decide (input3 st) = .work (run raw) 1 a x z (LifecycleClick.choose z) := by
+    decide (input3 st) = .work (run raw) 1 a x z (fixtureView "a") (LifecycleClick.choose (fixtureView "a") z) := by
   unfold decide
   dsimp only
   simp only [show (input3 st).raw = raw from rfl, result3.1.1, found3]
@@ -310,7 +313,7 @@ theorem handoff (st : Store) (z : Saved) (h : LifecycleClick.resume x (st "a") =
     show a.id = "a" from rfl, ne_eq, not_true_eq_false, or_self, if_false]
   change (if (LifecycleClick.resume x (st "a")).mission.entry.id ≠ "a" then _
     else Decision.work (run raw) 1 a x (LifecycleClick.resume x (st "a"))
-      (LifecycleClick.choose (LifecycleClick.resume x (st "a")))) = _
+      (fixtureView "a") (LifecycleClick.choose (fixtureView "a") (LifecycleClick.resume x (st "a")))) = _
   rw [h, id]
   simp
 
@@ -326,7 +329,7 @@ theorem fixture_click1 :
       (LifecycleClick.resume x none) (LifecycleClick.first x q) false := by
     rw [click, i₁, handoff _ (LifecycleClick.resume x none) rfl rfl]
     change ClickRecord.work _ _ _ _ _ (LifecycleClick.first x q) (LifecycleClick.delivered (LifecycleClick.first x q)) = _
-    rw [t.1.1,t.2.2.2.1]
+    rw [show fixtureView "a" = LifecycleClick.seen x from rfl,t.1.1,t.2.2.2.1]
     rfl
   refine ⟨step,?_,?_,?_⟩
   · simp [i₂,input3,store',step]
@@ -345,7 +348,7 @@ theorem fixture_click2 :
     rw [click, i₂, handoff _ (LifecycleClick.first x q) (by change LifecycleClick.resume x (i₂.saved "a") = _; rw [fixture_click1.2.1]; rfl)
       (by rw [t.2.1]; rfl)]
     change ClickRecord.work _ _ _ _ _ (LifecycleClick.second x q) (LifecycleClick.delivered (LifecycleClick.second x q)) = _
-    rw [t.2.2.2.2.1.1,t.2.2.2.2.2.2]
+    rw [show fixtureView "a" = LifecycleClick.seen x from rfl,t.2.2.2.2.1.1,t.2.2.2.2.2.2]
     rfl
   refine ⟨step, by simp [i₃,input3,store',step], ?_⟩
   rw [t.2.2.2.2.2.1]
@@ -359,7 +362,7 @@ theorem fixture_click3 (v : Verdict) :
       (LifecycleClick.second x q) true := by
     rw [click, i₃, handoff _ (LifecycleClick.second x q)
       (by change LifecycleClick.resume x (i₃.saved "a") = _; rw [fixture_click2.2.1]; rfl) (by rw [t.2.2.2.2.2.1]; rfl)]
-    rw [(LifecycleClick.done_stays _ t.2.2.2.2.2.2 v).1]
+    rw [(LifecycleClick.done_stays (fixtureView "a") _ t.2.2.2.2.2.2 v).1]
     simp [complete,LifecycleClick.apply,t.2.2.2.2.2.2]
     rfl
   refine ⟨step, ?_⟩

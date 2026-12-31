@@ -244,7 +244,7 @@ def hand (i : ClickInput) (r : RunRecord) (t : Target) (row : Row String) : Deci
         let x := LifecycleStart.fromRow row text h
         let s := LifecycleClick.resume x (i.saved row.id)
         if s.mission.entry.id ≠ row.id then .error r (.wrongSavedId row.id)
-        else .work r t row x s (LifecycleClick.choose s)
+        else .work r t row x s (i.view row.id) (LifecycleClick.choose (i.view row.id) s)
 
 def decide (i : ClickInput) : Decision :=
   let z := WholeClickDelivered.ready i
@@ -265,7 +265,7 @@ def store' (i : ClickInput) (v : LifecycleClick.Verdict) : WholeClick.Store :=
 
 theorem firstAction (x : LifecycleStart.StartInput) (h : x.benefits = .none) :
     LifecycleStart.startingHole x = (LifecycleStart.row x,.nameBenefit) ∧
-    LifecycleClick.choose (LifecycleClick.resume x none) = .typeHole "initial" :=
+    LifecycleClick.choose (LifecycleClick.seen x) (LifecycleClick.resume x none) = .typeHole "initial" :=
   ⟨(LifecycleStart.no_benefit_first_step x h).2,(LifecycleClick.run_two x "").1.1⟩
 
 theorem named_field (i : ClickInput) (v : LifecycleClick.Verdict)
@@ -644,12 +644,13 @@ theorem step (i : ClickInput) (r : Raw) (t : Target) (row : Row String) (z : Lif
     (hl : lookup r t = some row) (h : row.kind ≠ .set []) (hp : row.pin = some pin)
     (hx : LifecycleStart.fromRow row (i.text row.id) h = z) (text : i.text row.id = ⟨pin,pin.sha256,"receipt"⟩)
     (hs : LifecycleClick.resume z (i.saved row.id) = s) (id : s.mission.entry.id = row.id) :
-    decide i = .work (run r) t row z s (LifecycleClick.choose s) := by
+    decide i = .work (run r) t row z s (i.view row.id) (LifecycleClick.choose (i.view row.id) s) := by
   unfold decide
   dsimp only
   rw [if_neg hu,hr,ht]
   simp only [hl, hand, dif_neg h, hp, show (WholeClickDelivered.ready i).text row.id = i.text row.id from rfl,
-    show (WholeClickDelivered.ready i).saved row.id = i.saved row.id from rfl, hx, hs, id]
+    show (WholeClickDelivered.ready i).saved row.id = i.saved row.id from rfl,
+    show (WholeClickDelivered.ready i).view row.id = i.view row.id from rfl, hx, hs, id]
   simp [text]
 
 theorem fixture_click1 :
@@ -662,8 +663,8 @@ theorem fixture_click1 :
     (by decide) rfl rfl rfl rfl rfl
   have c : click i1 v₁ = .work (run mixed) "a" (.typeHole "initial") v₁ (LifecycleClick.resume x none)
       (LifecycleClick.first x q) false := by
-    rw [click,d,t.1.1]
-    have eq : LifecycleClick.apply (LifecycleClick.resume x none) (.typeHole "initial") v₁ = LifecycleClick.first x q := by
+    rw [click,d,show i1.view a.id = LifecycleClick.seen x from rfl,t.1.1]
+    have eq : LifecycleClick.apply (LifecycleClick.seen x) (LifecycleClick.resume x none) (.typeHole "initial") v₁ = LifecycleClick.first x q := by
       unfold LifecycleClick.first LifecycleClick.click
       rw [t.1.1]
       rfl
@@ -689,8 +690,8 @@ theorem fixture_click2 :
     (by rw [fixture_click1.2,show a.id = "a" from rfl,WholeClick.Example.fixture_click1.2.1]; rfl) (by rw [t.2.1]; rfl)
   have c : click i2 v₂ = .work (run mixedAfter) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
       (LifecycleClick.second x q) true := by
-    rw [click,d,t.2.2.2.2.1.1]
-    have eq : LifecycleClick.apply (LifecycleClick.first x q) (.attemptFill "initial") v₂ = LifecycleClick.second x q := by
+    rw [click,d,show i2.view a.id = LifecycleClick.seen x from rfl,t.2.2.2.2.1.1]
+    have eq : LifecycleClick.apply (LifecycleClick.seen x) (LifecycleClick.first x q) (.attemptFill "initial") v₂ = LifecycleClick.second x q := by
       unfold LifecycleClick.second LifecycleClick.click
       rw [t.2.2.2.2.1.1]
       rfl
@@ -704,7 +705,8 @@ theorem fixture_click2 :
 theorem unnamed_today (i : ClickInput) (r : Raw) (hu : ¬ ∀ x ∈ i.raw.roster, x.kind ≠ .none)
     (hr : (WholeClickDelivered.ready i).raw = r) (ht : selected (run r) = some 1)
     (hl : lookup r 1 = some b) (hs : i.saved "b" = none)
-    (text : i.text "b" = ⟨pin,pin.sha256,"receipt"⟩) :
+    (text : i.text "b" = ⟨pin,pin.sha256,"receipt"⟩)
+    (library : i.view b.id = LifecycleClick.seen xb) :
     click i v = .work (run r) "b" (.typeHole "initial") v (LifecycleClick.resume xb none)
       (LifecycleClick.first xb name) false ∧
     LifecycleStart.startingHole xb = (LifecycleStart.row xb,.nameBenefit) ∧
@@ -716,8 +718,8 @@ theorem unnamed_today (i : ClickInput) (r : Raw) (hu : ¬ ∀ x ∈ i.raw.roster
   have d := step i r 1 b xb (LifecycleClick.resume xb none) hu hr ht hl (by decide) rfl
     (by rw [show b.id = "b" from rfl,text]; rfl) text (by rw [show b.id = "b" from rfl,hs]) rfl
   refine ⟨?_,(LifecycleStart.no_benefit_first_step xb rfl).2,?_⟩
-  · rw [click,d,t.1.1]
-    have eq : LifecycleClick.apply (LifecycleClick.resume xb none) (.typeHole "initial") v = LifecycleClick.first xb name := by
+  · rw [click,d,library,t.1.1]
+    have eq : LifecycleClick.apply (LifecycleClick.seen xb) (LifecycleClick.resume xb none) (.typeHole "initial") v = LifecycleClick.first xb name := by
       unfold LifecycleClick.first LifecycleClick.click
       rw [t.1.1]
       rfl
@@ -734,12 +736,12 @@ theorem fixture_click3 : click i3 v = .work (run after) "b" (.typeHole "initial"
   exact (unnamed_today i3 after (by intro h; exact h b (by simp [i3,i1,mixed,raw]) rfl) hr resultLast.1
     (by simp [lookup,accounts.2.2]; rfl)
     (by rw [fixture_click2.2,WholeClickDelivered.Example.saved2,WholeClickDelivered.Example.saved1]
-        simp [WholeClick.Example.i₁,WholeClick.Example.input3]) rfl).1
+        simp [WholeClick.Example.i₁,WholeClick.Example.input3]) rfl rfl).1
 
 theorem only_b : click alone v = .work (run onlyB) "b" (.typeHole "initial") v
     (LifecycleClick.resume xb none) (LifecycleClick.first xb name) false :=
   (unnamed_today alone onlyB (by intro h; exact h b (by simp [alone,onlyB]) rfl)
-    (WholeClickDelivered.feed_none _) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl).1
+    (WholeClickDelivered.feed_none _) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl rfl).1
 
 end Example
 end

@@ -26,20 +26,21 @@ theorem sameFeed (st : Store) (r : Raw) (id : String) (s t : Saved)
 theorem refusedTyping (st : Store) (r : Raw) (id : String) (s : Saved)
     {text : String} {cat : Catalogue Unit} {i : Index cat} {t : LifecycleHoleRows.Row}
     (ok : EligibleIndex text s.mission (judgments s.trail) cat i t)
-    (chosen : choose s = .typeHole t.hole.id) (reader : Finset Unit → String) (note : String) :
-    feed (Function.update st id (some (LifecycleClick.click s (.typing text cat i reader note .inadequate)))) r =
+    (named : resolve ⟨text,cat⟩ (cat.get i).1.patternId = some i)
+    (chosen : choose ⟨text,cat⟩ s = .typeHole t.hole.id) (reader : Finset Unit → String) (note : String) :
+    feed (Function.update st id (some (LifecycleClick.click ⟨text,cat⟩ s (.typing (cat.get i).1.patternId reader note .inadequate)))) r =
       feed (Function.update st id (some s)) r := by
-  rw [clickTyping ok chosen]
+  rw [clickTyping _ named ok chosen]
   apply sameFeed
   · rw [(rejectedWrite ok reader note).1]; rfl
   · simp [pending,judgments,write,breadcrumb,entryFor,LifecycleFirstFit.proposal]
 
-theorem failedFill (st : Store) (r : Raw) (id : String) (s : Saved) (q : String)
+theorem failedFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (q : String)
     (o : LifecycleTurn.HoleObservation) (bad : o.value = .recordedMismatch)
     (unique : ∀ t ∈ s.mission.rows, ∀ u ∈ s.mission.rows, t.hole.id = u.hole.id → t = u) :
-    feed (Function.update st id (some (LifecycleClick.click s (.fill q o)))) r =
+    feed (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
       feed (Function.update st id (some s)) r := by
-  apply sameFeed <;> unfold LifecycleClick.click <;> generalize choose s = a <;> cases a <;>
+  apply sameFeed <;> unfold LifecycleClick.click <;> generalize choose c s = a <;> cases a <;>
     simp only [LifecycleClick.apply] <;> try rfl
   · split
     · rfl
@@ -69,14 +70,14 @@ theorem failedFill (st : Store) (r : Raw) (id : String) (s : Saved) (q : String)
   · simp
   · split <;> simp [writeFill]
 
-theorem partialFill (st : Store) (r : Raw) (id : String) (s : Saved) (q : String)
+theorem partialFill (st : Store) (r : Raw) (id : String) (c : View) (s : Saved) (q : String)
     (o : LifecycleTurn.HoleObservation) (before : delivered s = false)
-    (after : delivered (LifecycleClick.click s (.fill q o)) = false) :
-    feed (Function.update st id (some (LifecycleClick.click s (.fill q o)))) r =
+    (after : delivered (LifecycleClick.click c s (.fill q o)) = false) :
+    feed (Function.update st id (some (LifecycleClick.click c s (.fill q o)))) r =
       feed (Function.update st id (some s)) r := by
   apply sameFeed _ _ _ _ _ (after.trans before.symm)
   unfold LifecycleClick.click
-  cases choose s <;> simp [LifecycleClick.apply,pending,judgments]
+  cases choose c s <;> simp [LifecycleClick.apply,pending,judgments]
   split
   · simp
   · split <;> simp [writeFill]

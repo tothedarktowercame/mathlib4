@@ -68,7 +68,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .fill _ o _ _ => [o.holeId]
   | .rejected a v =>
     (match a with | .typeHole i | .attemptFill i => [i] | _ => []) ++
-    (match v with | .fill _ o => [o.holeId] | .typing _ c i .. => [(c.get i).1.rowId] | _ => [])
+    (match v with | .fill _ o => [o.holeId] | _ => [])
 
 def used (l : Ledger V) :=
   l.saved.mission.rows.map (·.hole.id) ++ l.saved.trail.flatMap mentioned ++
@@ -133,12 +133,12 @@ def restored (s : SavedOn V) (p : Proposal V) :=
   else s
 
 /-- A click consumes the current rows and leaves the split record intact. -/
-def work (l : Ledger V) (v : VerdictOn V) : Ledger V :=
-  {l with saved := click l.saved v}
+def work (view : ViewOn V) (l : Ledger V) (v : VerdictOn V) : Ledger V :=
+  {l with saved := click view l.saved v}
 
 variable {l : Ledger V} {p : Proposal V}
 
-theorem keepsRecord (v : VerdictOn V) : (work l v).splits = l.splits := rfl
+theorem keepsRecord (view : ViewOn V) (v : VerdictOn V) : (work view l v).splits = l.splits := rfl
 
 def UniqueIds (rs : List Row) := (rs.map (·.hole.id)).Nodup
 
@@ -184,8 +184,8 @@ def selected : Action → Option String
   | .typeHole i | .attemptFill i => some i
   | _ => none
 
-theorem preserves (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds s.mission.rows) :
-    let ts := (apply s a v).mission.rows
+theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds s.mission.rows) :
+    let ts := (apply view s a v).mission.rows
     Stable s.mission.rows ts ∧ ∀ r, selected a ≠ some r.hole.id → (r ∈ ts ↔ r ∈ s.mission.rows) := by
   have same (rs : List Row) (i : Option String) :
       Stable rs rs ∧ ∀ r, i ≠ some r.hole.id → (r ∈ rs ↔ r ∈ rs) :=
@@ -206,23 +206,26 @@ theorem preserves (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds
         rwa [fixed u (by rw [hid] at diff; exact diff)]
       · exact fun hr => ⟨r,hr,fixed r diff⟩
   cases a <;> cases v <;> dsimp only [apply] <;> try exact same _ _
-  · split
-    · rename_i d h
-      cases d
-      · refine changeOne h.choose _ h.choose_spec.2.symm _ ?_ ?_ ?_
-        · intro r ne
-          simp [LifecycleFirstFit.replaceRow,ne]
-        · intro r
-          by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
-            LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
-        · intro r hr q hc
-          have diff : r.hole.id ≠ h.choose.hole.id := by
-            intro eq
-            rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
-            contradiction
-          simpa [LifecycleFirstFit.replaceRow,diff] using hc
-      · exact same _ _
+  · rename_i _ _ _ _ d
+    split
     · exact same _ _
+    · split
+      · rename_i h
+        cases d
+        · refine changeOne h.choose _ h.choose_spec.2.symm _ ?_ ?_ ?_
+          · intro r ne
+            simp [LifecycleFirstFit.replaceRow,ne]
+          · intro r
+            by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
+              LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
+          · intro r hr q hc
+            have diff : r.hole.id ≠ h.choose.hole.id := by
+              intro eq
+              rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
+              contradiction
+            simpa [LifecycleFirstFit.replaceRow,diff] using hc
+        · exact same _ _
+      · exact same _ _
   · split
     · exact same _ _
     · rename_i o _ t find
@@ -242,29 +245,29 @@ theorem preserves (s : SavedOn V) (a : Action) (v : VerdictOn V) (ok : UniqueIds
           · cases o.value <;> simpa [eq] using hc
       · exact same _ _
 
-theorem work_step (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) :
-    let ts := (work l v).saved.mission.rows
+theorem work_step (view : ViewOn V) (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) :
+    let ts := (work view l v).saved.mission.rows
     Stable l.saved.mission.rows ts ∧ UniqueIds ts ∧
-    ∀ r, selected (choose l.saved) ≠ some r.hole.id → (r ∈ ts ↔ r ∈ l.saved.mission.rows) := by
-  have h := preserves l.saved (choose l.saved) v ok
-  exact ⟨h.1,by change UniqueIds (apply l.saved (choose l.saved) v).mission.rows; unfold UniqueIds; rw [← h.1.1]; exact ok,h.2⟩
+    ∀ r, selected (choose view l.saved) ≠ some r.hole.id → (r ∈ ts ↔ r ∈ l.saved.mission.rows) := by
+  have h := preserves view l.saved (choose view l.saved) v ok
+  exact ⟨h.1,by change UniqueIds (apply view l.saved (choose view l.saved) v).mission.rows; unfold UniqueIds; rw [← h.1.1]; exact ok,h.2⟩
 
-theorem work_list (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) :
-    let ts := (vs.foldl work l).saved.mission.rows
+theorem work_list (view : ViewOn V) (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) :
+    let ts := (vs.foldl (work view) l).saved.mission.rows
     Stable l.saved.mission.rows ts ∧ UniqueIds ts := by
   induction vs generalizing l with
   | nil => exact ⟨⟨rfl,fun r hr _ h => ⟨r,hr,rfl,h⟩⟩,ok⟩
   | cons v vs ih =>
-    have step := work_step v ok
+    have step := work_step view v ok
     have rest := ih step.2.1
     exact ⟨step.1.trans rest.1,rest.2⟩
 
-theorem part_statements (ok : Valid l p) (vs : List (VerdictOn V)) (a : Part V) (ha : a ∈ p.parts) :
-    let ts := (vs.foldl work {l with saved := install l.saved p}).saved.mission.rows
+theorem part_statements (view : ViewOn V) (ok : Valid l p) (vs : List (VerdictOn V)) (a : Part V) (ha : a ∈ p.parts) :
+    let ts := (vs.foldl (work view) {l with saved := install l.saved p}).saved.mission.rows
     ∃ r ∈ ts, r.hole.id = a.id ∧ claim r = some a.statement := by
   have mem : child p a ∈ (install l.saved p).mission.rows :=
     List.mem_flatMap.mpr ⟨p.parent,ok.available.1,by simp only [replace,if_true]; exact List.mem_map_of_mem ha⟩
-  exact (work_list (l := {l with saved := install l.saved p}) vs (install_unique ok)).1.2 _ mem _ rfl
+  exact (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok)).1.2 _ mem _ rfl
 
 theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.mission.rows.map Row.hole = s.holes)
     (same : ∀ a ∈ p.parts, a.resolver = p.parent.hole.resolver) :
@@ -499,12 +502,13 @@ theorem refusedVotes :
     cases hv
     simp [voteOK,changed,plan,a,ballot,evidence,LifecycleTurn.Examples.obs,JudgeIndependent] at good
 
+def library : ViewOn Bool := ⟨"",[]⟩
 def pass (t : Part Bool) : VerdictOn Bool :=
   .fill t.statement {evidence .passingWitness with holeId := t.id}
 def filled (t : Part Bool) : Row :=
   {fill (child plan t) with belief := some (9/10)}
-def firstA := apply openParts (.attemptFill a.id) (pass a)
-def firstB := apply openParts (.attemptFill b.id) (pass b)
+def firstA := apply library openParts (.attemptFill a.id) (pass a)
+def firstB := apply library openParts (.attemptFill b.id) (pass b)
 
 theorem rows :
     openParts.mission.rows = [child plan a,child plan b] ∧
@@ -540,17 +544,17 @@ theorem wantsAfterB :
   exact wants
 
 theorem scores :
-    (choose openParts = .attemptFill a.id ∨ choose openParts = .attemptFill b.id) ∧
-    G openParts (idle openParts) = ↑stopG ∧ typeG < stopG ∧
-    ∀ w : Work openParts, w.val ≠ .stop → G openParts w = ↑typeG := by
-  have act : actions openParts = {.attemptFill a.id,.attemptFill b.id,.stop} := by
+    (choose library openParts = .attemptFill a.id ∨ choose library openParts = .attemptFill b.id) ∧
+    G library openParts (idle library openParts) = ↑stopG ∧ typeG < stopG ∧
+    ∀ w : Work library openParts, w.val ≠ .stop → G library openParts w = ↑typeG := by
+  have act : actions library openParts = {.attemptFill a.id,.attemptFill b.id,.stop} := by
     simp [actions,menu,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b,LifecycleHoleWork.CanWork,canFill,Available]
     ext x; simp; tauto
-  have stop : G openParts (idle openParts) = ↑stopG := by
-    rw [directG, show prior openParts (idle openParts).val = 1/2 from rfl,half,
+  have stop : G library openParts (idle library openParts) = ↑stopG := by
+    rw [directG, show prior openParts (idle library openParts).val = 1/2 from rfl,half,
       ← (LifecycleFirstStep.scores LifecycleStart.Example.single).2, LifecycleFirstStep.projection]
     rfl
-  have score (w : Work openParts) (ne : w.val ≠ .stop) : G openParts w = ↑typeG := by
+  have score (w : Work library openParts) (ne : w.val ≠ .stop) : G library openParts w = ↑typeG := by
     have mem : w.val = .attemptFill a.id ∨ w.val = .attemptFill b.id := by simpa [act,ne] using w.property
     rw [directG]
     rcases mem with h|h <;> rw [h] <;> simp [prior,rows.1,child,a,b,Part.posterior,ballot,
@@ -558,21 +562,21 @@ theorem scores :
       norm_num <;> rw [half, ← (LifecycleFirstStep.scores LifecycleStart.Example.single).1,
         LifecycleFirstStep.projection] <;> rfl
   refine ⟨?_,stop,LifecycleFirstStep.order,score⟩
-  have ne : (best openParts).val ≠ .stop := by
+  have ne : (best library openParts).val ≠ .stop := by
     intro h
-    let w : Work openParts := ⟨.attemptFill a.id,by simp [act]⟩
-    have le : G openParts (best openParts) ≤ G openParts w := (minimum openParts).choose_spec w
-    rw [show best openParts = idle openParts from Subtype.ext h,stop,score w (by simp [w]),
+    let w : Work library openParts := ⟨.attemptFill a.id,by simp [act]⟩
+    have le : G library openParts (best library openParts) ≤ G library openParts w := (minimum library openParts).choose_spec w
+    rw [show best library openParts = idle library openParts from Subtype.ext h,stop,score w (by simp [w]),
       EReal.coe_le_coe_iff] at le
     exact LifecycleFirstStep.order.not_ge le
   rw [choose_eq, if_neg (by simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wants,rows.1,child,a,b])]
-  simpa [act,ne] using (best openParts).property
+  simpa [act,ne] using (best library openParts).property
 
-theorem secondScores : Wins firstA (.attemptFill b.id) typeG ∧ Wins firstB (.attemptFill a.id) typeG := by
+theorem secondScores : Wins library firstA (.attemptFill b.id) typeG ∧ Wins library firstB (.attemptFill a.id) typeG := by
   have winning (s : SavedOn Bool) (i : String) (openRow : delivered s = false)
-      (act : actions s = {.attemptFill i, .stop}) (hp : prior s (.attemptFill i) = 1/2) :
-      Wins s (.attemptFill i) typeG := by
-    simpa [hp] using two s (.attemptFill i) openRow act rfl (.inl hp)
+      (act : actions library s = {.attemptFill i, .stop}) (hp : prior s (.attemptFill i) = 1/2) :
+      Wins library s (.attemptFill i) typeG := by
+    simpa [hp] using two library s (.attemptFill i) openRow act rfl (.inl hp)
   constructor
   · apply winning
     · simp [delivered,settled,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff,wantsAfterA,rows.2.1,child,filled,fill,a,b]
@@ -587,18 +591,18 @@ theorem secondScores : Wins firstA (.attemptFill b.id) typeG ∧ Wins firstB (.a
     · norm_num [prior,List.find?_cons,rows.2.2,child,filled,fill,a,b,Part.posterior,ballot,
         TypingVerdict.asObservationValue,update,provisional,LifecycleTurn.Examples.instrument]
 
-def run (x y : Part Bool) := click (click openParts (pass x)) (pass y)
+def run (x y : Part Bool) := click library (click library openParts (pass x)) (pass y)
 theorem deliveredBoth :
-    let result := if choose openParts = .attemptFill a.id then run a b else run b a
+    let result := if choose library openParts = .attemptFill a.id then run a b else run b a
     delivered result = true ∧ (restored result plan).mission.rows =
       [{fill whole with belief := some (81/100)}] ∧
     belief openParts plan = 1/4 ∧ belief firstA plan = 9/20 ∧ belief firstB plan = 9/20 ∧
     belief result plan = 81/100 := by
   dsimp only
   rcases scores.1 with h|h <;> first
-  | rw [if_pos h,run,click,click,h,show apply openParts (.attemptFill a.id) (pass a) = firstA from rfl,
+  | rw [if_pos h,run,click,click,h,show apply library openParts (.attemptFill a.id) (pass a) = firstA from rfl,
       secondScores.1.1]
-  | rw [if_neg (by rw [h]; decide),run,click,click,h,show apply openParts (.attemptFill b.id) (pass b) = firstB from rfl,
+  | rw [if_neg (by rw [h]; decide),run,click,click,h,show apply library openParts (.attemptFill b.id) (pass b) = firstB from rfl,
       secondScores.2.1]
   all_goals
     simp [apply,writeFill,pass,List.find?_cons,rows.1,rows.2.1,rows.2.2,canFill,Available,JudgeIndependent,evidence,

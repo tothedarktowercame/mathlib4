@@ -411,24 +411,28 @@ theorem freshSingle (i : ClickInput) (z : Row String) (v : LifecycleClick.Verdic
     (lookup : WholeClick.lookup (ready i) 1 = some z)
     (nonempty : z.kind ≠ .set []) (pinned : z.pin = some pin)
     (text : (ready i).text z.id = ⟨pin,pin.sha256,"receipt"⟩)
-    (empty : (ready i).saved z.id = none) :
+    (empty : (ready i).saved z.id = none)
+    (view : i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z (i.text z.id) nonempty)) :
     let start := LifecycleStart.fromRow z (i.text z.id) nonempty
     let before := LifecycleClick.resume start none
     let action := LifecycleClick.Action.typeHole "initial"
-    let after := LifecycleClick.apply before action v
+    let after := LifecycleClick.apply (i.view z.id) before action v
     click i v = .work (run (ready i).raw) z.id action v before after (LifecycleClick.delivered after) := by
   let start := LifecycleStart.fromRow z ⟨pin,pin.sha256,"receipt"⟩ nonempty
   have decision : WholeClick.decide (ready i) = .work (run (ready i).raw) 1 z start
-      (LifecycleClick.resume start none) (.typeHole "initial") := by
+      (LifecycleClick.resume start none) (i.view z.id) (.typeHole "initial") := by
     unfold WholeClick.decide
     dsimp only
     simp only [chosen, lookup, dif_neg nonempty, pinned, empty, text, ne_eq, not_true_eq_false, or_self, if_false]
     have h := (LifecycleClick.run_two start q).1.1
+    have library : (ready i).view z.id = LifecycleClick.seen start := by
+      change i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z _ nonempty)
+      rw [← text]; exact view
     change (if (LifecycleClick.resume start none).mission.entry.id ≠ z.id then
       WholeClick.Decision.error (run (ready i).raw) (.wrongSavedId z.id)
-      else WholeClick.Decision.work (run (ready i).raw) 1 z start (LifecycleClick.resume start none)
-        (LifecycleClick.choose (LifecycleClick.resume start none))) = _
-    rw [h]
+      else WholeClick.Decision.work (run (ready i).raw) 1 z start (LifecycleClick.resume start none) (i.view z.id)
+        (LifecycleClick.choose ((ready i).view z.id) (LifecycleClick.resume start none))) = _
+    rw [library,h]
     simp [LifecycleClick.resume,LifecycleStart.initial,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
   rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
   rfl
@@ -436,30 +440,30 @@ theorem freshSingle (i : ClickInput) (z : Row String) (v : LifecycleClick.Verdic
 theorem freshD (v : LifecycleClick.Verdict) :
     click next v = .work (run (ready next).raw) "d" (.typeHole "initial") v
       (LifecycleClick.resume xd none)
-      (LifecycleClick.apply (LifecycleClick.resume xd none) (.typeHole "initial") v)
-      (LifecycleClick.delivered (LifecycleClick.apply (LifecycleClick.resume xd none) (.typeHole "initial") v)) := by
+      (LifecycleClick.apply (next.view "d") (LifecycleClick.resume xd none) (.typeHole "initial") v)
+      (LifecycleClick.delivered (LifecycleClick.apply (next.view "d") (LifecycleClick.resume xd none) (.typeHole "initial") v)) := by
   have lookup : WholeClick.lookup (ready next) 1 = some d := by
     simp [WholeClick.lookup,released.2]
     rfl
   have noneD : (ready next).saved "d" = none := by
     change i₃.saved "d" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle next d v selected4 lookup (by decide) rfl rfl noneD
+  exact freshSingle next d v selected4 lookup (by decide) rfl rfl noneD rfl
 
 def xf := LifecycleStart.fromRow f (peerNext.text "f") (by decide)
 
 theorem freshPeer (v : LifecycleClick.Verdict) :
     click peerNext v = .work (run (ready peerNext).raw) "f" (.typeHole "initial") v
       (LifecycleClick.resume xf none)
-      (LifecycleClick.apply (LifecycleClick.resume xf none) (.typeHole "initial") v)
-      (LifecycleClick.delivered (LifecycleClick.apply (LifecycleClick.resume xf none) (.typeHole "initial") v)) := by
+      (LifecycleClick.apply (peerNext.view "f") (LifecycleClick.resume xf none) (.typeHole "initial") v)
+      (LifecycleClick.delivered (LifecycleClick.apply (peerNext.view "f") (LifecycleClick.resume xf none) (.typeHole "initial") v)) := by
   have lookup : WholeClick.lookup (ready peerNext) 1 = some f := by
     simp [WholeClick.lookup,peersAfter.2]
     rfl
   have noneF : (ready peerNext).saved "f" = none := by
     change i₃.saved "f" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle peerNext f v selectedPeer lookup (by decide) rfl rfl noneF
+  exact freshSingle peerNext f v selectedPeer lookup (by decide) rfl rfl noneF rfl
 
 theorem costBefore (r : Raw) (pair : (pairs (menu r before)).map (fun z => (z.1.val,z.2)) = [(0,1)]) :
     work (menu r before) (code before) = 39 := by
@@ -512,7 +516,7 @@ theorem clicks_1_2_same :
     click i₂ v₂ = .work (run typedRaw) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
       (LifecycleClick.second x q) true ∧ store' i₂ v₂ = i₃.saved := by
   have t := LifecycleClick.run_two x q
-  have action : WholeClick.decide (ready i₂) = .work (run typedRaw) 1 a x (LifecycleClick.first x q)
+  have action : WholeClick.decide (ready i₂) = .work (run typedRaw) 1 a x (LifecycleClick.first x q) (i₂.view "a")
       (.attemptFill "initial") := by
     unfold WholeClick.decide
     dsimp only
@@ -523,15 +527,16 @@ theorem clicks_1_2_same :
     simp [ready,i₂,input3]
     change (if (LifecycleClick.first x q).mission.entry.id = "a" then _ else _) = _
     rw [if_pos (show (LifecycleClick.first x q).mission.entry.id = "a" by rw [t.2.1]; rfl)]
-    change WholeClick.Decision.work (run typedRaw) 1 a x (LifecycleClick.first x q) (LifecycleClick.choose (LifecycleClick.first x q)) = _
-    rw [t.2.2.2.2.1.1]
+    change WholeClick.Decision.work (run typedRaw) 1 a x (LifecycleClick.first x q) (i₂.view "a") (LifecycleClick.choose (i₂.view "a") (LifecycleClick.first x q)) = _
+    rw [show i₂.view "a" = LifecycleClick.seen x from rfl,t.2.2.2.2.1.1]
+    rfl
   have step : click i₂ v₂ = .work (run typedRaw) "a" (.attemptFill "initial") v₂ (LifecycleClick.first x q)
       (LifecycleClick.second x q) true := by
     rw [click,WholeClick.click,action]
-    have eq : LifecycleClick.apply (LifecycleClick.first x q) (.attemptFill "initial") v₂ = LifecycleClick.second x q := by
+    have eq : LifecycleClick.apply (LifecycleClick.seen x) (LifecycleClick.first x q) (.attemptFill "initial") v₂ = LifecycleClick.second x q := by
       unfold LifecycleClick.second LifecycleClick.click
       rw [t.2.2.2.2.1.1]; rfl
-    rw [WholeClick.complete,eq]
+    rw [WholeClick.complete,show i₂.view "a" = LifecycleClick.seen x from rfl,eq]
     rw [t.2.2.2.2.2.2]; rfl
   refine ⟨by rw [click,ready1],by rw [store',ready1]; rfl,step,?_⟩
   change WholeClick.store' (ready i₂) v₂ = _
@@ -551,7 +556,7 @@ theorem store4 : store' first4 v₁ = i₂.saved ∧ store' second4 v₂ = next.
     have right := found3 i.saved
     unfold store' WholeClick.store' WholeClick.click WholeClick.decide
     dsimp only
-    simp only [choice, lookup, show (ready i).text = i.text from rfl, show (ready i).saved = i.saved from rfl,
+    simp only [choice, lookup, show (ready i).text = i.text from rfl, show (ready i).saved = i.saved from rfl, show (ready i).view = i.view from rfl,
       show WholeClick.lookup {i with raw := raw} 1 = some a from right, result3.1.1]
     simp only [dif_neg (show a.kind ≠ .set [] by decide), show a.pin = some pin from rfl]
     by_cases hh : (i.text a.id).source ≠ pin ∨ (i.text a.id).contentHash ≠ pin.sha256

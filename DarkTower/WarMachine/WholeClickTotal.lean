@@ -163,11 +163,12 @@ theorem no_error (i : ClickInput) (h : Consistent i) (v : Verdict) :
     exact (bad same).elim
   exact .inr ⟨_,_,rfl⟩
 
-private theorem apply_id (s : Saved) (a : Action) (v : Verdict) :
-    (LifecycleClick.apply s a v).mission.entry.id = s.mission.entry.id := by
+private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v : Verdict) :
+    (LifecycleClick.apply c s a v).mission.entry.id = s.mission.entry.id := by
   cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
   all_goals split <;> try rfl
-  all_goals simp only [apply_ite, LifecycleFirstFit.write, LifecycleClick.writeFill, ite_self]
+  all_goals split <;> try rfl
+  all_goals simp only [apply_ite, LifecycleFirstFit.write, ite_self]
 
 theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Verdict) :
     Consistent { i with saved := WholeClickDelivered.store' i v } := by
@@ -176,17 +177,17 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Verdict) :
   unfold WholeClickDelivered.store' WholeClick.store' WholeClick.click
   cases d : WholeClick.decide (ready i) with
   | noMission | error => exact h.2 id z
-  | work r t row x s a =>
+  | work r t row x s c a =>
     have w := WholeClick.chosen_is_layer1 _ d
     have same : s.mission.entry.id = row.id := by
       rw [w.2.2.2.2.1, ← w.2.2.2.1]
       exact resume_id (ready i) (feed_kept i h) x
-    change Function.update i.saved row.id (some (LifecycleClick.apply s a v)) id = some z → _
+    change Function.update i.saved row.id (some (LifecycleClick.apply c s a v)) id = some z → _
     by_cases e : id = row.id
     · subst id
       simp only [Function.update_self, Option.some.injEq]
       rintro rfl
-      exact (apply_id s a v).trans same
+      exact (apply_id c s a v).trans same
     · rw [Function.update_of_ne e]
       exact h.2 id z
 
