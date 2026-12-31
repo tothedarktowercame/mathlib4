@@ -6,7 +6,7 @@ already requires a pin and a remaining benefit. The reader supplies the
 two remaining agreements, between field and text and between key and save.
 -/
 namespace DarkTower.WarMachine.WholeClickTotal
-open WholeClick (ClickInput ClickRecord MissionId lookup)
+open WholeClick (ClickInput ClickRecord MissionId lookup Reply Trace drive)
 open WholeClickDelivered (ready)
 open SelectionRunRecord
 open SelectionMissionField (Row atTarget field)
@@ -141,7 +141,7 @@ theorem resume_id (i : ClickInput) (h : Consistent i) (x : LifecycleStart.StartI
   | none => rfl
   | some s => exact h.2 _ _ e
 
-theorem no_error (i : ClickInput) (h : Consistent i) (v : Verdict) :
+theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
     (WholeClickDelivered.click i v).kind = .noMission ∨
     ∃ id a, (WholeClickDelivered.click i v).kind = .work id a := by
   have hc := feed_kept i h
@@ -170,11 +170,33 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
   all_goals split <;> try rfl
   all_goals simp only [apply_ite, LifecycleFirstFit.write, ite_self]
 
-theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Verdict) :
+theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) :
+    let t := drive v n s c
+    t.last.mission.entry.id = s.mission.entry.id ∧
+    ∀ m ∈ t.moves, m.before.mission.entry.id = s.mission.entry.id ∧ m.after.mission.entry.id = s.mission.entry.id := by
+  induction n generalizing s c with
+  | zero => exact ⟨rfl,by simp [drive]⟩
+  | succ n ih =>
+    rw [drive]
+    dsimp only
+    split
+    · exact ⟨rfl,by simp⟩
+    split
+    · exact ⟨rfl,by simp⟩
+    let m := WholeClick.step s c (LifecycleClick.choose c s) (v s c (LifecycleClick.choose c s))
+    have same : m.after.mission.entry.id = s.mission.entry.id := apply_id _ _ _ _
+    have rest := ih m.after (LifecycleClick.next c s m.verdict)
+    refine ⟨rest.1.trans same,fun u hu => ?_⟩
+    rcases List.mem_cons.mp hu with rfl|hu
+    · exact ⟨rfl,same⟩
+    have ids := rest.2 u hu
+    exact ⟨ids.1.trans same,ids.2.trans same⟩
+
+theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
     Consistent { i with saved := WholeClickDelivered.store' i v } := by
   refine ⟨h.1, ?_⟩
   intro id z
-  unfold WholeClickDelivered.store' WholeClick.store' WholeClick.click
+  unfold WholeClickDelivered.store' WholeClick.store' WholeClick.click WholeClick.storeAt
   cases d : WholeClick.decide (ready i) with
   | noMission | error => exact h.2 id z
   | work r t row x s c a =>
@@ -182,35 +204,38 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Verdict) :
     have same : s.mission.entry.id = row.id := by
       rw [w.2.2.2.2.1, ← w.2.2.2.1]
       exact resume_id (ready i) (feed_kept i h) x
-    change Function.update i.saved row.id (some (LifecycleClick.apply c s a v)) id = some z → _
+    let run := drive v WholeClick.plannedLength s c
+    change WholeClick.saveMoves i.saved row.id (run.moves.take WholeClick.plannedLength) id = some z → _
+    rw [List.take_of_length_le (WholeClick.bounded v _ _ _).1,WholeClick.savedLast]
+    split
+    · exact h.2 id z
     by_cases e : id = row.id
     · subst id
       simp only [Function.update_self, Option.some.injEq]
       rintro rfl
-      exact (apply_id c s a v).trans same
+      exact (trace_id v _ s c).1.trans same
     · rw [Function.update_of_ne e]
       exact h.2 id z
 
 inductive Record where
   | noMission (r : RunRecord)
-  | work (r : RunRecord) (id : MissionId) (action : Action) (verdict : Verdict)
-      (before after : Saved) (delivered : Bool)
+  | work (r : RunRecord) (id : MissionId) (action : Action) (trace : Trace)
 
 def Record.original : Record → ClickRecord
   | .noMission r => .noMission r
-  | .work r id a v s z b => .work r id a v s z b
+  | .work r id a trace => .work r id a trace
 
 private def decode (c : ClickRecord)
     (h : c.kind = .noMission ∨ ∃ id a, c.kind = .work id a) : Record := by
   cases c with
   | noMission r => exact .noMission r
-  | work r id a v s z b => exact .work r id a v s z b
+  | work r id a trace => exact .work r id a trace
   | error => simp [ClickRecord.kind] at h
 
-def click (i : ClickInput) (h : Consistent i) (v : Verdict) : Record :=
+def click (i : ClickInput) (h : Consistent i) (v : Reply) : Record :=
   decode (WholeClickDelivered.click i v) (no_error i h v)
 
-theorem agrees (i : ClickInput) (h : Consistent i) (v : Verdict) :
+theorem agrees (i : ClickInput) (h : Consistent i) (v : Reply) :
     (click i h v).original = WholeClickDelivered.click i v := by
   unfold click
   generalize no_error i h v = ok
@@ -219,7 +244,7 @@ theorem agrees (i : ClickInput) (h : Consistent i) (v : Verdict) :
   simp [ClickRecord.kind] at ok
 
 namespace Example
-open WholeClick.Example (i₁ i₂ i₃ v₁ v₂ input3 raw)
+open WholeClick.Example (i₁ i₂ i₃ replies input3 raw x q)
 open WholeClickDelivered.Example (first4 second4 next raw4)
 
 theorem one : Consistent i₁ := by
@@ -230,13 +255,23 @@ theorem one : Consistent i₁ := by
 
 theorem two : Consistent i₂ := by
   change Consistent (input3 i₂.saved)
-  rw [← WholeClickDelivered.Example.clicks_1_2_same.2.1]
-  exact consistent_kept i₁ one v₁
+  refine ⟨one.1,?_⟩
+  intro id z
+  change i₂.saved id = some z → z.mission.entry.id = id
+  rw [WholeClickDelivered.Example.saved1]
+  by_cases e : id = "a"
+  · subst id
+    simp only [Function.update_self,Option.some.injEq]
+    rintro rfl
+    rw [(LifecycleClick.run_two x q).2.1]
+    rfl
+  · rw [Function.update_of_ne e]
+    exact one.2 id z
 
 theorem three : Consistent i₃ := by
   change Consistent (input3 i₃.saved)
-  rw [← WholeClickDelivered.Example.clicks_1_2_same.2.2.2]
-  exact consistent_kept i₂ two v₂
+  rw [← WholeClickDelivered.Example.clicks_1_2_same.2.2]
+  exact consistent_kept i₁ one replies
 
 theorem four (st : WholeClick.Store) (h : Consistent (input3 st)) :
     Consistent {input3 st with raw := raw4} := by
