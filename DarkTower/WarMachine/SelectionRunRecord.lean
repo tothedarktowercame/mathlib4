@@ -138,11 +138,46 @@ def conflicts (b : String) : List Conflict :=
   (bad (table r.records b)).sort.map fun k =>
     let (m,t) := ofLex k
     (b,m,t,[State.started,.backlog,.notInRun,.completed].filter fun s => decide ((m,t,s) ∈ table r.records b))
+/-- Name the first benefit in the mission's order mentioned by one of its
+records at the conflict time. If the records name different benefits, only
+the first of them is reported. The projected events ensure a match exists. -/
 def relevant (x : Row String) : List Conflict :=
   (bad (table (own r x) x.id)).sort.map fun k =>
     let (m,t) := ofLex k
-    ((names x.kind).headD x.id,m,t,[State.started,.backlog,.notInRun,.completed].filter
+    let named := (names x.kind).find? fun b =>
+      r.records.any fun z => z.mission == x.id && z.at == t && b ∈ z.about
+    (named.getD x.id,m,t,[State.started,.backlog,.notInRun,.completed].filter
       fun s => decide ((m,t,s) ∈ table (own r x) x.id))
+
+theorem relevantLabel (x : Row String) {c : Conflict} (h : c ∈ relevant r x) :
+    c.1 ∈ names x.kind ∧ ∃ z ∈ r.records, z.mission = x.id ∧ z.at = c.2.2.1 ∧ c.1 ∈ z.about := by
+  obtain ⟨k,hk,rfl⟩ := List.mem_map.mp h
+  rw [Finset.mem_sort] at hk
+  obtain ⟨e,he,rfl⟩ := Finset.mem_image.mp hk
+  have present := (Finset.mem_filter.mp he).1
+  simp [table,own,event] at present
+  obtain ⟨z,⟨hz,hm,b,hb,hn⟩,rfl⟩ := present
+  let mentions := fun b => r.records.any fun w => w.mission == x.id && w.at == z.at && b ∈ w.about
+  change ((names x.kind).find? mentions).getD x.id ∈ names x.kind ∧
+    ∃ w ∈ r.records, w.mission = x.id ∧ w.at = z.at ∧ ((names x.kind).find? mentions).getD x.id ∈ w.about
+  cases eq : (names x.kind).find? mentions with
+  | none =>
+    have yes : mentions b = true := by simp [mentions]; exact ⟨z,hz,⟨hm,rfl⟩,hb⟩
+    exact (List.find?_eq_none.mp eq b hn yes).elim
+  | some a =>
+    exact ⟨List.mem_of_find?_eq_some eq,by simpa [mentions,and_assoc] using List.find?_some eq⟩
+
+theorem singleLabel (x : Row String) {b : String} (link : x.kind = .single b)
+    {c : Conflict} (h : c ∈ relevant r x) : c.1 = b := by
+  simpa [link,names] using (relevantLabel r x h).1
+
+theorem relevantEmpty (x : Row String) :
+    (relevant r x).isEmpty = ((bad (table (own r x) x.id)).sort.map fun k =>
+      let (m,t) := ofLex k
+      ((names x.kind).headD x.id,m,t,[State.started,.backlog,.notInRun,.completed].filter
+        fun s => decide ((m,t,s) ∈ table (own r x) x.id))).isEmpty := by
+  simp [relevant]
+
 def ignored := ((r.records.flatMap (·.about)).dedup.flatMap (conflicts r)).filter fun c =>
   !(SelectionMissionField.candidates (intake a)).any fun x => x.id == c.2.1 && c.1 ∈ names x.kind
 def failure := ((SelectionMissionField.candidates (intake a)).flatMap (relevant r)).head?
@@ -460,6 +495,14 @@ theorem duplicate : run dup = .publication (evidence dup) (.duplicate "a") :=
 def clash (b : String) : Raw := {one with records := [⟨"a",[b],1,.started⟩,⟨"a",[b],1,.backlog⟩]}
 theorem conflict : run (clash "x") = .decoder (context (clash "x") A) ("x","a",1,[.started,.backlog]) :=
   (agrees (clash "x") (.inr ⟨A,h1,.inl ⟨("x","a",1,[.started,.backlog]),by decide +kernel,rfl⟩⟩)).symm
+def setClash (b : String) : Raw :=
+  {one with records := [⟨"c",["z"],1,.started⟩,⟨"c",[b],1,.backlog⟩]}
+theorem secondBenefit :
+    run (setClash "z") = .decoder (context (setClash "z") A) ("z","c",1,[.started,.backlog]) :=
+  (agrees (setClash "z") (.inr ⟨A,h1,.inl ⟨("z","c",1,[.started,.backlog]),by decide +kernel,rfl⟩⟩)).symm
+theorem splitBenefits :
+    run (setClash "y") = .decoder (context (setClash "y") A) ("y","c",1,[.started,.backlog]) :=
+  (agrees (setClash "y") (.inr ⟨A,h1,.inl ⟨("y","c",1,[.started,.backlog]),by decide +kernel,rfl⟩⟩)).symm
 theorem alteredTime : ¬ Valid (clash "x") (.decoder (context (clash "x") A) ("x","a",2,[.started,.backlog])) := by
   intro h
   have e := agrees _ h
