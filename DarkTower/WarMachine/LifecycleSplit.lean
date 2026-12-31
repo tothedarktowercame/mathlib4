@@ -1,7 +1,7 @@
 import DarkTower.WarMachine.LifecycleClick
 import DarkTower.WarMachine.LifecycleProperties
 
-/-! # Judged splits (provisional on V-LEAN-62 and V-LEAN-63)
+/-! # Judged splits (provisional on V-LEAN-63)
 
 The click sees only the open work. The split record retains the parent and
 the assembly. The judge decides the text, while the model checks fact
@@ -39,19 +39,75 @@ def Part.posterior (a : Part V) : ℚ :=
   | none => a.share
   | some v => update a.share v.value
 
-/-- Equal rational shares when exact. Otherwise the first part takes the
-parent belief and the remaining parts take one. A valid split has at least two parts. -/
+/-- The points from one to the parent belief, in equal steps. -/
+def cut (b : ℚ) (n i : ℕ) := 1 - (i:ℚ) * (1-b) / n
+
+def ratios (b : ℚ) (n : ℕ) : ℕ → List ℚ
+  | 0 => []
+  | i+1 => ratios b n i ++ [cut b n (i+1) / cut b n i]
+
+/-- Equal rational shares when exact, otherwise consecutive ratios of the cuts.
+Negative inputs are outside Valid and retain their product by convention. -/
 def shares (b : ℚ) (n : ℕ) : List ℚ :=
   if n = 0 then [] else
   if h : ∃ q : ℚ, 0 ≤ q ∧ q ^ n = b then List.replicate n h.choose
-  else b :: List.replicate (n - 1) 1
+  else if b < 0 then b :: List.replicate (n - 1) 1 else ratios b n n
+
+theorem cut_pos {b : ℚ} (lo : 0 ≤ b) {n i : ℕ} (hi : i < n) : 0 < cut b n i := by
+  have h : (i:ℚ) < n := by exact_mod_cast hi
+  have : 0 < n := by omega
+  unfold cut
+  rw [sub_pos,div_lt_iff₀ (by positivity)]
+  nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℚ) i) lo]
+
+theorem ratios_product {b : ℚ} (lo : 0 ≤ b) (n k : ℕ) (hk : k ≤ n) :
+    (ratios b n k).prod = cut b n k := by
+  induction k with
+  | zero => simp [ratios,cut]
+  | succ i ih =>
+    rw [ratios,List.prod_append,List.prod_singleton,ih (by omega)]
+    exact mul_div_cancel₀ _ (cut_pos lo (show i < n by omega)).ne'
 
 theorem shares_product (b : ℚ) (n : ℕ) (hn : n ≠ 0) : (shares b n).prod = b := by
   rw [shares,if_neg hn]
   split
   · rename_i h
     rw [List.prod_replicate,h.choose_spec.2]
-  · simp
+  · split
+    · simp
+    · rename_i h
+      rw [ratios_product (le_of_not_gt h) n n le_rfl,cut,mul_div_cancel_left₀ _ (by exact_mod_cast hn)]
+      ring
+
+theorem shares_inside {b : ℚ} (lo : 0 < b) (hi : b < 1) {n : ℕ} (hn : n ≠ 0)
+    (x : ℚ) (hx : x ∈ shares b n) : 0 < x ∧ x < 1 := by
+  rw [shares,if_neg hn] at hx
+  split at hx
+  · rename_i h
+    obtain ⟨_,rfl⟩ := List.mem_replicate.mp hx
+    have e := h.choose_spec.2
+    exact ⟨(pow_lt_pow_iff_left₀ le_rfl h.choose_spec.1 hn).mp (by rw [e,zero_pow hn]; exact lo),
+      (pow_lt_pow_iff_left₀ h.choose_spec.1 zero_le_one hn).mp (by rw [e,one_pow]; exact hi)⟩
+  rw [if_neg lo.not_gt] at hx
+  have bound (i : ℕ) (h : i ≤ n) : 0 < cut b n i := by
+    rcases h.eq_or_lt with rfl|lt
+    · rw [cut,mul_div_cancel_left₀ _ (by exact_mod_cast hn)]
+      linarith
+    · exact cut_pos lo.le lt
+  suffices ∀ k ≤ n, x ∈ ratios b n k → 0 < x ∧ x < 1 from this n le_rfl hx
+  intro k hk
+  induction k with
+  | zero => simp [ratios]
+  | succ i ih =>
+    rw [ratios,List.mem_append,List.mem_singleton]
+    rintro (h|rfl)
+    · exact ih (by omega) h
+    have pos := bound i (by omega)
+    refine ⟨div_pos (bound _ hk) pos,(div_lt_one pos).mpr ?_⟩
+    simp only [cut,Nat.cast_add,Nat.cast_one]
+    have hn' : 0 < (n:ℚ) := by positivity
+    rw [sub_lt_sub_iff_left,div_lt_div_iff_of_pos_right hn']
+    nlinarith
 
 theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
     shares (q ^ n) n = List.replicate n q := by
@@ -366,12 +422,29 @@ theorem filled_iff (ok : Valid l p) (s : SavedOn V) :
   split <;> simp [Filled, fill, ok.available.2, *]
 
 theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
-    (same : s.mission.wantOf = goals p l.saved) :
+    (same : ∀ a ∈ p.parts, s.mission.wantOf a.id = a.goal) :
     l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts s.mission).holds := by
   intro v hv
   obtain ⟨a, ha, want⟩ := ok.covers v hv
   obtain ⟨r, hr, id, _, hf⟩ := done a ha
-  exact held.mpr (sources s r hr hf (by rw [same, id, listed ok a ha]; exact want))
+  exact held.mpr (sources s r hr hf (by rw [id, same a ha]; exact want))
+
+theorem part_moves (ok : Valid l p) (lo : 0 < before p) (hi : before p < 1)
+    (a : Part V) (ha : a ∈ p.parts) (o : HoleObservation) (h : a.feasibility = some o) :
+    (o.value = .recordedMismatch → a.posterior < a.share) ∧
+    (o.value = .passingWitness → a.share < a.posterior) := by
+  have mem := List.mem_map_of_mem (f := Part.share) ha
+  rw [ok.allocation] at mem
+  obtain ⟨u,v⟩ := shares_inside lo hi (by have := ok.size; omega) _ mem
+  have pos := mul_pos u (sub_pos.mpr v)
+  simp only [Part.posterior,h,update,provisional,LifecycleTurn.Examples.instrument]
+  constructor
+  · intro e
+    rw [if_neg (by rw [e]; decide),div_lt_iff₀ (by linarith)]
+    nlinarith
+  · intro e
+    rw [if_pos e,lt_div_iff₀ (by linarith)]
+    nlinarith
 
 omit [Fintype V] [DecidableEq V] in
 theorem growth (xs : List (Part V))
@@ -562,7 +635,7 @@ theorem controls :
   · rw [unmoved.1]
     norm_num [before,votesOnly,a,b]
 
-theorem halfShares : shares (1/2) 2 = [1/2,1] := by
+theorem halfShares : shares (1/2) 2 = [3/4,2/3] := by
   have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
     rintro ⟨q,h,e⟩
     apply irrational_sqrt_two
@@ -572,38 +645,28 @@ theorem halfShares : shares (1/2) 2 = [1/2,1] := by
     rw [← Real.sqrt_sq (show 0 ≤ 2*(q:ℝ) by positivity)]
     congr 1
     nlinarith
-  rw [shares,if_neg (by decide),dif_neg no]
-  rfl
+  rw [shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
+  norm_num [ratios,cut]
 
 def halfParent := {whole with belief := some (1/2)}
 def halfStart := {initial with saved := {initial.saved with mission :=
   {initial.saved.mission with rows := [halfParent]}}}
-def mixedPlanHalf := {mixedPlan with
+def halfPlan (v w : ObservationValue) := {plan with
   parent := halfParent
-  parts := [{a with share := 1/2},{b with share := 1, feasibility := reading "B" .recordedMismatch}]}
+  parts := [{a with share := 3/4, feasibility := reading "A" v},
+    {b with share := 2/3, feasibility := reading "B" w}]}
 
 theorem mixed :
-    before mixedPlanHalf = 1/2 ∧ after mixedPlanHalf = 9/10 ∧ accepts halfStart mixedPlanHalf := by
-  have beforeEq : before mixedPlanHalf = 1/2 := by norm_num [before,mixedPlanHalf,a,b]
-  have afterEq : after mixedPlanHalf = 9/10 := by
-    norm_num [after,mixedPlanHalf,mixedPlan,plan,a,b,Part.posterior,reading,evidence,update,provisional,
-      LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
-  refine ⟨beforeEq,afterEq,⟨?_,?_,by rw [beforeEq,afterEq]; norm_num⟩⟩
-  · refine ⟨⟨by simp [halfStart,mixedPlanHalf],rfl⟩,rfl,by rw [beforeEq]; rfl,by decide,by decide,
-      by simp [halfStart],by decide,by decide,by decide,?_,?_,?_⟩
-    · simp [mixedPlanHalf,used,halfStart,halfParent,initial,whole,LifecycleStart.row,LifecycleStart.Example.single,
-        base,fresh,a,b]
-      norm_num
-      decide
-    · intro v _
-      cases v
-      · exact ⟨_,List.mem_cons_of_mem _ (List.mem_cons_self ..),by simp [b]⟩
-      · exact ⟨_,List.mem_cons_self ..,by simp [a]⟩
-    · rw [beforeEq,show mixedPlanHalf.parts.length = 2 from rfl,halfShares]
-      rfl
-  · simp [approved,mixedPlanHalf,mixedPlan,plan,halfParent,whole,LifecycleStart.row,
-      LifecycleStart.Example.single,a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,
-      LifecycleTurn.Examples.obs,provisional]
+    let yes := ObservationValue.passingWitness
+    let no := ObservationValue.recordedMismatch
+    after (halfPlan yes yes) = 243/266 ∧
+    after (halfPlan yes no) = 27/154 ∧ after (halfPlan no yes) = 9/38 ∧
+    (split halfStart (halfPlan yes no)).saved = halfStart.saved ∧
+    (split halfStart (halfPlan no yes)).saved = halfStart.saved := by
+  dsimp only
+  refine ⟨?_,?_,?_,(noRise ?_).2,(noRise ?_).2⟩
+  all_goals norm_num [after,before,halfPlan,plan,a,b,Part.posterior,reading,evidence,update,provisional,
+    LifecycleTurn.Examples.instrument,show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
 def changed (v : TypingObservation) := {plan with parts := [{a with vote := some v},b]}
 
