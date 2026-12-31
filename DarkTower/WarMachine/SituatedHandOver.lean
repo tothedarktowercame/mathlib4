@@ -1,0 +1,316 @@
+import DarkTower.WarMachine.SituatedMissionTrial
+
+/-!
+# Hand-over in a situated mission
+
+This completes `Forecast.forecast` and the parameter `Q` of
+`SituatedMissionTrial.trial`. The forecast covers fills in this click's
+later moves and in later clicks, not in one attempt. Nothing yet charges
+the plan for the moves this takes. An added square's chance averages over
+the judge's verdict instead of waiting for it. Independence is provisional.
+
+A waiting typed row counts today when the click offers it.
+If canFill changes, the forecast follows the menu without its own test.
+The forecast also gives a value to builds with two squares for one row.
+The rule good forbids them, so no policy with weight reads that value.
+-/
+namespace DarkTower.WarMachine.SituatedHandOver
+open DarkTower.AIF DarkTower.AIF.CascadeBuild PolicyRollout PolicyHorizon
+open LifecycleClick (Action ViewOn SavedOn actions prior direct)
+open LifecycleFirstStep.Defaults (provisional)
+open SituatedTypingChoice.Forecast (mix pass passing chance fresh)
+open scoped Classical
+noncomputable section
+
+section Products
+variable {K V : Type} [DecidableEq K] [DecidableEq V]
+  (y : K → Finset V) (q : K → ℝ) (d : Finset K) (s z : Finset V)
+def weight (u : Finset K) := (∏ i ∈ u, q i) * ∏ i ∈ d \ u, (1 - q i)
+def mass := ∑ u ∈ d.powerset, if z = s ∪ u.biUnion y then weight q d u else 0
+theorem total : ∑ u ∈ d.powerset, weight q d u = 1 := by
+  simp [weight,← Finset.prod_add]
+theorem nonnegative (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) (u : Finset K) : 0 ≤ weight q d u :=
+  mul_nonneg (Finset.prod_nonneg fun i _ => (h i).1)
+    (Finset.prod_nonneg fun i _ => sub_nonneg.mpr (h i).2)
+theorem one (i : K) : mass y q {i} s z = mix (q i) s (y i) z := by
+  rw [mass,show ({i} : Finset K) = insert i ∅ by simp,Finset.sum_powerset_insert (show i ∉ (∅ : Finset K) by simp)]
+  simp [weight,mix]
+theorem pairMass (i j : K) (ne : i ≠ j) : mass y q {i,j} s z =
+    (if z = s then (1-q i)*(1-q j) else 0) +
+    (if z = s ∪ y i then q i*(1-q j) else 0) +
+    (if z = s ∪ y j then (1-q i)*q j else 0) +
+    (if z = s ∪ (y i ∪ y j) then q i*q j else 0) := by
+  rw [mass,show ({j} : Finset K) = insert j ∅ by simp,Finset.sum_powerset_insert (show i ∉ insert j ∅ by simp [ne]),
+    Finset.sum_powerset_insert (show j ∉ (∅ : Finset K) by simp),
+    Finset.sum_powerset_insert (show j ∉ (∅ : Finset K) by simp)]
+  have e : ({j} : Finset K) \ {i} = {j} := by ext; simp; grind
+  have f : ({j} : Finset K) \ {i,j} = ∅ := by ext; simp; grind
+  simp [weight,ne,e,f]
+  ac_rfl
+private theorem marginal (i : K) (hi : i ∈ d) :
+    (∑ u ∈ d.powerset, if i ∈ u then weight q d u else 0) = q i := by
+  rw [← Finset.insert_erase hi,Finset.sum_powerset_insert (Finset.notMem_erase i d)]
+  have out (u : Finset K) (hu : u ∈ (d.erase i).powerset) : i ∉ u :=
+    fun m => Finset.notMem_erase i d (Finset.mem_powerset.mp hu m)
+  rw [Finset.sum_eq_zero (fun u hu => if_neg (out u hu)),zero_add]
+  calc
+    _ = ∑ u ∈ (d.erase i).powerset, q i * weight q (d.erase i) u := by
+      refine Finset.sum_congr rfl fun u hu => ?_
+      rw [if_pos (Finset.mem_insert_self _ _),weight,weight,Finset.prod_insert (out u hu)]
+      have eq : insert i (d.erase i) \ insert i u = d.erase i \ u := by ext; simp; tauto
+      rw [eq,mul_assoc]
+    _ = _ := by rw [← Finset.mul_sum,total,mul_one]
+theorem cover [Fintype V] (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) (i : K) (hi : i ∈ d) :
+    let p := ∑ z ∈ Finset.univ.filter (fun z => y i ⊆ z), mass y q d s z
+    q i ≤ p ∧ (¬ y i ⊆ s ∪ (d.erase i).biUnion y → q i = p) := by
+  dsimp only
+  rw [← marginal q d i hi]
+  unfold mass
+  rw [Finset.sum_comm]
+  have yes (u : Finset K) (hit : i ∈ u) : y i ⊆ s ∪ u.biUnion y :=
+    fun v hv => Finset.mem_union_right _ (Finset.mem_biUnion.mpr ⟨i,hit,hv⟩)
+  constructor
+  · refine Finset.sum_le_sum fun u _ => ?_
+    rw [Finset.sum_ite_eq']
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and]
+    by_cases hit : i ∈ u
+    · rw [if_pos hit,if_pos (yes u hit)]
+    · rw [if_neg hit]
+      split <;> first | exact nonnegative q d h u | exact le_rfl
+  · intro missing
+    refine Finset.sum_congr rfl fun u hu => ?_
+    rw [Finset.sum_ite_eq']
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and]
+    by_cases hit : i ∈ u
+    · rw [if_pos hit,if_pos (yes u hit)]
+    · have sub : u ⊆ d.erase i :=
+        fun j hj => Finset.mem_erase.mpr ⟨fun e => hit (e ▸ hj),Finset.mem_powerset.mp hu hj⟩
+      rw [if_neg hit,if_neg (fun e => missing (e.trans
+        (Finset.union_subset_union (Finset.Subset.refl _) (Finset.biUnion_subset_biUnion_of_subset_left y sub))))]
+end Products
+
+variable {V A : Type} [Fintype V] [DecidableEq V] [DecidableEq A]
+def units (rows : Finset String) (p : Partial A Empty) : Finset (String ⊕ A) :=
+  rows.image Sum.inl ∪ p.squares.image Sum.inr
+def predict (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)
+    (y : A → Finset V) (q : A → ℝ) (hr : ∀ i, 0 ≤ rate i ∧ rate i ≤ 1)
+    (hq : ∀ i, 0 ≤ q i ∧ q i ≤ 1) : EndPrediction V A Empty where
+  mass p s z := if p.phase = .justHanded then
+    mass (Sum.elim goal y) (Sum.elim rate q) (units rows p) s z else if z = s then 1 else 0
+  nonneg p s z := by
+    split
+    · refine Finset.sum_nonneg fun u _ => ?_
+      split
+      · exact nonnegative _ _ (by rintro (i|i); exact hr i; exact hq i) u
+      · exact le_rfl
+    · split <;> norm_num
+  rowsum p s := by
+    by_cases h : p.phase = .justHanded
+    · simp only [if_pos h,mass]
+      rw [Finset.sum_comm]
+      simp [total]
+    · simp [h]
+
+section Pair
+variable (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)
+    (y : A → Finset V) (q : A → ℝ) (hr : ∀ i, 0 ≤ rate i ∧ rate i ≤ 1)
+    (hq : ∀ i, 0 ≤ q i ∧ q i ≤ 1)
+variable (p : Partial A Empty) (x z : Finset V)
+theorem pair (h : p.phase = .justHanded) (none : rows = ∅)
+    (i j : A) (sq : p.squares = {i,j}) (ne : i ≠ j) :
+    (predict rows goal rate y q hr hq).mass p x z =
+    (if z = x then (1-q i)*(1-q j) else 0) +
+    (if z = x ∪ y i then q i*(1-q j) else 0) +
+    (if z = x ∪ y j then (1-q i)*q j else 0) +
+    (if z = x ∪ (y i ∪ y j) then q i*q j else 0) := by
+  simp only [predict,if_pos h,units,none,sq,Finset.image_empty,Finset.empty_union,
+    Finset.image_insert,Finset.image_singleton,pairMass _ _ _ _ (Sum.inr i) (Sum.inr j) (by simp [ne]),Sum.elim_inr]
+
+end Pair
+variable (c : ViewOn V) (fits : LifecycleFirstFit.Catalogue V) (s : SavedOn V)
+def attempts := (actions c s).biUnion fun a => match a with
+  | .attemptFill i => {i}
+  | _ => ∅
+theorem offered (i : String) : i ∈ attempts c s ↔ Action.attemptFill i ∈ actions c s := by
+  constructor
+  · intro h
+    obtain ⟨a,ha,hi⟩ := Finset.mem_biUnion.mp h
+    cases a <;> simp_all
+  · exact fun h => Finset.mem_biUnion.mpr ⟨_,h,by simp⟩
+theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (h : LifecycleClick.settled s r ∨ r.hole.resolver = .operator) :
+    r.hole.id ∉ attempts c s := by
+  rw [offered]
+  rcases h with done|reserved
+  · exact (LifecycleClick.noWork c s r listed unique done).2.1
+  have key (t : LifecycleHoleRows.Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
+    List.inj_on_of_nodup_map unique ht listed eq
+  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill]
+  simp only [eq_ite_iff]
+  grind
+def bound (b : ℚ) := max 0 (min 1 b)
+theorem directBelief (b : ℚ) :
+    (direct b).gen.model.q₀ (.holds,.notProbed) = (bound b : ℝ) := rfl
+def rate (i : String) := pass (bound (prior s (.attemptFill i)))
+theorem rateBounds (i : String) : 0 ≤ rate s i ∧ rate s i ≤ 1 := by
+  have a : 0 ≤ (bound (prior s (.attemptFill i)) : ℝ) := by
+    exact_mod_cast le_max_left (0:ℚ) (min 1 (prior s (.attemptFill i)))
+  have b : (bound (prior s (.attemptFill i)) : ℝ) ≤ 1 := by
+    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 (prior s (.attemptFill i)))
+  unfold rate
+  rw [passing]
+  constructor <;> linarith
+def added := chance 1 provisional.adequacy (1/2)
+def yields (i : SituatedMissionTrial.I fits) := (fits.get i).1.square.thenYields
+def forecast := predict (attempts c s) s.mission.wantOf (rate s) (yields fits)
+  (fun _ => added) (rateBounds s) (by intro; rw [added,fresh]; norm_num)
+
+variable (p : Partial (SituatedMissionTrial.I fits) Empty) (x z : Finset V)
+theorem unchanged (h : p.phase ≠ .justHanded ∨ attempts c s = ∅ ∧ p.squares = ∅) :
+    (forecast c fits s).mass p x z = if z = x then 1 else 0 := by
+  rcases h with h|⟨a,b⟩
+  · simp [forecast,predict,h]
+  · simp [forecast,predict,a,b,units,mass,weight]
+theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
+    (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) :
+    (forecast c fits s).mass p x z = mix added x (yields fits i) z := by
+  simp only [forecast,predict,if_pos h,units,none,oneSquare,Finset.image_empty,
+    Finset.image_singleton,Finset.empty_union,one,Sum.elim_inr]
+theorem typed (h : p.phase = .justHanded) (none : p.squares = ∅)
+    (i : String) (oneRow : attempts c s = {i}) :
+    (forecast c fits s).mass p x z = mix (rate s i) x (s.mission.wantOf i) z := by
+  simp only [forecast,predict,if_pos h,units,none,oneRow,Finset.image_empty,
+    Finset.image_singleton,Finset.union_empty,one,Sum.elim_inl]
+theorem rowCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c s) :
+    let goal := s.mission.wantOf i
+    let chance := ∑ z ∈ Finset.univ.filter (fun z => goal ⊆ z), (forecast c fits s).mass p x z
+    rate s i ≤ chance ∧ (¬ goal ⊆ x ∪ ((units (attempts c s) p).erase (.inl i)).biUnion
+      (Sum.elim s.mission.wantOf (yields fits)) → rate s i = chance) := by
+  simp only [forecast,predict,if_pos h]
+  have prob (j : String ⊕ SituatedMissionTrial.I fits) :
+      0 ≤ Sum.elim (rate s) (fun _ => added) j ∧ Sum.elim (rate s) (fun _ => added) j ≤ 1 := by
+    cases j with
+    | inl j => exact rateBounds s j
+    | inr j => rw [Sum.elim_inr,added,fresh]; norm_num
+  exact cover (Sum.elim s.mission.wantOf (yields fits)) _ (units (attempts c s) p) x prob
+    (Sum.inl i) (Finset.mem_union_left _ (Finset.mem_image_of_mem _ hi))
+theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
+    (none : p.squares = ∅) (a : attempts c s = {i}) (b : attempts c t = {i})
+    (same : s.mission.wantOf i = t.mission.wantOf i) (missing : ¬ s.mission.wantOf i ⊆ x)
+    (diff : bound (prior s (.attemptFill i)) ≠ bound (prior t (.attemptFill i))) :
+    (forecast c fits s).mass p x x ≠ (forecast c fits t).mass p x x := by
+  rw [typed c fits s p x x h none i a,typed c fits t p x x h none i b,← same]
+  have ne : x ≠ x ∪ s.mission.wantOf i :=
+    fun e => missing (e.symm ▸ Finset.subset_union_right)
+  simp [mix,ne,rate,passing,diff]
+theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
+    (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
+  have ids : attempts c s = attempts c t := by
+    ext i
+    rw [offered,offered]
+    simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
+    simp only [eq_ite_iff]
+    change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
+    rw [held]
+    grind
+  have rates : rate s = rate t := by
+    funext i
+    let f := fun (r : LifecycleHoleRows.Row) => r.hole.id == i
+    have find : s.mission.rows.find? f = t.mission.rows.find? f := by
+      cases a : s.mission.rows.find? f <;> cases b : t.mission.rows.find? f
+      · rfl
+      · exact absurd (List.find?_some b)
+          (List.find?_eq_none.mp a _ (perm.mem_iff.mpr (List.mem_of_find?_eq_some b)))
+      · exact absurd (List.find?_some a)
+          (List.find?_eq_none.mp b _ (perm.mem_iff.mp (List.mem_of_find?_eq_some a)))
+      · apply congrArg some
+        apply List.inj_on_of_nodup_map unique (List.mem_of_find?_eq_some a)
+          (perm.mem_iff.mpr (List.mem_of_find?_eq_some b))
+        have ha := beq_iff_eq.mp (List.find?_some (p := f) a)
+        have hb := beq_iff_eq.mp (List.find?_some (p := f) b)
+        exact ha.trans hb.symm
+    simp only [rate,prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+  simp only [forecast,predict,ids,same,rates]
+
+namespace Example
+open SituatedMissionTrial.Example (view saved)
+open SituatedTypingChoice.Forecast (cat Id P Q trial3)
+open LifecycleFirstFit.Example (two other mission ctx0 input alt text)
+open LifecycleHoleContext (held Filled)
+open LifecycleStart (row)
+theorem noTyped : attempts view saved = ∅ := by
+  ext i
+  simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+    saved,two,other,row]
+  simp only [eq_ite_iff]
+  grind
+theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card ≤ 1)
+    (x z : Finset (Fin 3)) :
+    (forecast view cat saved).mass p x z = (Q added h).mass p x z := by
+  by_cases phase : p.phase = .justHanded
+  · haveI : Nonempty Id := ⟨SituatedTypingChoice.Forecast.a⟩
+    rcases Finset.card_le_one_iff_subset_singleton.mp small with ⟨i,sub⟩
+    by_cases has : i ∈ p.squares
+    · have eq := Finset.Subset.antisymm sub (Finset.singleton_subset_iff.mpr has)
+      rw [single _ _ _ _ _ _ phase noTyped i eq,Q,SituatedTypingChoice.Forecast.slot _ _ _ _ _ phase eq]
+      rfl
+    · have empty : p.squares = ∅ := Finset.eq_empty_iff_forall_notMem.mpr
+        fun j hj => has ((Finset.mem_singleton.mp (sub hj)) ▸ hj)
+      rw [unchanged _ _ _ _ _ _ (.inr ⟨noTyped,empty⟩),Q,
+        SituatedTypingChoice.Forecast.noSlot _ _ _ _ (.inr empty)]
+  · rw [unchanged _ _ _ _ _ _ (.inl phase),Q,SituatedTypingChoice.Forecast.noSlot _ _ _ _ (.inl phase)]
+def typedRow (b : ℚ) := { other with
+  hole := { other.hole with typing := .typed "Jobs clash." }
+  belief := some b }
+def mixed (b : ℚ) : SavedOn (Fin 3) :=
+  ⟨{ two with rows := [row input,typedRow b]
+              wantOf := fun i => if i = "initial" then {2} else {1} },[]⟩
+def oneFit : LifecycleFirstFit.Catalogue (Fin 3) := [(alt,.fits)]
+abbrev k : SituatedMissionTrial.I oneFit := ⟨0,by decide⟩
+theorem openRow : SituatedMissionTrial.eligible view oneFit (mixed (9/10)) k (row input) := by
+  have e := SituatedTypingChoice.Forecast.eligible.2
+  refine ⟨by simp [mixed],?_,rfl,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
+    fun _ => ⟨⟨by simp [mixed],rfl⟩,by simp [row],rfl,rfl⟩,?_,e.fresh,?_⟩
+  · simp [mixed,typedRow,other,row]
+  · simp [mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff]
+  · simp [oneFit,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,
+      Finset.subset_iff,alt,LifecycleFirstFit.Example.pattern,k]
+  · simp [mixed,typedRow,other,row,oneFit,k,alt,LifecycleFirstFit.Example.pattern]
+theorem offeredRow (b : ℚ) : attempts view (mixed b) = {"other"} := by
+  ext i
+  simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+    LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
+    mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
+  simp only [eq_ite_iff]
+  grind
+theorem scalar (b : ℚ) : prior (mixed b) (.attemptFill "other") = b := rfl
+theorem beliefMatters :
+    (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ ∅ ≠
+    (forecast view oneFit (mixed (1/10))).mass (step .handOver start) ∅ ∅ := by
+  exact different view oneFit (mixed (9/10)) (step .handOver start) ∅
+    (mixed (1/10)) "other" rfl rfl (offeredRow _) (offeredRow _) rfl
+    (by change ¬ ({1} : Finset (Fin 3)) ⊆ ∅; decide) (by rw [scalar,scalar]; norm_num [bound])
+theorem handMass (z : Finset (Fin 3)) :
+    (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ z =
+      (if z = ∅ then 9/50 else 0) + (if z = {1} then 41/50 else 0) := by
+  rw [typed _ _ _ _ _ _ rfl rfl "other" (offeredRow _)]
+  rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar]
+  norm_num [mix,bound]
+theorem jointMass (z : Finset (Fin 3)) :
+    (forecast view oneFit (mixed (9/10))).mass (step .handOver (step (.addSquare k) start)) ∅ z =
+      (if z = ∅ then 27/200 else 0) + (if z = {1} then 123/200 else 0) +
+      (if z = {2} then 9/200 else 0) + (if z = {1,2} then 41/200 else 0) := by
+  simp only [forecast,predict,if_pos (show (step .handOver (step (.addSquare k) start)).phase =
+    .justHanded from rfl),units,offeredRow,show (step .handOver (step (.addSquare k) start)).squares =
+    {k} from rfl,Finset.image_singleton,Finset.singleton_union,pairMass _ _ _ _ (Sum.inl "other") (Sum.inr k) (by simp)]
+  simp only [Sum.elim_inl,Sum.elim_inr]
+  rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar,
+    show yields oneFit k = {2} from rfl,added,fresh]
+  norm_num [bound]
+end Example
+end
+end DarkTower.WarMachine.SituatedHandOver
