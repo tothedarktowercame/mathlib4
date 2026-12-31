@@ -694,7 +694,7 @@ def root := {a1 "r" with belief := some (1/10)}
 def mid := {a9 "r" with hole := {(a9 "r").hole with typing := .filled "middle"}}
 def last := {mid with hole := {mid.hole with id := "C", typing := .filled "last"}, needs := some ["A9"]}
 def chain : SavedOn (Fin 3) :=
-  ⟨{(LifecycleClick.NeedsExample.startState "r").mission with rows := [root,mid,last]},[]⟩
+  ⟨{(LifecycleClick.NeedsExample.startState "r").mission with rows := [root,mid,last]},[],[]⟩
 
 theorem noneCredited (r : Row) (hr : r ∈ chain.mission.rows) : ¬ credited chain.mission r := by
   intro h

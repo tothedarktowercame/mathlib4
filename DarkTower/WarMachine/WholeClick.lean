@@ -174,6 +174,60 @@ def replay (id : MissionId) : List (Action × VerdictOn V) → StoreOn V → Sav
     let z := SituatedMove.step c s a v
     replay id vs (Function.update st id (some z.1)) z.1 z.2
 
+/-- A replay checks a reused work revision just as a live step does.
+The rejected answer is kept, and a resumed caller sees the same entry. -/
+theorem reusedStep (s : SavedOn V) (c : ViewOn V) (i q : String)
+    (o : LifecycleTurn.HoleObservation) (ids : List String) (p : List (Option Action)) (b : List Action)
+    (id : o.holeId = i) (same : LifecycleSplit.repeatedRevision s i o) :
+    let v := VerdictOn.fill q o ids
+    let a := Action.attemptFill i
+    let t := {s with trail := s.trail ++ [.rejected a .reusedRevision (.fill q o ids)]}
+    (SituatedMove.step c s a v).1 = t ∧ (step s c a v p b).after = t := by
+  exact ⟨LifecycleClick.refuseRevision c s i q o ids id same,LifecycleClick.refuseRevision c s i q o ids id same⟩
+
+theorem reusedReplay (s : SavedOn V) (c : ViewOn V) (st : StoreOn V) (key i q : String)
+    (o : LifecycleTurn.HoleObservation) (ids : List String)
+    (id : o.holeId = i) (same : LifecycleSplit.repeatedRevision s i o) :
+    let v := VerdictOn.fill q o ids
+    let a := Action.attemptFill i
+    let t := {s with trail := s.trail ++ [.rejected a .reusedRevision (.fill q o ids)]}
+    (replay key [(a,v)] st s c).1 key = some t ∧ (replay key [(a,v)] st s c).2.1 = t := by
+  simp [replay,(reusedStep s c i q o ids [] [] id same).1]
+
+theorem reusedDrive (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (reply : ReplyOn V)
+    (n : ℕ) (i q : String) (o : LifecycleTurn.HoleObservation) (ids : List String)
+    (p : List (Option Action)) (b : List Action) (chosen : plan s c ps = .act (.attemptFill i) p b)
+    (answer : reply s c (.attemptFill i) = .fill q o ids)
+    (id : o.holeId = i) (same : LifecycleSplit.repeatedRevision s i o) :
+    let t := {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids)]}
+    ((drive reply (n+1) s c ps).moves.head?).map MoveOn.after = some t := by
+  rw [drive,chosen]
+  dsimp only
+  rw [answer]
+  exact congrArg some (reusedStep s c i q o ids p b id same).2
+
+/-- No split is chosen by this plan yet. A whole run has the same split
+history at each checkpoint. With an empty history, each fill is exactly
+the previous single-row write (LifecycleSplit.withoutSplits). -/
+theorem driveSplits (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
+    let t := drive reply n s c ps
+    t.last.splits = s.splits ∧
+    ∀ m ∈ t.moves, m.before.splits = s.splits ∧ m.after.splits = s.splits := by
+  induction n generalizing s c ps with
+  | zero => exact ⟨rfl,by simp [drive]⟩
+  | succ n ih =>
+    rw [drive]
+    split <;> try exact ⟨rfl,by simp⟩
+    rename_i a p b _
+    let m := step s c a (reply s c a) p b
+    have same : m.after.splits = s.splits := LifecycleClick.applySplits _ _ _ _
+    have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (extend ps s c a m.verdict)
+    refine ⟨rest.1.trans same,fun u hu => ?_⟩
+    rcases List.mem_cons.mp hu with rfl|hu
+    · exact ⟨rfl,same⟩
+    have ids := rest.2 u hu
+    exact ⟨ids.1.trans same,ids.2.trans same⟩
+
 theorem replay_prefix (reply : ReplyOn V) (id : MissionId) (n k : ℕ) (s : SavedOn V)
     (c : ViewOn V) (st : StoreOn V) (ps : Supply V := []) :
     let ms := (drive reply n s c ps).moves.take k
@@ -1684,7 +1738,7 @@ def view : ViewOn Bool := ⟨LifecycleClick.passage,x.text.contentHash,[]⟩
 def first := {row x with hole := {(row x).hole with typing := .typed q}, needs := some ["other"]}
 def other := {row x with hole := {(row x).hole with id := "other", typing := .typed "Show the other fact"}}
 def initial : SavedOn Bool :=
-  ⟨{(LifecycleClick.fresh x true).mission with rows := [first,other], wantOf := fun i => if i = "initial" then {true} else {false}},[]⟩
+  ⟨{(LifecycleClick.fresh x true).mission with rows := [first,other], wantOf := fun i => if i = "initial" then {true} else {false}},[],[]⟩
 def input : ClickInputOn Bool :=
   ⟨raw,i₁.text,fun id => if id = "a" then some initial else none,fun _ => view,fun id => id == "a",fun _ => none,fun _ => []⟩
 def reply : ReplyOn Bool := fun _ _ act => match act with
@@ -1739,7 +1793,7 @@ theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after 
     norm_num
   have two : s.mission = {initial.mission with rows := [a,b]} := by
     change (LifecycleClick.apply view m₁.after (.attemptFill "initial") (.fill q (LifecycleClick.evidence .passingWitness))).mission = _
-    simp [LifecycleClick.apply,one,first,b,other,row,canFill,Available,LifecycleClick.evidence,
+    simp [LifecycleClick.apply,one,show m₁.after.splits = [] from LifecycleClick.applySplits _ _ _ _,first,b,other,row,canFill,Available,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
       waitingNeed,met,settled,assumed,LifecycleHoleContext.fill,Filled,LifecycleClick.writeFill,a,
       LifecycleClick.update,LifecycleTurn.Examples.instrument]

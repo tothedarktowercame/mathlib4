@@ -361,7 +361,7 @@ theorem freshPlans {T : ℕ} (ht : 2 ≤ T) (π : Policy (Move (Entry noneYet R)
 def catalogue : Catalogue (Fin 3) := [(alt,.fits)]
 def mixed : SavedOn (Fin 3) :=
   ⟨{two with wantOf := fun i => if i = "initial" then {2} else {1}},
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits],[]⟩
 
 theorem mixedEligible : EligibleIndex text mixed.mission (judgments mixed.trail) (LifecycleClick.single alt)
     (LifecycleClick.only alt) (row input) := by

@@ -195,7 +195,7 @@ def oneRow (s : SavedOn V) :=
     s.mission.stated.holds = ∅
 
 theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
-    (one : oneRow s) :
+    (one : oneRow s) (fresh : s.splits = []) :
     let t := apply c s a v
     oneRow t ∧ (∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
       t.mission.wantOf r.hole.id = s.mission.wantOf r.hole.id ∧ r ∈ s.mission.rows) := by
@@ -226,7 +226,9 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
   · split <;> exact same
   · split
     · exact same
-    · rename_i o _ _ t found
+    split
+    · exact same
+    · rename_i o _ _ _ t found
       split
       · rename_i ok
         have e := ok.1.1.1
@@ -234,7 +236,7 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         have eq := List.mem_singleton.mp e
         have typed := ok.2.1
         rw [eq] at typed
-        cases o.value <;> simp [oneRow,writeFill,rows,eq,id,scope,empty,typed]
+        cases o.value <;> simp [oneRow,writeFill,rows,eq,id,scope,empty,typed,fresh]
       · exact same
   · split
     · exact same
@@ -250,12 +252,12 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       · exact same
 
 theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
-    (one : oneRow s) (_openRow : delivered s = false) :
+    (one : oneRow s) (fresh : s.splits = []) (_openRow : delivered s = false) :
     s.mission.wantOf "initial" ⊆ (apply c s a v).mission.wantOf "initial" := by
   obtain ⟨r,rows,id,scope,base⟩ := one
   intro f hf
   have keep := LifecycleClick.preservesDue c s a v f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩)
-  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v ⟨r,rows,id,scope,base⟩).1
+  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v ⟨r,rows,id,scope,base⟩ fresh).1
   rw [LifecycleClick.dueIff,empty,ts] at keep
   rcases keep with h|⟨u,hu,_,w⟩
   · simp at h
@@ -312,6 +314,9 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
   all_goals try split at mem
   all_goals try split at mem
   all_goals try exact old _ _ _ _ _ (batch _ _ _ mem) id
+  all_goals try split at mem
+  all_goals try split at mem
+  all_goals try rw [LifecycleSplit.restoreTrail] at mem
   all_goals try
     simp only [writeFill,List.mem_append,List.mem_singleton] at mem
     have prev : EntryOn.typing b named said found covered ∈ s.trail := by
@@ -335,7 +340,7 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       · exact Finset.sdiff_subset.trans Finset.inter_subset_left
 
 theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
-    (one : oneRow s) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
+    (one : oneRow s) (fresh : s.splits = []) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
       ∃ v, s.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory s r.hole.id v) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n s c).view (drive reply n s c).last r := by
   have none (t : SavedOn V) (w : ViewOn V) (single : ∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
@@ -352,8 +357,8 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     split <;> try exact none s c single
     rename_i a p h _
     let v := reply s c a
-    have step := rowStep s c a v one
-    refine ih _ _ step.1 ?_ _
+    have step := rowStep s c a v one fresh
+    refine ih _ _ step.1 ((LifecycleClick.applySplits c s a v).trans fresh) ?_ _
     intro r hr untyped
     obtain ⟨eq,old⟩ := step.2 r hr untyped
     obtain ⟨f,goal,his⟩ := single r old untyped
@@ -373,7 +378,7 @@ theorem listedDelivery (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V
 theorem singleStart (x : LifecycleStart.StartInput) (v : V) (reply : ReplyOn V)
     (n : ℕ) (c : LifecycleClick.ViewOn V) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n (fresh x v) c).view (drive reply n (fresh x v) c).last r := by
-  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩
+  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩ rfl
   intro r hr _
   have eq : r = LifecycleStart.row x := List.mem_singleton.mp hr
   subst r

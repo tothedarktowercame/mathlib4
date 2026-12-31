@@ -174,7 +174,20 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
   all_goals split <;> try rfl
   all_goals try rw [LifecycleClick.fitKeeps]
   all_goals try split <;> try rfl
-  all_goals simp only [apply_ite, LifecycleFirstFit.write, ite_self]
+  all_goals try simp only [apply_ite, LifecycleFirstFit.write, ite_self]
+  all_goals split <;> try rfl
+  all_goals split <;> try rfl
+  unfold LifecycleSplit.restoreCompleted
+  have keep (es : List (LifecycleClick.SplitEntry Unit)) (t : Saved) :
+      (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) t).mission.entry.id = t.mission.entry.id := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons]
+      split
+      · unfold LifecycleSplit.restored; split <;> exact ih
+      · exact ih
+  rw [keep]; rfl
 
 theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) :
     let t := drive v n s c ps

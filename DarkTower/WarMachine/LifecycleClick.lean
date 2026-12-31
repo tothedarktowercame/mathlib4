@@ -245,9 +245,63 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | fitted (data : FitNote V) (verdict : CascadeBuild.Verdict)
   | rejected (a : Action) (reason : Rejection) (answer : Answer V)
 
+end
+end DarkTower.WarMachine.LifecycleClick
+
+namespace DarkTower.WarMachine.LifecycleSplit
+open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
+open LifecyclePatternInput (FittedPattern)
+structure Part (V : Type) where
+  id : LifecycleHole.HoleId
+  statement : HoleStatement
+  resolver : Resolver
+  goal : Finset V
+  share : ℚ
+  /-- Review of this statement. The assembly carries the single parent fit. -/
+  vote : Option TypingObservation
+  /-- Can this part be done as stated? -/
+  feasibility : Option HoleObservation
+  /-- A separate fill of this exact statement, kept in the split record. -/
+  built : Option (HoleStatement × HoleObservation)
+  needs : List LifecycleHole.HoleId := []
+
+structure Proposal (V : Type) [Fintype V] [DecidableEq V] where
+  parent : Row
+  proposer : Identity
+  assembly : String
+  review : Option TypingObservation
+  parts : List (Part V)
+  text : String
+  fit : Option (FittedPattern V × DarkTower.AIF.CascadeBuild.Verdict)
+
+end DarkTower.WarMachine.LifecycleSplit
+
+namespace DarkTower.WarMachine.LifecycleClick
+open DarkTower.AIF PolicyRollout PolicyHorizon
+open LifecycleStart LifecycleHole LifecycleHoleRows LifecycleHoleWork LifecycleTurn
+open LifecycleTurnModel LifecycleTurnEFE
+open LifecycleFirstStep (Defaults base obs typeG stopG)
+open LifecycleFirstStep.Defaults (provisional)
+open LifecycleFirstFit (Catalogue Index EligibleIndex factsHeld)
+open LifecyclePlanBoundary (credited creditFilled creditRule supports creditedRows freeCredit freeFacts)
+open LifecyclePatternInput (FittedPattern)
+noncomputable section
+open scoped Classical
+
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+mutual
 structure SavedOn (V : Type) [Fintype V] [DecidableEq V] where
   mission : LifecyclePlanBoundary.Mission V (SelectionMissionReading.Key String)
   trail : List (EntryOn V)
+  splits : List (SplitEntry V) := []
+structure SplitEntry (V : Type) [Fintype V] [DecidableEq V] where
+  original : SavedOn V
+  proposal : LifecycleSplit.Proposal V
+  accepted : Bool
+  posteriors : List ℚ
+
+end
 
 /-- A return is a record of what was left open, not another judgment. -/
 def appendReturn (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
@@ -297,7 +351,7 @@ def typingBelief (s : SavedOn V) (i : String) : ℚ :=
 /-- The selected mission starts with one row and no held facts. -/
 abbrev freshFor (x : StartInput) (goal : Finset V) : SavedOn V :=
   ⟨⟨(start x).entry,(start x).rows,⟨∅,fun _ h => (Finset.notMem_empty _ h).elim⟩,
-    fun id => if id = (row x).hole.id then goal else ∅⟩,[]⟩
+    fun id => if id = (row x).hole.id then goal else ∅⟩,[],[]⟩
 
 def fresh (x : StartInput) (fact : V) := freshFor x {fact}
 
@@ -341,6 +395,7 @@ theorem refreshSame (x : StartInput) (s : SavedOn V)
   have eq := List.map_congr_left (g := id) fun r hr => reanchorSame x r (h r hr)
   unfold refresh
   rw [eq,List.map_id]
+  cases s; rfl
 
 theorem refreshIdem (x : StartInput) (s : SavedOn V) : refresh x (refresh x s) = refresh x s := by
   unfold refresh
@@ -490,6 +545,7 @@ theorem refreshTyped (h : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) 
   have eq := List.map_congr_left (g := id) fun r hr => reanchorTyped x r (h r hr)
   unfold refresh
   rw [eq,List.map_id]
+  cases s; rfl
 
 theorem mappedExists (rs : List Row) (p : Row → Prop) :
     (∃ t ∈ rs.map (reanchor x), p t) ↔ ∃ t ∈ rs, p (reanchor x t) := by
@@ -947,7 +1003,7 @@ namespace NeedsExample
 open LifecycleHoleRows.Apparatus LifecycleHoleContext.Example
 
 def startState (k : String) : SavedOn (Fin 3) :=
-  ⟨{LifecycleFirstFit.Example.two with rows := rows k, wantOf := wants, stated := statedFacts},[]⟩
+  ⟨{LifecycleFirstFit.Example.two with rows := rows k, wantOf := wants, stated := statedFacts},[],[]⟩
 
 @[local simp] theorem noCredit (m : LifecyclePlanBoundary.Mission (Fin 3) (SelectionMissionReading.Key String))
     (k : String) : ¬ credited m (a9 k) :=
@@ -1194,9 +1250,118 @@ theorem marginal (b : ℚ) (v : ObservationValue) :
     (update b v : ℝ) = bayesClaim provisional.instrument v b := by
   cases v <;> simp [update, bayesClaim, instrumentLikelihood, provisional, LifecycleTurn.Examples.instrument]
 
+end
+end DarkTower.WarMachine.LifecycleClick
+
+namespace DarkTower.WarMachine.LifecycleSplit
+open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
+open scoped Classical
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def belief (s : SavedOn V) (p : Proposal V) :=
+  (p.parts.map fun a => prior s (.attemptFill a.id)).prod
+
+def complete (s : SavedOn V) (p : Proposal V) :=
+  ∀ a ∈ p.parts, ∃ r ∈ s.mission.rows, r.hole.id = a.id ∧ r.scope = .inScope ∧ settled s r
+
+def parentNow (s : SavedOn V) (p : Proposal V) :=
+  if complete s p then {fill p.parent with belief := some (belief s p)} else p.parent
+
+/-- Read the parent back into the completed table. Keep the underlying
+part rows in the ledger for the product and the fill evidence. -/
+def back (p : Proposal V) (r : Row) : Row :=
+  {r with needs := r.needs.map fun ids =>
+    (ids.map fun i => if i ∈ p.parts.map Part.id then p.parent.hole.id else i).eraseDups}
+
+/-- A part keeps its own dependencies. An outside row that needed the parent
+has the whole list of part names. Rejoin it only when these names support
+the parent's goal, including on an independently supplied table. -/
+def canRejoin (s : SavedOn V) (p : Proposal V) :=
+  (s.mission.wantOf p.parent.hole.id).Nonempty ∧
+  ∀ v ∈ s.mission.wantOf p.parent.hole.id,
+    ∃ i ∈ p.parts.map Part.id, v ∈ s.mission.wantOf i
+
+def joined (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  if r.hole.id ∉ p.parts.map Part.id ∧ p.parts.map Part.id ⊆ r.needs.getD [] ∧ canRejoin s p
+  then back p r else r
+
+def absent (s : SavedOn V) (p : Proposal V) :=
+  ∀ r ∈ s.mission.rows, r.hole.id ≠ p.parent.hole.id
+
+/-- Restore the parent once. The parts remain the sources of their facts. -/
+def restored (s : SavedOn V) (p : Proposal V) :=
+  if complete s p ∧ absent s p then
+    {s with mission := {s.mission with rows := parentNow s p :: s.mission.rows.map (joined s p)}}
+  else s
+
+/-- Only the accepted entry for this part can rule out a revision.
+A sibling may use the same revision. Neither refusal nor a failed fill
+can turn feasibility evidence into a second observation. -/
+def repeatedRevision (s : SavedOn V) (id : String) (o : HoleObservation) :=
+  ∃ e ∈ s.splits, e.accepted = true ∧ ∃ a ∈ e.proposal.parts, a.id = id ∧
+    ((∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision) ∨
+     (∃ q f, a.built = some (q,f) ∧ f.artifactRevision = o.artifactRevision))
+
+/-- Work restores only completed parents, latest split first. Open parents
+are read by roll, but stay out of the action table. -/
+def restoreCompleted (s : SavedOn V) :=
+  s.splits.foldr (fun e t => if e.accepted then restored t e.proposal else t) s
+
+@[simp] theorem restoreTrail (s : SavedOn V) :
+    (restoreCompleted s).trail = s.trail := by
+  have preserve (es : List (SplitEntry V)) :
+      (es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s).trail = s.trail := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons]
+      split
+      · unfold restored
+        split <;> exact ih
+      · exact ih
+  exact preserve _
+
+@[simp] theorem restoreSplits (s : SavedOn V) :
+    (restoreCompleted s).splits = s.splits := by
+  have preserve (es : List (SplitEntry V)) :
+      (es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s).splits = s.splits := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons]
+      split
+      · unfold restored
+        split <;> exact ih
+      · exact ih
+  exact preserve _
+
+@[simp] theorem restoreEmpty (s : SavedOn V) (h : s.splits = []) :
+    restoreCompleted s = s := by simp [restoreCompleted,h]
+
+@[simp] theorem noRepeated (s : SavedOn V) (i : String) (o : HoleObservation) (h : s.splits = []) :
+    ¬ repeatedRevision s i o := by simp [repeatedRevision,h]
+
+end
+end DarkTower.WarMachine.LifecycleSplit
+
+namespace DarkTower.WarMachine.LifecycleClick
+open DarkTower.AIF PolicyRollout PolicyHorizon
+open LifecycleStart LifecycleHole LifecycleHoleRows LifecycleHoleWork LifecycleTurn
+open LifecycleTurnModel LifecycleTurnEFE
+open LifecycleFirstStep (Defaults base obs typeG stopG)
+open LifecycleFirstStep.Defaults (provisional)
+open LifecycleFirstFit (Catalogue Index EligibleIndex factsHeld)
+open LifecyclePlanBoundary (credited creditFilled creditRule supports creditedRows freeCredit freeFacts)
+open LifecyclePatternInput (FittedPattern)
+open LifecycleSplit (repeatedRevision restoreCompleted)
+open scoped Classical
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V)
+
 def writeFill (s : SavedOn V) (r : Row) (e : EntryOn V) : SavedOn V :=
   ⟨{ s.mission with rows := s.mission.rows.map fun t => if t.hole.id = r.hole.id then r else t },
-    s.trail ++ [e]⟩
+    s.trail ++ [e],s.splits⟩
 
 def usable (s : SavedOn V) (id : String) (p : FittedPattern V) :=
   p.reading.contentHash = c.textHash ∧ p.rowId = id ∧ (∃ r ∈ s.mission.rows, r.hole.id = id ∧ r.hole.place.reading = p.reading) ∧
@@ -1302,7 +1467,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
         r.hole.id = id ∧ heldFit c s id p q ∧ key p = k then
       if omitted ⊆ s.mission.wantOf id then
         let result := LifecycleFirstFit.write h.choose_spec.1 (fun _ => q) receipt (typingRead d (omitted ∪ missing s id p)).1
-        ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s id p) (partFacts s id p omitted)⟩
+        ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s id p) (partFacts s id p omitted),s.splits⟩
       else reject .invalidOmission (rendered p q receipt d omitted)
     else if p.patternHash ∈ refused id c.textHash s then
       reject .refusedBefore (.unjudged (citation p) p.fitter)
@@ -1315,7 +1480,8 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
     if additions c s id moves = [] then reject .noUsablePattern (supplied moves)
     else {s with trail := s.trail ++ [.written id c.textHash (keys (additions c s id moves))]}
   | .attemptFill i, .fill q o ids =>
-    match find i with
+    if o.holeId = i ∧ repeatedRevision s i o then reject .reusedRevision (.fill q o ids)
+    else match find i with
     | none => reject .wrongRow (.fill q o ids)
     | some r =>
       if canFill s r i ∧ r.hole.typing = .typed q ∧
@@ -1323,7 +1489,8 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
         let b := r.belief.getD provisional.adequacy
         let next := update b o.value
         let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
-        writeFill s { r with hole, belief := some next } (.fill q o b next ids)
+        let written := writeFill s { r with hole, belief := some next } (.fill q o b next ids)
+        if o.value = .passingWitness then restoreCompleted written else written
       else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)
   | .attemptFill i, .notDone id q worker reason receipt ids =>
     match find i with
@@ -1337,6 +1504,40 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
 
+theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) :
+    (apply c s a v).splits = s.splits := by
+  have batch (id : String) (xs : List (FittedPattern V × String × FitReply)) (t : SavedOn V) :
+      (xs.foldl (recordFit c id) t).splits = t.splits := by
+    induction xs generalizing t with
+    | nil => rfl
+    | cons x xs ih => rw [List.foldl_cons,ih]; rfl
+  cases a <;> cases v <;> dsimp only [apply] <;> try rfl
+  · split
+    · rfl
+    · exact batch _ _ _
+  · split <;> rfl
+  · split
+    · split <;> rfl
+    · split <;> rfl
+  · split <;> rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · split
+        · split
+          · rw [LifecycleSplit.restoreSplits]; rfl
+          · rfl
+        · rfl
+  · split
+    · rfl
+    · split <;> rfl
+
+theorem refuseRevision (s : SavedOn V) (i q : String) (o : HoleObservation) (ids : List String)
+    (id : o.holeId = i) (same : repeatedRevision s i o) :
+    apply c s (.attemptFill i) (.fill q o ids) =
+      {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids)]} := by
+  simp [apply,id,same]
 /-- The worker sees the failed attempts on this statement since the last
 accepted typing of the row. The original entries distinguish the worker's
 words from a judge's evidence, including its receipt. -/
@@ -1404,11 +1605,11 @@ theorem sameFailure (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason
     (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
     (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
     (o : HoleObservation) (id : o.holeId = r.hole.id) (judge : JudgeIndependent o)
-    (instrument : o.instrument = provisional.instrument) (failed : o.value = .recordedMismatch) :
+    (freshRevision : ¬ repeatedRevision s r.hole.id o) (instrument : o.instrument = provisional.instrument) (failed : o.value = .recordedMismatch) :
     (apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))).mission =
     (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).mission := by
   rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding]
-  simp [apply,found,openRow,typed,id,judge,instrument,failed]
+  simp [apply,found,openRow,typed,id,judge,instrument,failed,freshRevision]
   rfl
 
 /-- Replacing a belief leaves the least closure alone. In particular a
@@ -1623,10 +1824,10 @@ theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reas
 
 theorem wrongAssumptions (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleObservation)
     (ids : List String) (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
-    (row : o.holeId = r.hole.id) (bad : ids ≠ assumed s r) :
+    (row : o.holeId = r.hole.id) (fresh : ¬ repeatedRevision s r.hole.id o) (bad : ids ≠ assumed s r) :
     apply c s (.attemptFill r.hole.id) (.fill q o ids) =
       {s with trail := s.trail ++ [.rejected (.attemptFill r.hole.id) .invalidFill (.fill q o ids)]} := by
-  simp [apply,found,row,bad]
+  simp [apply,found,row,bad,fresh]
 
 theorem applyTypingWith {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (q receipt : String) (d : TypingVerdict) (omitted : Finset V)
@@ -1637,7 +1838,7 @@ theorem applyTypingWith {s : SavedOn V} {p : FittedPattern V} {r : Row}
     apply c s a v =
       if omitted ⊆ s.mission.wantOf r.hole.id then
         let result := LifecycleFirstFit.write ok (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1
-        ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s r.hole.id p) (partFacts s r.hole.id p omitted)⟩
+        ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s r.hole.id p) (partFacts s r.hole.id p omitted),s.splits⟩
       else {s with trail := s.trail ++ [.rejected a .invalidOmission (rendered p q receipt d omitted)]} := by
   let h : ∃ t, EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t ∧
       t.hole.id = r.hole.id ∧ heldFit c s r.hole.id p q ∧ True := ⟨r,ok,rfl,named,trivial⟩
@@ -1700,7 +1901,7 @@ theorem applyTyping {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (full : missing s r.hole.id p = ∅ := by exact oneComparison ok) :
     let result := LifecycleFirstFit.write ok (fun _ => q) receipt d
     apply c s (.typeHole r.hole.id (key p)) (.typing p q receipt d) =
-      ⟨result.1, s.trail ++ result.2.map (fun b => .typing b)⟩ := by
+      ⟨result.1, s.trail ++ result.2.map (fun b => .typing b),s.splits⟩ := by
   rw [applyTypingWith c q receipt d ∅ named ok,if_pos (Finset.empty_subset _)]
   simp [partFacts,full,typingRead,LifecycleFirstFit.write,LifecycleFirstFit.breadcrumb,
     LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
@@ -1713,7 +1914,7 @@ theorem sameWrite {s : SavedOn V} {cat : Catalogue V} {i : Index cat} {r : Row}
     let p := (cat.get i).1
     let old := LifecycleFirstFit.write ok reader receipt d
     apply c s (.typeHole r.hole.id (key p)) (.typing p (reader p.square.thenYields) receipt d) =
-      ⟨old.1, s.trail ++ old.2.map (fun b => .typing b)⟩ := by
+      ⟨old.1, s.trail ++ old.2.map (fun b => .typing b),s.splits⟩ := by
   dsimp only
   have same : (single (cat.get i).1).get (only (cat.get i).1) = cat.get i :=
     Prod.ext rfl ok.fit.2.2.2.1.symm
@@ -1967,7 +2168,11 @@ theorem answeredAfter (s : SavedOn V) (id hash : String) (a : Action) (v : Verdi
   all_goals try exact more _ _ rfl
   all_goals split <;> try exact more _ _ rfl
   all_goals try exact batch _ _ _ old
-  all_goals split <;> exact more _ _ rfl
+  all_goals split <;> try exact more _ _ rfl
+  all_goals split <;> try exact more _ _ rfl
+  all_goals split
+  · exact more _ _ (LifecycleSplit.restoreTrail _)
+  · exact more _ _ rfl
 
 theorem batchAnswered (s : SavedOn V) (id : String) (p : FittedPattern V)
     (q : String) (d : FitReply) (named : askable c s id p) (good : (note p q p.judge d).independent)
@@ -2018,7 +2223,25 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
   · split <;> rfl
   · split
     · rfl
-    · split <;> rfl
+    · split
+      · rfl
+      · split
+        · split
+          · unfold restoreCompleted
+            have goals (es : List (SplitEntry V)) (t : SavedOn V) :
+                (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) t).mission.wantOf =
+                t.mission.wantOf := by
+              induction es with
+              | nil => rfl
+              | cons e es ih =>
+                rw [List.foldr_cons]
+                split
+                · unfold LifecycleSplit.restored
+                  split <;> exact ih
+                · exact ih
+            rw [goals]; rfl
+          · rfl
+        · rfl
   · split
     · rfl
     · split <;> rfl
@@ -2092,7 +2315,7 @@ theorem clickTyping {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (full : missing s r.hole.id p = ∅ := by exact oneComparison ok) :
     let result := LifecycleFirstFit.write ok (fun _ => q) receipt d
     click c s (.typing p q receipt d) =
-      ⟨result.1, s.trail ++ result.2.map (fun b => .typing b)⟩ := by
+      ⟨result.1, s.trail ++ result.2.map (fun b => .typing b),s.splits⟩ := by
   rw [click, chosen]
   exact applyTyping c q receipt d named ok full
 
@@ -2137,11 +2360,11 @@ theorem fillKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missio
   · simp [f,ex,ey] at ne ⊢
     exact wf x hx (by simpa [f,ex] using st) y hy (by simpa [f,ey] using su) ne
 
-theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.mission)
+theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.mission) (empty : s.splits = [])
     (v : VerdictOn V) : LifecycleFirstFit.DistinctGoals (click c s v).mission := by
   unfold click
   generalize choose c s = act
-  cases act <;> cases v <;> simp only [apply] <;> try exact wf
+  cases act <;> cases v <;> simp only [apply, LifecycleSplit.noRepeated _ _ _ empty, and_false, if_false] <;> try exact wf
   · split
     · exact wf
     · rename_i h
@@ -2158,8 +2381,12 @@ theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missi
     · exact wf
     · split
       · rename_i r hr ok
-        apply fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2
-        split <;> rfl
+        split
+        · rw [LifecycleSplit.restoreEmpty _ (by exact empty)]
+          apply fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2
+          rfl
+        · apply fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2
+          rfl
       · exact wf
   · split
     · exact wf
@@ -2268,14 +2495,42 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
   · split <;> exact before
   · split
     · exact before
-    · rename_i o _ _ t find
+    split
+    · exact before
+    · rename_i o ids _ _ t find
       split
       · rename_i good
-        rcases before with old|⟨u,hu,sc,w⟩
-        · exact .inl old
-        · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
-          · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
-          · cases o.value <;> simp [writeFill] <;> split <;> simp_all
+        have keep (es : List (SplitEntry V)) (b : SavedOn V) (old : due b x) :
+            due (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) b) x := by
+          rw [dueIff] at old ⊢
+          induction es with
+          | nil => exact old
+          | cons e es ih =>
+            rw [List.foldr_cons]
+            split
+            · unfold LifecycleSplit.restored
+              split
+              · rcases ih with h|⟨r,hr,sc,want⟩
+                · exact .inl h
+                · refine .inr ⟨LifecycleSplit.joined _ _ r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
+                  · unfold LifecycleSplit.joined; split <;> exact sc
+                  · unfold LifecycleSplit.joined; split <;> exact want
+              · exact ih
+            · exact ih
+        split
+        · rw [← dueIff]
+          apply keep
+          rw [dueIff]
+          rcases before with old|⟨u,hu,sc,w⟩
+          · exact .inl old
+          · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
+            · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
+            · cases o.value <;> simp [writeFill] <;> split <;> simp_all
+        · rcases before with old|⟨u,hu,sc,w⟩
+          · exact .inl old
+          · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
+            · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
+            · cases o.value <;> simp [writeFill] <;> split <;> simp_all
       · exact before
   · split
     · exact before
@@ -2513,7 +2768,7 @@ theorem freshWins (s : SavedOn V) (a b : Action) (h : delivered s = false)
 def state (x : StartInput) (k : HoleTyping) (b : ℚ) (l : List Entry) : Saved :=
   ⟨{ start x with
       rows := [{ row x with hole := { (row x).hole with typing := k }, belief := some b }]
-      wantOf := if k = .untyped then (start x).wantOf else Function.update (start x).wantOf "initial" {()} }, l⟩
+      wantOf := if k = .untyped then (start x).wantOf else Function.update (start x).wantOf "initial" {()} }, l,[]⟩
 
 theorem fillChoice (c : View) (x : StartInput) (q : String) (b : ℚ) (l : List Entry) (h : b = 1/2) :
     Wins c (state x (.typed q) b l) (.attemptFill "initial") typeG := by
@@ -2990,14 +3245,14 @@ theorem twoFits (x : StartInput) (q : String) :
 theorem anotherGoal (x : StartInput) (q : String) :
     let t := {row x with hole := {(row x).hole with id := "other"}}
     let s : Saved := ⟨{start x with rows := [row x,t], wantOf := fun i =>
-      if i = "other" then {()} else ∅},[]⟩
+      if i = "other" then {()} else ∅},[],[]⟩
     let a := apply (seen x) s (.fitRow "initial") (fitReply x q)
     a.trail = [.fitted (note (pattern x) q) .fits] ∧
     key (pattern x) ∉ fitsInHand (seen x) a (row x) ∧
     ¬ askable (seen x) a "initial" (pattern x) := by
   let t := {row x with hole := {(row x).hole with id := "other"}}
   let s : Saved := ⟨{start x with rows := [row x,t], wantOf := fun i =>
-      if i = "other" then {()} else ∅},[]⟩
+      if i = "other" then {()} else ∅},[],[]⟩
   have named : askable (seen x) s "initial" (pattern x) := by
     simp [askable,listedPattern,seen,keys,s,answered,refused,pattern,patternOn]
   exact collision (seen x) s (pattern x) q (row x) rfl named rfl t (by simp [s]) rfl (by change "other" ≠ "initial"; decide) rfl
@@ -3064,7 +3319,7 @@ def twoRows : Saved :=
   let a := row x
   let done := { a with hole := { a.hole with typing := .filled "checked" } }
   let pending := { a with hole := { a.hole with id := "other" } }
-  ⟨{ start x with rows := [done,pending], wantOf := fun _ => {()} },[]⟩
+  ⟨{ start x with rows := [done,pending], wantOf := fun _ => {()} },[],[]⟩
 
 theorem blockedSecond (text : String) (cat : Catalogue Unit) (i : Index cat)
     (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) :
@@ -3087,7 +3342,7 @@ namespace Covered
 open LifecycleFirstFit.Example (input text other)
 open SituatedTypingChoice.Forecast (cat a)
 
-def startRows : SavedOn (Fin 3) := ⟨LifecycleFirstFit.Example.two,[]⟩
+def startRows : SavedOn (Fin 3) := ⟨LifecycleFirstFit.Example.two,[],[]⟩
 def read (_ : Finset (Fin 3)) := "Check both facts"
 def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,keys (cat.map Prod.fst)⟩
 def fit := VerdictOn.fit [((cat.get a).1,read ∅,.fits)]
@@ -3114,7 +3369,7 @@ theorem typedAfter (h : choose library startRows = .fitRow "initial")
     (first : choose library initial = .typeHole "initial" (key (cat.get a).1)) :
     typed = ⟨(LifecycleFirstFit.write SituatedTypingChoice.Forecast.eligible.1 read "review" .adequate).1,
       [.fitted (note (cat.get a).1 (read ∅)) .fits,
-        .typing (LifecycleFirstFit.breadcrumb (row input) SituatedTypingChoice.Forecast.whole read "review" .adequate)]⟩ := by
+        .typing (LifecycleFirstFit.breadcrumb (row input) SituatedTypingChoice.Forecast.whole read "review" .adequate)],[]⟩ := by
   have e := firstFit h
   have held : heldFit library initial "initial" (cat.get a).1 (read ∅) :=
     ⟨named.1,by rw [e]; exact ⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,by rw [e]; simp [refused]⟩
@@ -3203,7 +3458,7 @@ theorem stuck (fitFirst : choose library startRows = .fitRow "initial")
     other ∈ filled.mission.rows ∧ other.hole.typing = .untyped ∧
     settled filled other ∧ finish filled = {0,1} := by
   let s : SavedOn (Fin 3) := ⟨(LifecycleFirstFit.write SituatedTypingChoice.Forecast.eligible.1 read "review" .adequate).1,
-    [.fitted (note (cat.get a).1 (read ∅)) .fits,.typing (LifecycleFirstFit.breadcrumb (row input) SituatedTypingChoice.Forecast.whole read "review" .adequate)]⟩
+    [.fitted (note (cat.get a).1 (read ∅)) .fits,.typing (LifecycleFirstFit.breadcrumb (row input) SituatedTypingChoice.Forecast.whole read "review" .adequate)],[]⟩
   have eq : typed = s := typedAfter fitFirst first
   rw [filled,click,next,eq]
   rw [firstFit fitFirst]
@@ -3224,7 +3479,7 @@ namespace TwoRows
 open LifecycleFirstFit.Example (input other text i2 readingThen judgmentReceipt)
 
 def done := { row input with hole := { (row input).hole with typing := .filled "checked" } }
-def before : SavedOn (Fin 3) := ⟨{LifecycleFirstFit.Example.two with rows := [done,other], wantOf := fun i => if i = "initial" then {0} else {2}},[]⟩
+def before : SavedOn (Fin 3) := ⟨{LifecycleFirstFit.Example.two with rows := [done,other], wantOf := fun i => if i = "initial" then {0} else {2}},[],[]⟩
 def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,keys (LifecycleFirstFit.Example.catalogue.map Prod.fst)⟩
 def typing := VerdictOn.typing LifecycleFirstFit.Example.second (readingThen LifecycleFirstFit.Example.second.square.thenYields) judgmentReceipt .adequate
 def givenFit := VerdictOn.fit [(LifecycleFirstFit.Example.second,
@@ -3287,7 +3542,7 @@ theorem deliveredSecond :
   let s : SavedOn (Fin 3) := ⟨{before.mission with
       rows := [done,{other with hole := {other.hole with typing := .typed statement}}]
       wantOf := Function.update before.mission.wantOf "other" {2}},
-      [.fitted (note LifecycleFirstFit.Example.second statement) .fits,.typing (LifecycleFirstFit.breadcrumb other LifecycleFirstFit.Example.second readingThen judgmentReceipt .adequate)]⟩
+      [.fitted (note LifecycleFirstFit.Example.second statement) .fits,.typing (LifecycleFirstFit.breadcrumb other LifecycleFirstFit.Example.second readingThen judgmentReceipt .adequate)],[]⟩
   let p := LifecycleFirstFit.Example.second
   have named : askable library before "other" p := by
     simp [askable,listedPattern,library,keys,answered,refused,before,p,LifecycleFirstFit.Example.catalogue,
@@ -3353,7 +3608,7 @@ theorem firstSuppliesIf :
     simp only [givenFit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
     exact acceptedFit library _ _ _ _ named rfl
   have fill : apply library a (.attemptFill "initial") (.fill "checked" (evidence .passingWitness)) = b := by
-    simp [apply,a,s,t,b,e,done,row,canFill,Available,writeFill,evidence,JudgeIndependent,provisional,
+    simp [apply,a,s,t,b,e,done,before,row,canFill,Available,writeFill,evidence,JudgeIndependent,provisional,
       LifecycleTurn.Examples.obs,update,LifecycleTurn.Examples.instrument]
     norm_num
   have heldA : heldFit library a "other" p statement := ⟨named.1,⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,by simp [a,l,refused]⟩
@@ -3443,7 +3698,7 @@ theorem goalChanged :
       · contradiction
       · decide +kernel
   have typed : d = ⟨(LifecycleFirstFit.write ok (fun _ => "new goal") "review" .adequate).1,
-      b.trail ++ [.typing (LifecycleFirstFit.breadcrumb x u (fun _ => "new goal") "review" .adequate)]⟩ :=
+      b.trail ++ [.typing (LifecycleFirstFit.breadcrumb x u (fun _ => "new goal") "review" .adequate)],[]⟩ :=
     applyTyping c (s := b) (p := u) (r := x) "new goal" "review" .adequate held ok (by
       rw [second,first]
       simp [missing,s,u,x,row,Finset.sdiff_eq_empty_iff_subset,Finset.subset_iff])
@@ -3703,12 +3958,12 @@ theorem offeredAgain (v : ViewOn (Fin 3)) (k : String) :
     actions v s = {.attemptFill "A9",.stop} ∧ choose v s = .attemptFill "A9" := by
   intro s
   have rs : s.mission.rows = [{repaired k with belief := some (1/2)},a5 k,a9 k] := by
-    simp [s,apply,writeFill,reply,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
+    simp [s,apply,writeFill,reply,show (failedA1 v k).splits = [] from applySplits _ _ _ _,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,repaired,LifecycleHoleContext.fill,
       update,LifecycleTurn.Examples.instrument]
     norm_num
   have g : s.mission.wantOf = (overlap k).mission.wantOf := by
-    simp [s,apply,writeFill,reply,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
+    simp [s,apply,writeFill,reply,show (failedA1 v k).splits = [] from applySplits _ _ _ _,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,(sameGoals v k).1]
   have st : s.mission.stated = statedFacts := by
     simp [s,apply,writeFill,reply,a1,a5,a9,canFill,Available,
@@ -3749,11 +4004,13 @@ on the same save, subject to the ordinary identity and instrument checks. -/
 theorem matchingAnswer (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleObservation)
     (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
     (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q)
-    (id : o.holeId = r.hole.id) (judge : JudgeIndependent o) (instrument : o.instrument = provisional.instrument) :
+    (id : o.holeId = r.hole.id) (judge : JudgeIndependent o) (instrument : o.instrument = provisional.instrument)
+    (fresh : ¬ repeatedRevision s r.hole.id o) :
     let b := r.belief.getD provisional.adequacy
     (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).trail =
       s.trail ++ [.fill q o b (update b o.value) (assumed s r)] := by
-  simp [apply,found,openRow,typed,id,judge,instrument,writeFill]
+  simp [apply,found,openRow,typed,id,judge,instrument,writeFill,fresh]
+  split <;> simp
 
 theorem sameRefusal (s : SavedOn V) (b : TypingBreadcrumb) (omitted : Finset V) (d : TypingVerdict)
     (found covered : Finset V) :
@@ -3827,7 +4084,7 @@ theorem oneEligible (x : StartInput) (v : V) :
 namespace OmissionExample
 
 def startTwo (x : StartInput) : SavedOn Bool :=
-  ⟨{(fresh x true).mission with wantOf := fun _ => {true,false}},[]⟩
+  ⟨{(fresh x true).mission with wantOf := fun _ => {true,false}},[],[]⟩
 
 theorem narrowTyping (x : StartInput) (q receipt : String) :
     let c := oneView x true
@@ -3914,7 +4171,7 @@ theorem changedGoal (x : StartInput) :
       patternId := "larger", patternHash := "larger-v1"
       square := {p.square with thenYields := {0,1,2}}}
     let c : ViewOn (Fin 3) := ⟨passage,x.text.contentHash,keys [p,u]⟩
-    let s : SavedOn (Fin 3) := ⟨{(fresh x 0).mission with wantOf := fun _ => {0,1}},[]⟩
+    let s : SavedOn (Fin 3) := ⟨{(fresh x 0).mission with wantOf := fun _ => {0,1}},[],[]⟩
     let a := apply c s (.fitRow "initial") (.fit [(p,"short",.fits)])
     let b := apply c a (.typeHole "initial" (key p)) (.typing p "short" "first" .inadequate {1})
     let t := apply c b (.fitRow "initial") (.fit [(u,"long",.fits)])
@@ -3974,7 +4231,7 @@ theorem changedGoal (x : StartInput) :
       ext z
       simp [finish,factsHeld,s,fresh,start,row,LifecycleHoleContext.Filled]
     have goal : a.mission.wantOf (row x).hole.id = {0,1} := by rw [first]
-    simp [missing,partFacts,typingRead,p,patternOn,noFacts,goal,congrArg SavedOn.trail first,
+    simp [missing,partFacts,typingRead,p,patternOn,noFacts,goal,congrArg SavedOn.trail first,congrArg SavedOn.splits first,
       LifecycleFirstFit.write,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,single,only]
     exact ⟨by rw [first],by decide,by decide⟩
   have second : t = {b with trail := b.trail ++ [.fitted (note u "long") .fits]} := by
@@ -3998,13 +4255,13 @@ theorem changedGoal (x : StartInput) :
       simp [LifecycleFirstFit.openQuestion,judgments,LifecycleFirstFit.asked,LifecycleFirstFit.question,
         LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,u,p,patternOn]
   have typedStep : d = ⟨(LifecycleFirstFit.write eu (fun _ => "long") "second" .adequate).1,
-      t.trail ++ [.typing (LifecycleFirstFit.breadcrumb (row x) u (fun _ => "long") "second" .adequate)]⟩ :=
+      t.trail ++ [.typing (LifecycleFirstFit.breadcrumb (row x) u (fun _ => "long") "second" .adequate)],t.splits⟩ :=
     applyTyping c _ _ _ hu eu (by
       rw [second,refusedStep]
       simp [missing,s,u,row,Finset.sdiff_eq_empty_iff_subset,Finset.subset_iff])
   have empty : narrow c d (row x) = [] := by
     rw [typedStep]
-    exact narrowAfterAdequate c ⟨_,t.trail⟩ _ _ _ _ rfl rfl
+    exact narrowAfterAdequate c ⟨_,t.trail,t.splits⟩ _ _ _ _ rfl rfl
   refine ⟨by rw [refusedStep],?_,?_,?_,empty,empty,fun h => h.2.2.2.2 empty⟩
   · rw [refusedStep]
     simp [narrow,leavesOut,c,p,citation,patternOn,row,LifecycleFirstFit.breadcrumb,
@@ -4018,10 +4275,10 @@ theorem changedGoal (x : StartInput) :
 theorem extraCases (x : StartInput) (q receipt : String) :
     let p := patternOn x (0 : Fin 3)
     let c := oneView x (0 : Fin 3)
-    let a : SavedOn (Fin 3) := ⟨{(fresh x 0).mission with wantOf := fun _ => {0,1,2}},[]⟩
+    let a : SavedOn (Fin 3) := ⟨{(fresh x 0).mission with wantOf := fun _ => {0,1,2}},[],[]⟩
     let s := apply c a (.fitRow "initial") (.fit [(p,q,.fits)])
     let t := apply c s (.typeHole "initial" (key p)) (.typing p q receipt .adequate {1})
-    let b : SavedOn (Fin 3) := ⟨{a.mission with wantOf := fun _ => {0,1}, stated := ⟨{1},fun _ _ => "given"⟩},[]⟩
+    let b : SavedOn (Fin 3) := ⟨{a.mission with wantOf := fun _ => {0,1}, stated := ⟨{1},fun _ _ => "given"⟩},[],[]⟩
     let h := apply c b (.fitRow "initial") (.fit [(p,q,.fits)])
     let u := apply c h (.typeHole "initial" (key p)) (.typing p q receipt .adequate)
     t.mission = a.mission ∧
@@ -4129,7 +4386,7 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
   have ok : EligibleIndex c.text a.mission (judgments a.trail) (single p) (only p) (row x) := oneEligible x v
   let b : SavedOn V := ⟨{a.mission with
     rows := [{row x with hole := {(row x).hole with typing := .typed q}}]
-    wantOf := Function.update a.mission.wantOf "initial" {v}},[.fitted (note (patternOn x v) q) .fits,.typing (judge x q .adequate)]⟩
+    wantOf := Function.update a.mission.wantOf "initial" {v}},[.fitted (note (patternOn x v) q) .fits,.typing (judge x q .adequate)],[]⟩
   have ask : offer c a (row x) = [.typeHole "initial" (key p)] := by
     rw [offer,lastFit c held ok [] rfl (by simp)]
     rfl

@@ -50,6 +50,8 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
     simp only [LifecycleClick.apply] <;> try rfl
   · split
     · rfl
+    split
+    · rfl
     · split
       · rename_i t _ good
         simp [writeFill,bad,delivered,Function.comp_def]
@@ -103,9 +105,10 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
         rw [(same u hu).1,(same u hu).2]
       · rfl
   all_goals try simp [pending,judgments]
-  split
-  · simp
-  · split <;> simp [writeFill]
+  all_goals split <;> try simp
+  all_goals split <;> try simp
+  all_goals split <;> try simp
+  all_goals split <;> try simp [writeFill]
 
 theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : ViewOn V) (s : SavedOn V) (a : Action) (q : String)
     (o : LifecycleTurn.HoleObservation) (before : delivered s = false)
@@ -114,9 +117,10 @@ theorem partialFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : Vie
       feedOn (Function.update st id (some s)) r := by
   apply sameFeed _ _ _ _ _ (after.trans before.symm)
   cases a <;> simp [LifecycleClick.apply,pending,judgments]
-  split
-  · simp
-  · split <;> simp [writeFill]
+  all_goals split <;> try simp
+  all_goals split <;> try simp
+  all_goals split <;> try simp
+  all_goals split <;> try simp [writeFill]
 
 theorem operatorAnswer {ι : Type} (st : WholeClick.StoreOn V) (r : Raw) (event : LifecycleAnswerRule.Event ι)
     (n : ℕ) (step : Fin 2) (before after : LifecycleAnswerRule.Ledger)

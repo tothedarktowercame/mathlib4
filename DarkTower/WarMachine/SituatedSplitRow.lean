@@ -294,7 +294,7 @@ def narrow := { pattern r true {true} with patternId := "narrow", patternHash :=
 def view : ViewOn Bool := ⟨"Both",r.hole.place.reading.contentHash,[LifecycleClick.key other]⟩
 def cat : Catalogue Bool := [(other,.fits)]
 def startSave : SavedOn Bool :=
-  ⟨{ LifecycleSplit.Example.initial.saved.mission with rows := [r] },[.fitted (LifecycleClick.note other "Both") .fits]⟩
+  ⟨{ LifecycleSplit.Example.initial.saved.mission with rows := [r] },[.fitted (LifecycleClick.note other "Both") .fits],[]⟩
 def afterRefusal : SavedOn Bool :=
   { startSave with trail := [.typing (LifecycleFirstFit.breadcrumb r narrow (fun _ => "One")
     "review" .inadequate),.fitted (LifecycleClick.note other "Both") .fits] }

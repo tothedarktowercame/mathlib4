@@ -324,7 +324,7 @@ def typedRow (b : ℚ) := { other with
   belief := some b }
 def mixed (b : ℚ) : SavedOn (Fin 3) :=
   ⟨{ two with rows := [row input,typedRow b]
-              wantOf := fun i => if i = "initial" then {2} else {1} },[]⟩
+              wantOf := fun i => if i = "initial" then {2} else {1} },[],[]⟩
 def oneFit : LifecycleFirstFit.Catalogue (Fin 3) := [(alt,.fits)]
 abbrev k : SituatedMissionTrial.I oneFit := ⟨0,by decide⟩
 theorem openRow : SituatedMissionTrial.eligible view oneFit (mixed (9/10)) k (row input) := by
@@ -362,7 +362,7 @@ def twoFailed : SavedOn (Fin 3) :=
   ⟨{ (mixed (1/10)).mission with
       rows := [row input,typedRow (1/10),another]
       wantOf := fun i => if i = "another" then {0} else (mixed (1/10)).mission.wantOf i },
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits],[]⟩
 
 def twoView : ViewOn (Fin 3) := { view with library := [LifecycleClick.key alt] }
 

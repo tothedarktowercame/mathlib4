@@ -404,7 +404,7 @@ def forecast : EndPrediction (Fin 3) I Empty :=
     (fun _ => SituatedHandOver.added) (by intro; norm_num)
     (by intro; rw [SituatedHandOver.added,SituatedTypingChoice.Forecast.fresh]; norm_num)
 def saved : SavedOn (Fin 3) :=
-  ⟨{LifecycleFirstFit.Example.mission with wantOf := fun _ => {0}}, []⟩
+  ⟨{LifecycleFirstFit.Example.mission with wantOf := fun _ => {0}}, [], []⟩
 def original : Full (Fin 3) I 3 where
   gen := ⟨model (finish saved) forecast,SituatedTypingChoice.preference {0},
     buildHabit (LifecycleFirstFit.good text saved.mission [] cat)
