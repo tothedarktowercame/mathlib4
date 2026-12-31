@@ -9,14 +9,18 @@ later moves and in later clicks, not in one attempt. Nothing yet charges
 the plan for the moves this takes. An added square's chance averages over
 the judge's verdict instead of waiting for it. Independence is provisional.
 
-A waiting typed row counts today when the click offers it.
-If canFill changes, the forecast follows the menu without its own test.
+An offered fill counts only if its hole trial G is strictly below stop's.
+The filter uses the hole level's own comparison and follows any change to
+its preference or instrument. An omitted row stays open for entry 6.
+The click's menu supplies eligibility, including any waiting condition.
 The forecast also gives a value to builds with two squares for one row.
 The rule good forbids them, so no policy with weight reads that value.
 -/
 namespace DarkTower.WarMachine.SituatedHandOver
 open DarkTower.AIF DarkTower.AIF.CascadeBuild PolicyRollout PolicyHorizon
 open LifecycleClick (Action ViewOn SavedOn actions prior direct)
+open LifecycleFirstStep (obs stopG typeG)
+open LifecycleTurnEFE (attemptPolicy returnPolicy)
 open LifecycleFirstStep.Defaults (provisional)
 open SituatedTypingChoice.Forecast (mix pass passing chance fresh)
 open scoped Classical
@@ -128,25 +132,70 @@ theorem pair (h : p.phase = .justHanded) (none : rows = ∅)
 
 end Pair
 variable (c : ViewOn V) (fits : LifecycleFirstFit.Catalogue V) (s : SavedOn V)
-def attempts := (actions c s).biUnion fun a => match a with
+def beats (s : SavedOn V) (i : String) :=
+  (direct (prior s (.attemptFill i))).expectedFreeEnergy obs attemptPolicy 0 <
+    (direct (prior s .stop)).expectedFreeEnergy obs returnPolicy 0
+
+def attempts := ((actions c s).biUnion fun a => match a with
   | .attemptFill i => {i}
-  | _ => ∅
-theorem offered (i : String) : i ∈ attempts c s ↔ Action.attemptFill i ∈ actions c s := by
+  | _ => ∅).filter (beats s)
+
+theorem offered (i : String) :
+    i ∈ attempts c s ↔ Action.attemptFill i ∈ actions c s ∧ beats s i := by
+  rw [attempts, Finset.mem_filter]
+  refine and_congr ?_ Iff.rfl
   constructor
   · intro h
     obtain ⟨a,ha,hi⟩ := Finset.mem_biUnion.mp h
     cases a <;> simp_all
   · exact fun h => Finset.mem_biUnion.mpr ⟨_,h,by simp⟩
+
+theorem comparison (i : String) (h : Action.attemptFill i ∈ actions c s) :
+    beats s i ↔ LifecycleClick.G c s ⟨_,h⟩ < LifecycleClick.G c s (LifecycleClick.idle c s) := by
+  rw [LifecycleClick.directG, LifecycleClick.directG]
+  rfl
+
+theorem best_not_stop (h : (attempts c s).Nonempty) : (LifecycleClick.best c s).val ≠ .stop := by
+  obtain ⟨i,hi⟩ := h
+  obtain ⟨mem,win⟩ := (offered c s i).mp hi
+  intro eq
+  have same : LifecycleClick.best c s = LifecycleClick.idle c s := Subtype.ext eq
+  have least : LifecycleClick.G c s (LifecycleClick.best c s) ≤ LifecycleClick.G c s ⟨_,mem⟩ :=
+    (LifecycleClick.minimum c s).choose_spec _
+  rw [same] at least
+  exact (not_lt_of_ge least) ((comparison c s i mem).mp win)
+
+theorem stopScore : (direct (prior s .stop)).expectedFreeEnergy obs returnPolicy 0 = ↑stopG := by
+  rw [show prior s .stop = 1/2 from rfl, LifecycleClick.half,
+    ← (LifecycleFirstStep.scores LifecycleStart.Example.single).2, LifecycleFirstStep.projection]
+  rfl
+
+theorem retryOut (i : String) (h : prior s (.attemptFill i) = 1/10) : i ∉ attempts c s := by
+  rw [offered, beats, h, LifecycleClick.retryScore, stopScore, EReal.coe_lt_coe_iff]
+  exact fun a => (not_lt_of_ge LifecycleClick.retryOrder.le) a.2
+
+theorem halfIn (i : String) (h : Action.attemptFill i ∈ actions c s)
+    (b : prior s (.attemptFill i) = 1/2) : i ∈ attempts c s := by
+  rw [offered, beats, b, LifecycleClick.half, stopScore]
+  refine ⟨h, ?_⟩
+  have work := (LifecycleFirstStep.scores LifecycleStart.Example.single).1
+  rw [LifecycleFirstStep.projection] at work
+  change (LifecycleFirstStep.base provisional).expectedFreeEnergy obs attemptPolicy 0 = _ at work
+  rw [work,EReal.coe_lt_coe_iff]
+  exact LifecycleFirstStep.order
+
 theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
     (h : LifecycleClick.settled s r ∨ r.hole.resolver = .operator) :
     r.hole.id ∉ attempts c s := by
   rw [offered]
+  intro hit
+  have bad := hit.1
   rcases h with done|reserved
-  · exact (LifecycleClick.noWork c s r listed unique done).2.1
+  · exact (LifecycleClick.noWork c s r listed unique done).2.1 bad
   have key (t : LifecycleHoleRows.Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
-  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill]
+  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill] at bad
   grind
 def bound (b : ℚ) := max 0 (min 1 b)
 theorem directBelief (b : ℚ) :
@@ -171,6 +220,13 @@ theorem unchanged (h : p.phase ≠ .justHanded ∨ attempts c s = ∅ ∧ p.squa
   rcases h with h|⟨a,b⟩
   · simp [forecast,predict,h]
   · simp [forecast,predict,a,b,units,mass,weight]
+theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
+    prior s (.attemptFill i) = 1/10) (none : p.squares = ∅) :
+    (forecast c fits s).mass p x z = if z = x then 1 else 0 := by
+  apply unchanged c fits s p x z
+  exact .inr ⟨Finset.eq_empty_iff_forall_notMem.mpr fun i hi =>
+    retryOut c s i (h i ((offered c s i).mp hi).1) hi, none⟩
+
 theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
     (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) :
     (forecast c fits s).mass p x z = mix added x (yields fits i) z := by
@@ -203,39 +259,46 @@ theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
   have ne : x ≠ x ∪ s.mission.wantOf i :=
     fun e => missing (e.symm ▸ Finset.subset_union_right)
   simp [mix,ne,rate,passing,diff]
+theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) : prior s = prior t := by
+  funext a
+  cases a <;> try rfl
+  rename_i i
+  let f := fun (r : LifecycleHoleRows.Row) => r.hole.id == i
+  have find : s.mission.rows.find? f = t.mission.rows.find? f := by
+    cases a : s.mission.rows.find? f <;> cases b : t.mission.rows.find? f
+    · rfl
+    · exact absurd (List.find?_some b)
+        (List.find?_eq_none.mp a _ (perm.mem_iff.mpr (List.mem_of_find?_eq_some b)))
+    · exact absurd (List.find?_some a)
+        (List.find?_eq_none.mp b _ (perm.mem_iff.mp (List.mem_of_find?_eq_some a)))
+    · apply congrArg some
+      apply List.inj_on_of_nodup_map unique (List.mem_of_find?_eq_some a)
+        (perm.mem_iff.mpr (List.mem_of_find?_eq_some b))
+      have ha := beq_iff_eq.mp (List.find?_some (p := f) a)
+      have hb := beq_iff_eq.mp (List.find?_some (p := f) b)
+      exact ha.trans hb.symm
+  simp only [prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
+  have beliefs := permPrior s t perm unique
   have ids : attempts c s = attempts c t := by
     ext i
-    rw [offered,offered]
+    rw [offered,offered,beats,beats,beliefs]
     simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
     change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
     rw [held]
     grind
-  have rates : rate s = rate t := by
-    funext i
-    let f := fun (r : LifecycleHoleRows.Row) => r.hole.id == i
-    have find : s.mission.rows.find? f = t.mission.rows.find? f := by
-      cases a : s.mission.rows.find? f <;> cases b : t.mission.rows.find? f
-      · rfl
-      · exact absurd (List.find?_some b)
-          (List.find?_eq_none.mp a _ (perm.mem_iff.mpr (List.mem_of_find?_eq_some b)))
-      · exact absurd (List.find?_some a)
-          (List.find?_eq_none.mp b _ (perm.mem_iff.mp (List.mem_of_find?_eq_some a)))
-      · apply congrArg some
-        apply List.inj_on_of_nodup_map unique (List.mem_of_find?_eq_some a)
-          (perm.mem_iff.mpr (List.mem_of_find?_eq_some b))
-        have ha := beq_iff_eq.mp (List.find?_some (p := f) a)
-        have hb := beq_iff_eq.mp (List.find?_some (p := f) b)
-        exact ha.trans hb.symm
-    simp only [rate,prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+  have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   simp only [forecast,predict,ids,same,rates]
 
 namespace Example
 open SituatedMissionTrial.Example (view saved)
+open LifecycleTurn LifecycleTurnModel LifecycleTurnEFE
 open SituatedTypingChoice.Forecast (cat Id P Q trial3)
 open LifecycleFirstFit.Example (two other mission ctx0 input alt text)
 open LifecycleHoleContext (held Filled)
@@ -277,31 +340,126 @@ theorem openRow : SituatedMissionTrial.eligible view oneFit (mixed (9/10)) k (ro
   · simp [oneFit,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,
       Finset.subset_iff,alt,LifecycleFirstFit.Example.pattern,k]
   · simp [mixed,typedRow,other,row,oneFit,k,alt,LifecycleFirstFit.Example.pattern]
-theorem offeredRow (b : ℚ) : attempts view (mixed b) = {"other"} := by
-  ext i
-  simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+theorem scalar (b : ℚ) : prior (mixed b) (.attemptFill "other") = b := rfl
+theorem menuRow (b : ℚ) (i : String) :
+    Action.attemptFill i ∈ actions view (mixed b) ↔ i = "other" := by
+  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
     LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
     mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
   grind
-theorem scalar (b : ℚ) : prior (mixed b) (.attemptFill "other") = b := rfl
-theorem beliefMatters :
-    (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ ∅ ≠
-    (forecast view oneFit (mixed (1/10))).mass (step .handOver start) ∅ ∅ := by
-  exact different view oneFit (mixed (9/10)) (step .handOver start) ∅
-    (mixed (1/10)) "other" rfl rfl (offeredRow _) (offeredRow _) rfl
-    (by change ¬ ({1} : Finset (Fin 3)) ⊆ ∅; decide) (by rw [scalar,scalar]; norm_num [bound])
+
+theorem offeredRow (b : ℚ) (win : beats (mixed b) "other") : attempts view (mixed b) = {"other"} := by
+  ext i
+  rw [offered,menuRow,Finset.mem_singleton]
+  exact ⟨And.left,fun e => ⟨e,e.symm ▸ win⟩⟩
+
+theorem failedHand (z : Finset (Fin 3)) :
+    (forecast view oneFit (mixed (1/10))).mass (step .handOver start) ∅ z =
+      if z = ∅ then 1 else 0 := by
+  apply failed _ _ _ _ _ _ _ rfl
+  intro i hi
+  rw [(menuRow _ _).mp hi, scalar]
+
+def another := { typedRow (1/10) with
+  hole := { (typedRow (1/10)).hole with id := "another" } }
+def twoFailed : SavedOn (Fin 3) :=
+  ⟨{ (mixed (1/10)).mission with
+      rows := [row input,typedRow (1/10),another]
+      wantOf := fun i => if i = "another" then {0} else (mixed (1/10)).mission.wantOf i },
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits]⟩
+
+def twoView : ViewOn (Fin 3) := { view with library := [LifecycleClick.key alt] }
+
+theorem twoRetries :
+    (∀ i, Action.attemptFill i ∈ actions twoView twoFailed ↔ i = "other" ∨ i = "another") ∧
+    Action.typeHole "initial" (LifecycleClick.key alt) ∈ actions twoView twoFailed ∧
+    ∀ z, (forecast twoView oneFit twoFailed).mass (step .handOver start) ∅ z =
+      if z = ∅ then 1 else 0 := by
+  have fit : SituatedMissionTrial.eligible twoView oneFit twoFailed k (row input) := by
+    have e := openRow
+    refine ⟨by simp [twoFailed],?_,rfl,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
+      fun _ => ⟨⟨by simp [twoFailed],rfl⟩,by simp [row],rfl,rfl⟩,?_,e.fresh,?_⟩
+    · simp [twoFailed,another,typedRow,other,row]
+    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,Finset.subset_iff]
+    · simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleFirstFit.facts,held,Filled,
+        Finset.subset_iff,alt,LifecycleFirstFit.Example.pattern,oneFit,k]
+    · simp [twoFailed,another,mixed,typedRow,other,row,oneFit,k,alt,LifecycleFirstFit.Example.pattern]
+  have menu (i : String) : Action.attemptFill i ∈ actions twoView twoFailed ↔ i = "other" ∨ i = "another" := by
+    simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,held,Filled,
+      twoFailed,another,mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
+    grind
+  refine ⟨menu, ?_, fun z => failed _ _ _ _ _ _ ?_ rfl⟩
+  · have offers := LifecycleClick.offers twoView twoFailed (row input) (fit.work "")
+      (by simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleClick.settled,
+        LifecycleFirstFit.facts,held,Filled,Finset.subset_iff])
+      (by simp [twoFailed,another,typedRow,other,row])
+    rw [show "initial" = (row input).hole.id from rfl, offers.1]
+    unfold LifecycleClick.fitsInHand
+    rw [show twoFailed.trail = [.fitted (LifecycleClick.note alt "Separate jobs") .fits] from rfl]
+    simp only [List.filterMap_cons,List.filterMap_nil]
+    rw [if_pos]
+    · exact List.mem_singleton.mpr rfl
+    exact ⟨alt,rfl,⟨rfl,rfl,by simp [twoView,LifecycleClick.key]⟩,
+      by simp [LifecycleClick.refused,twoFailed],fit⟩
+  · intro i hi
+    rcases (menu i).mp hi with rfl|rfl <;> rfl
+
+theorem high : beats (mixed (9/10)) "other" := by
+  rw [beats,scalar,stopScore]
+  unfold direct LifecycleFirstStep.base obs
+  rw [attempt_expectedFreeEnergy _ _ _ _ _ _ _ _ _ _ _ _ (by norm_num [provisional, LifecycleHoleAttemptCost.lowPoint])]
+  simp only [attempt_stepAmbiguity_closed, stepRisk, attempt_predictedOutcome]
+  rw [if_neg (by rintro ⟨o, _, h⟩; exact (LifecycleHoleChoice.prefPos o).ne' h)]
+  simp (disch := decide) [stopG, attemptPrediction, M, forwardModel, rowEntropy,
+    LifecycleTurnModel.likelihood, adapterLikelihood, instrumentLikelihood, provisional,
+    LifecycleHoleAttemptCost.lowPoint, LifecycleTurn.Examples.instrument, LifecycleHoleChoice.pref_eq,
+    LifecycleHoleAttemptModel.provisionalPreference, LifecycleHoleAttemptModel.passWeight,
+    LifecycleHoleAttemptModel.failedWeight, LifecycleHoleAttemptModel.expensiveFactor, Fintype.sum_prod_type, Finset.sum_insert,
+    show (Finset.univ : Finset SliceState) =
+      {(.holds,.probed),(.holds,.notProbed),(.fails,.probed),(.fails,.notProbed)} by decide,
+    show (Finset.univ : Finset (Option ObservationValue)) =
+      {none, some .passingWitness, some .recordedMismatch} by decide,
+    show (Finset.univ : Finset CostBucket) = {.low,.medium,.high,.overBudget} by decide]
+  norm_num
+  norm_cast
+  rw [show (1353:ℝ)/400 = (33/2)*(41/200) by norm_num,
+    show (297:ℝ)/50 = (33/2)*(9/25) by norm_num,Real.log_mul (by norm_num) (by norm_num),
+    Real.log_mul (by norm_num) (by norm_num),Real.log_div one_ne_zero (by norm_num),Real.log_one]
+  have h := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/9)
+  rw [show (10:ℝ)/9 = (9/10)⁻¹ by norm_num,Real.log_inv] at h
+  have k := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 10/16)
+  rw [Real.log_div (by norm_num) (by norm_num),show (16:ℝ) = 2^4 by norm_num,Real.log_pow] at k
+  norm_num at k
+  linarith [Real.log_two_lt_d9, Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 41/200),
+    Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 9/25)]
+
+theorem highIn (i : String) (h : Action.attemptFill i ∈ actions c s)
+    (b : prior s (.attemptFill i) = 9/10) : i ∈ attempts c s := by
+  refine (offered c s i).mpr ⟨h,?_⟩
+  have win := high
+  rw [beats,scalar] at win
+  rw [beats,b]
+  exact win
+
 theorem handMass (z : Finset (Fin 3)) :
     (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ z =
       (if z = ∅ then 9/50 else 0) + (if z = {1} then 41/50 else 0) := by
-  rw [typed _ _ _ _ _ _ rfl rfl "other" (offeredRow _)]
+  rw [typed _ _ _ _ _ _ rfl rfl "other" (offeredRow _ high)]
   rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar]
   norm_num [mix,bound]
+theorem beliefMatters :
+    (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ ∅ ≠
+    (forecast view oneFit (mixed (1/10))).mass (step .handOver start) ∅ ∅ := by
+  rw [handMass,failedHand]
+  norm_num
+
 theorem jointMass (z : Finset (Fin 3)) :
     (forecast view oneFit (mixed (9/10))).mass (step .handOver (step (.addSquare k) start)) ∅ z =
       (if z = ∅ then 27/200 else 0) + (if z = {1} then 123/200 else 0) +
       (if z = {2} then 9/200 else 0) + (if z = {1,2} then 41/200 else 0) := by
   simp only [forecast,predict,if_pos (show (step .handOver (step (.addSquare k) start)).phase =
-    .justHanded from rfl),units,offeredRow,show (step .handOver (step (.addSquare k) start)).squares =
+    .justHanded from rfl),units,offeredRow _ high,show (step .handOver (step (.addSquare k) start)).squares =
     {k} from rfl,Finset.image_singleton,Finset.singleton_union,pairMass _ _ _ _ (Sum.inl "other") (Sum.inr k) (by simp)]
   simp only [Sum.elim_inl,Sum.elim_inr]
   rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar,

@@ -4,8 +4,8 @@ import DarkTower.WarMachine.SituatedHandOver
 
 One entry stands for the fit, typing and eventual fill. No plan adds a later
 typing for the same row. The extra move has no charge yet. Writing a pattern
-waits outside this trial under 24(d). The hand-over forecast still uses the
-click's attempts, including work in later clicks. No move is enacted here.
+waits outside this trial under 24(d). The hand-over forecast counts offered
+fills only when their hole trial G beats stop, including work in later clicks. No move is enacted here.
 -/
 namespace DarkTower.WarMachine.SituatedFitRow
 open DarkTower.AIF DarkTower.AIF.CascadeBuild
@@ -176,22 +176,8 @@ theorem order (first : InHand c fits s) (second : InHand c fits t)
     simp [SituatedMissionTrial.wants,perm.mem_iff,same]
   have elig : eligible c fits s = eligible c fits t :=
     funext fun i => funext fun r => propext (eligibility c s t perm same held trail fits i r)
-  have rates : rate s = rate t := by
-    funext i
-    let f := fun (r : LifecycleHoleRows.Row) => r.hole.id == i
-    have find : s.mission.rows.find? f = t.mission.rows.find? f := by
-      cases a : s.mission.rows.find? f <;> cases b : t.mission.rows.find? f
-      · rfl
-      · exact absurd (List.find?_some b)
-          (List.find?_eq_none.mp a _ (perm.mem_iff.mpr (List.mem_of_find?_eq_some b)))
-      · exact absurd (List.find?_some a)
-          (List.find?_eq_none.mp b _ (perm.mem_iff.mp (List.mem_of_find?_eq_some a)))
-      · apply congrArg some
-        apply List.inj_on_of_nodup_map unique (List.mem_of_find?_eq_some a)
-          (perm.mem_iff.mpr (List.mem_of_find?_eq_some b))
-        exact (beq_iff_eq.mp (List.find?_some (p := f) a)).trans
-          (beq_iff_eq.mp (List.find?_some (p := f) b)).symm
-    simp only [rate,LifecycleClick.prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+  have beliefs := SituatedHandOver.permPrior s t perm unique
+  have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   have good : SituatedMissionTrial.allowed c fits s = SituatedMissionTrial.allowed c fits t := by
     funext a b
     apply propext
@@ -203,14 +189,14 @@ theorem order (first : InHand c fits s) (second : InHand c fits t)
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,attempts,menu,held,wants,same,rates]
+        SituatedHandOver.forecast,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
         simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,attempts,menu,held,wants,same,rates]
+      simp only [expanded,buildTrial,prediction,h,yields,attempts,SituatedHandOver.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order
@@ -364,6 +350,12 @@ theorem mixedFits : InHand view catalogue mixed := by
     simp [mixedMenu] at h
     obtain ⟨rfl,rfl⟩ := h
     exact ⟨⟨0,by decide⟩,rfl,rfl⟩
+
+theorem noFills : attempts view fresh = ∅ ∧ attempts view mixed = ∅ := by
+  constructor <;> ext i <;> rw [SituatedHandOver.offered]
+  · simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+      fresh,LifecycleClick.fresh,LifecycleStart.start,row,LifecycleClick.fitsInHand,LifecycleClick.needsWrite]
+  · simp [mixedMenu]
 
 end Example
 end
