@@ -546,36 +546,33 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
-theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
-    .returned [("initial",[.notBetter])] := by
-  have fail := LifecycleClick.run_failed_fill x q
-  have menu : actions (v x) (bad x q) = {.attemptFill "initial",.stop} := by
-    rw [bad,v,fail.1]
+theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit)) :
+    decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
+      .returned [("initial",[.notBetter])] := by
+  have menu : actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = {.attemptFill "initial",.stop} := by
     exact typedMenu _ _ _ _
-  have low : LifecycleClick.prior (bad x q) (.attemptFill "initial") = 1/10 := by
-    rw [bad,v,fail.1]; rfl
-  have stop : ¬ beats (bad x q) "initial" := by
+  have low : LifecycleClick.prior (LifecycleClick.state x (.typed q) (1/10) trail) (.attemptFill "initial") = 1/10 := by
+    rfl
+  have stop : ¬ beats (LifecycleClick.state x (.typed q) (1/10) trail) "initial" := by
     intro h
-    exact SituatedHandOver.retryOut (v x) _ _ low ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [menu],h⟩)
-  have out : delivered (bad x q) = false := by
-    rw [bad,v,fail.1]
+    exact SituatedHandOver.retryOut (v x) _ _ low ((SituatedHandOver.offered _ _ _).mpr ⟨by rw [menu]; simp,h⟩)
+  have out : delivered (LifecycleClick.state x (.typed q) (1/10) trail) = false := by
     simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start]
-  have no : names (v x) (bad x q) = [] :=
-    by cases e : names (v x) (bad x q) with
+  have no : names (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = [] :=
+    by cases e : names (v x) (LifecycleClick.state x (.typed q) (1/10) trail) with
        | nil => rfl
-       | cons k ks => have m := (needed _ _ k).mp (by rw [e]; simp); rcases k with ⟨id,k⟩; simp [menu] at m
-  have table : catalogue (v x) (bad x q) (supplied x) = .inr [] := by rw [catalogue,no]; rfl
+       | cons k ks => have m := (needed _ _ k).mp (by rw [e]; simp); rcases k with ⟨id,k⟩; rw [menu] at m; simp at m
+  have table : catalogue (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps = .inr [] := by rw [catalogue,no]; rfl
   rw [resolved _ _ _ _ out table]
-  have whyBad : reasons (bad x q) = [("initial",[.notBetter])] := by
-    rw [bad,v,fail.1] at stop ⊢
+  have whyBad : reasons (LifecycleClick.state x (.typed q) (1/10) trail) = [("initial",[.notBetter])] := by
     simp [LifecycleClick.state,row,start] at stop
     simp [reasons,why,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start,CanWork,canFill,
       LifecycleHoleRows.Available,waitingNeed,stop]
   rw [← whyBad]
-  have noWork : ∀ a ∈ actions (v x) (bad x q), a ≠ .stop →
-      a ∉ holeTies (v x) (bad x q) ∧ a ∉ writes (v x) (bad x q) := by
+  have noWork : ∀ a ∈ actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail), a ≠ .stop →
+      a ∉ holeTies (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ∧ a ∉ writes (v x) (LifecycleClick.state x (.typed q) (1/10) trail) := by
     intro a ha ne
     rw [menu] at ha
     have eq : a = .attemptFill "initial" := by simpa [ne] using ha
@@ -583,16 +580,26 @@ theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     refine ⟨?_,by unfold writes; split <;> simp⟩
     intro mem
     obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
-    let idle := (⟨Action.stop,SituatedNextMove.idle (v x) (bad x q)⟩ :
-      ↥(SituatedNextMove.holeMenu (v x) (bad x q)))
+    let idle := (⟨Action.stop,SituatedNextMove.idle (v x) (LifecycleClick.state x (.typed q) (1/10) trail)⟩ :
+      ↥(SituatedNextMove.holeMenu (v x) (LifecycleClick.state x (.typed q) (1/10) trail)))
     have least := (Finset.mem_filter.mp hu).2 idle
     rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at least
-    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work (v x) (bad x q)) =
+    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work (v x) (LifecycleClick.state x (.typed q) (1/10) trail)) =
       LifecycleClick.idle _ _ from Subtype.ext rfl] at least
-    have score := fail.2.2.2 ⟨u.val,(Finset.mem_filter.mp u.property).1⟩ eq
-    have bound := score.symm.trans_le least
-    exact (not_le_of_gt (EReal.coe_lt_coe_iff.mpr LifecycleClick.retryOrder)) (bound.trans_eq fail.2.2.1)
+    rw [LifecycleClick.directG,LifecycleClick.directG,eq,low] at least
+    rw [show (fun _ => LifecycleClick.channel (.attemptFill "initial")) = LifecycleTurnEFE.attemptPolicy from rfl,
+      LifecycleClick.retryScore] at least
+    change (↑LifecycleClick.retryG : EReal) ≤
+      (LifecycleClick.direct (LifecycleClick.prior (LifecycleClick.state x (.typed q) (1/10) trail) .stop)).expectedFreeEnergy
+        LifecycleFirstStep.obs LifecycleTurnEFE.returnPolicy 0 at least
+    rw [SituatedHandOver.stopScore,EReal.coe_le_coe_iff] at least
+    exact (not_le_of_gt LifecycleClick.retryOrder) least
   exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork
+
+theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
+    .returned [("initial",[.notBetter])] := by
+  rw [bad,v,(LifecycleClick.run_failed_fill x q).1]
+  exact lowPlan x q ht _ _
 
 theorem noPattern : decideMove (v x) (fitted x q) [] ht =
     .missingPattern "initial" (key (pattern x)) := by

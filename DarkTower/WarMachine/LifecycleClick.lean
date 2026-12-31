@@ -106,6 +106,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | noneFits (tension fitter textHash : String)
   | supply (moves : List (MoveFor V))
   | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
+  | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | nothing
 
 /-- Only the rendered answer survives a rejection. -/
@@ -181,6 +182,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | noneFits (tension fitter textHash : String)
   | supply (cited : List Citation)
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
+  | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | nothing
 
 structure QuotedCondition (V : Type) where
@@ -236,6 +238,8 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
       (found covered : Finset V := ∅)
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
+  | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String)
+      (prior posterior : ℚ) (assumptions : List String := [])
   | noneFits (row textHash fitter tension : String)
   | written (row textHash : String) (patterns : List (String × String))
   | fitted (data : FitNote V) (verdict : CascadeBuild.Verdict)
@@ -1004,6 +1008,7 @@ def describe : VerdictOn V → Answer V
   | .noneFits t f h => .noneFits t f h
   | .supply moves => supplied moves
   | .fill q o ids => .fill q o ids
+  | .notDone id q worker reason receipt ids => .notDone id q worker reason receipt ids
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)
@@ -1103,8 +1108,301 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
         let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
         writeFill s { r with hole, belief := some next } (.fill q o b next ids)
       else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)
+  | .attemptFill i, .notDone id q worker reason receipt ids =>
+    match find i with
+    | none => reject .wrongRow (describe v)
+    | some r =>
+      if canFill s r i ∧ r.hole.typing = .typed q ∧ id = i ∧ ¬ settled s r ∧ ids = assumed s r then
+        let b := r.belief.getD provisional.adequacy
+        let next := update b .recordedMismatch
+        writeFill s { r with belief := some next } (.notDone id q worker reason receipt b next ids)
+      else reject (if id = i then .invalidFill else .wrongRow) (describe v)
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
+
+/-- The worker sees the failed attempts on this statement since the last
+accepted typing of the row. The original entries distinguish the worker's
+words from a judge's evidence, including its receipt. -/
+def workerHistory (s : SavedOn V) (r : Row) : List (EntryOn V) :=
+  match r.hole.typing with
+  | .typed q =>
+    let recent := s.trail.reverse.takeWhile fun
+      | .typing b .. => !(b.before.id == r.hole.id && b.observation.verdict == .adequate)
+      | _ => true
+    recent.reverse.filter fun
+      | .notDone id statement .. => id == r.hole.id && statement == q
+      | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
+      | _ => false
+  | _ => []
+
+theorem unanswered (s : SavedOn V) (i : String) :
+    apply c s (.attemptFill i) .nothing =
+      {s with trail := s.trail ++ [.rejected (.attemptFill i) .wrongAction .nothing]} := rfl
+
+theorem historyWithoutReports (s : SavedOn V) (r : Row)
+    (none : ∀ id q w reason receipt b next ids, EntryOn.notDone id q w reason receipt b next ids ∉ s.trail) :
+    workerHistory s r = match r.hole.typing with
+    | .typed q =>
+      let recent := s.trail.reverse.takeWhile fun
+        | .typing b .. => !(b.before.id == r.hole.id && b.observation.verdict == .adequate)
+        | _ => true
+      recent.reverse.filter fun
+        | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
+        | _ => false
+    | _ => [] := by
+  unfold workerHistory
+  split <;> try rfl
+  dsimp only
+  apply List.filter_congr
+  intro e mem
+  have old := List.mem_reverse.mp ((List.takeWhile_prefix _).subset (List.mem_reverse.mp mem))
+  cases e <;> try rfl
+  exact (none _ _ _ _ _ _ _ _ old).elim
+
+theorem wroteNotDone (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r) :
+    let b := r.belief.getD provisional.adequacy
+    let next := update b .recordedMismatch
+    apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r)) =
+      writeFill s {r with belief := some next} (.notDone r.hole.id q worker reason receipt b next (assumed s r)) := by
+  simp [apply,found,openRow,typed,outstanding]
+
+theorem rejectedNotDone (s : SavedOn V) (i id : String) (q : HoleStatement) (worker reason receipt : String)
+    (ids : List String)
+    (bad : ¬ ∃ r, s.mission.rows.find? (fun t => t.hole.id == i) = some r ∧
+      canFill s r i ∧ r.hole.typing = .typed q ∧ id = i ∧ ¬ settled s r ∧ ids = assumed s r) :
+    let why := if (s.mission.rows.find? (fun t => t.hole.id == i)).isSome ∧ id = i then
+      Rejection.invalidFill else .wrongRow
+    apply c s (.attemptFill i) (.notDone id q worker reason receipt ids) =
+      {s with trail := s.trail ++ [.rejected (.attemptFill i) why (.notDone id q worker reason receipt ids)]} := by
+  cases h : s.mission.rows.find? (fun t => t.hole.id == i) with
+  | none => simp [apply,h,describe]
+  | some r =>
+    have no : ¬ (canFill s r i ∧ r.hole.typing = .typed q ∧ id = i ∧ ¬ settled s r ∧ ids = assumed s r) :=
+      fun good => bad ⟨r,h,good⟩
+    simp [apply,h,describe,no]
+
+theorem sameFailure (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
+    (o : HoleObservation) (id : o.holeId = r.hole.id) (judge : JudgeIndependent o)
+    (instrument : o.instrument = provisional.instrument) (failed : o.value = .recordedMismatch) :
+    (apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))).mission =
+    (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).mission := by
+  rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding]
+  simp [apply,found,openRow,typed,id,judge,instrument,failed]
+  rfl
+
+/-- Replacing a belief leaves the least closure alone. In particular a
+claim that depends on a filled row still has exactly the same witnesses. -/
+theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
+    (rows : t.mission.rows = s.mission.rows.map f)
+    (want : t.mission.wantOf = s.mission.wantOf) (stated : t.mission.stated = s.mission.stated)
+    (same : ∀ r, (f r).hole = r.hole ∧ (f r).scope = r.scope ∧ (f r).needs = r.needs)
+    (r : Row) : credited t.mission (f r) ↔ credited s.mission r := by
+  have filled (u : Row) : LifecycleHoleContext.Filled (f u) ↔ LifecycleHoleContext.Filled u := by
+    simp only [LifecycleHoleContext.Filled,(same u).1,(same u).2.1]
+  constructor
+  · intro h p step
+    apply h (fun u => ∀ v, f v = u → p v) _ r rfl
+    intro u done ready v eq
+    subst u
+    apply step v ((filled v).mp done)
+    intro i hi
+    obtain ⟨a,ha,id,why⟩ := ready i (by rw [(same v).2.2]; exact hi)
+    rw [rows] at ha
+    obtain ⟨b,hb,rfl⟩ := List.mem_map.mp ha
+    rw [(same b).1] at id
+    refine ⟨b,hb,id,?_⟩
+    rw [want,stated] at why
+    rcases why with yes|⟨ne,all⟩
+    · exact .inl (yes _ rfl)
+    · refine .inr ⟨ne,fun x hx => ?_⟩
+      rcases all x hx with old|⟨w,hw,cc,held⟩
+      · exact .inl old
+      · rw [rows] at hw
+        obtain ⟨z,hz,rfl⟩ := List.mem_map.mp hw
+        exact .inr ⟨z,hz,cc _ rfl,by rw [← (same z).1]; exact held⟩
+  · intro h p step
+    apply h (fun u => p (f u))
+    intro u done ready
+    apply step _ ((filled u).mpr done)
+    intro i hi
+    rw [(same u).2.2] at hi
+    obtain ⟨a,ha,id,why⟩ := ready i hi
+    rw [rows,want,stated]
+    refine ⟨f a,List.mem_map_of_mem ha,by rw [(same a).1]; exact id,?_⟩
+    rcases why with yes|⟨ne,all⟩
+    · exact .inl yes
+    · refine .inr ⟨ne,fun x hx => ?_⟩
+      rcases all x hx with old|⟨w,hw,cc,held⟩
+      · exact .inl old
+      · exact .inr ⟨f w,List.mem_map_of_mem hw,cc,by rw [(same w).1]; exact held⟩
+
+theorem beliefFacts (s : SavedOn V) (r : Row) (b : ℚ) (e : EntryOn V)
+    (unique : ∀ u ∈ s.mission.rows, u.hole.id = r.hole.id → u = r) :
+    let t := writeFill s {r with belief := some b} e
+    t.mission.wantOf = s.mission.wantOf ∧ finish t = finish s ∧ delivered t = delivered s ∧
+    ∀ u ∈ s.mission.rows, u.hole.id ≠ r.hole.id →
+      prior t (.attemptFill u.hole.id) = prior s (.attemptFill u.hole.id) ∧ u ∈ t.mission.rows := by
+  let t := writeFill s {r with belief := some b} e
+  let f := fun u : Row => if u.hole.id = r.hole.id then {r with belief := some b} else u
+  have rows : t.mission.rows = s.mission.rows.map f := rfl
+  have same (u : Row) (hu : u ∈ s.mission.rows) :
+      (f u).hole = u.hole ∧ (f u).scope = u.scope ∧ (f u).needs = u.needs := by
+    by_cases h : u.hole.id = r.hole.id
+    · rw [unique u hu h]
+      simp [f]
+    · simp [f,h]
+  have credit (u : Row) (hu : u ∈ s.mission.rows) :
+      credited t.mission (f u) ↔ credited s.mission u := by
+    let g := fun a : Row => if a ∈ s.mission.rows then f a else a
+    have eq : t.mission.rows = s.mission.rows.map g := by
+      rw [rows]
+      exact List.map_congr_left fun a ha => (if_pos ha).symm
+    have h := beliefCredit s t g eq rfl rfl (fun a => by
+      by_cases ha : a ∈ s.mission.rows
+      · rw [show g a = f a from if_pos ha]
+        exact same a ha
+      · simp [g,ha]) u
+    rw [show g u = f u from if_pos hu] at h
+    exact h
+  have facts : finish t = finish s := by
+    ext x
+    rw [finish,finish,factsHeld,factsHeld,rows]
+    refine or_congr Iff.rfl ⟨?_,?_⟩
+    · rintro ⟨a,ha,cc,w⟩
+      obtain ⟨u,hu,rfl⟩ := List.mem_map.mp ha
+      rw [(same u hu).1] at w
+      exact ⟨u,hu,(credit u hu).mp cc,w⟩
+    · rintro ⟨u,hu,cc,w⟩
+      exact ⟨f u,List.mem_map_of_mem hu,(credit u hu).mpr cc,by rw [(same u hu).1]; exact w⟩
+  refine ⟨rfl,facts,?_,?_⟩
+  · change delivered t = delivered s
+    apply Bool.eq_iff_iff.mpr
+    rw [delivered,delivered,List.all_eq_true,List.all_eq_true,rows]
+    have eq (u : Row) (hu : u ∈ s.mission.rows) :
+        (u.scope = .inScope → settled s u) ↔ ((f u).scope = .inScope → settled t (f u)) := by
+      simp only [settled,(same u hu).1,(same u hu).2.1,credit u hu,show
+        (LifecycleFirstFit.facts t.mission).holds = (LifecycleFirstFit.facts s.mission).holds from facts]
+      rfl
+    constructor
+    · intro h u hu
+      exact decide_eq_true ((eq u hu).mpr (of_decide_eq_true (h _ (List.mem_map_of_mem hu))))
+    · intro h v hv
+      obtain ⟨u,hu,rfl⟩ := List.mem_map.mp hv
+      exact decide_eq_true ((eq u hu).mp (of_decide_eq_true (h u hu)))
+  · intro u hu ne
+    refine ⟨?_,List.mem_map.mpr ⟨u,hu,by simp [ne]⟩⟩
+    change prior t (.attemptFill u.hole.id) = _
+    rw [prior,prior,rows]
+    clear credit facts same rows hu unique
+    generalize s.mission.rows = rs
+    induction rs with
+    | nil => rfl
+    | cons a xs ih =>
+      by_cases h : a.hole.id = r.hole.id
+      · simp only [List.map_cons,List.find?_cons,show f a = {r with belief := some b} from if_pos h,
+          h,beq_eq_false_iff_ne.mpr (Ne.symm ne)]
+        exact ih
+      · simp only [List.map_cons,List.find?_cons,show f a = a from if_neg h]
+        split <;> first | rfl | exact ih
+
+theorem notDoneFacts (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
+    (unique : ∀ u ∈ s.mission.rows, u.hole.id = r.hole.id → u = r) :
+    let t := apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))
+    t.mission.wantOf = s.mission.wantOf ∧ finish t = finish s ∧ delivered t = delivered s ∧
+    ∀ u ∈ s.mission.rows, u.hole.id ≠ r.hole.id →
+      prior t (.attemptFill u.hole.id) = prior s (.attemptFill u.hole.id) ∧ u ∈ t.mission.rows := by
+  rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding]
+  exact beliefFacts s r _ _ unique
+
+
+theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
+    (unique : ∀ u ∈ s.mission.rows, u.hole.id = r.hole.id → u = r)
+    (u : Row) (different : u.hole.id ≠ r.hole.id) :
+    let t := apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))
+    offer c t u = offer c s u := by
+  let t := apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))
+  have facts := notDoneFacts c s r q worker reason receipt found openRow typed outstanding unique
+  have trail : t.trail = s.trail ++ [.notDone r.hole.id q worker reason receipt
+      (r.belief.getD provisional.adequacy) (update (r.belief.getD provisional.adequacy) .recordedMismatch) (assumed s r)] := by
+    unfold t
+    rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding]
+    rfl
+  have rows : t.mission.rows = s.mission.rows.map (fun v =>
+      if v.hole.id = r.hole.id then {r with belief := some (update (r.belief.getD provisional.adequacy) .recordedMismatch)} else v) := by
+    unfold t
+    rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding]
+    rfl
+  have row : ∀ v ∈ s.mission.rows, ∃ w ∈ t.mission.rows, w.hole.id = v.hole.id ∧ w.scope = v.scope ∧
+      (v.hole.id ≠ r.hole.id → w = v) := by
+    intro v hv
+    rw [rows]
+    refine ⟨_,List.mem_map_of_mem hv,?_⟩
+    by_cases h : v.hole.id = r.hole.id
+    · rw [unique v hv h]
+      simp
+    · simp [h]
+  have back : ∀ w ∈ t.mission.rows, ∃ v ∈ s.mission.rows, v.hole.id = w.hole.id ∧ v.scope = w.scope ∧
+      (w.hole.id ≠ r.hole.id → v = w) := by
+    intro w hw
+    rw [rows] at hw
+    obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hw
+    refine ⟨v,hv,?_⟩
+    by_cases h : v.hole.id = r.hole.id
+    · rw [unique v hv h]
+      simp
+    · simp [h]
+  have transfer (a b : SavedOn V)
+      (forward : ∀ v ∈ a.mission.rows, ∃ w ∈ b.mission.rows, w.hole.id = v.hole.id ∧ w.scope = v.scope ∧
+        (v.hole.id ≠ r.hole.id → w = v))
+      (fromB : ∀ w ∈ b.mission.rows, ∃ v ∈ a.mission.rows, v.hole.id = w.hole.id ∧ v.scope = w.scope ∧
+        (w.hole.id ≠ r.hole.id → v = w))
+      (goal : b.mission.wantOf = a.mission.wantOf) (held : finish b = finish a)
+      (history : judgments b.trail = judgments a.trail) (p : FittedPattern V)
+      (ok : EligibleIndex c.text a.mission (judgments a.trail) (single p) (only p) u) :
+      EligibleIndex c.text b.mission (judgments b.trail) (single p) (only p) u := by
+    obtain ⟨w,hw,_,_,same⟩ := forward u ok.listed
+    have mem : u ∈ b.mission.rows := same different ▸ hw
+    refine ⟨mem,?_,ok.untyped,?_,fun key => ⟨⟨mem,ok.fit.1⟩,(ok.work key).2⟩,?_,history.symm ▸ ok.fresh,?_⟩
+    · intro v hv id
+      obtain ⟨z,hz,eq,_,same⟩ := fromB v hv
+      exact (same (id.symm ▸ different)).symm.trans (ok.unique z hz (eq.trans id))
+    · refine ⟨ok.fit.1,ok.fit.2.1,ok.fit.2.2.1,ok.fit.2.2.2.1,?_,ok.fit.2.2.2.2.2⟩
+      rw [goal,show (LifecycleFirstFit.facts b.mission).holds = (LifecycleFirstFit.facts a.mission).holds from held]
+      exact ok.fit.2.2.2.2.1
+    · rw [show (LifecycleFirstFit.facts b.mission).holds = (LifecycleFirstFit.facts a.mission).holds from held]
+      exact ok.outstanding
+    · intro v hv sc ne
+      obtain ⟨z,hz,eq,scope,_⟩ := fromB v hv
+      rw [goal,← eq]
+      exact ok.distinct z hz (scope.trans sc) (eq ▸ ne)
+  have history : judgments t.trail = judgments s.trail := by simp [trail,judgments]
+  have eligible (p : FittedPattern V) :
+      EligibleIndex c.text t.mission (judgments t.trail) (single p) (only p) u ↔
+      EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) u :=
+    ⟨transfer t s back row facts.1.symm facts.2.1.symm history.symm p,
+      transfer s t row back facts.1 facts.2.1 history p⟩
+  have refusedEq : refused u.hole.id c.textHash t = refused u.hole.id c.textHash s := by
+    simp [refused,trail]
+  change offer c t u = _
+  unfold offer fitsInHand
+  rw [refusedEq]
+  have noWrite : needsWrite u.hole.id c.textHash t.trail.reverse = needsWrite u.hole.id c.textHash s.trail.reverse := by
+    rw [trail,List.reverse_append]
+    rfl
+  rw [noWrite]
+  have judgeEq : judgments (s.trail ++ [.notDone r.hole.id q worker reason receipt
+      (r.belief.getD provisional.adequacy) (update (r.belief.getD provisional.adequacy) .recordedMismatch) (assumed s r)]) =
+      judgments s.trail := by simp [judgments]
+  rw [trail,judgeEq] at eligible
+  simp only [trail,judgeEq,eligible,List.filterMap_append,List.filterMap_cons,List.filterMap_nil,List.append_nil]
 
 theorem wrongAssumptions (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleObservation)
     (ids : List String) (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
@@ -1504,6 +1802,9 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
   · split
     · rfl
     · split <;> rfl
+  · split
+    · rfl
+    · split <;> rfl
 
 def click (s : SavedOn V) (v : VerdictOn V) : SavedOn V := apply c s (choose c s) v
 
@@ -1643,6 +1944,12 @@ theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missi
         apply fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2
         split <;> rfl
       · exact wf
+  · split
+    · exact wf
+    · split
+      · rename_i r hr ok
+        exact fillKeeps _ wf _ _ r ok.1.1.1 ok.1.1.2 rfl
+      · exact wf
 
 /-- A typing can drop a wanted fact only if it was held. An outstanding
 untyped row could not have been the settled witness for an earlier credit. -/
@@ -1752,6 +2059,18 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
         · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
           · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
           · cases o.value <;> simp [writeFill] <;> split <;> simp_all
+      · exact before
+  · split
+    · exact before
+    · split
+      · rename_i good
+        rcases before with old|⟨u,hu,sc,w⟩
+        · exact .inl old
+        · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
+          · split
+            · exact good.1.1.2
+            · exact sc
+          · simp [writeFill]; split <;> simp_all
       · exact before
 
 theorem deliveredDue (s : SavedOn V) (h : delivered s = true) (x : V) (d : due s x) :

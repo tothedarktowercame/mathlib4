@@ -171,6 +171,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .conditions _ => []
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
+  | .notDone id _ _ _ _ _ _ ids => id :: ids
   | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
   | .rejected a _ v =>
@@ -180,6 +181,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
      | .fit f .. => [f.cited.row]
      | .batch fs => fs.map fun z => z.1.cited.row
      | .fill _ o ids => o.holeId :: ids
+     | .notDone id _ _ _ _ ids => id :: ids
      | .supply ps => ps.map Citation.row
      | _ => [])
 
@@ -442,6 +444,11 @@ def work (view : ViewOn V) (l : Ledger V) (v : VerdictOn V) : Ledger V :=
 
 variable {l : Ledger V} {p : Proposal V}
 
+theorem reportHasNoRevision (view : ViewOn V) (id q worker reason receipt : String) (ids : List String) :
+    (work view l (.notDone id q worker reason receipt ids)).saved =
+      apply view l.saved (choose view l.saved) (.notDone id q worker reason receipt ids) := by
+  cases h : choose view l.saved <;> simp [work,h,repeats]
+
 theorem refusedRevision (view : ViewOn V) (q : HoleStatement) (o : HoleObservation)
     (ids : List String) (chosen : choose view l.saved = .attemptFill o.holeId)
     (same : repeatedRevision l o.holeId o) :
@@ -560,6 +567,23 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
             simp [claim,good.2.1] at hc
             cases o.value <;> simp [claim,good.2.1,hc]
           · cases o.value <;> simpa [eq] using hc
+      · exact same _ _
+  · split
+    · exact same _ _
+    · rename_i t find
+      split
+      · rename_i good
+        refine changeOne t _ good.1.2.2.1 _ ?_ ?_ ?_
+        · intro r ne
+          simp [ne]
+        · intro r
+          split <;> simp_all
+        · intro r hr q hc
+          by_cases eq : r.hole.id = t.hole.id
+          · have e := List.inj_on_of_nodup_map ok hr good.1.1.1 eq
+            subst r
+            simpa [claim] using hc
+          · simpa [eq] using hc
       · exact same _ _
 
 theorem work_step (view : ViewOn V) (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) :

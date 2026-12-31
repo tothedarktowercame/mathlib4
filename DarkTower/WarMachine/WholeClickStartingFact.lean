@@ -220,6 +220,18 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         rw [eq] at typed
         cases o.value <;> simp [oneRow,writeFill,rows,eq,id,scope,empty,typed]
       · exact same
+  · split
+    · exact same
+    · rename_i t found
+      split
+      · rename_i ok
+        have e := ok.1.1.1
+        rw [rows] at e
+        have eq := List.mem_singleton.mp e
+        have typed := ok.2.1
+        rw [eq] at typed
+        simp [oneRow,writeFill,rows,eq,id,scope,empty,typed]
+      · exact same
 
 theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     (one : oneRow s) (_openRow : delivered s = false) :
