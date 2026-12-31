@@ -143,9 +143,13 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ => [o.holeId]
-  | .rejected a v =>
+  | .rejected a _ v =>
     (match a with | .typeHole i | .writePattern i | .attemptFill i => [i] | _ => []) ++
-    (match v with | .fill _ o => [o.holeId] | .supply moves => moves.filterMap (fun m => match m with | .newPattern p => some p.1.rowId | _ => none) | _ => [])
+    (match v with
+     | .typing p .. => [p.row]
+     | .fill _ o => [o.holeId]
+     | .supply ps => ps.map Citation.row
+     | _ => [])
 
 def used (l : Ledger V) :=
   l.saved.mission.rows.map (·.hole.id) ++ l.saved.trail.flatMap mentioned ++

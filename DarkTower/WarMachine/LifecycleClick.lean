@@ -46,10 +46,31 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | fill (statement : HoleStatement) (o : HoleObservation)
   | nothing
 
+/-- Only the rendered answer survives a rejection. An unknown name has no
+cited pattern from which a statement or hash could be recovered. -/
+structure Citation where
+  row : String
+  name : String
+  hash : String
+  textHash : String
+
+def citation {V : Type} [Fintype V] [DecidableEq V] (p : FittedPattern V) : Citation :=
+  ⟨p.rowId,p.patternId,p.patternHash,p.reading.contentHash⟩
+
+inductive Rejection where
+  | wrongAction | unknownPattern | ineligible | noUsablePattern | wrongRow | invalidFill
+
+inductive Answer where
+  | typing (cited : Citation) (statement fitter judge receipt : String) (d : TypingVerdict)
+  | unknown (name receipt : String) (d : TypingVerdict)
+  | supply (cited : List Citation)
+  | fill (statement : String) (o : HoleObservation)
+  | nothing
+
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | typing (b : TypingBreadcrumb)
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ)
-  | rejected (a : Action) (v : VerdictOn V)
+  | rejected (a : Action) (reason : Rejection) (answer : Answer)
 
 structure SavedOn (V : Type) [Fintype V] [DecidableEq V] where
   mission : LifecyclePlanBoundary.Mission V (SelectionMissionReading.Key String)
@@ -373,22 +394,38 @@ def proposed (s : SavedOn V) (a : Action) (v : VerdictOn V) : Catalogue V :=
   | .writePattern id, .supply moves => additions s id moves
   | _, _ => []
 
+def rendered (p : FittedPattern V) (reader : Finset V → HoleStatement) (receipt : String)
+    (d : TypingVerdict) : Answer :=
+  .typing (citation p) (reader p.square.thenYields) p.fitter p.judge receipt d
+
+def supplied (moves : List (MoveFor V)) : Answer :=
+  .supply (moves.filterMap fun m => match m with | .newPattern p => some (citation p.1) | _ => none)
+
+def describe : VerdictOn V → Answer
+  | .typing name reader receipt d => match resolve c name with
+    | none => .unknown name receipt d
+    | some i => rendered (c.cat.get i).1 reader receipt d
+  | .supply moves => supplied moves
+  | .fill q o => .fill q o
+  | .nothing => .nothing
+
 def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
-  let reject := { s with trail := s.trail ++ [.rejected a v] }
+  let reject := fun reason answer => { s with trail := s.trail ++ [.rejected a reason answer] }
   let find := fun i => s.mission.rows.find? (fun r => r.hole.id == i)
   match a, v with
   | .typeHole id, .typing name readThen receipt d =>
     match resolve c name with
-    | none => reject
+    | none => reject .unknownPattern (.unknown name receipt d)
     | some i =>
       if h : ∃ r, EligibleIndex c.text s.mission (judgments s.trail) c.cat i r ∧ r.hole.id = id then
         let result := LifecycleFirstFit.write h.choose_spec.1 readThen receipt d
         ⟨result.1, s.trail ++ result.2.map EntryOn.typing⟩
-      else reject
-  | .writePattern id, .supply moves => if additions s id moves = [] then reject else s
+      else reject .ineligible (rendered (c.cat.get i).1 readThen receipt d)
+  | .writePattern id, .supply moves =>
+    if additions s id moves = [] then reject .noUsablePattern (supplied moves) else s
   | .attemptFill i, .fill q o =>
     match find i with
-    | none => reject
+    | none => reject .wrongRow (.fill q o)
     | some r =>
       if canFill s.mission.rows r i ∧ r.hole.typing = .typed q ∧
           o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument then
@@ -396,14 +433,15 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
         let next := update b o.value
         let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
         writeFill s { r with hole, belief := some next } (.fill q o b next)
-      else reject
+      else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o)
   | .done, _ | .stop, .nothing => s
-  | _, _ => reject
+  | _, _ => reject .wrongAction (describe c v)
 
 theorem unknown (s : SavedOn V) (id name : String) (none : resolve c name = none)
     (reader : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
     let v := VerdictOn.typing name reader receipt d
-    apply c s (.typeHole id) v = {s with trail := s.trail ++ [.rejected (.typeHole id) v]} := by
+    apply c s (.typeHole id) v = {s with trail := s.trail ++
+      [.rejected (.typeHole id) .unknownPattern (.unknown name receipt d)]} := by
   simp [apply,none]
 
 section Typing
@@ -426,7 +464,8 @@ theorem applyTyping (named : resolve c (c.cat.get i).1.patternId = some i) (ok :
 theorem refusedTyping (named : resolve c (c.cat.get i).1.patternId = some i) (id : String)
     (bad : ¬ ∃ t, EligibleIndex c.text s.mission (judgments s.trail) c.cat i t ∧ t.hole.id = id) :
     let v := VerdictOn.typing (c.cat.get i).1.patternId reader receipt d
-    apply c s (.typeHole id) v = {s with trail := s.trail ++ [.rejected (.typeHole id) v]} := by
+    apply c s (.typeHole id) v = {s with trail := s.trail ++
+      [.rejected (.typeHole id) .ineligible (rendered (c.cat.get i).1 reader receipt d)]} := by
   simp only [apply,named,dif_neg bad]
 
 theorem typingPattern (named : resolve c (c.cat.get i).1.patternId = some i) (id : String) (b : TypingBreadcrumb)
@@ -453,7 +492,7 @@ theorem writes (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     (chosen : choose c s = .writePattern id) :
     (next c s (.supply moves)).cat = additions s id moves ++ c.cat ∧
     click c s (.supply moves) = if additions s id moves = [] then
-      {s with trail := s.trail ++ [.rejected (.writePattern id) (.supply moves)]} else s := by
+      {s with trail := s.trail ++ [.rejected (.writePattern id) .noUsablePattern (supplied moves)]} else s := by
   simp [click,next,chosen,apply,proposed]
 
 theorem nextFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
@@ -483,7 +522,8 @@ theorem clickRefused {s : SavedOn V} {i : Index c.cat}
     (bad : ¬ ∃ t, EligibleIndex c.text s.mission (judgments s.trail) c.cat i t ∧ t.hole.id = id)
     (reader : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
     let v := VerdictOn.typing (c.cat.get i).1.patternId reader receipt d
-    click c s v = {s with trail := s.trail ++ [.rejected (.typeHole id) v]} := by
+    click c s v = {s with trail := s.trail ++
+      [.rejected (.typeHole id) .ineligible (rendered (c.cat.get i).1 reader receipt d)]} := by
   dsimp only
   rw [click, chosen]
   exact refusedTyping c reader receipt d named id bad
@@ -804,7 +844,8 @@ theorem exhausted (x : StartInput) (q : String) (extra : List Entry) (h : judgme
     let a := state x .untyped (1/2) (.typing (judge x q .inadequate) :: extra)
     let v := proposal x q .adequate
     choose (seen x) a = .writePattern "initial" ∧
-    click (seen x) a v = {a with trail := a.trail ++ [.rejected (.writePattern "initial") v]} ∧
+    click (seen x) a v = {a with trail := a.trail ++
+      [.rejected (.writePattern "initial") .wrongAction (rendered (pattern x) (fun _ => q) "adequacy-review" .adequate)]} ∧
     LifecycleFirstFit.NoEligibleIndex passage a.mission (judgments a.trail) (catalogue x) ∧
     LifecycleFirstFit.CitedFit passage (LifecycleFirstFit.facts a.mission)
       (a.mission.wantOf (row x).hole.id) (row x) (pattern x) .fits := by
@@ -910,7 +951,8 @@ theorem renamed (x : StartInput) (q : String) :
     let a := state x .untyped (1/2) [.typing (judge x q .inadequate)]
     let v : Verdict := .supply [.newPattern (alternative x,.fits)]
     next (seen x) a v = seen x ∧
-    click (seen x) a v = {a with trail := a.trail ++ [.rejected (.writePattern "initial") v]} := by
+    click (seen x) a v = {a with trail := a.trail ++
+      [.rejected (.writePattern "initial") .noUsablePattern (supplied [.newPattern (alternative x,.fits)])]} := by
   dsimp only
   have choice := (exhausted x q [] (by simp [judgments])).1
   rw [next,click,choice]
@@ -951,7 +993,7 @@ theorem unnamed_run (q : String) :
 
 theorem wrong_hole (x : StartInput) (q : String) (o : HoleObservation) (h : o.holeId ≠ "initial") :
     let v := VerdictOn.fill q o
-    click (seen x) (first x q) v = { first x q with trail := (first x q).trail ++ [.rejected (.attemptFill "initial") v] } := by
+    click (seen x) (first x q) v = { first x q with trail := (first x q).trail ++ [.rejected (.attemptFill "initial") .wrongRow (.fill q o)] } := by
   dsimp only
   rw [click, (run_two x q).2.2.2.2.1.1, (run_two x q).2.1]
   simp [apply, state, row, h]
@@ -1088,6 +1130,16 @@ def before : SavedOn (Fin 3) := ⟨{LifecycleFirstFit.Example.two with rows := [
 def library : ViewOn (Fin 3) := ⟨text,LifecycleFirstFit.Example.catalogue⟩
 def typing := VerdictOn.typing (library.cat.get i2).1.patternId readingThen judgmentReceipt .adequate
 def typed := click library before typing
+
+/-- Even a rejected answer names the row the pattern was for. -/
+theorem wrongRow :
+    apply library before (.typeHole "initial") typing =
+      {before with trail := [.rejected (.typeHole "initial") .ineligible
+        (rendered (library.cat.get i2).1 readingThen judgmentReceipt .adequate)]} := by
+  have bad : ¬ ∃ t, EligibleIndex text before.mission [] library.cat i2 t ∧ t.hole.id = "initial" := by
+    rintro ⟨t,ok,id⟩
+    exact (by decide : "initial" ≠ "other") (id.symm.trans ok.fit.2.2.1.2.1)
+  exact refusedTyping library readingThen judgmentReceipt .adequate rfl "initial" bad
 def statement := readingThen LifecycleFirstFit.Example.second.square.thenYields
 def witness := { evidence .passingWitness with holeId := "other" }
 def filled := click library typed (.fill statement witness)

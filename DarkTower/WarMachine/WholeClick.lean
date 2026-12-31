@@ -601,7 +601,7 @@ theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry) :
     simp only [drive,openRow l,Bool.false_eq_true,if_false,choose,show Action.writePattern "initial" ≠ .stop by decide,
       emptyReply,step,LifecycleClick.apply,LifecycleClick.additions,List.filterMap_nil,if_true,
       LifecycleClick.next,LifecycleClick.proposed,List.nil_append]
-    have t := ih (l ++ [.rejected (.writePattern "initial") (.supply [])])
+    have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
     dsimp only at t
     rw [List.length_append,List.length_singleton] at t
     refine ⟨by rw [List.map_cons,List.replicate_succ]; exact congrArg (List.cons _) t.1,congrArg Ending.advance t.2.1,?_⟩
