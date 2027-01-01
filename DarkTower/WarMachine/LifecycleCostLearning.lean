@@ -7,7 +7,8 @@ and all the fit judgments in its batch. The frame measures their combined
 step. A separate judgment column would need another measured action.
 LifecycleClick.channel groups actions for the hole forecast, not for counts.
 No verdict or judge reliability is learned here. The table belongs to the
-machine. WholeClick.store' still needs to carry it between missions.
+machine. A reading with a missing job is partial, even if its lower
+level is known. The other missing readings are unknown.
 -/
 namespace DarkTower.WarMachine.LifecycleCostLearning
 open DarkTower.AIF
@@ -102,34 +103,52 @@ theorem otherColumn (c : Counts) (a u : Kind) (k : CostBucket) (h : u ≠ a) :
   unfold forecast
   simp only [eq]
 
-/-- One step receipt, with a machine-wide identity supplied by the frame.
-None means unknown. LifecycleTurn.HoleObservation.cost is a level, not a
-second observation of this same step. -/
+/-- Exactly the measurement made by the frame. An incomplete reading
+keeps its lower level but cannot supply an observation. -/
+inductive Measurement where
+  | whole (level : CostBucket)
+  | incomplete (lower : CostBucket)
+  | unknown
+  deriving DecidableEq
+
+/-- Step identities are supplied by the frame and must be unique across
+clicks. The first occurrence controls the update, even if it is unknown. -/
 structure Receipt where
   id : String
   kind : Kind
-  level : Option CostBucket
+  mark : Measurement
 
-/-- LifecycleClick.Action supplies the column. A stop is a return on
-the hole trial; a delivered mission has no corresponding step. -/
+def Receipt.level (r : Receipt) : Option CostBucket :=
+  match r.mark with
+  | .whole k => some k
+  | _ => none
+
 def receiptFor (a : LifecycleClick.Action) (id : String) (level : Option CostBucket) :=
-  (column a).map fun kind => Receipt.mk id kind level
+  (column a).map fun kind => Receipt.mk id kind (level.elim .unknown .whole)
 
 structure Table where
   counts : Counts
   seen : Finset String
   unknown : ℕ
+  partialCount : ℕ := 0
 
-def initial : Table := ⟨seed, ∅, 0⟩
+def initial : Table := ⟨seed, ∅, 0, 0⟩
 
 def update (t : Table) (r : Receipt) : Table :=
   if r.id ∈ t.seen then t else
-    match r.level with
-    | none => ⟨t.counts, insert r.id t.seen, t.unknown + 1⟩
-    | some k => ⟨add t.counts r.kind k, insert r.id t.seen, t.unknown⟩
+    let next := {t with seen := insert r.id t.seen}
+    match r.mark with
+    | .unknown => {next with unknown := t.unknown + 1}
+    | .incomplete _ => {next with partialCount := t.partialCount + 1}
+    | .whole k => {next with counts := add t.counts r.kind k}
 
-theorem unknownStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (e : r.level = none) :
+theorem unknownStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (e : r.mark = .unknown) :
     (update t r).counts = t.counts ∧ (update t r).unknown = t.unknown + 1 := by
+  simp [update, h, e]
+
+theorem partialStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (k : CostBucket)
+    (e : r.mark = .incomplete k) :
+    (update t r).counts = t.counts ∧ (update t r).partialCount = t.partialCount + 1 := by
   simp [update, h, e]
 
 theorem once (t : Table) (r : Receipt) : update (update t r) r = update t r := by
@@ -137,8 +156,17 @@ theorem once (t : Table) (r : Receipt) : update (update t r) r = update t r := b
     unfold update
     split
     · assumption
-    · cases r.level <;> simp
+    · cases r.mark <;> simp
   exact if_pos seen
+
+theorem firstReceipt (t : Table) (r u : Receipt) (h : u.id = r.id) :
+    update (update t r) u = update t r := by
+  have seen : r.id ∈ (update t r).seen := by
+    unfold update
+    split
+    · assumption
+    · cases r.mark <;> simp
+  exact if_pos (h.symm ▸ seen)
 
 /-- The first occurrence of each receipt, allowing a prior click's ids. -/
 def fresh (seen : Finset String) : List Receipt → List Receipt
@@ -156,23 +184,35 @@ theorem countsAfter (t : Table) (rs : List Receipt) (a : Kind) (k : CostBucket) 
     rw [show carry t (r :: rs) = carry (update t r) rs from rfl, ih]
     by_cases h : r.id ∈ t.seen
     · simp [fresh, update, h]
-    cases e : r.level with
-    | none => simp [fresh, update, h, e]
-    | some j =>
+    cases e : r.mark with
+    | unknown | incomplete => simp [fresh, update, h, e, Receipt.level]
+    | whole j =>
       by_cases ha : r.kind = a <;> by_cases hk : j = k <;>
-        simp [fresh, update, h, e, add, ha, hk, eq_comm (a := a) (b := r.kind),
+        simp [fresh, update, h, e, Receipt.level, add, ha, hk, eq_comm (a := a) (b := r.kind),
           eq_comm (a := k) (b := j)]
       all_goals ring
 
 theorem unknownAfter (t : Table) (rs : List Receipt) :
-    (carry t rs).unknown = t.unknown + (fresh t.seen rs).countP (fun r => r.level.isNone) := by
+    (carry t rs).unknown = t.unknown + (fresh t.seen rs).countP (fun r => r.mark == .unknown) := by
   induction rs generalizing t with
   | nil => simp [carry, fresh]
   | cons r rs ih =>
     rw [show carry t (r :: rs) = carry (update t r) rs from rfl, ih]
     by_cases h : r.id ∈ t.seen
     · simp [fresh, update, h]
-    cases e : r.level <;> simp [fresh, update, h, e]
+    cases e : r.mark <;> simp [fresh, update, h, e]
+    omega
+
+theorem partialAfter (t : Table) (rs : List Receipt) :
+    (carry t rs).partialCount = t.partialCount + (fresh t.seen rs).countP
+      (fun r => match r.mark with | .incomplete _ => true | _ => false) := by
+  induction rs generalizing t with
+  | nil => simp [carry, fresh]
+  | cons r rs ih =>
+    rw [show carry t (r :: rs) = carry (update t r) rs from rfl, ih]
+    by_cases h : r.id ∈ t.seen
+    · simp [fresh, update, h]
+    cases e : r.mark <;> simp [fresh, update, h, e]
     omega
 
 /-- DirichletLearning.accumulate_append, including receipt identities. -/
@@ -372,8 +412,16 @@ namespace Example
 
 /-- Distinct, measured attempts on one row. The same receipt added again
 changes neither the table nor the forecast. -/
-def high (id : String) : Receipt := ⟨id, .attemptFill, some .high⟩
+def high (id : String) : Receipt := ⟨id, .attemptFill, .whole .high⟩
 def after (ids : List String) := carry initial (ids.map high)
+
+theorem mixed :
+    let t := carry initial [high "one", ⟨"two",.attemptFill,.incomplete .low⟩]
+    t.counts.conc .high .attemptFill = seed.conc .high .attemptFill + 1 ∧
+    t.counts.conc .low .attemptFill = seed.conc .low .attemptFill ∧ t.partialCount = 1 ∧ t.unknown = 0 := by
+  dsimp only
+  rw [countsAfter,countsAfter,partialAfter,unknownAfter]
+  simp [initial,fresh,high,Receipt.level]
 
 theorem scores (t : Table) :
     score t.counts .attemptFill (1/2) .attempt =

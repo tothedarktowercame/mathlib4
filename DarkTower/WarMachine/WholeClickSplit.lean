@@ -16,7 +16,7 @@ noncomputable section
 
 
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => []⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none⟩
 def laterInput : ClickInputOn Bool :=
   {startInput with saved := store' startInput reply, view := fun _ => afterWriting.2, patterns := fun _ => [narrowPattern,splitPattern]}
 
@@ -1572,7 +1572,7 @@ theorem afterDiagnosis :
   have traceEq : t =
       ⟨[step listedStart catalog (.fitRow "initial") fitBoth, step checked catalog (.typeHole "initial" (key both)) typeBoth,
         step typed catalog (.attemptFill "initial") faultReply, step faulty catalog ask .nothing],
-        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both]⟩ := by
+        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none⟩ := by
     simp only [t,drive,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
       show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
       show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,

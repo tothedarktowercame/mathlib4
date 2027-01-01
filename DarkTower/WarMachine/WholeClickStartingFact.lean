@@ -51,14 +51,14 @@ theorem sameDecision (raw : i.raw = j.raw) (text : i.text = j.text)
       · simp [empty]
       · simp only [dif_neg empty,start (LifecycleStart.fromRow row (i.text row.id) empty) rfl]
 
-theorem sameClick (saved : i.saved = j.saved) (decision : decide i = decide j)
+theorem sameClick (frame : i.frame = j.frame) (saved : i.saved = j.saved) (decision : decide i = decide j)
     (issue : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       startIssue i row.id = startIssue j row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
   refine ⟨decision,fun reply => ?_⟩
   have eq : click i reply = click j reply := by
     unfold click
-    rw [← decision]
+    rw [← decision,frame]
     cases h : decide i with
     | noMission | error => rfl
     | work r t row x s c a ps =>
@@ -66,12 +66,12 @@ theorem sameClick (saved : i.saved = j.saved) (decision : decide i = decide j)
       simp only [complete,issue t row (e.1 ▸ e.2.1) e.2.2.1]
   exact ⟨eq,by rw [store',store',eq,saved]⟩
 
-theorem selectedFact (raw : i.raw = j.raw) (text : i.text = j.text)
+theorem selectedFact (frame : i.frame = j.frame) (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
     (fact : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.fact row.id = j.fact row.id ∧ i.conditions row.id = j.conditions row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
-  apply sameClick saved (sameDecision raw text saved view patterns ?_)
+  apply sameClick frame saved (sameDecision raw text saved view patterns ?_)
   · intro t row h k
     simp only [startIssue,(fact t row h k).2,text,saved]
   · intro t row h k _ x _
@@ -96,13 +96,13 @@ theorem resumed (i : ClickInputOn V) (f : MissionId → V)
       LifecycleClick.begun (i.saved row.id) = true) :
     let j := {i with fact := f}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply :=
-  sameClick rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
+  sameClick rfl rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
 
 theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.fed) = some t)
     (found : lookup i t = some row) :
     let j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
-  refine selectedFact (i := i) (j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}) rfl rfl rfl rfl rfl ?_
+  refine selectedFact (i := i) (j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}) rfl rfl rfl rfl rfl rfl ?_
   intro u r h k
   cases chosen.symm.trans h
   cases found.symm.trans k
@@ -115,8 +115,8 @@ theorem fallback (i : ClickInputOn V)
         l.issue (i.text row.id).contentHash ≠ none) :
     let j := {i with conditions := fun _ => none}
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply ∧
-      click j reply = complete (decide i) reply ∧
-      click i reply = complete (decide j) reply (startIssue i) := by
+      click j reply = complete (decide i) reply (fun _ => some .noList) i.frame ∧
+      click i reply = complete (decide j) reply (startIssue i) i.frame := by
   let j := {i with conditions := fun _ => none}
   have eq : decide i = decide j := by
     refine sameDecision (i := i) (j := j) rfl rfl rfl rfl rfl ?_
@@ -612,7 +612,7 @@ def other := LifecycleClick.fresh (LifecycleStart.fromRow b (i₁.text "b") (by 
 
 def distinct : ClickInputOn (Fin 3) :=
   ⟨raw, i₁.text, fun id => if id = "b" then some other else none,
-    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => []⟩
+    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none⟩
 
 def common := {distinct with fact := fun _ => 0}
 

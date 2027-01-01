@@ -798,7 +798,7 @@ theorem outcome :
       LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,canFill,Available,
       LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection,List.replicate_succ]
-  simp only [WholeClick.complete,show plannedLength = 4 from rfl]
+  simp only [WholeClick.complete,show plannedLength = 4 from rfl,show (input (before 0)).frame = none from rfl,show (input (before 3)).frame = none from rfl]
   rw [rejected 0 (by decide) 3,rejected 1 (by decide) 2,rejected 2 (by decide) 1,passStep 0,passStep 3]
   simp only [drive,done.1,done.2]
   refine ⟨rfl,trivial,?_,?_⟩ <;>
@@ -1168,7 +1168,7 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
     rfl
   refine ⟨?_,reads,by rw [read,reads,mismatch]⟩
   rw [store',click,starts,WholeClick.complete]
-  simp only [show plannedLength = 4 from rfl,storeAt,closeStore,List.take_of_length_le count.le,
+  simp only [show (input (before 0)).frame = none from rfl,show plannedLength = 4 from rfl,storeAt,closeStore,List.take_of_length_le count.le,
     count,le_refl,if_true,show SelectionMissionField.Example.a.id = "a" from rfl]
   rw [h.2.2.1]
   dsimp only
@@ -1873,7 +1873,7 @@ theorem firstRun :
         step afterFit view (.fitRow "initial") (altReply x q),
         step inHand view (.typeHole "initial" (key (alternative x))) (retry x q),
         step typed view (.attemptFill "initial") bad],
-        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x]⟩ := by
+        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x],none⟩ := by
     rw [t,show plannedLength = 4 from rfl,drive,show plan (LifecycleClick.resume x none) view [] =
       .act (.fitRow "initial") [] [] from freshPlan x () view]
     dsimp only
@@ -2373,7 +2373,7 @@ theorem runClick :
   · rw [click,input,d,firstStep.1]
     simp only [WholeClick.complete,show SelectionMissionField.Example.a.id = "a" from rfl,
       show startIssue (OpenRow.input start) "a" = some .noList from rfl,trace]
-    exact congrArg (ClickRecordOn.work _ _ _) (by rw [← driveIssue reply plannedLength start view []])
+    exact congrArg (ClickRecordOn.work _ _ _) (by rw [← driveIssue reply plannedLength start view []]; rfl)
   · simp only [trace,show plannedLength = 4 from rfl,drive,firstStep.1,
       show reply start view (.attemptFill "initial") = failed from rfl,firstStep.2,
       show (SituatedMove.step view start (.attemptFill "initial") failed).2 = view from rfl,
@@ -2555,7 +2555,7 @@ theorem failed (check : FillReview)
     (same : result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]))
     (no : check.diagnosis = none ∨ ∃ d, check.diagnosis = some d ∧ d.fault = .work) :
     WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x]⟩ ∧
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none⟩ ∧
     store' i₁ (reply check) "a" = some (low check) ∧
     LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧ chance (read (low check)) = 2/11 := by
   have held : (attempt check).heldResult = true := by
@@ -2578,7 +2578,7 @@ theorem failed (check : FillReview)
       · simp [h]
       · simp [h,work]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x]⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none⟩ := by
     rw [firstMoves _ rfl rfl]
     simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
@@ -2638,7 +2638,7 @@ theorem passInstead :
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x]⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x],none⟩ := by
     rw [firstMoves _ rfl rfl]
     simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =

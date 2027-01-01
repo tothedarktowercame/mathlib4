@@ -122,20 +122,20 @@ theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V
   | work r t row x s c act ps =>
     rw [d] at h
     cases h
-    have bound := WholeClick.bounded v WholeClick.plannedLength s c ps
-    have hd := bound.2.1.mp done
-    let t := WholeClick.drive v WholeClick.plannedLength s c ps
+    have bound := WholeClick.runBounds v WholeClick.plannedLength s c ps (readyOn i).frame
+    have hd := bound.2 done
+    let t := WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame
     have saved : storeOn i v row.id = (if t.moves.isEmpty then i.saved row.id else some t.last) := by
       rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
-          List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps]
-      have ending : (WholeClick.drive v WholeClick.plannedLength s c ps).ending = .delivered := done
+          List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps (readyOn i).frame]
+      have ending : (WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame).ending = .delivered := done
       simp only [WholeClick.closeStore,if_pos bound.1,ending]
       unfold t
       split <;> first | rfl | exact Function.update_self _ _ _
     refine ⟨saved,fun u => ?_⟩
     split at saved
     · rename_i h
-      rw [WholeClick.emptyLast _ _ _ _ ps h,(WholeClick.chosen_is_layer1 _ d).2.2.2.2.1] at hd
+      rw [WholeClick.emptyLast _ _ _ _ ps _ h,(WholeClick.chosen_is_layer1 _ d).2.2.2.2.1] at hd
       cases e : (readyOn i).saved row.id with
       | none =>
         rw [e] at hd
@@ -533,7 +533,7 @@ theorem selectedPeer : selected (run (ready peerNext).raw) = some 1 :=
 
 def xd := LifecycleStart.fromRow d (next.text "d") (by decide)
 
-theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply)
+theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (frame : i.frame = none)
     (chosen : selected (run (ready i).raw) = some 1)
     (lookup : WholeClick.lookup (ready i) 1 = some z)
     (nonempty : z.kind ≠ .set []) (pinned : z.pin = some pin)
@@ -565,7 +565,7 @@ theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply)
     rw [show WholeClick.plan (LifecycleClick.resume start none) (LifecycleClick.seen start) (i.patterns z.id) = _ from h]
     simp [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
   rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
-  simp only [WholeClick.complete,WholeClick.startIssue,show (ready i).conditions z.id = none from noList]
+  simp only [WholeClick.complete,WholeClick.startIssue,show (ready i).frame = none from frame,show (ready i).conditions z.id = none from noList]
   rw [← WholeClick.driveIssue v WholeClick.plannedLength (LifecycleClick.resume start none) (i.view z.id) (i.patterns z.id)]
 
 theorem freshD (v : WholeClick.Reply) :
@@ -577,7 +577,7 @@ theorem freshD (v : WholeClick.Reply) :
   have noneD : (ready next).saved "d" = none := by
     change i₃.saved "d" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle next d v selected4 lookup (by decide) rfl rfl noneD rfl rfl
+  exact freshSingle next d v rfl selected4 lookup (by decide) rfl rfl noneD rfl rfl
 
 def xf := LifecycleStart.fromRow f (peerNext.text "f") (by decide)
 
@@ -590,7 +590,7 @@ theorem freshPeer (v : WholeClick.Reply) :
   have noneF : (ready peerNext).saved "f" = none := by
     change i₃.saved "f" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle peerNext f v selectedPeer lookup (by decide) rfl rfl noneF rfl rfl
+  exact freshSingle peerNext f v rfl selectedPeer lookup (by decide) rfl rfl noneF rfl rfl
 
 theorem costBefore (r : Raw) (pair : (pairs (menu r before)).map (fun z => (z.1.val,z.2)) = [(0,1)]) :
     work (menu r before) (code before) = 39 := by
@@ -656,7 +656,7 @@ theorem store4 : WholeClick.storeAt first4.saved (click first4 replies) 2 = i₂
   have eq : click first4 replies = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
       (WholeClick.drive replies WholeClick.plannedLength (LifecycleClick.resume x none) (fixtureView "a")) := by
     rw [← first]
-    exact freshSingle first4 a replies (by rw [first]; exact preChoice) lookup (by decide) rfl rfl rfl rfl rfl
+    exact freshSingle first4 a replies rfl (by rw [first]; exact preChoice) lookup (by decide) rfl rfl rfl rfl rfl
   have d := handoff (fun _ => none) rfl (LifecycleClick.resume x none) rfl rfl
   have c := fixture_click1.2
   unfold WholeClick.store' at c
@@ -713,11 +713,11 @@ theorem before : readyOn caseInput = caseInput := by
 
 theorem once :
     clickOn caseInput reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[]⟩ ∧
+      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none⟩ ∧
     storeOn caseInput reply "a" = some m₂.after ∧
     ∀ v r act trace, clickOn {caseInput with saved := storeOn caseInput reply} v ≠ .work r "a" act trace := by
   have eq : clickOn caseInput reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[]⟩ := by
+      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none⟩ := by
     rw [clickOn,before]
     exact whole.1
   have h := delivered_next caseInput reply eq rfl
