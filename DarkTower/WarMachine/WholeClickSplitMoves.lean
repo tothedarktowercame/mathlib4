@@ -973,7 +973,10 @@ namespace MovedDraft
 def moved : LifecycleStart.StartInput :=
   {input with text := {input.text with source := {input.text.source with path := "elsewhere"}, receiptHash := "new"}}
 def row := LifecycleStart.row moved
-def resumed := LifecycleClick.resumeOn moved true (some drafted) (some conditions)
+def resumed := refresh moved drafted
+
+theorem resumedOn : LifecycleClick.resumeOn moved true (some drafted) (some conditions) = resumed := by
+  simp [resumeOn,skimOnly,afterDraft.2,refusalOnList.1,resumed]
 
 theorem rows : resumed.mission.rows = [row] := by
   change drafted.mission.rows.map (reanchor moved) = _

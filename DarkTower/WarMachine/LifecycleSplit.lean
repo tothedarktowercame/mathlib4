@@ -85,12 +85,22 @@ theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
 
 theorem passiveMentioned (s : SavedOn V) (e : EntryOn V) (h : Passive e) :
     (appendPassive s e).trail.flatMap mentioned = s.trail.flatMap mentioned := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,mentioned]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,mentioned]
 
 theorem passiveParent (s : SavedOn V) (e : EntryOn V) (h : Passive e) (r : Row) :
     parentStatement (appendPassive s e) r = parentStatement s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> cases ht : s.trail <;>
-    simp [parentStatement,appendPassive,ht]
+  let read (l : List (EntryOn V)) :=
+    match (l.dropWhile preamble).head? with
+    | some (.conditions a) =>
+      if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = a.textHash then some a else none
+    | _ => none
+  have eq (l : List (EntryOn V)) : read (l ++ [e]) = read l := by
+    induction l with
+    | nil => rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> rfl
+    | cons a l ih =>
+      cases a <;> try rfl
+      all_goals exact ih
+  exact eq s.trail
 
 theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :
     (appendReturn s ds heldResult).trail.flatMap mentioned = s.trail.flatMap mentioned := by
@@ -98,7 +108,7 @@ theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool)
 
 theorem returnParent (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) (r : Row) :
     parentStatement (appendReturn s ds heldResult) r = parentStatement s r := by
-  cases h : s.trail <;> simp [parentStatement,appendReturn,h]
+  exact passiveParent s _ (.inl ⟨_,_,rfl⟩) r
 
 theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
     {v : DarkTower.AIF.CascadeBuild.Verdict} (h : splitFit l p q v) :

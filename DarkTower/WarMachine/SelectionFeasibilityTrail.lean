@@ -29,6 +29,7 @@ inductive Attempt where
   deriving DecidableEq
 
 def observation : EntryOn V → Option (Option Attempt × ObservationValue)
+  | .skim n => n.observed.head?.map fun v => (none,v)
   | .fill _ o .. => some (some (.fill o.holeId o.artifactRevision),o.value)
   | .notDone id _ worker _ receipt .. => some (some (.report id worker receipt),.recordedMismatch)
   | .returned _ false => some (none,.recordedMismatch)
@@ -163,6 +164,33 @@ theorem resetReadings (s : SavedOn V) (i : ℕ) (words receipt : String) (ids : 
     readings (LifecycleClick.appendPassive s (.operatorAnswer i words receipt true ids)) =
       (readings s).filter (· == .passingWitness) :=
   resetScan _ _ _ _ _ _
+
+/-- A skim has no attempt key. Appending it leaves the old scan intact,
+including the keys of attempts and the earlier operator resets. -/
+theorem scanSkim (es : List (EntryOn V)) (seen : List Attempt) (n : LifecycleClick.SkimNote) :
+    scan seen (es ++ [.skim n]) = scan seen es ++ n.observed := by
+  induction es generalizing seen with
+  | nil =>
+    cases h : n.refusal with
+    | none => cases a : n.reply.answer <;> simp [scan,observation,LifecycleClick.SkimNote.observed,
+        h,a,SelectionSkim.observe,keep]
+    | some _ => simp [scan,observation,LifecycleClick.SkimNote.observed,h]
+  | cons e es ih =>
+    rw [List.cons_append,scan,scan]
+    split <;> simp [ih,keep,reset]
+    all_goals split_ifs <;> rfl
+
+theorem skimReadings (s : SavedOn V) (n : LifecycleClick.SkimNote) :
+    readings (LifecycleClick.appendPassive s (.skim n)) = readings s ++ n.observed :=
+  scanSkim s.trail [] n
+
+theorem skimReset (s : SavedOn V) (n : LifecycleClick.SkimNote)
+    (i : ℕ) (words receipt : String) (ids : List String) :
+    readings (LifecycleClick.appendPassive (LifecycleClick.appendPassive s (.skim n))
+      (.operatorAnswer i words receipt true ids)) =
+      (readings s ++ n.observed).filter (· == .passingWitness) := by
+  rw [resetReadings,skimReadings]
+
 
 theorem unchangedReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
     readings (LifecycleClick.answer s i words receipt false) = readings s := by

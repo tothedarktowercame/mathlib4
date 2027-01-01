@@ -695,7 +695,7 @@ theorem nextDecision : WholeClick.decide laterInput =
     rfl
   have resume : resumeOn input true (laterInput.saved "a") (some conditions) = endedSave := by
     rw [show laterInput.saved "a" = some endedSave by simp [laterInput,savedFirst]]
-    change refresh input endedSave = endedSave
+    rw [resumeOn,if_neg (by simp [skimOnly,endedSave,appendPassive,proposedTrail])]
     have rows : endedSave.mission.rows = [parent] := by
       rw [endedSave,appendPassive,afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,
         wrotePart.2,negative,firstNote]
@@ -721,6 +721,9 @@ theorem nextClick : WholeClick.click laterInput reply =
     .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {follow with listIssue := some .alreadySaved} := by
   rw [WholeClick.click,nextDecision]
   simp only [complete,startIssue,show mission.id = "a" from rfl,show laterInput.saved "a" = some endedSave by simp [laterInput,savedFirst]]
+  rw [show laterInput.conditions "a" = some conditions from rfl]
+  dsimp only
+  rw [if_pos (show begun (some endedSave) = true by simp [begun,skimOnly,endedSave,appendPassive,proposedTrail])]
   rfl
 
 /-- The fitter could supply a full fit at the second question. The first
@@ -763,6 +766,9 @@ theorem delayedFit :
   refine ⟨eq,by rw [store',eq]; rfl,?_,by simp [fullNext,endedSave,appendPassive,proposedTrail]⟩
   rw [WholeClick.click,nextDecision]
   simp only [complete,startIssue,show mission.id = "a" from rfl,show laterInput.saved "a" = some endedSave by simp [laterInput,savedFirst]]
+  rw [show laterInput.conditions "a" = some conditions from rfl]
+  dsimp only
+  rw [if_pos (show begun (some endedSave) = true by simp [begun,skimOnly,endedSave,appendPassive,proposedTrail])]
   rfl
 
 /-- The extra fit request is real. Its answer leaves a full typing
@@ -1253,7 +1259,12 @@ theorem thirdDecision : WholeClick.decide thirdInput =
     rfl
   have resume : resumeOn input true (thirdInput.saved "a") (some conditions) = follow.saved := by
     rw [show thirdInput.saved "a" = some follow.saved by rw [savedSecond]; simp]
-    change refresh input follow.saved = follow.saved
+    have done : skimOnly follow.saved = false := by
+      unfold skimOnly
+      rw [TraceOn.saved,secondFour.2.2.1]
+      simp only [secondFour.2.1,appendPassive,writtenA,restoreTrail]
+      simp [writeFill]
+    rw [resumeOn,if_neg (by simp [done])]
     have rows : follow.saved.mission.rows = [passedA,child proofReply partB] := by
       rw [TraceOn.saved,secondFour.2.2.1]
       simp only [secondFour.2.1]; exact firstFill.1
@@ -1319,6 +1330,13 @@ theorem third : WholeClick.click thirdInput reply =
   constructor
   · rw [WholeClick.click,thirdDecision]
     simp only [complete,startIssue,show mission.id = "a" from rfl,show thirdInput.saved "a" = some follow.saved by rw [savedSecond]; simp]
+    rw [show thirdInput.conditions "a" = some conditions from rfl]
+    dsimp only
+    rw [if_pos (show begun (some follow.saved) = true by
+      unfold begun skimOnly
+      rw [TraceOn.saved,secondFour.2.2.1]
+      simp only [secondFour.2.1,appendPassive,writtenA,restoreTrail]
+      simp [writeFill])]
     rfl
   · simp only [drive,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
       show (SituatedMove.step v follow.saved tryB (LifecycleSplit.Example.pass b)).2 = v from rfl,

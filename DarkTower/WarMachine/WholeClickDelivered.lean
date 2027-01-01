@@ -143,7 +143,19 @@ theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V
           ((readyOn i).conditions row.id)).symm.trans hd)).elim
       | some z =>
         rw [e] at hd
-        exact delivered_never_chosen _ u _ z (saved.trans e) ((LifecycleClick.refreshDelivered x z).symm.trans hd)
+        apply delivered_never_chosen _ u _ z (saved.trans e)
+        rw [← LifecycleClick.refreshDelivered x z]
+        cases l : (readyOn i).conditions row.id with
+        | none => rw [l] at hd; exact hd
+        | some a =>
+          rw [l,LifecycleClick.resumeOn] at hd
+          split at hd
+          · rename_i ok
+            have valid := of_decide_eq_true (Bool.and_eq_true_iff.mp ok).2
+            have fresh := LifecycleClick.resumeOpen x ((readyOn i).fact row.id) (some a)
+            rw [LifecycleClick.resumeOn,if_pos valid] at fresh
+            exact (Bool.false_ne_true (fresh.symm.trans hd)).elim
+          · exact hd
     · exact delivered_never_chosen _ u _ _ saved hd
 
 theorem available (st : WholeClick.StoreOn V) (r : Raw) (x : Row String) (hx : x ∈ r.roster)

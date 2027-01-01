@@ -18,9 +18,9 @@ open LifecycleClick (JudgedList ListIssue)
 theorem sameDecision (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
     (fresh : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
-      i.saved row.id = none → ∀ x : LifecycleStart.StartInput, x.text = i.text row.id →
-        LifecycleClick.resumeOn x (i.fact row.id) none (i.conditions row.id) =
-        LifecycleClick.resumeOn x (j.fact row.id) none (j.conditions row.id)) :
+      LifecycleClick.begun (i.saved row.id) = false → ∀ x : LifecycleStart.StartInput, x.text = i.text row.id →
+        LifecycleClick.resumeOn x (i.fact row.id) (i.saved row.id) (i.conditions row.id) =
+        LifecycleClick.resumeOn x (j.fact row.id) (i.saved row.id) (j.conditions row.id)) :
     decide i = decide j := by
   unfold decide
   dsimp only
@@ -39,8 +39,13 @@ theorem sameDecision (raw : i.raw = j.raw) (text : i.text = j.text)
           LifecycleClick.resumeOn x (j.fact row.id) (j.saved row.id) (j.conditions row.id) := by
         rw [← saved]
         cases h : i.saved row.id with
-        | none => exact fresh t row chosen found h x same
-        | some _ => rfl
+        | none => exact h ▸ fresh t row chosen found (by simp [h,LifecycleClick.begun]) x same
+        | some s =>
+          by_cases b : LifecycleClick.skimOnly s = true
+          · have q := fresh t row chosen found (by simp [h,LifecycleClick.begun,b]) x same
+            rw [h] at q
+            exact q
+          · cases i.conditions row.id <;> cases j.conditions row.id <;> simp [LifecycleClick.resumeOn,b]
       rw [← text,← view,← patterns]
       by_cases empty : row.kind = .set []
       · simp [empty]
@@ -75,12 +80,12 @@ theorem selectedFact (raw : i.raw = j.raw) (text : i.text = j.text)
 /-- A later list cannot change a saved mission. The record may report its arrival. -/
 theorem resumedWith (i : ClickInputOn V) (f : MissionId → V) (ls : MissionId → Option (JudgedList V))
     (present : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
-      i.saved row.id ≠ none) :
+      LifecycleClick.begun (i.saved row.id) = true) :
     let j := {i with fact := f, conditions := ls}
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply := by
   let j := {i with fact := f, conditions := ls}
   have eq : decide i = decide j :=
-    sameDecision rfl rfl rfl rfl rfl fun t row h k absent => (present t row h k absent).elim
+    sameDecision rfl rfl rfl rfl rfl fun t row h k absent => (Bool.false_ne_true (absent.symm.trans (present t row h k))).elim
   refine ⟨eq,fun reply => ?_⟩
   unfold store' click
   rw [← eq]
@@ -88,7 +93,7 @@ theorem resumedWith (i : ClickInputOn V) (f : MissionId → V) (ls : MissionId �
 
 theorem resumed (i : ClickInputOn V) (f : MissionId → V)
     (present : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
-      i.saved row.id ≠ none) :
+      LifecycleClick.begun (i.saved row.id) = true) :
     let j := {i with fact := f}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply :=
   sameClick rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
@@ -106,7 +111,7 @@ theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.fed) = som
 /-- Only the reason field distinguishes an unusable list from no list. -/
 theorem fallback (i : ClickInputOn V)
     (bad : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
-      i.saved row.id = none → ∀ l, i.conditions row.id = some l →
+      LifecycleClick.begun (i.saved row.id) = false → ∀ l, i.conditions row.id = some l →
         l.issue (i.text row.id).contentHash ≠ none) :
     let j := {i with conditions := fun _ => none}
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply ∧
@@ -120,7 +125,7 @@ theorem fallback (i : ClickInputOn V)
     | none => rfl
     | some l =>
       have same := congrArg LifecycleTurn.MissionReading.contentHash reading
-      simp [LifecycleClick.resumeOn,same,bad t row h k absent l e,j]
+      cases i.saved row.id <;> simp [LifecycleClick.resumeOn,same,bad t row h k absent l e,j]
   refine ⟨eq, fun reply => ⟨?_,?_,by rw [click,eq]⟩⟩
   · unfold store' click
     rw [← eq]
@@ -155,12 +160,23 @@ theorem oldList (x : LifecycleStart.StartInput) (v : V) (s : SavedOn V) (l : Jud
     (old : s.trail.head? = some (.conditions l)) (stale : x.text.contentHash ≠ l.textHash) :
     LifecycleSplit.parentStatement (resumeOn x v (some s)) (LifecycleClick.reanchor x r) = none ∧
     (resumeOn x v (some s) (some l)).mission.wantOf = s.mission.wantOf := by
-  simp [LifecycleSplit.parentStatement,resumeOn,LifecycleClick.refresh,old,
+  have present : LifecycleClick.skimOnly s = false := by
+    cases ht : s.trail with
+    | nil => simp [ht] at old
+    | cons e es =>
+      simp [ht] at old
+      subst e
+      simp [LifecycleClick.skimOnly,ht,LifecycleClick.preamble]
+  have head : (s.trail.dropWhile LifecycleClick.preamble).head? = some (.conditions l) := by
+    cases ht : s.trail with
+    | nil => simp [ht] at old
+    | cons e es => simp [ht] at old; subst e; rfl
+  simp [LifecycleSplit.parentStatement,resumeOn,LifecycleClick.refresh,head,present,
     LifecycleClick.reanchorChanged _ _ untyped changed,LifecycleStart.row,stale]
 
 theorem alreadySaved (i : ClickInputOn V) (id : MissionId) (s : SavedOn V) (l : JudgedList V)
-    (saved : i.saved id = some s) (new : i.conditions id = some l) :
-    startIssue i id = some .alreadySaved := by simp [startIssue,new,saved]
+    (saved : i.saved id = some s) (started : LifecycleClick.skimOnly s = false) (new : i.conditions id = some l) :
+    startIssue i id = some .alreadySaved := by simp [startIssue,new,saved,LifecycleClick.begun,started]
 
 theorem readers (s : SavedOn V) (l : JudgedList V) (c : LifecycleClick.ViewOn V)
     (r : LifecycleHoleRows.Row) (i h : String) :
