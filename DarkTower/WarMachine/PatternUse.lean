@@ -90,6 +90,7 @@ abbrev Event := Use ⊕ Work
 
 def step (mission : String) (x : EntryOn V × Nat) : List Event :=
   match x.1 with
+  | .naming _ => []
   | .typing b _ said .. => [.inl (typing mission x.2 b said)]
   | .fill q o .. => [.inr (fill q o)]
   | .notDone id q worker _ receipt .. => [.inr ⟨id,q,.notDone worker receipt⟩]
@@ -587,6 +588,12 @@ theorem afterEntry (s : SavedOn V) (e : EntryOn V)
     t.uses = (read s).uses ++ es.filterMap claim ∧
     t.witnesses = (read s).witnesses ++ scan (read s).uses ((events s).filterMap attempt) es :=
   extension _ _ _ (appendEntry s e h)
+
+theorem namingRead (s : SavedOn V) (a : LifecycleClick.NamingAnswer)
+    (h : ∀ d ∈ s.splits, d.original.trail.length ≤ s.trail.length) :
+    let t := LifecycleClick.appendPassive s (.naming a)
+    (read t).uses = (read s).uses ∧ (read t).witnesses = (read s).witnesses := by
+  simpa [LifecycleClick.appendPassive,step,scan] using afterEntry s (.naming a) h
 
 theorem afterSplit (s : SavedOn V) (d : SplitEntry V) (h : d.original = s) :
     let t := read {s with splits := s.splits ++ [d]}

@@ -205,6 +205,7 @@ def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
   | .waiting i => i ∈ r.needs.getD [] ∧ ¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r)
   | .notBetter => canFill s r r.hole.id ∧ ¬ beats s r.hole.id
   | .noJudgedList => lackingList s r
+  | .purpose _ => False
   | .nothingToAsk => r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ LifecycleHoleContext.Filled r ∧
       ¬ canFill s r r.hole.id ∧ ¬ CanWork s.mission.rows r (.typeHole r.hole.id "")
 

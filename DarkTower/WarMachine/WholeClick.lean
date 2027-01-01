@@ -286,6 +286,9 @@ def previousBare : List (EntryOn V) → Bool
 A batch can leave several fits or drafts. An old entry is never a new
 contribution merely because it remains on offer. -/
 def remaining (s : SavedOn V) (v : ViewOn V) : EntryOn V → List LengthWork
+  | .naming (.judged a true _ _) =>
+    if a.passage.reading.contentHash = v.textHash ∧ s.mission.entry.link = some (.inl a.benefit)
+    then [.naming v.textHash a.benefit] else []
   | .written i h ks =>
     if h = v.textHash ∧ !needsWrite i h s.trail.reverse ∧
         ∃ r ∈ s.mission.rows, r.hole.id = i ∧ r.hole.place.reading.contentHash = h ∧
@@ -1961,13 +1964,13 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
   have pend (id : String) : LifecycleSplit.pending c (appendPassive s e) id = LifecycleSplit.pending c s id := by
     have eq : LifecycleSplit.reviewedName (appendPassive s e) id = LifecycleSplit.reviewedName s id := by
       funext name
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
     have ids : LifecycleSplit.used ⟨appendPassive s e⟩ = LifecycleSplit.used ⟨s⟩ := by
       unfold LifecycleSplit.used
       rw [LifecycleSplit.passiveMentioned s e quiet]
       rfl
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch,ids]
-    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
+    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.passiveNarrow c s e quiet,LifecycleClick.passiveParts c s e quiet,LifecycleSplit.passiveParent s e quiet,LifecycleSplit.passiveSingleMiss c s e quiet]
     rfl
@@ -2100,7 +2103,7 @@ theorem passiveMove (l : LifecycleFirstFit.Catalogue V)
       simp only [SituatedMove.lackingList,LifecycleSplit.passiveParent s e quiet,LifecycleClick.maySplit,fun d => LifecycleClick.passiveNarrow d s e quiet,fun d => LifecycleClick.passiveParts d s e quiet]
       rfl
     have saved : SituatedMove.given (appendPassive s e) r = SituatedMove.given s r := by
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [SituatedMove.given,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [SituatedMove.given,appendPassive]
     simp only [SituatedMove.why,lack,saved]
     rfl
   simp only [SituatedMove.reasons,why]
@@ -4630,7 +4633,7 @@ the trail. Use work failures, including counted returns and length
 endings, even if an operator later offsets their effect on the chance.
 A negative skim is not a work failure. -/
 def workFailure : EntryOn V → Bool
-  | .skim _ => false
+  | .skim _ | .naming _ => false
   | e => match observation e with
     | some (_, .recordedMismatch) => true
     | _ => false
@@ -4930,7 +4933,7 @@ theorem quietSkim (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (n : SkimNote) 
     previousBare t.trail.reverse = previousBare s.trail.reverse := by
   dsimp only [saveReading]
   rw [h]
-  have quiet : Passive (EntryOn.skim (V := V) n) := .inr (.inr (.inr ⟨_,rfl⟩))
+  have quiet : Passive (EntryOn.skim (V := V) n) := .inr (.inr (.inr (.inl ⟨_,rfl⟩)))
   exact ⟨rfl,rfl,rfl,passiveActions c s _ quiet,passivePlan s c _ quiet ps,by
     intro id
     simp [appendPassive,beforeFailures,closesFailures,failurePrior,List.findSome?_append],

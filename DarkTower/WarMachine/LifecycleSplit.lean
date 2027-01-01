@@ -85,22 +85,31 @@ theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
 
 theorem passiveMentioned (s : SavedOn V) (e : EntryOn V) (h : Passive e) :
     (appendPassive s e).trail.flatMap mentioned = s.trail.flatMap mentioned := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,mentioned]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,mentioned]
 
 theorem passiveParent (s : SavedOn V) (e : EntryOn V) (h : Passive e) (r : Row) :
     parentStatement (appendPassive s e) r = parentStatement s r := by
   let read (l : List (EntryOn V)) :=
-    match (l.dropWhile preamble).head? with
+    match l.head? with
     | some (.conditions a) =>
       if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = a.textHash then some a else none
     | _ => none
-  have eq (l : List (EntryOn V)) : read (l ++ [e]) = read l := by
-    induction l with
-    | nil => rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> rfl
+  have observe (p : Prop) [Decidable p] (x y : List (EntryOn V)) :
+      read (if p then x else y) = if p then read x else read y := by
+    by_cases hp : p
+    · exact (congrArg read (if_pos hp)).trans (if_pos hp).symm
+    · exact (congrArg read (if_neg hp)).trans (if_neg hp).symm
+  have eq (l : List (EntryOn V)) (named : Bool) :
+      read (preamble (l ++ [e]) named) = read (preamble l named) := by
+    induction l generalizing named with
+    | nil =>
+      rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;>
+        simp only [List.nil_append,preamble,observe] <;> try split
+      all_goals rfl
     | cons a l ih =>
-      cases a <;> try rfl
-      all_goals exact ih
-  exact eq s.trail
+      cases a <;> simp only [List.cons_append,preamble,observe] <;> try split
+      all_goals first | exact ih _ | rfl
+  exact eq s.trail false
 
 theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :
     (appendReturn s ds heldResult).trail.flatMap mentioned = s.trail.flatMap mentioned := by
@@ -119,7 +128,7 @@ theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
 theorem passiveSingleMiss (c : ViewOn V) (s : SavedOn V) (e : EntryOn V)
     (quiet : LifecycleClick.Passive e) (r : Row) :
     singleMiss c (appendPassive s e) r ↔ singleMiss c s r := by
-  rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;>
+  rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;>
     simp [singleMiss,appendPassive,owed,finish]
 
 theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none)

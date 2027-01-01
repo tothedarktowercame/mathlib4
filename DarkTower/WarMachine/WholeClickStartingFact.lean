@@ -168,7 +168,7 @@ theorem oldList (x : LifecycleStart.StartInput) (v : V) (s : SavedOn V) (l : Jud
       simp [ht] at old
       subst e
       simp [LifecycleClick.skimOnly,ht,LifecycleClick.preamble]
-  have head : (s.trail.dropWhile LifecycleClick.preamble).head? = some (.conditions l) := by
+  have head : (LifecycleClick.preamble s.trail false).head? = some (.conditions l) := by
     cases ht : s.trail with
     | nil => simp [ht] at old
     | cons e es => simp [ht] at old; subst e; rfl
@@ -550,8 +550,8 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
         · rename_i u head
           split at h
           · cases h
-            apply (List.dropWhile_suffix _).subset
-            cases d : s.trail.dropWhile LifecycleClick.preamble with
+            apply (LifecycleClick.preambleSuffix s.trail false).subset
+            cases d : LifecycleClick.preamble s.trail false with
             | nil => simp [d] at head
             | cons x xs =>
               simp [d] at head

@@ -442,30 +442,60 @@ theorem nobody (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
 /-- The selected unnamed mission takes its naming turn before any work.
 The naming caller uses the existing WholeClickNaming decision on the
 store after reading, and keeps the separate naming answer. -/
-def naming (i : WholeClick.ClickInput) (read : Reader Unit) (answer : WholeClickNaming.Answer) :=
+def naming (i : WholeClick.ClickInput) (read : Reader Unit) (answer : WholeClickNaming.Proposal) :=
   WholeClickNaming.naming (handoff (skim (WholeClickNaming.ready i) read)) answer
 
 /-- Keep the naming turn ahead of work on the widened field. A naming
 turn returns its own store and answer. Ordinary work, if reached, uses
 the existing click. This dispatcher is for the Unit caller of naming. -/
 def dispatch (i : WholeClick.ClickInput) (read : Reader Unit)
-    (name : WholeClickNaming.Answer) (reply : WholeClick.Reply) :
-    Search Unit × Sum (WholeClick.Store × WholeClickNaming.Answer) (Record Unit) :=
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply) :
+    Search Unit × Sum WholeClickNaming.Turn (Record Unit) :=
   let j := WholeClickNaming.ready i
   let s := skim j read
   match WholeClickNaming.naming (handoff s) name with
   | some t => (s,.inl t)
   | none => (s,.inr (click j read reply))
 
+/-- Recover the click's own store and count open purpose questions on
+the original roster, including any question just returned. -/
+def checkpoint (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)) (k : ℕ) :=
+  match result.2 with
+  | .inl turn => turn.storeAt k
+  | .inr r => WholeClick.storeAt r.search.last.saved r.work k
+
+def waitingCount (i : WholeClick.ClickInput) (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)) :=
+  WholeClickNaming.awaiting {i with saved := checkpoint result WholeClick.plannedLength}
+
+/-- The extra count belongs to the whole click, including one that worked
+another mission. Count on the file roster after the click's own writes. -/
+structure DispatchRecord where
+  result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)
+  awaitingPurpose : ℕ
+
+def dispatchRecord (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply) : DispatchRecord :=
+  let result := dispatch i read name reply
+  ⟨result,waitingCount i result⟩
+
 theorem nameFirst (i : WholeClick.ClickInput) (read : Reader Unit)
-    (name : WholeClickNaming.Answer) (reply : WholeClick.Reply) (t : WholeClick.Store × WholeClickNaming.Answer)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply) (t : WholeClickNaming.Turn)
     (h : naming i read name = some t) : dispatch i read name reply = (skim (WholeClickNaming.ready i) read,.inl t) := by
   unfold naming at h
   simp only [dispatch,h]
 
 
+theorem fileDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
+    (h : ∀ r ∈ i.raw.roster, r.kind ≠ .none) :
+    dispatch i read name reply =
+      match WholeClickNaming.naming (handoff (skim i read)) name with
+      | some t => (skim i read,.inl t)
+      | none => (skim i read,.inr (click i read reply)) := by
+  simp only [dispatch,(WholeClickNaming.noChange i fun r hr => WholeClickNaming.fileName r _ (h r hr)).1]
+
 theorem unchangedDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
-    (name : WholeClickNaming.Answer) (reply : WholeClick.Reply)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
     (h : ∀ r ∈ i.raw.roster, WholeClickNaming.readRow r (i.saved r.id) = r) :
     dispatch i read name reply =
       match WholeClickNaming.naming (handoff (skim i read)) name with
@@ -485,21 +515,10 @@ theorem readAgain (i : WholeClick.ClickInput) :
   apply (WholeClickNaming.noChange _ ?_).1
   intro r hr
   obtain ⟨x,_,rfl⟩ := List.mem_map.mp hr
-  change WholeClickNaming.readRow (WholeClickNaming.readRow x (i.saved x.id))
-    (i.saved (WholeClickNaming.readRow x (i.saved x.id)).id) = _
-  cases e : i.saved x.id with
-  | none => simp [WholeClickNaming.readRow,e]
-  | some s =>
-    by_cases h : x.kind = .none ∧ s.mission.entry.id = x.id
-    · cases l : s.mission.entry.link with
-      | none => simp [WholeClickNaming.readRow,e,h,l]
-      | some b =>
-        cases b with
-        | inl b =>
-          rw [WholeClickNaming.readRow, if_pos h, l]
-          exact WholeClickNaming.fileName _ _ (by simp)
-        | inr b => simp [WholeClickNaming.readRow,e,h,l]
-    · simp [WholeClickNaming.readRow,e,h]
+  have fixed := WholeClickNaming.readAgain x (i.saved x.id)
+  change WholeClickNaming.readRow _ (i.saved (WholeClickNaming.readRow x (i.saved x.id)).id) = _
+  rw [fixed.1]
+  exact fixed.2
 
 private theorem namedLookup (i : WholeClick.ClickInput) (t : Target) (r : Row String)
     (h : WholeClick.lookup i t = some r) :
@@ -668,6 +687,63 @@ theorem worksOn (i : WholeClick.ClickInput) (reply : WholeClick.Reply) (id : Str
     rw [found]
     simp only [dif_neg h,has,src,hash,ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,key]
     exact ⟨_,_,_,rfl⟩
+
+/-- Skimming can write a save and the handoff can suppress a draw.
+Neither changes the roster that was read at the start. -/
+theorem driveRoster (i : WholeClick.ClickInput) (read : Reader Unit) (left : Finset String) :
+    (drive read i left).last.raw.roster = i.raw.roster := by
+  rw [drive]
+  cases e : next i left with
+  | mk candidate tie =>
+    cases candidate with
+    | none => rfl
+    | some o =>
+      have pick : (next i left).1 = some o := congrArg Prod.fst e
+      exact driveRoster {i with saved := (o.take read).2} read (left.erase o.id)
+termination_by left.card
+decreasing_by exact Finset.card_erase_lt_of_mem (member i left o pick)
+
+theorem noWorkWithoutName (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
+    (w : Record Unit) (r : RunRecord) (id : String) (act : SituatedMove.Result)
+    (trace : WholeClick.Trace)
+    (h : (dispatch i read name reply).2 = .inr w) (work : w.work = .work r id act trace) :
+    (∃ x ∈ (WholeClickNaming.ready i).raw.roster, x.id = id ∧ x.kind ≠ .none) ∧
+    ∀ x ∈ (WholeClickNaming.ready i).raw.roster, x.id = id → x.kind ≠ .none := by
+  unfold dispatch at h
+  dsimp only at h
+  split at h
+  · contradiction
+  · cases h
+    let j := WholeClickNaming.ready i
+    let s := skim j read
+    have result : WholeClick.click (handoff s) reply = .work r id act trace := work
+    obtain ⟨_,t,row,_,found,key⟩ := WholeClick.worked _ _ result
+    have rows : (handoff s).raw.roster = j.raw.roster := by
+      unfold handoff
+      split <;> exact driveRoster j read (initial j)
+    have all : ∀ x ∈ j.raw.roster, x.id = id → x.kind ≠ .none := by
+      intro x hx eq
+      exact (namedLookup (handoff s) _ _ found).2 x (rows.symm ▸ hx) (eq.trans key.symm)
+    have mem := (WholeClickDelivered.candidate (handoff s).fed t row found).1
+    obtain ⟨x,hx,mark⟩ := List.mem_map.mp mem
+    have same : x.id = id := (congrArg Row.id mark).trans key
+    have onRoster : x ∈ j.raw.roster := rows ▸ hx
+    exact ⟨⟨x,onRoster,same,all x onRoster same⟩,all⟩
+
+/-- An unnamed choice takes the naming branch before any ordinary move.
+This includes an unanswered question. -/
+theorem onlyNaming (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
+    (r : RunRecord) (t : Target) (row : Row String) (x : LifecycleStart.StartInput)
+    (s : LifecycleClick.Saved) (v : LifecycleClick.View) (a : SituatedMove.Result)
+    (ps : WholeClick.Supply Unit)
+    (chosen : WholeClickNaming.decide (handoff (skim (WholeClickNaming.ready i) read)) =
+      .work r t row x s v a ps) (unnamed : row.kind = .none) :
+    (dispatch i read name reply).2 = .inl
+      ⟨row.id,x,s,v,(handoff (skim (WholeClickNaming.ready i) read)).saved,name,
+        WholeClickNaming.asked x s v name⟩ := by
+  simp only [dispatch,WholeClickNaming.naming,chosen,if_pos unnamed]
 
 namespace BudgetExample
 open WholeClick.Example (i₁ raw replies)
@@ -2214,10 +2290,14 @@ private theorem prior : (m.feasible 1).val = 2/3 := by
   rw [fed]
   exact SelectionFeasibility.noSave
 
-private theorem priced : price m m.feasible 1 < best (cost m m.feasible) (SelectionSkim.stopAt m) := by
+private theorem priceOne {n : ℕ} {B : Type} (m : SelectionCascadeTrial.Menu n B)
+    (first : Fin (N m)) (only : ∀ j, j = first) (point : target m first = 1)
+    (label : SelectionLumped.label m first = some (3/5,.focused,false,1))
+    (prior : (m.feasible 1).val = 2/3) (hc : m.C = preference) :
+    price m m.feasible 1 < best (cost m m.feasible) (SelectionSkim.stopAt m) := by
   have curve (p : SelectionSkim.Chances) : best (cost m p) (SelectionSkim.stopAt m) =
       min stop (SelectionLumped.value (SelectionFeasibility.score preference (p 1).val (3/5) .focused false 1)) := by
-    rw [Example.one m p first 1 only point,label,SelectionSkim.stopInitial m rfl]
+    rw [Example.one m p first 1 only point,label,SelectionSkim.stopInitial m hc,hc]
     rfl
   have yes : (SelectionSkim.step m.feasible 1 .yes 1).val = 18/19 := by
     simp [SelectionSkim.step,SelectionSkim.move,prior,SelectionSkim.readings.2.1]
@@ -2244,8 +2324,11 @@ private theorem priced : price m m.feasible 1 < best (cost m m.feasible) (Select
   change _ < min stop blockedValue
   rw [min_eq_right blockedWin.le]
   have low : best (cost m (SelectionSkim.step m.feasible 1 .no)) (SelectionSkim.stopAt m) ≤ stop :=
-    (SelectionSkim.stopInitial m rfl) ▸ SelectionSkim.bestLe _ none (SelectionSkim.stopAt m)
+    (SelectionSkim.stopInitial m hc) ▸ SelectionSkim.bestLe _ none (SelectionSkim.stopAt m)
   linarith
+
+private theorem priced : price m m.feasible 1 < best (cost m m.feasible) (SelectionSkim.stopAt m) :=
+  priceOne m first only point label prior rfl
 
 private theorem picked : selected (run input.fed) = some 1 := by
   have budget : work m (code rows) ≤ input.fed.budget := by
@@ -2283,8 +2366,7 @@ private theorem offered : available input rows = {1} := by
   have can : WholeClick.canRead (WholeClick.readBase input namedB (by decide)) (SelectionSkim.key namedB pin) := by
     change WholeClick.canRead (input.saved "b" |>.getD _) _
     rw [show input.saved "b" = some savedB from namedClick.2.2.1]
-    have empty : savedB.trail = [] :=
-      (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.2.2.2.2.1
+    have empty := WholeClickNaming.Example.savedTrail
     simp [WholeClick.canRead,WholeClick.consumed,empty]
   ext t
   constructor
@@ -2305,30 +2387,42 @@ private def offerB := offer input rows (pool input rows (initial input)) 1 named
 private def note := (offerB.take reader).1.note
 private def state := {input with saved := (offerB.take reader).2}
 
-private theorem asked : skim input reader = ⟨state,[(offerB.take reader).1],[]⟩ := by
-  have ids : initial input = {"b"} := by
-    rw [initial,admittedB]
-    simp [names,offered,show atTarget (intake rows) 1 = some namedB from rfl,show namedB.id = "b" from rfl]
-  have poolB : pool input rows (initial input) = {1} := by
+private theorem askedOne (i : WholeClick.ClickInput) (a : Account) (row : Row String)
+    (p : LiveField.SourcePin) (h : row.kind ≠ .set []) (read : Reader Unit)
+    (ok : account i = some a) (avail : available i a = {1}) (hit : atTarget (intake a) 1 = some row)
+    (id : row.id = "b") (has : row.pin = some p)
+    (gain : price (menu i.fed a) (menu i.fed a).feasible 1 <
+      best (cost (menu i.fed a) (menu i.fed a).feasible) (SelectionSkim.stopAt (menu i.fed a))) :
+    let o := offer i a (pool i a (initial i)) 1 row p h
+    let z := {i with saved := (o.take read).2}
+    skim i read = ⟨z,[(o.take read).1],[]⟩ := by
+  intro o z
+  have ids : initial i = {"b"} := by
+    rw [initial,ok]
+    simp [names,avail,hit,id]
+  have poolB : pool i a (initial i) = {1} := by
     rw [ids]
-    simp [pool,offered,show atTarget (intake rows) 1 = some namedB from rfl,show namedB.id = "b" from rfl]
-  have pick : (next input (initial input)).1 = some offerB := by
-    apply singleton _ _ _ admittedB 1 _ _ rfl rfl
+    simp [pool,avail,hit,id]
+  have pick : (next i (initial i)).1 = some o := by
+    apply singleton _ _ _ ok 1 _ _ hit has
     rw [poolB]
-    exact oneLeader _ _ _ _ _ (by simp) priced (by simp)
-  have last : next state ∅ = (none,[]) := by
-    cases e : account state <;> simp [next,e,pool,SelectionSkim.ranked,SelectionSkim.leaders,
+    exact oneLeader _ _ _ _ _ (by simp) gain (by simp)
+  have last : next z ∅ = (none,[]) := by
+    cases e : account z <;> simp [next,e,pool,SelectionSkim.ranked,SelectionSkim.leaders,
       SelectionSkim.lowest,SelectionSkim.bids,bids]
   rw [skim,drive]
-  cases h : next input (initial input) with
+  cases step : next i (initial i) with
   | mk x y =>
-    rw [h] at pick
+    rw [step] at pick
     cases pick
     dsimp only
-    rw [show (initial input).erase offerB.id = ∅ by rw [ids,show offerB.id = "b" from rfl]; simp]
-    have done : drive reader state ∅ = ⟨state,[],[]⟩ := by rw [drive,last]
-    unfold state at done ⊢
+    rw [show (initial i).erase o.id = ∅ by rw [ids,show o.id = "b" from id]; simp]
+    have done : drive read z ∅ = ⟨z,[],[]⟩ := by rw [drive,last]
+    unfold z at done ⊢
     rw [done]
+
+private theorem asked : skim input reader = ⟨state,[(offerB.take reader).1],[]⟩ :=
+  askedOne input rows namedB pin (by decide) reader admittedB offered rfl rfl rfl priced
 
 private theorem noteSaved :
     state.saved "b" = some (LifecycleClick.appendPassive savedB (.skim note)) ∧
@@ -2346,8 +2440,7 @@ private theorem noteSaved :
     change state.saved "b" = some (WholeClick.saveReading savedB note) at st
     rw [WholeClick.saveReading,clear] at st
     exact st
-  · have empty : savedB.trail = [] :=
-      (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.2.2.2.2.1
+  · have empty := WholeClickNaming.Example.savedTrail
     have can : WholeClick.canRead savedB (SelectionSkim.key namedB pin) := by
       simp [WholeClick.canRead,WholeClick.consumed,empty]
     simp [note,offerB,offer,WholeClick.skimNote,WholeClick.skimChecked,WholeClick.skimRefusal,base,
@@ -2375,7 +2468,7 @@ private theorem still : state.fed = input.fed := by
     · subst id
       rw [noteSaved.1,beforeB]
       refine ⟨rfl,?_,?_⟩
-      · have passive : LifecycleClick.Passive (.skim note : EntryOn Unit) := .inr (.inr (.inr ⟨_,rfl⟩))
+      · have passive : LifecycleClick.Passive (.skim note : EntryOn Unit) := .inr (.inr (.inr (.inl ⟨_,rfl⟩)))
         simp only [Option.any_some,WholeClickDelivered.pending,LifecycleClick.passiveJudgments savedB _ passive]
       · simp only [SelectionFeasibility.fromSave,Option.elim_some,SelectionFeasibility.skimReadings,
           LifecycleClick.SkimNote.observed,noteSaved.2.1,noteSaved.2.2,SelectionSkim.observe,
@@ -2528,6 +2621,1597 @@ theorem namedWork :
   · change trace.last.mission.entry.link = _
     rw [show trace.last.mission.entry = s.mission.entry from kept _ _ _ _]
     exact namedClick.2.2.2
+
+
+open WholeClickNaming.Example (before beforeFixed beforeField view)
+open WholeClickUnnamed.Example (xb)
+open WholeClickNaming (Turn Proposal)
+
+private theorem quiet (i : WholeClick.ClickInput) (ledger : Account)
+    (h : dispose i.fed = .ok ledger) (no : ∀ t, atTarget (intake ledger) t = none) :
+    skim i reader = ⟨i,[],[]⟩ := by
+  have emptyInitial : initial i = ∅ := by
+    unfold initial
+    cases e : account i with
+    | none => rfl
+    | some a =>
+      have d : dispose i.fed = .ok a := by
+        unfold account at e
+        cases d : dispose i.fed <;> rw [d] at e
+        · contradiction
+        · rename_i rows
+          dsimp only at e
+          by_cases valid : admitted (run i.fed) i.fed.draw.isNone ∧
+              SelectionCascadeTrial.Admitted (expand (menu i.fed rows))
+          · rw [if_pos valid] at e
+            cases hd : WholeClick.decide i <;> simp [hd] at e <;> rw [e]
+          · rw [if_neg valid] at e
+            contradiction
+      have same := Except.ok.inj (d.symm.trans h)
+      subst a
+      simp [names,available,no]
+  have done : next i (initial i) = (none,[]) := by
+    cases e : account i with
+    | none => simp [next,e]
+    | some a => exact noQuestion i a e (by simp [pool,emptyInitial])
+  rw [skim,drive,done]
+
+private theorem quietSkim (i : WholeClick.ClickInput)
+    (h : i.fed = WholeClickUnnamed.Example.after) : skim i reader = ⟨i,[],[]⟩ := by
+  apply quiet i WholeClickDelivered.Example.emptyAccount (by rw [h]; exact WholeClickDelivered.Example.disposed)
+  intro t
+  simp [SelectionMissionField.atTarget,SelectionMissionField.candidates,intake,
+    WholeClickDelivered.Example.emptyAccount]
+
+private theorem takesName (name : Proposal) :
+    let r := dispatch before reader name reply
+    r.1.history = [] ∧ r.2 = .inl ⟨"b",xb,LifecycleClick.resume xb none,view,before.saved,name,
+      WholeClickNaming.asked xb (LifecycleClick.resume xb none) view name⟩ := by
+  have quiet := quietSkim before beforeField
+  simp only [dispatch,beforeFixed,quiet,handoff,List.isEmpty_nil,if_true,
+    WholeClickNaming.naming,WholeClickNaming.Example.first,show SelectionMissionField.Example.b.kind = .none from rfl]
+  exact ⟨trivial,rfl⟩
+
+theorem namingClick :
+    let result := dispatch before reader answer reply
+    checkpoint result WholeClick.plannedLength = WholeClickNaming.Example.next.saved ∧
+    (checkpoint result WholeClick.plannedLength "b").map (·.trail) =
+      some [.naming (.judged answer true)] := by
+  have h := namedClick.1
+  rw [WholeClickNaming.naming,WholeClickNaming.Example.first] at h
+  simp only [show SelectionMissionField.Example.b.kind = .none from rfl,if_true,Option.map_some] at h
+  have store := Option.some.inj h
+  have eq : checkpoint (dispatch before reader answer reply) WholeClick.plannedLength =
+      WholeClickNaming.Example.next.saved := by
+    rw [checkpoint,(takesName _).2]
+    exact store
+  refine ⟨eq,?_⟩
+  rw [eq,namedClick.2.2.1]
+  change some savedB.trail = _
+  congr 1
+  exact WholeClickNaming.Example.savedTrail
+
+def noneStated : Proposal := .noneStated xb.text "author" "no benefit in this text"
+def returned := dispatch before reader noneStated reply
+def afterReturn := checkpoint returned WholeClick.plannedLength
+def operatorStore := WholeClickNaming.answerPurpose afterReturn SelectionMissionField.Example.b 1 answer.benefit "operator receipt"
+def answered := {before with saved := operatorStore}
+
+theorem purposeReturn :
+    (dispatchRecord before reader noneStated reply).awaitingPurpose = 1 ∧
+    (afterReturn "b").map (·.trail) = some [.naming (.noneStated xb.text "author" "no benefit in this text"),
+      .returned WholeClickNaming.purpose false] ∧
+    (operatorStore "b").map (·.mission.entry.link) = some (some (.inl answer.benefit)) ∧
+    (WholeClickNaming.ready answered).fed = field ∧
+    (operatorStore "b").map (·.mission.entry.id) = some "b" := by
+  have result := (takesName noneStated).2
+  have saved : afterReturn = Function.update before.saved "b" (some
+      (LifecycleClick.appendReturn (WholeClickNaming.replay (LifecycleClick.resume xb none)
+        (.noneStated xb.text "author" "no benefit in this text")) WholeClickNaming.purpose false)) := by
+    unfold afterReturn checkpoint returned
+    rw [result]
+    rfl
+  let z := LifecycleClick.appendReturn (WholeClickNaming.replay (LifecycleClick.resume xb none)
+    (.noneStated xb.text "author" "no benefit in this text")) WholeClickNaming.purpose false
+  let s := WholeClickNaming.supplyName z 1 answer.benefit "operator receipt"
+  have named : operatorStore = (WholeClickNaming.Example.withB s).saved := by
+    unfold operatorStore
+    have atB : afterReturn SelectionMissionField.Example.b.id = some z := by
+      rw [saved,show SelectionMissionField.Example.b.id = "b" from rfl,Function.update_self]
+    have ok : WholeClickNaming.canName SelectionMissionField.Example.b z 1 answer.benefit "operator receipt" :=
+      ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+    simp only [WholeClickNaming.answerPurpose,atB,if_pos ok]
+    rw [saved,show SelectionMissionField.Example.b.id = "b" from rfl,Function.update_idem]
+    rfl
+  refine ⟨?_,?_,?_,?_,?_⟩
+  · change WholeClickNaming.awaiting {before with saved := afterReturn} = 1
+    rw [saved]
+    let b := SelectionMissionField.Example.b
+    have openB : LifecycleClick.delivered z = false := by
+      unfold z LifecycleClick.appendReturn WholeClickNaming.replay WholeClickNaming.unname
+      exact LifecycleClick.freshOpen xb ()
+    have keepB : WholeClickNaming.waiting b z = true := rfl
+    change ([SelectionMissionField.Example.e,SelectionMissionField.Example.a,b].filter
+      fun r => r.mission.inScope && !r.mission.delivered &&
+        (Function.update before.saved "b" (some z) r.id).any fun s =>
+          !LifecycleClick.delivered s && WholeClickNaming.waiting r s).length = 1
+    have noA (s : LifecycleClick.Saved) : WholeClickNaming.waiting SelectionMissionField.Example.a s = false := rfl
+    simp [show SelectionMissionField.Example.a.id = "a" from rfl,
+      show SelectionMissionField.Example.e.id = "e" from rfl,
+      show SelectionMissionField.Example.e.mission.delivered = true from rfl,noA]
+    rw [List.filter_cons]
+    simp [show b.id = "b" from rfl,openB,keepB,show b.mission.inScope = true from rfl,
+      show b.mission.delivered = false from rfl]
+  · rw [saved,Function.update_self]; rfl
+  · rw [named]; simp [WholeClickNaming.Example.withB,s,WholeClickNaming.supplyName]
+  · unfold answered
+    rw [named]
+    apply WholeClickNaming.Example.fieldAfter s rfl
+    have openB : LifecycleClick.delivered s = false := by
+      simp [s,z,WholeClickNaming.supplyName,LifecycleClick.delivered,LifecycleClick.appendPassive,
+        LifecycleClick.restore,LifecycleClick.appendReturn,WholeClickNaming.replay,WholeClickNaming.unname,
+        LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+        LifecycleStart.start,LifecycleStart.row,LifecycleClick.resetRow,LifecycleClick.putsBack,
+        LifecycleHoleContext.Filled,WholeClickNaming.purpose,LifecycleClick.purpose,LifecycleClick.settled,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,LifecycleHoleContext.contextOf]
+    exact ⟨rfl,rfl,openB⟩
+  · rw [named]
+    simp only [WholeClickNaming.Example.withB,Function.update_self,Option.map_some]
+    rfl
+
+/-- Use the return on B with A still open, as at the start of the
+mixed fixture. A can work. B is awaiting an analysis of its expected benefit. -/
+def withOpenA : WholeClick.ClickInput :=
+  {WholeClickUnnamed.Example.i1 with saved := fun id => if id = "b" then afterReturn id else none}
+
+theorem anotherMission :
+    let j := WholeClickNaming.ready withOpenA
+    let a := SelectionMissionField.Example.a
+    let b := SelectionMissionField.Example.b
+    let pending := WholeClickNaming.readRow b (afterReturn "b")
+    SelectionMissionField.reason j.raw.stated j.raw.roster pending = .candidate ∧
+    SelectionMissionField.reason j.raw.stated j.raw.roster a = .candidate ∧
+    WholeClickNaming.awaiting withOpenA = 1 := by
+  have result := (takesName noneStated).2
+  have saved : afterReturn "b" = some
+      (LifecycleClick.appendReturn (WholeClickNaming.replay (LifecycleClick.resume xb none)
+        (.noneStated xb.text "author" "no benefit in this text")) WholeClickNaming.purpose false) := by
+    unfold afterReturn checkpoint returned
+    rw [result]
+    rfl
+  dsimp only
+  rw [saved]
+  refine ⟨rfl,rfl,?_⟩
+  let z := LifecycleClick.appendReturn (WholeClickNaming.replay (LifecycleClick.resume xb none)
+    (.noneStated xb.text "author" "no benefit in this text")) WholeClickNaming.purpose false
+  have h : LifecycleClick.delivered z = false := by
+    unfold z LifecycleClick.appendReturn WholeClickNaming.replay WholeClickNaming.unname
+    exact LifecycleClick.freshOpen xb ()
+  let b := SelectionMissionField.Example.b
+  have wait : WholeClickNaming.waiting b z = true := rfl
+  change ([SelectionMissionField.Example.e,SelectionMissionField.Example.a,b].filter
+    fun r => r.mission.inScope && !r.mission.delivered &&
+      (if r.id = "b" then afterReturn r.id else none).any fun s =>
+        !LifecycleClick.delivered s && WholeClickNaming.waiting r s).length = 1
+  simp [show SelectionMissionField.Example.e.id = "e" from rfl,show SelectionMissionField.Example.a.id = "a" from rfl]
+  rw [List.filter_cons]
+  simp [show b.id = "b" from rfl,show afterReturn "b" = some z from saved,
+    show b.mission.inScope = true from rfl,show b.mission.delivered = false from rfl,h,wait]
+
+theorem operatorWork :
+    ∃ runRecord act trace, WholeClick.click (WholeClickNaming.ready answered) reply =
+      .work runRecord "b" act trace := by
+  let i := WholeClickNaming.ready answered
+  have fld : i.fed = input.fed := purposeReturn.2.2.2.1.trans fed.symm
+  have pickedB : selected (run i.fed) = some 1 := by rw [fld]; exact picked
+  have found : WholeClick.lookup i 1 = some namedB := by
+    rw [WholeClick.lookup,fld,disposed]
+    rfl
+  apply (worksOn i reply "b").mpr
+  refine ⟨1,namedB,pin,pickedB,found,rfl,rfl,rfl,rfl,by decide,?_⟩
+  have named := purposeReturn.2.2.2.2
+  cases h : operatorStore "b" with
+  | none => rw [h] at named; contradiction
+  | some s =>
+    have actual : i.saved "b" = some s := h
+    rw [actual,show i.conditions "b" = none from rfl]
+    rw [h] at named
+    exact Option.some.inj named
+
+def rejected := {answer with benefit := "other", verdict := .notStated}
+def refusedClick := dispatch before reader rejected reply
+
+/-- Re-selection is a premise here. Start with the return from the
+actual click. A rejected proposal and its repetition do not take away
+the question. Two findings of no stated benefit still count one row. -/
+private def askedOnce := LifecycleClick.appendReturn
+  (WholeClickNaming.replay (LifecycleClick.resume xb none)
+    (.noneStated xb.text "author" "no benefit in this text")) WholeClickNaming.purpose false
+
+private def secondTurn (a : Option WholeClickNaming.NamingAnswer) : Turn :=
+  ⟨"b",xb,askedOnce,view,afterReturn,noneStated,a⟩
+
+private def answeredTwice := secondTurn (some (.noneStated xb.text "author" "no benefit in this text"))
+private def laterRefusal := {secondTurn (some (.judged rejected false)) with proposal := .propose rejected}
+private def repeatedTurn : Turn :=
+  {laterRefusal with before := laterRefusal.closed, base := laterRefusal.store, answer := none}
+
+theorem stillAnswerable :
+    let b := SelectionMissionField.Example.b
+    let s := repeatedTurn.closed
+    let st := WholeClickNaming.answerPurpose repeatedTurn.store b 1 answer.benefit "receipt"
+    WholeClickNaming.repeated laterRefusal.closed xb rejected = true ∧
+    LifecycleClick.begun (some s) = false ∧
+    (st "b").map (·.mission.entry.link) = some (some (.inl answer.benefit)) ∧
+    LifecycleClick.begun (st "b") = false ∧
+    ¬ WholeClickNaming.canName b (WholeClickNaming.supplyName s 1 answer.benefit "receipt")
+      1 answer.benefit "receipt" ∧
+    ¬ WholeClickNaming.canName WholeClickNaming.Example.otherText s 1 answer.benefit "receipt" ∧
+    ¬ WholeClickNaming.canName b (WholeClickNaming.replay s (.judged answer true))
+      1 answer.benefit "receipt" := by
+  dsimp only
+  have seen : WholeClickNaming.refusedOn laterRefusal.closed xb.text.contentHash rejected.benefit :=
+    ⟨rejected,by
+      change _ ∈ [EntryOn.naming (.noneStated xb.text "author" "no benefit in this text"),
+        .returned WholeClickNaming.purpose false, .naming (.judged rejected false), .lengthReached 1 false false]
+      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self),rfl,rfl⟩
+  have good : WholeClickNaming.canName SelectionMissionField.Example.b repeatedTurn.closed
+      1 answer.benefit "receipt" := ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+  have saved : repeatedTurn.store SelectionMissionField.Example.b.id = some repeatedTurn.closed := by
+    exact (WholeClickNaming.noGain repeatedTurn rfl).1
+  have supplied := (WholeClickNaming.purposeAnswer _ _ _ _ _ _ saved good).1
+  change WholeClickNaming.answerPurpose repeatedTurn.store SelectionMissionField.Example.b 1
+    answer.benefit "receipt" "b" = _ at supplied
+  rw [supplied]
+  refine ⟨decide_eq_true seen,?_,rfl,?_,?_,?_,?_⟩
+  · simp [LifecycleClick.begun,LifecycleClick.skimOnly,repeatedTurn,laterRefusal,secondTurn,
+      WholeClickNaming.Turn.closed,WholeClickNaming.Turn.last,WholeClickNaming.Turn.lengthEntry,
+      WholeClickNaming.unname,askedOnce,WholeClickNaming.oneNaming,LifecycleClick.appendPassive,LifecycleClick.appendReturn,
+      LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+      WholeClick.remaining,WholeClickNaming.purpose]
+  · simp [LifecycleClick.begun,LifecycleClick.skimOnly,WholeClickNaming.supplyName,
+      LifecycleClick.restore,repeatedTurn,laterRefusal,secondTurn,WholeClickNaming.Turn.closed,
+      WholeClickNaming.Turn.last,WholeClickNaming.Turn.lengthEntry,WholeClickNaming.unname,askedOnce,WholeClickNaming.oneNaming,
+      LifecycleClick.appendPassive,LifecycleClick.appendReturn,LifecycleClick.resume,LifecycleClick.resumeOn,
+      LifecycleClick.fresh,LifecycleClick.freshFor,WholeClick.remaining,WholeClickNaming.purpose]
+  · exact WholeClickNaming.closedPurpose _ _ _ _ _ (.inl (by simp [WholeClickNaming.supplyName]))
+  · apply WholeClickNaming.closedPurpose _ _ _ _ _ (.inr (.inr ?_))
+    intro text atReturn
+    have eq : text = xb.text := Option.some.inj atReturn.symm
+    subst text
+    exact .inl rfl
+  · exact WholeClickNaming.closedPurpose _ _ _ _ _ (.inl (by simp [WholeClickNaming.replay,LifecycleClick.appendPassive]))
+
+theorem twoFindings :
+    let s := answeredTwice.closed
+    let b := SelectionMissionField.Example.b
+    WholeClickNaming.awaiting {before with saved := answeredTwice.store} = 1 ∧
+    LifecycleClick.begun (some s) = false ∧
+    ¬ WholeClickNaming.canName b s 1 answer.benefit "receipt" ∧
+    WholeClickNaming.canName b s 3 answer.benefit "receipt" ∧
+    SelectionFeasibility.readings s = [.recordedMismatch,.recordedMismatch] := by
+  dsimp only
+  refine ⟨?_,?_,?_,⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,rfl⟩
+  · let b := SelectionMissionField.Example.b
+    have openB : LifecycleClick.delivered answeredTwice.closed = false := LifecycleClick.freshOpen xb ()
+    have keepB : WholeClickNaming.waiting b answeredTwice.closed = true := rfl
+    change ([SelectionMissionField.Example.e,SelectionMissionField.Example.a,b].filter
+      fun r => r.mission.inScope && !r.mission.delivered && (answeredTwice.store r.id).any fun s =>
+        !LifecycleClick.delivered s && WholeClickNaming.waiting r s).length = 1
+    have noA (s : LifecycleClick.Saved) : WholeClickNaming.waiting SelectionMissionField.Example.a s = false := rfl
+    simp [show SelectionMissionField.Example.a.id = "a" from rfl,
+      show SelectionMissionField.Example.e.id = "e" from rfl,
+      show SelectionMissionField.Example.e.mission.delivered = true from rfl,noA]
+    rw [List.filter_cons]
+    have atB : answeredTwice.store b.id = some answeredTwice.closed := by
+      exact (WholeClickNaming.replayAfter answeredTwice _ rfl).2
+    simp [atB,openB,keepB,show b.mission.inScope = true from rfl,show b.mission.delivered = false from rfl]
+  · simp [LifecycleClick.begun,LifecycleClick.skimOnly,answeredTwice,secondTurn,
+      WholeClickNaming.Turn.closed,WholeClickNaming.Turn.last,askedOnce,WholeClickNaming.oneNaming,
+      LifecycleClick.appendReturn,LifecycleClick.resume,LifecycleClick.resumeOn,
+      LifecycleClick.fresh,LifecycleClick.freshFor,WholeClickNaming.purpose]
+  · apply WholeClickNaming.closedPurpose _ _ _ _ _ (.inr (.inr ?_))
+    intro text atReturn
+    exact .inr rfl
+
+theorem otherQuestion :
+    let s := checkpoint refusedClick WholeClick.plannedLength "b"
+    s.map (·.trail) = some [.naming (.judged rejected false),.lengthReached 1 false false] ∧
+    s.bind (fun t => WholeClickNaming.asked xb t view rejected) = none ∧
+    s.bind (fun t => WholeClickNaming.asked xb t view answer) = some (.judged answer true) := by
+  have first := (takesName rejected).2
+  have no : WholeClickNaming.asked xb (LifecycleClick.resume xb none) view rejected =
+      some (.judged rejected false) := by
+    have ok : WholeClickNaming.reviewed xb (WholeClickNaming.unname (LifecycleClick.resume xb none))
+        view rejected = true := decide_eq_true WholeClickNaming.Example.positive
+    have no : ¬ WholeClickNaming.accepts xb (WholeClickNaming.unname (LifecycleClick.resume xb none))
+        view rejected := by simp [WholeClickNaming.accepts,rejected]
+    rw [WholeClickNaming.asked, if_pos (show WholeClickNaming.available _ _ _ from by
+      simp [WholeClickNaming.available,WholeClickNaming.refusedOn,LifecycleClick.resume,
+        LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor]),decide_eq_false no,ok]
+    rfl
+  simp only [refusedClick,checkpoint,first,no,Turn.storeAt,if_neg (show WholeClick.plannedLength ≠ 0 by decide),
+    Function.update_self,Option.bind_some]
+  refine ⟨rfl,?_,?_⟩
+  · have seen : WholeClickNaming.refusedOn
+        (WholeClick.persisted (⟨"b",xb,LifecycleClick.resume xb none,view,before.saved,rejected,
+          some (.judged rejected false)⟩ : Turn).closed) xb.text.contentHash rejected.benefit := by
+      refine ⟨rejected,?_,rfl,rfl⟩
+      change _ ∈ [EntryOn.naming (.judged rejected false),.lengthReached 1 false false]
+      exact List.mem_cons_self
+    simp [WholeClickNaming.asked,WholeClickNaming.available,seen]
+  · have allow : WholeClickNaming.available
+        (WholeClick.persisted (⟨"b",xb,LifecycleClick.resume xb none,view,before.saved,rejected,
+          some (.judged rejected false)⟩ : Turn).closed) xb.text answer.benefit := by
+      unfold WholeClickNaming.available WholeClickNaming.refusedOn
+      change ¬ ∃ a, EntryOn.naming (.judged a false xb.text.contentHash true) ∈
+        [EntryOn.naming (.judged rejected false),.lengthReached 1 false false] ∧
+        a.verdict = .notStated ∧ a.benefit = answer.benefit
+      simp [rejected,answer]
+    rw [WholeClickNaming.asked,if_pos allow]
+    have yes : WholeClickNaming.accepts xb (WholeClickNaming.unname
+        (WholeClick.persisted (⟨"b",xb,LifecycleClick.resume xb none,view,before.saved,rejected,
+          some (.judged rejected false)⟩ : Turn).closed)) view answer :=
+      WholeClickNaming.Example.positive
+    rw [decide_eq_true yes,WholeClickNaming.acceptedReview _ _ _ _ yes]
+    rfl
+
+
+/-- Use the same first question, then feed its own refusal back for
+the repeat. An unusable finding leaves no judgment. -/
+theorem reasons :
+    let first := fun p : Proposal => (Turn.mk "b" xb (LifecycleClick.resume xb none) view
+      before.saved p (WholeClickNaming.asked xb (LifecycleClick.resume xb none) view p))
+    let bad : WholeClickNaming.Answer := {rejected with receipt := ""}
+    let invalid := LifecycleClick.NamingProposal.noneStated xb.text "author" ""
+    let again : Turn := ⟨"b",xb,(first rejected).closed,view,(first rejected).store,
+      .propose rejected,WholeClickNaming.asked xb (first rejected).closed view rejected⟩
+    (first rejected).why = some .notStated ∧ (first bad).why = some .fault ∧
+    (first invalid).why = some .fault ∧ again.why = some .repeatName ∧
+    (first answer).why = none ∧ (first noneStated).why = none := by
+  let s := LifecycleClick.resume xb none
+  let first := fun p : Proposal => (Turn.mk "b" xb s view before.saved p (WholeClickNaming.asked xb s view p))
+  let bad : WholeClickNaming.Answer := {rejected with receipt := ""}
+  have available (b : String) : WholeClickNaming.available s xb.text b := by
+    simp [WholeClickNaming.available,WholeClickNaming.refusedOn,s,LifecycleClick.resumeOn,
+      LifecycleClick.fresh,LifecycleClick.freshFor]
+  have no : WholeClickNaming.asked xb s view rejected = some (.judged rejected false) := by
+    have deny : ¬ WholeClickNaming.accepts xb (WholeClickNaming.unname s) view rejected :=
+      by simp [WholeClickNaming.accepts,rejected]
+    have checked : WholeClickNaming.reviewed xb (WholeClickNaming.unname s) view rejected = true :=
+      decide_eq_true WholeClickNaming.Example.positive
+    rw [WholeClickNaming.asked,if_pos (available _),decide_eq_false deny,checked]
+    rfl
+  have fault : WholeClickNaming.reviewed xb (WholeClickNaming.unname s) view bad = false := by
+    apply decide_eq_false
+    simp [WholeClickNaming.accepts,bad]
+  have yes : WholeClickNaming.accepts xb (WholeClickNaming.unname s) view answer :=
+    WholeClickNaming.Example.positive
+  have barred : WholeClickNaming.repeated (first rejected).closed xb rejected = true := by
+    apply decide_eq_true
+    refine ⟨rejected,?_,rfl,rfl⟩
+    unfold first
+    simp only [WholeClickNaming.Turn.closed,no]
+    exact List.mem_cons_self
+  dsimp only
+  refine ⟨?_,?_,?_,?_,?_,?_⟩
+  · change (first rejected).why = _
+    simp only [WholeClickNaming.Turn.why,first,no,show rejected.verdict = .notStated from rfl,if_true]
+  · change (first bad).why = _
+    have wrong := (WholeClickNaming.mechanical xb s view bad (available _) fault).2
+    simp only [WholeClickNaming.Turn.why,first,wrong]
+  · simp [WholeClickNaming.Turn.why,WholeClickNaming.asked,WholeClickNaming.repeated]
+  · have again := WholeClickNaming.repeatedNone _ _ view _ barred
+    change (Turn.mk "b" xb (first rejected).closed view (first rejected).store (.propose rejected)
+      (WholeClickNaming.asked xb (first rejected).closed view rejected)).why = _
+    simp only [WholeClickNaming.Turn.why,again,barred,if_true]
+  · change (first answer).why = _
+    simp only [WholeClickNaming.Turn.why,first,WholeClickNaming.asked,if_pos (available _),
+      decide_eq_true yes,WholeClickNaming.acceptedReview _ _ _ _ yes]
+  · rfl
+
+def refusedSave := WholeClickNaming.replay (LifecycleClick.resume xb none) (.judged rejected false)
+def denied := LifecycleClick.appendPassive refusedSave (.lengthReached 1 false false)
+
+theorem refusedStore : checkpoint refusedClick WholeClick.plannedLength "b" = some denied := by
+  have first := (takesName rejected).2
+  have no : WholeClickNaming.asked xb (LifecycleClick.resume xb none) view rejected =
+      some (.judged rejected false) := by
+    have ok : WholeClickNaming.reviewed xb (WholeClickNaming.unname (LifecycleClick.resume xb none))
+        view rejected = true := decide_eq_true WholeClickNaming.Example.positive
+    have no : ¬ WholeClickNaming.accepts xb (WholeClickNaming.unname (LifecycleClick.resume xb none))
+        view rejected := by simp [WholeClickNaming.accepts,rejected]
+    rw [WholeClickNaming.asked, if_pos (show WholeClickNaming.available _ _ _ from by
+      simp [WholeClickNaming.available,WholeClickNaming.refusedOn,LifecycleClick.resume,
+        LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor]),decide_eq_false no,ok]
+    rfl
+  rw [refusedClick,checkpoint,first]
+  simp only [Turn.storeAt,if_neg (show WholeClick.plannedLength ≠ 0 by decide),Function.update_self,no]
+  rfl
+
+private def agrees : Reader Unit := fun _ => {WholeClick.SkimExample.reply with answer := .yes, row := none}
+private def sayYes := (offerB.take agrees).1.note
+private def history := LifecycleClick.appendPassive savedB (.skim sayYes)
+
+private theorem historic :
+    (skim input agrees).last.saved = Function.update before.saved "b" (some history) ∧
+    sayYes.observed = [.passingWitness] := by
+  have asked := askedOne input rows namedB pin (by decide) agrees admittedB offered rfl rfl rfl priced
+  rw [asked]
+  have base : WholeClick.readBase input namedB (by decide) = savedB := by
+    unfold WholeClick.readBase
+    rw [show input.saved namedB.id = some savedB from namedClick.2.2.1]
+    rfl
+  have clear : sayYes.raised = none := by
+    simp [sayYes,offerB,offer,WholeClick.skimNote,WholeClick.skimChecked,agrees,WholeClick.advanceRow]
+  have ok : sayYes.refusal = none := by
+    have can : WholeClick.canRead savedB (SelectionSkim.key namedB pin) := by
+      simp [WholeClick.canRead,WholeClick.consumed,WholeClickNaming.Example.savedTrail]
+    simp [sayYes,offerB,offer,WholeClick.skimNote,WholeClick.skimChecked,WholeClick.skimRefusal,base,
+      agrees,WholeClick.SkimExample.reply,show input.view namedB.id = view from rfl,
+      view,WholeClickUnnamed.Example.name,SelectionSkim.key,SelectionMissionField.Example.pin]
+    rw [if_neg (by decide : ¬ "The benefit is a reproducible check".utf8ByteSize < 4)]
+    exact if_pos can
+  refine ⟨?_,?_⟩
+  · change WholeClick.skimStore input 1 (agrees (request input namedB pin (by decide))) = _
+    simp only [WholeClick.skimStore,disposed,show atTarget (intake rows) 1 = some namedB from rfl,
+      dif_neg (show namedB.kind ≠ .set [] by decide),show namedB.pin = some pin from rfl,
+      show namedB.id = "b" from rfl,show (input.text "b").source = pin from rfl,
+      show (input.text "b").contentHash = pin.sha256 from rfl,
+      show (input.view "b").textHash = pin.sha256 from rfl,ne_eq,not_true_eq_false,or_self,if_false]
+    rw [base]
+    change Function.update (Function.update before.saved "b" (some savedB)) "b"
+      (some (WholeClick.saveReading savedB sayYes)) = _
+    rw [WholeClick.saveReading,clear,Function.update_idem]
+    rfl
+  · have yes : sayYes.reply.answer = .yes := by
+      unfold sayYes offerB offer WholeClick.skimNote WholeClick.skimChecked
+      dsimp only
+      split_ifs <;> rfl
+    simp [LifecycleClick.SkimNote.observed,ok,yes,SelectionSkim.observe]
+
+/-- The prior text already had a name and a positive reading. It is
+the old skim, not the name, that survives the change of text in the
+score. The new text has no file benefit. Both naming clicks and the
+work click use that one publication, view and list. -/
+private def pin₂ := {pin with sha256 := "changed"}
+private def b₂ := WholeClickNaming.Example.otherText
+private def named₂ := {namedB with pin := some pin₂}
+private def newText : LifecycleTurn.MissionReading := ⟨pin₂,pin₂.sha256,"receipt"⟩
+private def newView : LifecycleClick.View := {view with textHash := pin₂.sha256, text := view.text ++ "."}
+private def list₂ := {WholeClickNaming.Example.conditions with textHash := pin₂.sha256}
+private def proposed := {answer with passage := {answer.passage with reading := newText}}
+private def refused := {proposed with benefit := "other", verdict := .notStated}
+private def absent : Proposal := .noneStated newText "author" "no benefit in this text"
+private def start := LifecycleStart.fromRow b₂ newText (by decide)
+private def x₂ := LifecycleStart.fromRow named₂ newText (by decide)
+private def pub₂ := {before.raw.pub with sources := [("a",pin),("b",pin₂),("e",pin)]}
+private def trial (s : LifecycleClick.Saved) : WholeClick.ClickInput :=
+  {before with
+    raw := {before.raw with pub := pub₂, roster := [SelectionMissionField.Example.e,SelectionMissionField.Example.a,b₂]}
+    text := Function.update before.text "b" newText
+    view := Function.update before.view "b" newView
+    conditions := fun id => if id = "b" then some list₂ else none
+    saved := Function.update before.saved "b" (some s)}
+
+private def old := (skim input agrees).last.saved
+private def renewed := {trial history with saved := old}
+private theorem renewedStore : renewed = trial history := by
+  unfold renewed old
+  rw [historic.1]
+  rfl
+
+private def rows₂ (b : Row String) (owed : List String) : Account :=
+  [⟨WholeClickDelivered.Example.finishedA,.old (.old .delivered),["x"]⟩,⟨b,.old (.old .candidate),owed⟩,
+    ⟨SelectionMissionField.Example.e,.old (.old .delivered),[]⟩]
+private def raw₂ (b : Row String) (s : LifecycleClick.Saved) :=
+  {field with
+    pub := pub₂
+    roster := [SelectionMissionField.Example.e,WholeClickDelivered.Example.finishedA,b]
+    feasible := fun id => if id = "b" then SelectionFeasibility.fromSave (some s) else field.feasible id}
+
+private theorem field₂ (s : LifecycleClick.Saved) (b : Row String) (row : WholeClickNaming.readRow b₂ (some s) = b)
+    (id : b.id = "b") (openB : LifecycleClick.delivered s = false) (quietB : WholeClickDelivered.pending s = false) :
+    (WholeClickNaming.ready (trial s)).fed = raw₂ b s := by
+  have hold := (LifecycleClick.run_two WholeClick.Example.x WholeClick.Example.q).2.2.2.2.2.2
+  have pendingA : WholeClickDelivered.pending (LifecycleClick.second WholeClick.Example.x WholeClick.Example.q) = true := by
+    rw [(LifecycleClick.run_two WholeClick.Example.x WholeClick.Example.q).2.2.2.2.2.1]
+    rfl
+  have fileA (u : Option LifecycleClick.Saved) : WholeClickNaming.readRow SelectionMissionField.Example.a u =
+      SelectionMissionField.Example.a := WholeClickNaming.fileName _ _ (by decide)
+  have noE : WholeClickNaming.readRow SelectionMissionField.Example.e (none : Option LifecycleClick.Saved) =
+      SelectionMissionField.Example.e := rfl
+  unfold WholeClick.ClickInputOn.fed WholeClickDelivered.feedOn WholeClickNaming.ready trial
+  dsimp only
+  rw [WholeClickNaming.Example.savedA,WholeClickDelivered.Example.saved2,WholeClickDelivered.Example.saved1]
+  simp [WholeClickDelivered.markOn,raw₂,before,WholeClickUnnamed.Example.i3,WholeClickUnnamed.Example.i1,
+    WholeClickUnnamed.Example.mixed,WholeClick.Example.raw,field,WholeClickUnnamed.Example.after,
+    WholeClickDelivered.Example.emptyRaw,WholeClickDelivered.Example.typedRaw,WholeClickDelivered.Example.finishedA,
+    WholeClick.Example.i₁,WholeClick.Example.input3,show SelectionMissionField.Example.a.id = "a" from rfl,
+    show b₂.id = "b" from rfl,show SelectionMissionField.Example.e.id = "e" from rfl,
+    fileA,noE,row,id,hold,openB]
+  constructor
+  · funext i
+    by_cases h : i = "a" <;> by_cases k : i = "b" <;>
+      simp [h,k,quietB,pendingA,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+  · funext i
+    by_cases h : i = "a" <;> by_cases k : i = "b" <;> simp [h,k]
+
+private theorem trialSave (s : LifecycleClick.Saved) : (trial s).saved "b" = some s := by
+  simp only [trial,Function.update_self]
+
+private theorem trialText (s : LifecycleClick.Saved) : (trial s).text "b" = newText := by
+  simp only [trial,Function.update_self]
+
+private theorem trialView (s : LifecycleClick.Saved) : (trial s).view "b" = newView := by
+  simp only [trial,Function.update_self]
+
+private theorem unnamedField (s : LifecycleClick.Saved) (row : WholeClickNaming.readRow b₂ (some s) = b₂)
+    (openB : LifecycleClick.delivered s = false) (quietB : WholeClickDelivered.pending s = false) :
+    WholeClickNaming.ready (trial s) = trial s ∧ (trial s).fed = raw₂ b₂ s := by
+  have fixed : WholeClickNaming.ready (trial s) = trial s := by
+    apply (WholeClickNaming.noChange _ ?_).1
+    intro r hr
+    change r ∈ [SelectionMissionField.Example.e,SelectionMissionField.Example.a,b₂] at hr
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+    rcases hr with rfl|rfl|rfl
+    · rw [show SelectionMissionField.Example.e.id = "e" from rfl]
+      simp only [trial,Function.update_of_ne (by decide : "e" ≠ "b"),WholeClickNaming.Example.absent "e" (by decide)]
+      rfl
+    · exact WholeClickNaming.fileName _ _ (by decide)
+    · rw [show b₂.id = "b" from rfl,trialSave s]
+      exact row
+  have fld := field₂ s b₂ row rfl openB quietB
+  rw [fixed] at fld
+  exact ⟨fixed,fld⟩
+
+private theorem ledgers (s : LifecycleClick.Saved) :
+    WholeClickUnnamed.dispose (raw₂ b₂ s) = .ok (rows₂ b₂ []) ∧
+    dispose (raw₂ b₂ s) = .ok
+      [⟨WholeClickDelivered.Example.finishedA,.old (.old .delivered),["x"]⟩,⟨b₂,.old .noBenefitStated,[]⟩,
+        ⟨SelectionMissionField.Example.e,.old (.old .delivered),[]⟩] ∧
+    dispose (raw₂ named₂ s) = .ok (rows₂ named₂ [answer.benefit]) ∧
+    WholeClickUnnamed.dispose (raw₂ named₂ s) = .ok (rows₂ named₂ [answer.benefit]) := by
+  simp only [WholeClickUnnamed.dispose,dispose,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+    SelectionMissionField.dispose,SelectionMissionField.ids,SelectionMissionField.sorted,raw₂,pub₂,field,
+    before,WholeClickUnnamed.Example.i3,WholeClickUnnamed.Example.i1,WholeClickUnnamed.Example.mixed,
+    WholeClick.Example.raw,WholeClickUnnamed.Example.after,WholeClickDelivered.Example.emptyRaw,
+    WholeClickDelivered.Example.typedRaw,SelectionMissionField.Example.pub,rows₂,named₂,namedB,b₂,
+    WholeClickNaming.Example.otherText,WholeClickDelivered.Example.finishedA,SelectionMissionField.Example.a,
+    SelectionMissionField.Example.b,SelectionMissionField.Example.e,SelectionMissionField.Example.row,
+    Row.id,List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,
+    String.le_iff_toList_le]
+  exact ⟨rfl,rfl,rfl,rfl⟩
+
+private theorem pass : SelectionFeasibility.readings history = [.passingWitness] := by
+  rw [history,SelectionFeasibility.skimReadings,historic.2]
+  unfold SelectionFeasibility.readings
+  rw [WholeClickNaming.Example.savedTrail]
+  rfl
+
+private theorem afterPass : (SelectionFeasibility.fromSave (some history)).val = 18/19 := by
+  change SelectionFeasibility.chance (SelectionFeasibility.belief (SelectionFeasibility.readings history)) = _
+  rw [pass,show [.passingWitness] = SelectionSkim.observe .yes ++ [] from rfl,
+    SelectionSkim.readChance,SelectionFeasibility.initial,SelectionSkim.readings.2.1]
+
+private theorem balances (s : LifecycleClick.Saved)
+    (h : SelectionFeasibility.readings s = [.passingWitness,.recordedMismatch]) :
+    (SelectionFeasibility.fromSave (some s)).val = 2/3 := by
+  change SelectionFeasibility.chance (SelectionFeasibility.belief (SelectionFeasibility.readings s)) = _
+  rw [h,show [.passingWitness,.recordedMismatch] = SelectionSkim.observe .yes ++ [.recordedMismatch] from rfl,
+    SelectionSkim.readChance,SelectionFeasibility.mismatch,SelectionSkim.readings.2.2.2.2.1]
+
+private abbrev wide₂ (s : LifecycleClick.Saved) := WholeClickUnnamed.menu (raw₂ b₂ s) (rows₂ b₂ [])
+private abbrev normal₂ (s : LifecycleClick.Saved) := menu (raw₂ named₂ s) (rows₂ named₂ [answer.benefit])
+private theorem widePair (s : LifecycleClick.Saved) :
+    (pairs (wide₂ s)).map (fun z => (z.1.val,z.2)) = [(0,1)] := by
+  apply WholeClickUnnamed.Example.onePair _ _ rfl rfl
+  change (SelectionRunRecord.cs (rows₂ b₂ [])).map (fun c => c.units.image (·.pattern)) = [{3}]
+  decide +kernel
+
+private theorem namedPair (s : LifecycleClick.Saved) :
+    (pairs (normal₂ s)).map (fun z => (z.1.val,z.2)) = [(0,1)] := by
+  apply WholeClickUnnamed.Example.onePair (raw₂ named₂ s) (rows₂ named₂ [answer.benefit]) rfl rfl
+  change (SelectionRunRecord.cs (rows₂ named₂ [answer.benefit])).map (fun c => c.units.image (·.pattern)) = [{3}]
+  decide +kernel
+
+private theorem labelFor {n : ℕ} {B : Type} (z : SelectionCascadeTrial.Menu n B)
+    (j : Fin (N z)) (t : ((pairs z).get j).2 = 1)
+    (p : (z.policies ((pairs z).get j).1).patterns = [.findOutBeforeBuilding])
+    (h : initialTokens (z.facts 1) = {undetermined})
+    (endAt : pickEnding z.focus z.rel (some ⟨1,0⟩) = .focused)
+    (k : B) (link : z.link 1 = some k) (read : z.reading k = some R1ThreeAxesWitness.uniform) :
+    SelectionLumped.label z j = some (3/5,.focused,false,1) := by
+  rw [SelectionLumped.label]
+  dsimp only
+  rw [t,link]
+  dsimp only
+  rw [read,h,endAt,Option.bind_some]
+  let q := z.policies ((pairs z).get j).1
+  have hp : q.patterns = [.findOutBeforeBuilding] := p
+  have fire : SelectionLumped.firing q {undetermined} = Finset.univ := by
+    ext i
+    simp [SelectionLumped.firing,SelectionBenefitScore.pat,hp,interpret,mkPattern,CascadeTransition.guard]
+  change SelectionLumped.shape q _ _ _ = _
+  simp [SelectionLumped.shape,fire,hp,SelectionBenefitScore.pat,interpret,mkPattern,SelectionMissionReading.priorQ]
+
+private theorem indexAt {n : ℕ} {B : Type} (z : SelectionCascadeTrial.Menu n B)
+    (p : (pairs z).map (fun x => (x.1.val,x.2)) = [(0,1)]) (j : Fin (N z)) :
+    ((pairs z).get j).2 = 1 := by
+  have e := List.mem_map_of_mem (f := fun x => (x.1.val,x.2)) (List.get_mem (pairs z) j)
+  rw [p,List.mem_singleton] at e
+  exact (Prod.mk.inj e).2
+
+private theorem patternAt (a : Account)
+    (hs : (SelectionRunRecord.cs a).map (fun c => c.units.image (·.pattern)) = [{3}])
+    (j : Fin (SelectionRunRecord.cs a).length) :
+    (SelectionRunRecord.pol a j).patterns = [.findOutBeforeBuilding] := by
+  have e := List.mem_map_of_mem (f := fun c => c.units.image (·.pattern)) (List.get_mem (SelectionRunRecord.cs a) j)
+  rw [hs,List.mem_singleton] at e
+  change SelectionPolicyConstruction.patterns (SelectionStepLists.base (code a)) _ = _
+  rw [SelectionPolicyConstruction.patterns,e]
+  rfl
+
+private theorem readyLabel (s : LifecycleClick.Saved) (j : Fin (N (normal₂ s))) :
+    SelectionLumped.label (normal₂ s) j = some (3/5,.focused,false,1) := by
+  apply labelFor _ j (indexAt _ (namedPair s) j) _ rfl rfl ("b",.inl answer.benefit) rfl rfl
+  exact patternAt (rows₂ named₂ [answer.benefit]) (by decide +kernel) _
+
+private theorem wideLabel (s : LifecycleClick.Saved) (j : Fin (N (wide₂ s))) :
+    SelectionLumped.label (wide₂ s) j = some (3/5,.focused,false,1) := by
+  have p := WholeClickUnnamed.prior (raw₂ b₂ s) (rows₂ b₂ []) 1 rfl
+  apply labelFor _ j (indexAt _ (widePair s) j) _ rfl rfl _ p.1 p.2.1
+  exact patternAt (rows₂ b₂ []) (by decide +kernel) _
+
+private theorem nextPrice (s : LifecycleClick.Saved) (h : (SelectionFeasibility.fromSave (some s)).val = 2/3) :
+    price (normal₂ s) (normal₂ s).feasible 1 <
+      best (cost (normal₂ s) (normal₂ s).feasible) (SelectionSkim.stopAt (normal₂ s)) := by
+  have n : N (normal₂ s) = 1 := by simpa using congrArg List.length (namedPair s)
+  let j : Fin (N (normal₂ s)) := ⟨0,by omega⟩
+  have unique (i : Fin (N (normal₂ s))) : i = j := by apply Fin.ext; change i.val = 0; omega
+  apply priceOne _ j unique (indexAt _ (namedPair s) j) (readyLabel _ j) _ rfl
+  change (SelectionRunRecord.numberedChance (raw₂ named₂ s) (rows₂ named₂ [answer.benefit]) 1).val = _
+  rw [SelectionRunRecord.numberedChance,show atTarget (intake (rows₂ named₂ [answer.benefit])) 1 = some named₂ from rfl]
+  exact h
+
+private theorem goodScore {p : ℝ} (h : p = 18/19 ∨ p = 2/3) :
+    ∃ g, SelectionFeasibility.score preference p (3/5) .focused false 1 = some (.ok g) ∧ g < stop := by
+  rcases h with rfl|rfl
+  · rw [SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    refine ⟨_,rfl,?_⟩
+    have a := Real.log_nonpos (by norm_num : (0:ℝ) ≤ 18/19) (by norm_num)
+    have b := Real.log_nonpos (by norm_num : (0:ℝ) ≤ 10/19) (by norm_num)
+    norm_num
+    linarith
+  · rw [SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    exact ⟨_,rfl,by simpa only [Nat.cast_one,one_mul,blockedValue,WholeClickUnnamed.Example.stopG] using blockedWin⟩
+
+private theorem widerChoice (r : SelectionRunRecord.Raw) (a : Account)
+    (d : WholeClickUnnamed.dispose r = .ok a) (fault : SelectionRunRecord.failure r a = none)
+    (pref : r.C = preference) (budget : work (WholeClickUnnamed.menu r a) (code a) ≤ r.budget)
+    (field : (WholeClickUnnamed.menu r a).field = [⟨1,1⟩])
+    (pair : (pairs (WholeClickUnnamed.menu r a)).map (fun z => (z.1.val,z.2)) = [(0,1)])
+    (label : ∀ i, SelectionLumped.label (WholeClickUnnamed.menu r a) i = some (3/5,.focused,false,1))
+    (h : ((WholeClickUnnamed.menu r a).feasible 1).val = 18/19 ∨
+      ((WholeClickUnnamed.menu r a).feasible 1).val = 2/3) :
+    selected (WholeClickUnnamed.run r) = some 1 := by
+  let m := WholeClickUnnamed.menu r a
+  have n : N m = 1 := by simpa using congrArg List.length (pair)
+  letI : NeZero (N m) := ⟨by omega⟩
+  let j : Fin (N m) := ⟨0,by omega⟩
+  have one (i : Fin (N m)) : i = j := by apply Fin.ext; change i.val = 0; omega
+  have pos : ((pairs m).get j).2 = 1 := by
+    have hit := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs m) j)
+    rw [pair,List.mem_singleton] at hit
+    exact (Prod.mk.inj hit).2
+  obtain ⟨g,good,win⟩ := goodScore h
+  have scores (i : Fin (N m)) : SelectionCascadeTrial.score (expand m) i = some (.ok g) := by
+    rw [one i,SelectionLumped.scoredBy,show SelectionLumped.label m j = _ from label j,
+      SelectionLumped.chanceAt,pos]
+    rw [show m.C = preference from pref]
+    exact good
+  have ok : SelectionCascadeTrial.Admitted (expand m) := fun i => ⟨g,scores i⟩
+  have best : SelectionDecision.eligible (expand m) WholeClickUnnamed.Example.stopG j :=
+    ⟨by rw [SelectionSurvivors.forced]; rfl,_,scores j,win⟩
+  have choice := WholeClickUnnamed.Example.selects r a d fault pref budget
+    (by unfold WholeClickUnnamed.y SelectionSurvivors.expand SelectionSurvivors.pack SelectionSurvivors.canonical; simp [field])
+    ok j ⟨best,fun i _ => by rw [one i]⟩ (fun i ne _ => ne (one i))
+  rw [pos] at choice
+  exact choice.1
+
+private theorem noConflict (b : Row String) (s : LifecycleClick.Saved) (a : Account) :
+    SelectionRunRecord.failure (raw₂ b s) a = none := by
+  have empty : (raw₂ b s).records = [] := rfl
+  simp [SelectionRunRecord.failure,SelectionRunRecord.relevant,SelectionBenefitObservations.bad,
+    SelectionBenefitObservations.table,SelectionRunRecord.own,empty]
+
+private theorem widePicks (s : LifecycleClick.Saved)
+    (h : (SelectionFeasibility.fromSave (some s)).val = 18/19 ∨
+      (SelectionFeasibility.fromSave (some s)).val = 2/3) :
+    selected (WholeClickUnnamed.run (raw₂ b₂ s)) = some 1 := by
+  have fresh : (wide₂ s).feasible 1 = SelectionFeasibility.fromSave (some s) := by
+    change SelectionRunRecord.numberedChance (raw₂ b₂ s) (rows₂ b₂ []) 1 = _
+    rw [SelectionRunRecord.numberedChance,show atTarget (intake (rows₂ b₂ [])) 1 = some b₂ from rfl]
+    rfl
+  have chance : ((wide₂ s).feasible 1).val = 18/19 ∨ ((wide₂ s).feasible 1).val = 2/3 := by
+    rw [fresh]; exact h
+  apply widerChoice _ _ (ledgers s).1 (noConflict _ _ _) rfl _ rfl (widePair s) _ chance
+  · rw [SelectionRunRecord.Example.workEq,work,show (pairs (wide₂ s)).length = 1 by
+      simpa using congrArg List.length (widePair s)]
+    change SelectionBoundedChoice.work SelectionFieldReading.Example.code (wide₂ history).facts (wide₂ history).field + 1 * (SelectionBudget.longest SelectionFieldReading.Example.code * Finset.card SelectionFieldReading.Example.lib * (wide₂ history).field.length + Finset.card SelectionFieldReading.Example.lib) ≤ 120
+    decide +kernel
+  · exact wideLabel s
+
+private theorem normalPicks (s : LifecycleClick.Saved) (h : (SelectionFeasibility.fromSave (some s)).val = 2/3) :
+    selected (run (raw₂ named₂ s)) = some 1 := by
+  let r := raw₂ named₂ s
+  let a := rows₂ named₂ [answer.benefit]
+  let m := normal₂ s
+  have n : N m = 1 := by simpa using congrArg List.length (namedPair s)
+  have budget : work m (code a) ≤ r.budget := by
+    rw [SelectionRunRecord.Example.workEq,work,show (pairs m).length = 1 from n]
+    change SelectionBoundedChoice.work SelectionFieldReading.Example.code (normal₂ history).facts (normal₂ history).field + 1 * (SelectionBudget.longest SelectionFieldReading.Example.code * Finset.card SelectionFieldReading.Example.lib * (normal₂ history).field.length + Finset.card SelectionFieldReading.Example.lib) ≤ 120
+    decide +kernel
+  have scores (j : Fin (N m)) : SelectionCascadeTrial.score (expand m) j = some (.ok blockedValue) := by
+    rw [SelectionLumped.scoredBy,show SelectionLumped.label m j = _ from readyLabel s j,
+      SelectionLumped.chanceAt,show ((pairs m).get j).2 = 1 from indexAt _ (namedPair s) j]
+    change SelectionFeasibility.score preference (SelectionFeasibility.fromSave (some s)).val (3/5) .focused false 1 = _
+    rw [h,SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    simp [blockedValue]
+  have result := SelectionRunRecord.FeasibilityExample.outcome r a (ledgers s).2.2.1 (noConflict _ _ _)
+    rfl budget (List.cons_ne_nil _ _) (by rw [show N m = 1 from n]; decide) (fun _ => blockedValue) scores
+  rcases result with ⟨low,_⟩ | ⟨j,_,_,_,eq⟩ | ⟨j,k,ne,_⟩
+  · exact (blockedWin.not_ge (low ⟨0,by change 0 < N m; omega⟩)).elim
+  · rw [eq]; exact congrArg some (indexAt _ (namedPair s) j)
+  · have hj : j.val < N m := j.isLt
+    have hk : k.val < N m := k.isLt
+    exact (ne (Fin.ext (by omega))).elim
+
+private def again (s : LifecycleClick.Saved) (p : Proposal) : Turn :=
+  let t := LifecycleClick.resume start (some s)
+  ⟨"b",start,t,newView,(trial s).saved,p,WholeClickNaming.asked start t newView p⟩
+
+private theorem nameTurn (s : LifecycleClick.Saved) (p : Proposal)
+    (row : WholeClickNaming.readRow b₂ (some s) = b₂) (openB : LifecycleClick.delivered s = false)
+    (quietB : WholeClickDelivered.pending s = false) (id : s.mission.entry.id = "b")
+    (h : (SelectionFeasibility.fromSave (some s)).val = 18/19 ∨
+      (SelectionFeasibility.fromSave (some s)).val = 2/3) :
+    (dispatch (trial s) reader p reply).2 = .inl (again s p) ∧
+    checkpoint (dispatch (trial s) reader p reply) WholeClick.plannedLength =
+      (trial (WholeClick.persisted (again s p).closed)).saved := by
+  obtain ⟨fixed,fld⟩ := unnamedField s row openB quietB
+  have empty := quiet (trial s) _ (by rw [fld]; exact (ledgers s).2.1)
+    (by intro t; simp [SelectionMissionField.atTarget,SelectionMissionField.candidates,intake])
+  have decision : WholeClickNaming.decide (trial s) =
+      .work (WholeClickUnnamed.run (raw₂ b₂ s)) 1 b₂ start (LifecycleClick.resume start (some s)) newView
+        (WholeClick.plan (LifecycleClick.resume start (some s)) newView ((trial s).patterns "b"))
+        ((trial s).patterns "b") := by
+    have mix : ¬ ∀ x ∈ (trial s).raw.roster, x.kind ≠ .none :=
+      fun g => g b₂ (by simp [trial]) rfl
+    have seen : WholeClickUnnamed.lookup (raw₂ b₂ s) 1 = some b₂ := by
+      rw [WholeClickUnnamed.lookup,(ledgers s).1]
+      rfl
+    rw [WholeClickNaming.decide,fixed,WholeClickUnnamed.decide,if_neg mix,
+      show (WholeClickDelivered.ready (trial s)).raw = raw₂ b₂ s from fld]
+    dsimp only
+    rw [widePicks s h]
+    simp only [seen,WholeClickUnnamed.hand,dif_neg (show b₂.kind ≠ .set [] by decide),
+      show b₂.pin = some pin₂ from rfl,show b₂.id = "b" from rfl,
+      show (WholeClickDelivered.ready (trial s)).text "b" = newText from trialText s,
+      show newText.source = pin₂ from rfl,show newText.contentHash = pin₂.sha256 from rfl,
+      ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,
+      show (WholeClickDelivered.ready (trial s)).saved "b" = some s from trialSave s,
+      show (WholeClickDelivered.ready (trial s)).view "b" = newView from trialView s,
+      show (LifecycleClick.resume (LifecycleStart.fromRow b₂ newText (by decide)) (some s)).mission.entry.id = "b" from id]
+    rfl
+  have hit := onlyNaming (trial s) reader p reply _ _ b₂ _ _ _ _ _
+    (by rw [fixed,empty]; exact decision) rfl
+  refine ⟨?_,?_⟩
+  · rw [hit,fixed,empty]
+    rfl
+  · rw [checkpoint,hit,fixed,empty]
+    change (again s p).storeAt _ = _
+    simp only [Turn.storeAt,if_neg (show WholeClick.plannedLength ≠ 0 by decide),again,trial,Function.update_idem]
+
+private theorem initialName (p : Proposal) :
+    (dispatch renewed reader p reply).2 = .inl (again history p) ∧
+    checkpoint (dispatch renewed reader p reply) WholeClick.plannedLength =
+      (trial (WholeClick.persisted (again history p).closed)).saved := by
+  have accept := WholeClickNaming.Example.positive
+  have id : history.mission.entry.id = "b" := (WholeClickNaming.accepted _ _ _ _ accept).2.1
+  have row : WholeClickNaming.readRow b₂ (some history) = b₂ := by
+    have slim : WholeClickNaming.retained history "hash" = false := by
+      unfold history savedB WholeClickNaming.judged
+      rw [WholeClickNaming.act,if_pos accept]
+      simp [WholeClickNaming.retained,WholeClickNaming.record,LifecycleClick.appendPassive,
+        LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+        LifecycleStart.start,LifecycleStart.row]
+    have link : history.mission.entry.link = some (.inl answer.benefit) := namedClick.2.2.2
+    unfold WholeClickNaming.readRow
+    dsimp only
+    rw [if_pos (And.intro (show b₂.kind = .none from rfl) (show history.mission.entry.id = b₂.id from id)),link]
+    have trail : history.trail = [.naming (.judged answer true),.skim sayYes] := by
+      unfold history LifecycleClick.appendPassive
+      rw [WholeClickNaming.Example.savedTrail]
+      rfl
+    simp only [trail]
+    simp [WholeClickNaming.backs,WholeClickNaming.holdsFor,b₂,WholeClickNaming.Example.otherText,
+      show answer.passage.reading = xb.text from rfl,show xb.text.contentHash = pin.sha256 from rfl,
+      show WholeClickNaming.retained history "hash" = false from slim,SelectionMissionField.Example.pin]
+  have openB : LifecycleClick.delivered history = false := by
+    unfold history savedB WholeClickNaming.judged
+    rw [WholeClickNaming.act,if_pos accept]
+    exact LifecycleClick.freshOpen xb ()
+  rw [renewedStore]
+  exact nameTurn history p row openB (by simp [WholeClickDelivered.pending,history,LifecycleClick.appendPassive,
+    WholeClickNaming.Example.savedTrail,LifecycleClick.judgments]) id (.inl afterPass)
+
+private def loss := WholeClick.persisted (again history refused).closed
+private def waiting := WholeClick.persisted (again history absent).closed
+private def accepted₂ := WholeClick.persisted (again loss proposed).closed
+private def pending := {trial loss with saved := checkpoint (dispatch renewed reader refused reply) WholeClick.plannedLength}
+private def returned₂ := {trial waiting with saved := checkpoint (dispatch renewed reader absent reply) WholeClick.plannedLength}
+
+private theorem refusedAnswer : (again history refused).answer =
+    some (.judged refused false newText.contentHash true) := by
+  have fresh : WholeClickNaming.available (LifecycleClick.resume start (some history)) start.text refused.benefit := by
+    simp [WholeClickNaming.available,WholeClickNaming.refusedOn,LifecycleClick.resume,LifecycleClick.resumeOn,
+      LifecycleClick.refresh,history,LifecycleClick.appendPassive,WholeClickNaming.Example.savedTrail]
+  have no : ¬ WholeClickNaming.accepts start (WholeClickNaming.unname (LifecycleClick.resume start (some history)))
+      newView refused := by simp [WholeClickNaming.accepts,refused]
+  have seen : WholeClickNaming.reviewed start (WholeClickNaming.unname (LifecycleClick.resume start (some history)))
+      newView refused = true := by
+    apply decide_eq_true
+    have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+    exact ⟨rfl,id,rfl,rfl,rfl,by decide +kernel,by decide +kernel,by decide +kernel,rfl,by decide +kernel,by decide +kernel⟩
+  change WholeClickNaming.asked start (LifecycleClick.resume start (some history)) newView refused = _
+  rw [WholeClickNaming.asked,if_pos fresh,decide_eq_false no,seen]
+  rfl
+
+private theorem noStatement : (again history absent).answer =
+    some (.noneStated newText "author" "no benefit in this text") := by
+  change WholeClickNaming.asked start (LifecycleClick.resume start (some history)) newView absent = _
+  simp [absent,WholeClickNaming.asked,show start.text = newText from rfl,show newView.textHash = newText.contentHash from rfl]
+
+private theorem losses :
+    loss.trail = history.trail ++ [.naming (.judged refused false newText.contentHash true),
+      .lengthReached 1 false false] ∧
+    waiting.trail = history.trail ++ [.naming (.noneStated newText "author" "no benefit in this text"),
+      .returned WholeClickNaming.purpose false] ∧
+    SelectionFeasibility.readings loss = [.passingWitness,.recordedMismatch] ∧
+    SelectionFeasibility.readings waiting = [.passingWitness,.recordedMismatch] := by
+  refine ⟨?_,?_,?_,?_⟩
+  · unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.lengthEntry,Turn.last,refusedAnswer]
+    simp only [Option.elim_some,WholeClickNaming.oneNaming,LifecycleClick.appendPassive,WholeClick.remaining,
+      Option.toList_some,List.flatMap_cons,List.flatMap_nil,List.append_nil,List.append_assoc,List.cons_append,
+      List.nil_append,history,WholeClickNaming.Example.savedTrail]
+    simp [again,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refresh,WholeClick.previousBare]
+  · unfold waiting WholeClick.persisted
+    rw [Turn.closed,Turn.last,noStatement]
+    simp only [Option.elim_some,WholeClickNaming.oneNaming,LifecycleClick.appendReturn,List.append_assoc,
+      List.cons_append,List.nil_append,show (again history absent).before.trail = history.trail from rfl]
+  · change SelectionFeasibility.readings (again history refused).closed = _
+    rw [WholeClickNaming.refusedReading _ (.inr ⟨_,_,_,refusedAnswer⟩)]
+    change SelectionFeasibility.readings history ++ _ = _
+    rw [pass]
+    rfl
+  · change SelectionFeasibility.readings (again history absent).closed = _
+    rw [WholeClickNaming.missingReading _ _ _ _ noStatement]
+    change SelectionFeasibility.readings history ++ _ = _
+    rw [pass]
+    rfl
+
+private theorem openHistory : LifecycleClick.delivered (LifecycleClick.resume start (some history)) = false := by
+  rw [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refreshDelivered]
+  unfold history savedB WholeClickNaming.judged
+  rw [WholeClickNaming.act,if_pos WholeClickNaming.Example.positive]
+  exact LifecycleClick.freshOpen xb ()
+
+private theorem afterRefusal (p : Proposal) :
+    (dispatch pending reader p reply).2 = .inl (again loss p) ∧
+    checkpoint (dispatch pending reader p reply) WholeClick.plannedLength =
+      (trial (WholeClick.persisted (again loss p).closed)).saved := by
+  have e : pending = trial loss := by unfold pending loss; rw [(initialName refused).2]
+  rw [e]
+  have openB : LifecycleClick.delivered loss = false := by
+    unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.last,refusedAnswer]
+    exact openHistory
+  have id : loss.mission.entry.id = "b" := by
+    unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.last,refusedAnswer]
+    exact (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+  apply nameTurn _ _ _ openB _ id (.inr (balances _ losses.2.2.1))
+  · apply WholeClickNaming.unnamed
+    unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.last,refusedAnswer]
+    rfl
+  · simp [WholeClickDelivered.pending,losses.1,history,LifecycleClick.appendPassive,
+      WholeClickNaming.Example.savedTrail,LifecycleClick.judgments]
+
+theorem retryAfterRefusal : (dispatch pending reader proposed reply).2 = .inl (again loss proposed) :=
+  (afterRefusal proposed).1
+
+theorem retryAfterNone : (dispatch returned₂ reader proposed reply).2 = .inl (again waiting proposed) := by
+  have e : returned₂ = trial waiting := by unfold returned₂ waiting; rw [(initialName absent).2]
+  rw [e]
+  have openB : LifecycleClick.delivered waiting = false := by
+    unfold waiting WholeClick.persisted
+    rw [Turn.closed,Turn.last,noStatement]
+    exact openHistory
+  have id : waiting.mission.entry.id = "b" := by
+    unfold waiting WholeClick.persisted
+    rw [Turn.closed,Turn.last,noStatement]
+    exact (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+  refine (nameTurn waiting proposed ?_ openB ?_ id (.inr (balances _ losses.2.2.2))).1
+  · apply WholeClickNaming.unnamed
+    unfold waiting WholeClick.persisted
+    rw [Turn.closed,Turn.last,noStatement]
+    rfl
+  · simp [WholeClickDelivered.pending,losses.2.1,history,LifecycleClick.appendPassive,
+      WholeClickNaming.Example.savedTrail,LifecycleClick.judgments]
+
+theorem separateTests :
+    LifecycleClick.begun (pending.saved "b") = false ∧ pending.conditions "b" = some list₂ ∧
+    (WholeClickNaming.readRow b₂ (pending.saved "b")).kind = .none ∧
+    ∀ w, (dispatch pending reader proposed reply).2 ≠ .inr w := by
+  have saved : pending.saved "b" = some loss := by
+    change checkpoint (dispatch renewed reader refused reply) WholeClick.plannedLength "b" = _
+    rw [(initialName refused).2]
+    exact trialSave loss
+  rw [saved]
+  refine ⟨?_,rfl,?_,fun w => by rw [retryAfterRefusal]; simp⟩
+  · simp [LifecycleClick.begun,LifecycleClick.skimOnly,losses.1,history,LifecycleClick.appendPassive,
+      WholeClickNaming.Example.savedTrail]
+  · rw [WholeClickNaming.unnamed _ _ (by
+      unfold loss WholeClick.persisted
+      rw [Turn.closed,Turn.last,refusedAnswer]
+      rfl)]
+    rfl
+
+private theorem approved : (again loss proposed).answer = some (.judged proposed true newText.contentHash true) := by
+  let s := LifecycleClick.resume start (some loss)
+  have fresh : WholeClickNaming.available s start.text proposed.benefit := by
+    simp [WholeClickNaming.available,WholeClickNaming.refusedOn,s,LifecycleClick.resumeOn,
+      LifecycleClick.refresh,losses.1,history,LifecycleClick.appendPassive,WholeClickNaming.Example.savedTrail,
+      refused,proposed,answer]
+  have yes : WholeClickNaming.accepts start (WholeClickNaming.unname s) newView proposed := by
+    have id : s.mission.entry.id = "b" := by
+      unfold s loss WholeClick.persisted
+      rw [Turn.closed,Turn.last,refusedAnswer]
+      exact (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+    exact ⟨rfl,id,rfl,rfl,rfl,by decide +kernel,by decide +kernel,by decide +kernel,rfl,by decide +kernel,by decide +kernel⟩
+  change WholeClickNaming.asked start s newView proposed = _
+  rw [WholeClickNaming.asked,if_pos fresh,decide_eq_true yes,WholeClickNaming.acceptedReview _ _ _ _ yes]
+  rfl
+
+private theorem approvedTrail :
+    accepted₂.trail = loss.trail ++ [.naming (.judged proposed true newText.contentHash true)] ∧
+    SelectionFeasibility.readings accepted₂ = [.passingWitness,.recordedMismatch] ∧
+    accepted₂.mission.entry.link = some (.inl answer.benefit) ∧
+    accepted₂.mission.entry.id = "b" := by
+  refine ⟨?_,?_,?_,?_⟩
+  · unfold accepted₂ WholeClick.persisted
+    rw [Turn.closed,Turn.last,approved]
+    rfl
+  · change SelectionFeasibility.readings (again loss proposed).closed = _
+    rw [WholeClickNaming.acceptedReading _ _ _ approved]
+    exact losses.2.2.1
+  · unfold accepted₂ WholeClick.persisted
+    rw [Turn.closed,Turn.last,approved]
+    rfl
+  · unfold accepted₂ WholeClick.persisted
+    rw [Turn.closed,Turn.last,approved]
+    change loss.mission.entry.id = _
+    unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.last,refusedAnswer]
+    exact (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+
+private def later : WholeClick.ClickInput :=
+  {pending with saved := checkpoint (dispatch pending reader proposed reply) WholeClick.plannedLength}
+private def named (s : LifecycleClick.Saved) := WholeClickNaming.ready (trial s)
+private def namedRows := rows₂ named₂ [answer.benefit]
+private theorem namedText (s : LifecycleClick.Saved) : (named s).text "b" = newText := trialText s
+private theorem namedView (s : LifecycleClick.Saved) : (named s).view "b" = newView := trialView s
+
+/-- Both examples use the same list, scores and click after acceptance. -/
+private structure CanOpen (s : LifecycleClick.Saved) : Prop where
+  id : s.mission.entry.id = "b"
+  link : s.mission.entry.link = some (.inl answer.benefit)
+  accepted : EntryOn.naming (.judged proposed true newText.contentHash true) ∈ s.trail
+  openB : LifecycleClick.delivered s = false
+  quietB : WholeClickDelivered.pending s = false
+  start : LifecycleClick.skimOnly s = true
+  readings : SelectionFeasibility.readings s = [.passingWitness,.recordedMismatch]
+  old : ∀ n, EntryOn.skim n ∈ s.trail → n.key ≠ SelectionSkim.key named₂ pin₂
+
+private theorem nextField (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    (named accepted₂).fed = raw₂ named₂ accepted₂ ∧ (named accepted₂).saved "b" = some accepted₂ := by
+  have row : WholeClickNaming.readRow b₂ (some accepted₂) = named₂ := by
+    simp only [WholeClickNaming.readRow,if_pos (And.intro (show b₂.kind = .none from rfl)
+      (show accepted₂.mission.entry.id = b₂.id from readyToOpen.id)),readyToOpen.link]
+    have active : accepted₂.trail.any (WholeClickNaming.backs accepted₂ b₂ answer.benefit) = true := by
+      apply List.any_eq_true.mpr
+      refine ⟨.naming (.judged proposed true newText.contentHash true),?_,?_⟩
+      · exact readyToOpen.accepted
+      · simp [WholeClickNaming.backs,WholeClickNaming.holdsFor,show b₂.pin = some pin₂ from rfl,
+          proposed,show newText.contentHash = pin₂.sha256 from rfl]
+    rw [if_pos active]
+    rfl
+  exact ⟨field₂ _ _ row rfl readyToOpen.openB readyToOpen.quietB,trialSave accepted₂⟩
+
+private theorem nextPicked (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    selected (run (named accepted₂).fed) = some 1 := by
+  rw [(nextField accepted₂ readyToOpen).1]
+  exact normalPicks _ (balances _ readyToOpen.readings)
+
+private theorem nextDisposal (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    dispose (named accepted₂).fed = .ok namedRows := by
+  rw [(nextField accepted₂ readyToOpen).1]
+  exact (ledgers accepted₂).2.2.1
+
+private theorem startList (s : LifecycleClick.Saved) (h : LifecycleClick.skimOnly s = true) :
+    let t := LifecycleClick.resumeOn x₂ () (some s) (some list₂)
+    LifecycleClick.begun (some s) = false ∧ t.trail = s.trail ++ [.conditions list₂] ∧
+    t.mission = (LifecycleClick.freshFor x₂ list₂.goals).mission ∧
+    LifecycleSplit.parentStatement t (LifecycleStart.row x₂) = some list₂ :=
+  WholeClickNaming.started x₂ () s list₂ h (by decide +kernel)
+
+private theorem canReadAgain (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    WholeClick.canRead (WholeClick.readBase (named accepted₂) named₂ (by decide)) (SelectionSkim.key named₂ pin₂) := by
+  rw [WholeClick.readBase,show named₂.id = "b" from rfl,(nextField accepted₂ readyToOpen).2]
+  rintro ⟨n,mem,_,key,_⟩
+  exact readyToOpen.old n mem key
+
+private theorem namedAccount (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : account (named accepted₂) = some namedRows := by
+  have good : SelectionCascadeTrial.Admitted (expand (menu (named accepted₂).fed namedRows)) := by
+    rw [(nextField accepted₂ readyToOpen).1]
+    intro j
+    rw [SelectionLumped.scoredBy,show SelectionLumped.label (menu (raw₂ named₂ accepted₂) namedRows) j = _ from readyLabel _ j]
+    exact ⟨_,SelectionFeasibility.admissible _ _ _ _ _⟩
+  have ok := selectedAdmitted _ (named accepted₂).fed.draw.isNone _ (nextPicked accepted₂ readyToOpen)
+  simp only [account,if_pos (And.intro ok good),WholeClick.decide,(nextPicked accepted₂ readyToOpen),
+    WholeClick.lookup,(nextDisposal accepted₂ readyToOpen),Except.toOption,Option.bind_some,show atTarget (intake namedRows) 1 = some named₂ from rfl,
+    show named₂.id = "b" from rfl,(nextField accepted₂ readyToOpen).2,dif_neg (show named₂.kind ≠ .set [] by decide),
+    show named₂.pin = some pin₂ from rfl,namedText accepted₂,
+    show newText.source = pin₂ from rfl,show newText.contentHash = pin₂.sha256 from rfl,
+    show (named accepted₂).conditions "b" = some list₂ from rfl,ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId]
+  have id : (LifecycleClick.resumeOn x₂ () (some accepted₂) (some list₂)).mission.entry.id = "b" := by
+    rw [(startList _ readyToOpen.start).2.2.1]
+    rfl
+  simp only [show (named accepted₂).fact "b" = () from rfl,show LifecycleStart.fromRow named₂ newText (by decide) = x₂ from rfl,
+    id,not_true_eq_false,if_false]
+
+private theorem nextOffer (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : available (named accepted₂) namedRows = {1} := by
+  ext t
+  constructor
+  · intro mem
+    have e := (Finset.mem_filter.mp (Finset.mem_filter.mp mem).1).1
+    obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp (Finset.mem_filter.mp e).1
+    apply Finset.mem_singleton.mpr
+    change target (menu (named accepted₂).fed namedRows) j = _
+    generalize h : (named accepted₂).fed = r at j ⊢
+    rw [(nextField accepted₂ readyToOpen).1] at h
+    subst r
+    exact indexAt _ (namedPair accepted₂) j
+  · intro h
+    rw [Finset.mem_singleton.mp h]
+    refine Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr
+      ⟨?_,?_⟩,?_⟩,?_⟩
+    · rw [(nextField accepted₂ readyToOpen).1]
+      have n : N (normal₂ accepted₂) = 1 := by simpa using congrArg List.length (namedPair accepted₂)
+      let j : Fin (N (normal₂ accepted₂)) := ⟨0,by omega⟩
+      exact Finset.mem_image.mpr ⟨j,Finset.mem_univ _,indexAt _ (namedPair accepted₂) j⟩
+    · exact ⟨named₂,pin₂,rfl,rfl,by simp⟩
+    · exact ⟨named₂,pin₂,by decide,rfl,rfl,(canReadAgain accepted₂ readyToOpen)⟩
+    · refine ⟨named₂,pin₂,rfl,rfl,?_⟩
+      unfold matching
+      rw [show named₂.id = "b" from rfl,namedText accepted₂,namedView accepted₂]
+      exact ⟨rfl,rfl,rfl⟩
+
+private def secondOffer (accepted₂ : LifecycleClick.Saved) := offer (named accepted₂) namedRows (pool (named accepted₂) namedRows (initial (named accepted₂))) 1 named₂ pin₂ (by decide)
+private def newNote (accepted₂ : LifecycleClick.Saved) := ((secondOffer accepted₂).take reader).1.note
+private def heard (accepted₂ : LifecycleClick.Saved) := {(named accepted₂) with saved := ((secondOffer accepted₂).take reader).2}
+private def withNote (accepted₂ : LifecycleClick.Saved) := LifecycleClick.appendPassive accepted₂ (.skim (newNote accepted₂))
+
+private theorem readAgain₂ (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : skim (named accepted₂) reader = ⟨(heard accepted₂),[((secondOffer accepted₂).take reader).1],[]⟩ := by
+  apply askedOne (named accepted₂) namedRows named₂ pin₂ (by decide) reader (namedAccount accepted₂ readyToOpen) (nextOffer accepted₂ readyToOpen) rfl rfl rfl
+  rw [(nextField accepted₂ readyToOpen).1]
+  exact nextPrice _ (balances _ readyToOpen.readings)
+
+private theorem note₂ (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    (heard accepted₂).saved "b" = some (withNote accepted₂) ∧ (newNote accepted₂).observed = [] := by
+  have st := written (named accepted₂) namedRows (nextDisposal accepted₂ readyToOpen) 1 named₂ pin₂ rfl rfl
+    (by unfold matching; rw [show named₂.id = "b" from rfl,namedText accepted₂,
+        namedView accepted₂]; exact ⟨rfl,rfl,rfl⟩)
+    (by decide) (reader (request (named accepted₂) named₂ pin₂ (by decide)))
+  have base : WholeClick.readBase (named accepted₂) named₂ (by decide) = accepted₂ := by
+    rw [WholeClick.readBase,show named₂.id = "b" from rfl,(nextField accepted₂ readyToOpen).2]
+    rfl
+  have clear : (newNote accepted₂).raised = none := by
+    simp [newNote,secondOffer,offer,WholeClick.skimNote,WholeClick.skimChecked,reader,WholeClick.advanceRow]
+  refine ⟨?_,?_⟩
+  · rw [base] at st
+    change (heard accepted₂).saved "b" = some (WholeClick.saveReading accepted₂ (newNote accepted₂)) at st
+    rw [WholeClick.saveReading,clear] at st
+    exact st
+  · have silent : (newNote accepted₂).reply.answer = .cannotTell := by
+      unfold newNote secondOffer offer WholeClick.skimNote WholeClick.skimChecked
+      dsimp only
+      split_ifs <;> rfl
+    simp [LifecycleClick.SkimNote.observed,silent,SelectionSkim.observe]
+
+private theorem unchanged (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : (heard accepted₂).fed = (named accepted₂).fed := by
+  have same (id : String) (h : id ≠ "b") : (heard accepted₂).saved id = (named accepted₂).saved id :=
+    WholeClick.otherSkim (named accepted₂) 1 _ id (by
+      intro r hr
+      rw [WholeClick.lookup,(nextDisposal accepted₂ readyToOpen)] at hr
+      change some named₂ = some r at hr
+      cases hr
+      exact h)
+  have q : ∀ id, ((heard accepted₂).saved id).any LifecycleClick.delivered = ((named accepted₂).saved id).any LifecycleClick.delivered ∧
+      ((heard accepted₂).saved id).any WholeClickDelivered.pending = ((named accepted₂).saved id).any WholeClickDelivered.pending ∧
+      SelectionFeasibility.fromSave ((heard accepted₂).saved id) = SelectionFeasibility.fromSave ((named accepted₂).saved id) := by
+    intro id
+    by_cases h : id = "b"
+    · subst id
+      rw [(nextField accepted₂ readyToOpen).2,(note₂ accepted₂ readyToOpen).1]
+      refine ⟨rfl,?_,?_⟩
+      · have passive : LifecycleClick.Passive (.skim (newNote accepted₂) : EntryOn Unit) := .inr (.inr (.inr (.inl ⟨_,rfl⟩)))
+        simp only [withNote,Option.any_some,WholeClickDelivered.pending,LifecycleClick.passiveJudgments accepted₂ _ passive]
+      · apply Subtype.ext
+        simp only [withNote,SelectionFeasibility.fromSave,Option.elim_some,SelectionFeasibility.skimReadings,
+          (note₂ accepted₂ readyToOpen).2,List.append_nil]
+    · rw [same _ h]; exact ⟨rfl,rfl,rfl⟩
+  unfold WholeClick.ClickInputOn.fed WholeClickDelivered.feedOn
+  rw [show (heard accepted₂).raw = (named accepted₂).raw from rfl]
+  have mark : WholeClickDelivered.markOn (heard accepted₂).saved = WholeClickDelivered.markOn (named accepted₂).saved := by
+    funext x
+    simp only [WholeClickDelivered.markOn,(q x.id).1]
+  rw [mark,show (fun id => SelectionFeasibility.fromSave ((heard accepted₂).saved id)) =
+    (fun id => SelectionFeasibility.fromSave ((named accepted₂).saved id)) from funext fun id => (q id).2.2]
+  simp only [(show ∀ id, ((heard accepted₂).saved id).any WholeClickDelivered.pending =
+    ((named accepted₂).saved id).any WholeClickDelivered.pending from fun id => (q id).2.1)]
+  rfl
+
+private theorem namedPickAgain (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : selected (WholeClickUnnamed.run (raw₂ named₂ accepted₂)) = some 1 := by
+  let a := namedRows
+  let r := raw₂ named₂ accepted₂
+  let menu' := WholeClickUnnamed.menu r a
+  have p : (pairs menu').map (fun z => (z.1.val,z.2)) = [(0,1)] := by
+    apply WholeClickUnnamed.Example.onePair _ _ rfl rfl
+    change (SelectionRunRecord.cs (rows₂ named₂ [answer.benefit])).map (fun c => c.units.image (·.pattern)) = [{3}]
+    decide +kernel
+  have fresh : (menu'.feasible 1).val = 2/3 := by
+    change (SelectionFeasibility.fromSave (some accepted₂)).val = _
+    exact balances _ readyToOpen.readings
+  apply widerChoice r a (ledgers _).2.2.2 (noConflict _ _ _) rfl _ rfl p _ (.inr fresh)
+  · rw [SelectionRunRecord.Example.workEq,work,show (pairs menu').length = 1 by
+      simpa using congrArg List.length p]
+    change SelectionBoundedChoice.work SelectionFieldReading.Example.code (normal₂ history).facts
+      (normal₂ history).field + 1 * (SelectionBudget.longest SelectionFieldReading.Example.code *
+      Finset.card SelectionFieldReading.Example.lib * (normal₂ history).field.length +
+      Finset.card SelectionFieldReading.Example.lib) ≤ 120
+    decide +kernel
+  · intro j
+    apply labelFor _ j (indexAt _ p j) _ rfl rfl ("b",.inl answer.benefit)
+    · simp only [WholeClickUnnamed.menu,show SelectionMissionField.kind (intake a) 1 = .single answer.benefit from rfl,
+        if_neg (by decide : ¬ SelectionMissionField.Link.single answer.benefit = .none)]
+      rfl
+    · simp only [WholeClickUnnamed.menu,if_neg (by decide : ¬ (Sum.inl answer.benefit : String ⊕ List String) = Sum.inr [])]
+      rfl
+    · exact patternAt (rows₂ named₂ [answer.benefit]) (by decide +kernel) _
+
+private theorem namedChoice (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) : WholeClickNaming.naming (heard accepted₂) proposed = none := by
+  have fixed : WholeClickNaming.ready (heard accepted₂) = (heard accepted₂) := by
+    have h := (afterSkim (trial accepted₂) reader).1
+    change WholeClickNaming.ready (skim (named accepted₂) reader).last = (skim (named accepted₂) reader).last at h
+    rw [(readAgain₂ accepted₂ readyToOpen)] at h
+    exact h
+  have mixed : ¬ ∀ x ∈ (heard accepted₂).raw.roster, x.kind ≠ .none := by
+    intro h
+    let e := SelectionMissionField.Example.e
+    have savedE : (trial accepted₂).saved e.id = none := by
+      change Function.update before.saved "b" (some accepted₂) "e" = _
+      simp [WholeClickNaming.Example.absent "e" (by decide)]
+    apply h e _ rfl
+    apply List.mem_map.mpr
+    exact ⟨e,List.mem_cons_self,by rw [savedE]; rfl⟩
+  have found : WholeClickUnnamed.lookup (raw₂ named₂ accepted₂) 1 = some named₂ := by
+    rw [WholeClickUnnamed.lookup,(ledgers _).2.2.2]
+    rfl
+  rw [WholeClickNaming.naming,WholeClickNaming.decide,fixed,WholeClickUnnamed.decide,if_neg mixed,
+    show (WholeClickDelivered.ready (heard accepted₂)).raw = raw₂ named₂ accepted₂ from (unchanged accepted₂ readyToOpen).trans (nextField accepted₂ readyToOpen).1]
+  dsimp only
+  rw [(namedPickAgain accepted₂ readyToOpen)]
+  dsimp only
+  rw [found]
+  simp only [WholeClickUnnamed.hand,dif_neg (show named₂.kind ≠ .set [] by decide),
+    show named₂.pin = some pin₂ from rfl,show named₂.id = "b" from rfl,
+    show (WholeClickDelivered.ready (heard accepted₂)).text "b" = newText from namedText accepted₂,
+    show newText.source = pin₂ from rfl,show newText.contentHash = pin₂.sha256 from rfl,
+    ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,
+    show (WholeClickDelivered.ready (heard accepted₂)).saved "b" = some (withNote accepted₂) from (note₂ accepted₂ readyToOpen).1,
+    show (LifecycleClick.resume (LifecycleStart.fromRow named₂ newText (by decide)) (some (withNote accepted₂))).mission.entry.id = "b" from readyToOpen.id]
+  rfl
+private theorem opens (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpen accepted₂) :
+    let r := dispatch (trial accepted₂) reader proposed reply
+    let s := LifecycleClick.resumeOn x₂ () ((heard accepted₂).saved "b") (some list₂)
+    r.1.ids = ["b"] ∧
+    (∃ w runRecord act trace, r.2 = .inr w ∧ w.work = .work runRecord "b" act trace ∧
+      s.trail <+: trace.saved.trail) ∧
+    s.trail = accepted₂.trail ++ [.skim (newNote accepted₂),.conditions list₂] ∧
+    LifecycleSplit.parentStatement s (LifecycleStart.row x₂) = some list₂ := by
+  let s := LifecycleClick.resumeOn x₂ () ((heard accepted₂).saved "b") (some list₂)
+  have ok := startList (withNote accepted₂) (by
+    have h := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp readyToOpen.start).2
+    have ext (es : List (EntryOn Unit)) (n : Bool) (a : LifecycleClick.SkimNote)
+        (e : LifecycleClick.preamble es n = []) : LifecycleClick.preamble (es ++ [.skim a]) n = [] := by
+      induction es generalizing n with
+      | nil => rfl
+      | cons x xs ih =>
+        cases x <;> simp only [LifecycleClick.preamble,List.cons_append] at e ⊢
+        all_goals try split_ifs at e ⊢
+        all_goals first | contradiction | exact ih _ e
+    simp [LifecycleClick.skimOnly,withNote,LifecycleClick.appendPassive,ext _ _ _ h])
+  have hand : handoff (skim (named accepted₂) reader) = (heard accepted₂) := by rw [(readAgain₂ accepted₂ readyToOpen)]; rfl
+  have ordinary : WholeClick.decide (heard accepted₂) = .work (run (heard accepted₂).fed) 1 named₂ x₂ s ((heard accepted₂).view "b")
+      (WholeClick.plan s ((heard accepted₂).view "b") ((heard accepted₂).patterns "b")) ((heard accepted₂).patterns "b") := by
+    have found : WholeClick.lookup (heard accepted₂) 1 = some named₂ := by
+      rw [WholeClick.lookup,(unchanged accepted₂ readyToOpen),(nextDisposal accepted₂ readyToOpen)]
+      rfl
+    simp only [WholeClick.decide,show selected (run (heard accepted₂).fed) = some 1 by rw [(unchanged accepted₂ readyToOpen)]; exact (nextPicked accepted₂ readyToOpen),
+      found,dif_neg (show named₂.kind ≠ .set [] by decide),show named₂.pin = some pin₂ from rfl,
+      show named₂.id = "b" from rfl,show (heard accepted₂).text "b" = newText from namedText accepted₂,
+      show newText.source = pin₂ from rfl,show newText.contentHash = pin₂.sha256 from rfl,
+      ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,
+      show (heard accepted₂).conditions "b" = some list₂ from rfl,(note₂ accepted₂ readyToOpen).1]
+    have id : (LifecycleClick.resumeOn x₂ () (some (withNote accepted₂)) (some list₂)).mission.entry.id = "b" := by
+      rw [ok.2.2.1]
+      rfl
+    simp only [show (heard accepted₂).fact "b" = () from rfl,show LifecycleStart.fromRow named₂ newText (by decide) = x₂ from rfl,
+      id,not_true_eq_false,if_false]
+    unfold s
+    rw [(note₂ accepted₂ readyToOpen).1]
+    rfl
+  dsimp only
+  have ids : (dispatch (trial accepted₂) reader proposed reply).1.ids = ["b"] := by
+    rw [dispatch,show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,hand,(namedChoice accepted₂ readyToOpen),(readAgain₂ accepted₂ readyToOpen)]
+    rfl
+  refine ⟨ids,?_,?_,?_⟩
+  · simp only [dispatch,show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,hand,(namedChoice accepted₂ readyToOpen)]
+    let trace := WholeClick.drive reply WholeClick.plannedLength s ((heard accepted₂).view "b") ((heard accepted₂).patterns "b")
+    refine ⟨click (named accepted₂) reader reply,run (heard accepted₂).fed,WholeClick.plan s ((heard accepted₂).view "b") ((heard accepted₂).patterns "b"),
+      {trace with listIssue := WholeClick.startIssue (heard accepted₂) "b"},rfl,?_,?_⟩
+    · simp only [click,hand,WholeClick.click,ordinary,WholeClick.complete,
+        show (heard accepted₂).frame = none from rfl,show (heard accepted₂).costs = LifecycleCostLearning.initial from rfl,
+        show (heard accepted₂).preferences = LifecyclePreferenceTable.initial from rfl]
+      rfl
+    · exact WholeClick.savedPrefix reply _ s _ _
+  · rw [(note₂ accepted₂ readyToOpen).1,ok.2.1]
+    simp only [withNote,LifecycleClick.appendPassive,List.append_assoc,List.cons_append,List.nil_append]
+  · rw [(note₂ accepted₂ readyToOpen).1]
+    exact ok.2.2.2
+
+private theorem oldSkim :
+    sayYes.key ≠ SelectionSkim.key named₂ pin₂ := by
+  intro key
+  have bad := congrArg Prod.snd (congrArg Prod.snd key)
+  have pinKey : sayYes.key = SelectionSkim.key namedB pin := by
+    unfold sayYes offerB offer WholeClick.skimNote WholeClick.skimChecked
+    dsimp only
+    split_ifs <;> rfl
+  rw [pinKey] at bad
+  change pin.sha256 = pin₂.sha256 at bad
+  exact (by decide : pin.sha256 ≠ pin₂.sha256) bad
+
+private theorem afterJudgment : CanOpen accepted₂ := by
+  refine ⟨approvedTrail.2.2.2,approvedTrail.2.2.1,by rw [approvedTrail.1]; simp,?_,?_,?_,approvedTrail.2.1,?_⟩
+  · unfold accepted₂ WholeClick.persisted
+    rw [Turn.closed,Turn.last,approved]
+    change LifecycleClick.delivered (LifecycleClick.resume start (some loss)) = false
+    rw [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refreshDelivered]
+    unfold loss WholeClick.persisted
+    rw [Turn.closed,Turn.last,refusedAnswer]
+    exact openHistory
+  · simp [WholeClickDelivered.pending,approvedTrail.1,losses.1,history,LifecycleClick.appendPassive,
+      WholeClickNaming.Example.savedTrail,LifecycleClick.judgments]
+  · simp [LifecycleClick.skimOnly,approvedTrail.1,losses.1,history,LifecycleClick.appendPassive,
+      WholeClickNaming.Example.savedTrail]
+  · intro n mem
+    simp only [approvedTrail.1,losses.1,history,LifecycleClick.appendPassive,WholeClickNaming.Example.savedTrail,
+      List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with e|e|e|e|e <;> try contradiction
+    cases e
+    exact oldSkim
+
+/-- The list is present on every new-text click. Only the accepted
+naming makes it available to ordinary work. The old reading offsets
+the refusal. The new reader cannot tell, so that score stands. -/
+theorem startsAfterRefusal :
+    let r := dispatch later reader proposed reply
+    let s := LifecycleClick.resumeOn x₂ () ((heard accepted₂).saved "b") (some list₂)
+    (dispatch renewed reader refused reply).2 = .inl (again history refused) ∧
+    (dispatch pending reader proposed reply).2 = .inl (again loss proposed) ∧
+    (again loss proposed).answer = some (.judged proposed true newText.contentHash true) ∧
+    r.1.ids = ["b"] ∧
+    (∃ w runRecord act trace, r.2 = .inr w ∧ w.work = .work runRecord "b" act trace ∧
+      s.trail <+: trace.saved.trail) ∧
+    s.trail = history.trail ++ [.naming (.judged refused false newText.contentHash true),
+      .lengthReached 1 false false,.naming (.judged proposed true newText.contentHash true),
+      .skim (newNote accepted₂),.conditions list₂] ∧
+    LifecycleSplit.parentStatement s (LifecycleStart.row x₂) = some list₂ ∧
+    SelectionFeasibility.readings s = [.passingWitness,.recordedMismatch] := by
+  have eq : later = trial accepted₂ := by unfold later accepted₂; rw [(afterRefusal proposed).2]; rfl
+  have work := opens accepted₂ afterJudgment
+  rw [eq]
+  refine ⟨(initialName _).1,retryAfterRefusal,approved,work.1,work.2.1,?_,work.2.2.2,?_⟩
+  · rw [work.2.2.1,approvedTrail.1,losses.1]
+    simp only [List.append_assoc,List.cons_append,List.nil_append]
+  · unfold SelectionFeasibility.readings
+    rw [work.2.2.1]
+    simp [SelectionFeasibility.scan,SelectionFeasibility.observation,SelectionFeasibility.keep,
+      SelectionFeasibility.reset,historic.2,(note₂ _ afterJudgment).2,LifecycleClick.oneLengthGrace,history,
+      approvedTrail.1,losses.1,LifecycleClick.appendPassive,WholeClickNaming.Example.savedTrail]
+
+/-- The earlier file names B. Its first skim supplies the positive
+reading, without a naming entry. On the changed text B is awaiting
+an analysis of its expected benefit. -/
+private def fileInput : WholeClick.ClickInput := {input with saved := before.saved}
+private def fileStart := LifecycleClick.fresh WholeClickNaming.Example.startB ()
+
+private theorem fileBase : WholeClick.readBase fileInput namedB (by decide) = fileStart := by
+  rw [WholeClick.readBase,show namedB.id = "b" from rfl,show fileInput.saved "b" = none from
+    WholeClickNaming.Example.absent "b" (by decide)]
+  rfl
+
+private theorem fileField : fileInput.fed = input.fed := by
+  have q : ∀ id, (fileInput.saved id).any LifecycleClick.delivered = (input.saved id).any LifecycleClick.delivered ∧
+      (fileInput.saved id).any WholeClickDelivered.pending = (input.saved id).any WholeClickDelivered.pending ∧
+      SelectionFeasibility.fromSave (fileInput.saved id) = SelectionFeasibility.fromSave (input.saved id) := by
+    intro id
+    by_cases h : id = "b"
+    · subst id
+      rw [show fileInput.saved "b" = none from WholeClickNaming.Example.absent "b" (by decide),
+        show input.saved "b" = some savedB from namedClick.2.2.1]
+      unfold savedB WholeClickNaming.judged
+      rw [WholeClickNaming.act,if_pos WholeClickNaming.Example.positive]
+      exact ⟨(LifecycleClick.freshOpen xb ()).symm,rfl,rfl⟩
+    · have eq : fileInput.saved id = input.saved id := (Function.update_of_ne h _ _).symm
+      rw [eq]
+      exact ⟨rfl,rfl,rfl⟩
+  unfold WholeClick.ClickInputOn.fed WholeClickDelivered.feedOn
+  rw [show fileInput.raw = input.raw from rfl]
+  have mark : WholeClickDelivered.markOn fileInput.saved = WholeClickDelivered.markOn input.saved := by
+    funext x
+    simp only [WholeClickDelivered.markOn,(q x.id).1]
+  rw [mark,show (fun id => SelectionFeasibility.fromSave (fileInput.saved id)) =
+    (fun id => SelectionFeasibility.fromSave (input.saved id)) from funext fun id => (q id).2.2]
+  simp only [(show ∀ id, (fileInput.saved id).any WholeClickDelivered.pending =
+    (input.saved id).any WholeClickDelivered.pending from fun id => (q id).2.1)]
+  rfl
+
+private theorem fileAdmitted : account fileInput = some rows := by
+  have good : SelectionCascadeTrial.Admitted (expand m) := by
+    intro j
+    rw [only j,SelectionLumped.scoredBy,label]
+    exact ⟨_,SelectionFeasibility.admissible _ _ _ _ _⟩
+  have ok := selectedAdmitted _ input.fed.draw.isNone _ picked
+  simp only [account,fileField,disposed,WholeClick.decide,picked,WholeClick.lookup]
+  simp only [Except.toOption,Option.bind_some,show atTarget (intake rows) 1 = some namedB from rfl,
+    show namedB.id = "b" from rfl,show fileInput.saved "b" = none from WholeClickNaming.Example.absent "b" (by decide),
+    dif_neg (show namedB.kind ≠ .set [] by decide),show namedB.pin = some pin from rfl,
+    show (fileInput.text "b").source = pin from rfl,show (fileInput.text "b").contentHash = pin.sha256 from rfl,
+    show fileInput.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,
+    LifecycleClick.resumeOn,show (LifecycleClick.fresh (LifecycleStart.fromRow namedB (fileInput.text "b")
+      (by decide)) (fileInput.fact "b")).mission.entry.id = "b" from rfl]
+  rw [fileField,if_pos (And.intro ok good)]
+
+private theorem fileOffers : available fileInput rows = {1} := by
+  have can : WholeClick.canRead (WholeClick.readBase fileInput namedB (by decide)) (SelectionSkim.key namedB pin) := by
+    rw [fileBase]
+    simp [WholeClick.canRead,WholeClick.consumed,fileStart,LifecycleClick.fresh,LifecycleClick.freshFor]
+  ext t
+  constructor
+  · intro mem
+    have e := (Finset.mem_filter.mp (Finset.mem_filter.mp mem).1).1
+    obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp (Finset.mem_filter.mp e).1
+    generalize h : fileInput.fed = r at j ⊢
+    rw [fileField] at h
+    subst r
+    rw [only j,point]
+    simp
+  · intro h
+    rw [Finset.mem_singleton.mp h]
+    refine Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr
+      ⟨?_,?_⟩,?_⟩,?_⟩
+    · rw [fileField]; exact Finset.mem_image.mpr ⟨first,Finset.mem_univ _,point⟩
+    · exact ⟨namedB,pin,rfl,rfl,by simp⟩
+    · exact ⟨namedB,pin,by decide,rfl,rfl,can⟩
+    · exact ⟨namedB,pin,rfl,rfl,rfl,rfl,rfl⟩
+
+private def fileOffer := offer fileInput rows (pool fileInput rows (initial fileInput)) 1 namedB pin (by decide)
+private def fileNote := (fileOffer.take agrees).1.note
+private def fileHistory := LifecycleClick.appendPassive fileStart (.skim fileNote)
+
+private theorem fileReading :
+    (skim fileInput agrees).last.saved = Function.update before.saved "b" (some fileHistory) ∧
+    fileNote.observed = [.passingWitness] := by
+  have asked := askedOne fileInput rows namedB pin (by decide) agrees fileAdmitted fileOffers rfl rfl rfl (by rw [fileField]; exact priced)
+  rw [asked]
+  have base := fileBase
+  have clear : fileNote.raised = none := by
+    simp [fileNote,fileOffer,offer,WholeClick.skimNote,WholeClick.skimChecked,agrees,WholeClick.advanceRow]
+  have ok : fileNote.refusal = none := by
+    have can : WholeClick.canRead fileStart (SelectionSkim.key namedB pin) := by
+      simp [WholeClick.canRead,WholeClick.consumed,fileStart,LifecycleClick.fresh,LifecycleClick.freshFor]
+    simp [fileNote,fileOffer,offer,WholeClick.skimNote,WholeClick.skimChecked,WholeClick.skimRefusal,base,
+      agrees,WholeClick.SkimExample.reply,show fileInput.view namedB.id = view from rfl,
+      view,WholeClickUnnamed.Example.name,SelectionSkim.key,SelectionMissionField.Example.pin]
+    rw [if_neg (by decide : ¬ "The benefit is a reproducible check".utf8ByteSize < 4)]
+    exact if_pos can
+  refine ⟨?_,?_⟩
+  · change WholeClick.skimStore fileInput 1 (agrees (request fileInput namedB pin (by decide))) = _
+    simp only [WholeClick.skimStore,fileField,disposed,show atTarget (intake rows) 1 = some namedB from rfl,
+      dif_neg (show namedB.kind ≠ .set [] by decide),show namedB.pin = some pin from rfl,
+      show namedB.id = "b" from rfl,show (fileInput.text "b").source = pin from rfl,
+      show (fileInput.text "b").contentHash = pin.sha256 from rfl,
+      show (fileInput.view "b").textHash = pin.sha256 from rfl,ne_eq,not_true_eq_false,or_self,if_false]
+    rw [base]
+    change Function.update before.saved "b" (some (WholeClick.saveReading fileStart fileNote)) = _
+    rw [WholeClick.saveReading,clear]
+    rfl
+  · have yes : fileNote.reply.answer = .yes := by
+      unfold fileNote fileOffer offer WholeClick.skimNote WholeClick.skimChecked
+      dsimp only
+      split_ifs <;> rfl
+    simp [LifecycleClick.SkimNote.observed,ok,yes,SelectionSkim.observe]
+
+private def invalid : Proposal := .noneStated newText "author" ""
+private def fileTurn := again fileHistory invalid
+private def firstLoss := WholeClick.persisted fileTurn.closed
+private def firstInput : WholeClick.ClickInput := {trial fileHistory with saved := (skim fileInput agrees).last.saved}
+private def secondInput := {firstInput with saved := checkpoint (dispatch firstInput reader invalid reply) WholeClick.plannedLength}
+private def secondName := again firstLoss proposed
+private def secondSaved := WholeClick.persisted secondName.closed
+private def lastInput := {secondInput with saved := checkpoint (dispatch secondInput reader proposed reply) WholeClick.plannedLength}
+
+private theorem firstClick :
+    (dispatch firstInput reader invalid reply).2 = .inl fileTurn ∧ secondInput = trial firstLoss := by
+  have eq : firstInput = trial fileHistory := by
+    unfold firstInput
+    rw [fileReading.1]
+    rfl
+  have row : WholeClickNaming.readRow b₂ (some fileHistory) = b₂ := by
+    have link : fileHistory.mission.entry.link = some (.inl answer.benefit) := rfl
+    simp only [WholeClickNaming.readRow,if_pos (And.intro (show b₂.kind = .none from rfl)
+      (show fileHistory.mission.entry.id = b₂.id from rfl)),link]
+    simp [fileHistory,LifecycleClick.appendPassive,fileStart,LifecycleClick.fresh,LifecycleClick.freshFor,
+      WholeClickNaming.backs]
+  have h := nameTurn fileHistory invalid row (LifecycleClick.freshOpen WholeClickNaming.Example.startB ()) rfl rfl (by
+    left
+    change SelectionFeasibility.chance (SelectionFeasibility.belief (SelectionFeasibility.readings fileHistory)) = _
+    rw [fileHistory,SelectionFeasibility.skimReadings,fileReading.2]
+    change SelectionFeasibility.chance (SelectionFeasibility.belief (SelectionSkim.observe .yes ++ [])) = _
+    rw [SelectionSkim.readChance,SelectionFeasibility.initial,SelectionSkim.readings.2.1])
+  unfold secondInput
+  rw [eq,h.2]
+  exact ⟨h.1,rfl⟩
+
+private theorem firstEnd :
+    fileTurn.answer = none ∧ firstLoss.trail = [.skim fileNote,.lengthReached 1 false false] ∧
+    LifecycleClick.begun (some firstLoss) = false ∧
+    SelectionFeasibility.readings firstLoss = [.passingWitness,.recordedMismatch] := by
+  have no : fileTurn.answer = none := by
+    change WholeClickNaming.asked start (LifecycleClick.resume start (some fileHistory)) newView invalid = _
+    simp [invalid,WholeClickNaming.asked]
+  have trail : firstLoss.trail = [.skim fileNote,.lengthReached 1 false false] := by
+    change fileTurn.closed.trail = _
+    rw [(WholeClickNaming.noGain _ no).2]
+    rfl
+  refine ⟨no,trail,by simp [LifecycleClick.begun,LifecycleClick.skimOnly,trail],?_⟩
+  change SelectionFeasibility.readings fileTurn.closed = _
+  rw [WholeClickNaming.refusedReading _ (.inl no)]
+  change SelectionFeasibility.readings fileHistory ++ _ = _
+  rw [fileHistory,SelectionFeasibility.skimReadings,fileReading.2]
+  rfl
+
+private theorem secondClick :
+    (dispatch secondInput reader proposed reply).2 = .inl secondName ∧
+    secondName.answer = some (.judged proposed true newText.contentHash true) ∧ lastInput = trial secondSaved := by
+  have quietB : WholeClickDelivered.pending firstLoss = false := by
+    simp [WholeClickDelivered.pending,firstEnd.2.1,LifecycleClick.judgments]
+  have h := nameTurn firstLoss proposed (WholeClickNaming.unnamed _ _ (by
+    unfold firstLoss WholeClick.persisted
+    rw [Turn.closed,Turn.last,firstEnd.1]
+    rfl)) (by
+    unfold firstLoss WholeClick.persisted
+    rw [Turn.closed,Turn.last,firstEnd.1]
+    change LifecycleClick.delivered (LifecycleClick.resume start (some fileHistory)) = false
+    rw [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refreshDelivered]
+    exact LifecycleClick.freshOpen WholeClickNaming.Example.startB ()) quietB rfl (.inr (balances _ firstEnd.2.2.2))
+  unfold lastInput
+  rw [firstClick.2,h.2]
+  refine ⟨h.1,?_,rfl⟩
+  let t := LifecycleClick.resume start (some firstLoss)
+  have fresh : WholeClickNaming.available t start.text proposed.benefit := by
+    simp [WholeClickNaming.available,WholeClickNaming.refusedOn,t,LifecycleClick.resumeOn,LifecycleClick.refresh,firstEnd.2.1]
+  have yes : WholeClickNaming.accepts start (WholeClickNaming.unname t) newView proposed :=
+    ⟨rfl,rfl,rfl,rfl,rfl,by decide +kernel,by decide +kernel,by decide +kernel,rfl,by decide +kernel,by decide +kernel⟩
+  change WholeClickNaming.asked start t newView proposed = _
+  rw [WholeClickNaming.asked,if_pos fresh,decide_eq_true yes,WholeClickNaming.acceptedReview _ _ _ _ yes]
+  rfl
+
+private theorem secondTrail : secondSaved.trail = [.skim fileNote,.lengthReached 1 false false,
+    .naming (.judged proposed true newText.contentHash true)] := by
+  unfold secondSaved WholeClick.persisted
+  rw [Turn.closed,Turn.last,secondClick.2.1]
+  change firstLoss.trail ++ _ = _
+  rw [firstEnd.2.1]
+  rfl
+
+private theorem opened : CanOpen secondSaved := by
+  have trail := secondTrail
+  refine ⟨?_,?_,by rw [trail]; simp,?_,by simp [WholeClickDelivered.pending,trail,LifecycleClick.judgments],
+    by simp [LifecycleClick.skimOnly,trail],?_,?_⟩
+  · unfold secondSaved WholeClick.persisted
+    rw [Turn.closed,Turn.last,secondClick.2.1]
+    rfl
+  · unfold secondSaved WholeClick.persisted
+    rw [Turn.closed,Turn.last,secondClick.2.1]
+    rfl
+  · unfold secondSaved WholeClick.persisted
+    rw [Turn.closed,Turn.last,secondClick.2.1]
+    change LifecycleClick.delivered (LifecycleClick.resume start (some firstLoss)) = false
+    rw [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refreshDelivered]
+    unfold firstLoss WholeClick.persisted
+    rw [Turn.closed,Turn.last,firstEnd.1]
+    change LifecycleClick.delivered (LifecycleClick.resume start (some fileHistory)) = false
+    rw [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refreshDelivered]
+    exact LifecycleClick.freshOpen WholeClickNaming.Example.startB ()
+  · change SelectionFeasibility.readings secondName.closed = _
+    rw [WholeClickNaming.acceptedReading _ _ _ secondClick.2.1]
+    exact firstEnd.2.2.2
+  · intro n mem
+    rw [trail] at mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with e|e|e <;> try contradiction
+    cases e
+    have oldKey : fileNote.key = sayYes.key := by
+      unfold fileNote sayYes fileOffer offerB offer WholeClick.skimNote WholeClick.skimChecked
+      dsimp only
+      split_ifs <;> rfl
+    rw [oldKey]
+    exact oldSkim
+
+theorem startsAfterUnusable :
+    let r := dispatch lastInput reader proposed reply
+    let s := LifecycleClick.resumeOn x₂ () ((heard secondSaved).saved "b") (some list₂)
+    (dispatch firstInput reader invalid reply).2 = .inl fileTurn ∧ fileTurn.answer = none ∧
+    (secondInput.saved "b").map (·.trail) = some [.skim fileNote,.lengthReached 1 false false] ∧
+    LifecycleClick.begun (secondInput.saved "b") = false ∧
+    (dispatch secondInput reader proposed reply).2 = .inl secondName ∧
+    secondName.answer = some (.judged proposed true newText.contentHash true) ∧
+    (∃ w runRecord act trace, r.2 = .inr w ∧ w.work = .work runRecord "b" act trace ∧
+      s.trail <+: trace.saved.trail) ∧
+    s.trail = [.skim fileNote,.lengthReached 1 false false,.naming (.judged proposed true newText.contentHash true),
+      .skim (newNote secondSaved),.conditions list₂] ∧
+    LifecycleSplit.parentStatement s (LifecycleStart.row x₂) = some list₂ ∧
+    SelectionFeasibility.readings s = [.passingWitness,.recordedMismatch] := by
+  have work := opens secondSaved opened
+  have saved : secondInput.saved "b" = some firstLoss := by rw [firstClick.2]; exact trialSave _
+  rw [secondClick.2.2,saved]
+  refine ⟨firstClick.1,firstEnd.1,congrArg some firstEnd.2.1,firstEnd.2.2.1,secondClick.1,
+    secondClick.2.1,work.2.1,?_,work.2.2.2,?_⟩
+  · rw [work.2.2.1]
+    rw [secondTrail]
+    rfl
+  · unfold SelectionFeasibility.readings
+    rw [work.2.2.1]
+    rw [secondTrail]
+    simp [SelectionFeasibility.scan,SelectionFeasibility.observation,SelectionFeasibility.keep,
+      SelectionFeasibility.reset,fileReading.2,(note₂ _ opened).2,LifecycleClick.oneLengthGrace]
 
 end NamedExample
 

@@ -29,6 +29,7 @@ inductive Attempt where
   deriving DecidableEq
 
 def observation : EntryOn V → Option (Option Attempt × ObservationValue)
+  | .naming _ => none
   | .skim n => n.observed.head?.map fun v => (none,v)
   | .fill q o .. => some (some (.fill o.holeId q o.artifactRevision),o.value)
   | .notDone id _ worker _ receipt .. => some (some (.report id worker receipt),.recordedMismatch)
@@ -164,6 +165,19 @@ theorem resetReadings (s : SavedOn V) (i : ℕ) (words receipt : String) (ids : 
     readings (LifecycleClick.appendPassive s (.operatorAnswer i words receipt true ids)) =
       (readings s).filter (· == .passingWitness) :=
   resetScan _ _ _ _ _ _
+
+/-- A naming contributes neither an attempt nor a reset. -/
+theorem scanNaming (es : List (EntryOn V)) (seen : List Attempt) (a : LifecycleClick.NamingAnswer) :
+    scan seen (es ++ [.naming a]) = scan seen es := by
+  induction es generalizing seen with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.cons_append,scan,scan]
+    split <;> simp [ih,keep,reset]
+
+theorem namingReadings (s : SavedOn V) (a : LifecycleClick.NamingAnswer) :
+    readings (LifecycleClick.appendPassive s (.naming a)) = readings s :=
+  scanNaming s.trail [] a
 
 /-- A skim has no attempt key. Appending it leaves the old scan intact,
 including the keys of attempts and the earlier operator resets. -/

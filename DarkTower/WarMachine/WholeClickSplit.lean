@@ -1294,6 +1294,9 @@ theorem thirdDecision : WholeClick.decide thirdInput =
       rw [TraceOn.saved,secondFour.2.2.1]
       simp only [secondFour.2.1,appendPassive,writtenA,restoreTrail]
       simp [writeFill]
+      intro h
+      have work := preamblePassive _ _ h _ (List.mem_append_right installedNew.trail List.mem_cons_self)
+      simp [Passive] at work
     rw [resumeOn,if_neg (by simp [done])]
     have rows : follow.saved.mission.rows = [passedA,child proofReply partB] := by
       rw [TraceOn.saved,secondFour.2.2.1]
@@ -1366,7 +1369,10 @@ theorem third : WholeClick.click thirdInput reply =
       unfold begun skimOnly
       rw [TraceOn.saved,secondFour.2.2.1]
       simp only [secondFour.2.1,appendPassive,writtenA,restoreTrail]
-      simp [writeFill])]
+      simp [writeFill]
+      intro h
+      have work := preamblePassive _ _ h _ (List.mem_append_right installedNew.trail List.mem_cons_self)
+      simp [Passive] at work)]
     rfl
   · simp only [drive,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
       show (SituatedMove.step v follow.saved tryB (LifecycleSplit.Example.pass b)).2 = v from rfl,

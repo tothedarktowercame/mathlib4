@@ -360,6 +360,7 @@ inductive Cause where
   | noJudgedList
   | noAnswer (request : Request) (textHash who words : String)
   | nothingToAsk
+  | purpose (question : String)
   deriving DecidableEq, Repr
 
 abbrev ReturnReasons := List (String × List Cause)
@@ -370,6 +371,7 @@ inductive LengthWork where
   | written (row textHash : String) (key : String × String)
   | fitted (row textHash : String) (key : String × String)
   | draft (row textHash name : String)
+  | naming (textHash name : String)
   deriving DecidableEq
 
 /-- Provisional: one such ending in a row is free. The earlier ending
@@ -443,6 +445,38 @@ structure Note (V : Type) [Fintype V] [DecidableEq V] where
 
 end Refuted
 
+inductive NamingVerdict where
+  | stated
+  | notStated
+  deriving DecidableEq
+
+/-- The passage is a byte span in the pinned reading, as in LifecycleFirstFit.Cited. -/
+structure NamingJudgment where
+  benefit : String
+  passage : LifecycleHole.HolePlace
+  proposer : String
+  judge : String
+  receipt : String
+  verdict : NamingVerdict
+
+/-- The same seat test as LifecycleClick.FitNote.independent. -/
+def NamingJudgment.independent (a : NamingJudgment) : Bool :=
+  independentSeats a.proposer a.judge
+
+/-- The proposer can report that the text names no benefit. This is
+distinct from a judge refusing a particular proposed name. -/
+inductive NamingProposal where
+  | propose (answer : NamingJudgment)
+  | noneStated (reading : LifecycleTurn.MissionReading) (proposer receipt : String)
+
+instance : Coe NamingJudgment NamingProposal := ⟨.propose⟩
+
+/-- Acceptance records the click's checks as well as the judge's verdict.
+A stated verdict can still fail, for instance on a wrong reading. -/
+inductive NamingAnswer where
+  | judged (answer : NamingJudgment) (accepted : Bool) (askedHash : String := answer.passage.reading.contentHash)
+      (reviewed : Bool := true)
+  | noneStated (reading : LifecycleTurn.MissionReading) (proposer receipt : String)
 
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
@@ -464,6 +498,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | rejected (a : Action) (reason : Rejection) (answer : Answer V)
   | skim (note : SkimNote)
   | partRefuted (note : Refuted.Note V)
+  | naming (answer : NamingAnswer)
 
 end
 end DarkTower.WarMachine.LifecycleClick
@@ -512,7 +547,7 @@ def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : Save
 /-- End-of-click bookkeeping is visible to selection, not to the plan or hole trial. -/
 def Passive (e : EntryOn V) : Prop :=
   (∃ ds held, e = .returned ds held) ∨
-  (∃ n typed held left prev, e = .lengthReached n typed held left prev) ∨ (∃ i w r b ids, e = .operatorAnswer i w r b ids) ∨ ∃ n, e = .skim n
+  (∃ n typed held left prev, e = .lengthReached n typed held left prev) ∨ (∃ i w r b ids, e = .operatorAnswer i w r b ids) ∨ (∃ n, e = .skim n) ∨ ∃ a, e = .naming a
 
 def appendPassive (s : SavedOn V) (e : EntryOn V) : SavedOn V :=
   {s with trail := s.trail ++ [e]}
@@ -536,6 +571,7 @@ def leavesOut (b : TypingBreadcrumb) (omitted covered : Finset V) :=
 def judgments (trail : List (EntryOn V)) : List TypingBreadcrumb :=
   trail.filterMap fun
     | .typing b .. => some b
+    | .naming _ => none
     | _ => none
 
 /-- Read the last typing of the row on its present text. A row absent
@@ -693,20 +729,100 @@ theorem refreshIdem (x : StartInput) (s : SavedOn V) : refresh x (refresh x s) =
     · split <;> simp
   rw [eq]
 
+def purpose : ReturnReasons := [("initial", [.purpose "what is this mission for?"])]
+
 /-- The trail keeps the old judgment. An untyped row starts at the prior
 on a new hash with no judgment. Returning to a former hash reads the last
 typing there again. A new list cannot replace the original goal. Old
 quotations no longer give the new parent's statement.
-Skims alone reserve a place in the store, not a start. A pre-existing
-save with an empty trail retains its original meaning. -/
-@[simp] def preamble : EntryOn V → Bool
-  | .skim _ | .operatorAnswer .. => true
-  | _ => false
+Leading readings and naming turns reserve a place in the store, not a start. A pre-existing
+save with an empty trail retains its original meaning.
+The suffix after the first readings. A naming turn lasts one move.
+An ordinary click runs to its planned length. An unusable first reply
+can leave a one-move empty ending alone. It still belongs here. A
+purpose return still requires a preceding naming. -/
+@[simp] def preamble : List (EntryOn V) → Bool → List (EntryOn V)
+  | [], _ => []
+  | .skim _ :: es, named | .operatorAnswer .. :: es, named => preamble es named
+  | .naming _ :: es, _ => preamble es true
+  | .lengthReached n typed held left prev :: es, named =>
+    if n = 1 ∧ typed = false ∧ held = false ∧ left = [] then preamble es named
+    else .lengthReached n typed held left prev :: es
+  | .returned ds held :: es, named =>
+    if named ∧ ds = purpose ∧ held = false then preamble es named else .returned ds held :: es
+  | e :: es, _ => e :: es
 
 def skimOnly (s : SavedOn V) :=
-  !s.trail.isEmpty && s.trail.all preamble
+  !s.trail.isEmpty && (preamble s.trail false).isEmpty
+
+theorem preambleSuffix (es : List (EntryOn V)) (named : Bool) :
+    (preamble es named).IsSuffix es := by
+  induction es generalizing named with
+  | nil => exact List.suffix_refl _
+  | cons e es ih =>
+    cases e <;> simp only [preamble] <;> try exact List.suffix_refl _
+    all_goals try split
+    all_goals first | exact List.suffix_refl _ | exact (ih _).trans (List.suffix_cons _ _)
+
+theorem preambleList (es : List (EntryOn V)) (named : Bool) (l : JudgedList V)
+    (tail : List (EntryOn V)) (h : preamble es named = []) :
+    preamble (es ++ .conditions l :: tail) named = .conditions l :: tail := by
+  induction es generalizing named with
+  | nil => rfl
+  | cons e es ih =>
+    cases e <;> simp only [List.cons_append,preamble] at h ⊢
+    all_goals try split_ifs at h ⊢
+    all_goals first | contradiction | exact ih _ h
+
+theorem preamblePassive (es : List (EntryOn V)) (named : Bool) (h : preamble es named = []) :
+    ∀ e ∈ es, Passive e := by
+  induction es generalizing named with
+  | nil => simp
+  | cons a es ih =>
+    intro e mem
+    cases a <;> simp only [preamble] at h
+    all_goals try split at h
+    all_goals try contradiction
+    all_goals rcases List.mem_cons.mp mem with rfl | rest
+    all_goals try exact ih _ h _ rest
+    all_goals simp [Passive]
+
+/-- The exception to the old test is an empty one-move ending, even
+with no naming entry. A save containing just that ending, with or
+without leading skims or answers, can still open a list. -/
+theorem withoutNaming (s : SavedOn V) (h : ∀ a, EntryOn.naming a ∉ s.trail)
+    (ends : ∀ prev, EntryOn.lengthReached 1 false false [] prev ∉ s.trail) :
+    skimOnly s = (!s.trail.isEmpty && s.trail.all fun e => match e with
+      | .skim _ | .operatorAnswer .. => true
+      | _ => false) := by
+  have eq (es : List (EntryOn V)) (no : ∀ a, EntryOn.naming a ∉ es)
+      (clean : ∀ prev, EntryOn.lengthReached 1 false false [] prev ∉ es) :
+      (preamble es false).isEmpty = (es.all fun e => match e with
+        | .skim _ | .operatorAnswer .. => true
+        | _ => false) := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      have tail := ih (fun a mem => no a (List.mem_cons_of_mem _ mem))
+        (fun p mem => clean p (List.mem_cons_of_mem _ mem))
+      cases e
+      case lengthReached n typed held left prev =>
+        rw [preamble]
+        split
+        · rename_i matchEnd
+          rcases matchEnd with ⟨rfl,rfl,rfl,rfl⟩
+          exact (clean prev List.mem_cons_self).elim
+        · rfl
+      case naming a => exact (no a List.mem_cons_self).elim
+      all_goals simp [preamble,tail]
+  rw [skimOnly,eq _ h ends]
 
 def begun (s : Option (SavedOn V)) := s.any fun u => !skimOnly u
+
+theorem endingAlone (s : SavedOn V) (prev : Bool)
+    (h : s.trail = [.lengthReached 1 false false [] prev]) :
+    begun (some s) = false := by
+  simp [begun,skimOnly,h]
 
 def resumeOn (x : StartInput) (fact : V) (saved : Option (SavedOn V))
     (list : Option (JudgedList V) := none) : SavedOn V :=
@@ -1048,6 +1164,7 @@ def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
 by the operator on a return. A length or other last entry can only
 restore beliefs. The caller supplies the trail position, never the ids. -/
 def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
+  | .naming _ => false
   | .skim n => n.raised.isSome && n.reply.row == some id
   | .operatorAnswer i _ _ true ids =>
     ids.contains id || match s.trail[i]? with
@@ -2079,7 +2196,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
-  | .returned _ _ | .lengthReached .. | .operatorAnswer .. | .skim _ => []
+  | .returned _ _ | .lengthReached .. | .operatorAnswer .. | .skim _ | .naming _ => []
   | .conditions _ => []
   | .partRefuted n => n.reading.holeId :: n.parent.toList ++ n.removed ++ n.reopened
   | .proposals id _ _ => [id]
@@ -2100,9 +2217,9 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
      | _ => [])
 
 /-- The initial parent's statement is the judged list in the first
-entry after any skims and answers. A citation into it uses the original place, including the tick. -/
+entry after the preamble. A citation into it uses the original place, including the tick. -/
 def parentStatement (s : SavedOn V) (r : Row) : Option (JudgedList V) :=
-  match (s.trail.dropWhile preamble).head? with
+  match (preamble s.trail false).head? with
   | some (.conditions l) =>
     if r.hole.id = "initial" ∧ r.hole.place.reading.contentHash = l.textHash then some l else none
   | _ => none
@@ -2137,7 +2254,7 @@ def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Optio
   | .condition i j =>
     match s.trail[i]? with
     | some (.conditions l) =>
-      if (s.trail.take i).all preamble ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
+      if preamble (s.trail.take i) false = [] ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
         l.conditions[j]?.map (·.words)
       else none
     | _ => none
@@ -2156,7 +2273,7 @@ def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Optio
 and answers. An intervening work entry ends the search for the first list. -/
 theorem conditionSource (s : SavedOn V) (r : Row) (text : String) (i j : ℕ) (quote : String) :
     sourceText s r text (.condition i j) = some quote ↔
-      (s.trail.take i).all preamble = true ∧
+      preamble (s.trail.take i) false = [] ∧
       ∃ l q, s.trail[i]? = some (.conditions l) ∧ r.hole.id = "initial" ∧
         l.textHash = r.hole.place.reading.contentHash ∧ l.conditions[j]? = some q ∧ q.words = quote := by
   cases h : s.trail[i]? with
@@ -2168,18 +2285,11 @@ theorem citedList (s : SavedOn V) (r : Row) (text : String) (i j : ℕ) (quote :
     (read : sourceText s r text (.condition i j) = some quote) :
     ∃ l, s.trail[i]? = some (.conditions l) ∧ parentStatement s r = some l := by
   obtain ⟨before,l,_,atList,id,hash,_⟩ := (conditionSource s r text i j quote).mp read
-  have clear (es : List (EntryOn V)) (ok : es.all preamble = true) :
-      es.dropWhile preamble = [] := by
-    induction es with
-    | nil => rfl
-    | cons e es ih =>
-      simp only [List.all_cons,Bool.and_eq_true] at ok
-      rw [List.dropWhile_cons,if_pos ok.1,ih ok.2]
   obtain ⟨lt,atList'⟩ := List.getElem?_eq_some_iff.mp atList
-  have first : (s.trail.dropWhile preamble).head? = some (.conditions l) := by
-    rw [← List.take_append_drop i s.trail,List.dropWhile_append,clear _ before,
-      List.drop_eq_getElem_cons lt,atList']
-    simp
+  have first : (preamble s.trail false).head? = some (.conditions l) := by
+    rw [← List.take_append_drop i s.trail,List.drop_eq_getElem_cons lt,atList',
+      preambleList _ _ _ _ before]
+    rfl
   exact ⟨l,atList,by simp [parentStatement,first,id,hash]⟩
 
 /-- Check each citation with the ordinary fit on its own source. The
@@ -3171,66 +3281,77 @@ def heldFit (s : SavedOn V) (id : String) (p : FittedPattern V) (q : String) :=
 
 section PassiveReaders
 variable (s : SavedOn V) (e : EntryOn V) (h : Passive e)
+theorem namingPassive (a : NamingAnswer) : Passive (.naming a : EntryOn V) :=
+  .inr (.inr (.inr (.inr ⟨_,rfl⟩)))
+
 include h
 
 theorem passiveJudgments :
     judgments (appendPassive s e).trail = judgments s.trail := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,judgments]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,judgments]
 
 theorem passiveBelief (id : String) :
     typingBelief (appendPassive s e) id = typingBelief s id := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,typingBelief]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,typingBelief]
 
 theorem passiveRefused (id hash : String) :
     refused id hash (appendPassive s e) = refused id hash s := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,refused]
 
 theorem passiveNarrow (r : Row) :
     narrow c (appendPassive s e) r = narrow c s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,narrow,finish]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,narrow,finish]
 
 theorem passiveNeeds (id hash : String) :
     needsWrite id hash (appendPassive s e).trail.reverse = needsWrite id hash s.trail.reverse := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,needsWrite]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,needsWrite]
 
 theorem passiveFits (r : Row) :
     fitsInHand c (appendPassive s e) r = fitsInHand c s r := by
   unfold fitsInHand
   rw [passiveRefused _ _ h,passiveJudgments _ _ h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive]
 
 theorem passiveWorker (r : Row) :
     workerReady c (appendPassive s e) r ↔ workerReady c s r := by
   have history : reported c (appendPassive s e) r ↔ reported c s r := by
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;>
-      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t]
-    all_goals simp [answerFor]
+    rcases h with h | h | h | h | h
+    · obtain ⟨_,_,rfl⟩ := h
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t,answerFor]
+    · obtain ⟨_,_,_,_,_,rfl⟩ := h
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t,answerFor]
+    · obtain ⟨_,_,_,_,_,rfl⟩ := h
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t,answerFor]
+    · obtain ⟨_,rfl⟩ := h
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t,answerFor]
+    · obtain ⟨_,rfl⟩ := h
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t,answerFor]
   simp only [workerReady,history]
   rfl
 
 theorem passiveClosed (id hash : String) (request : Request) :
     closed (appendPassive s e) id hash request ↔ closed s id hash request := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,closed]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,closed]
 
 theorem passiveParts (r : Row) :
     inHandParts c (appendPassive s e) r = inHandParts c s r := by
   unfold inHandParts
   rw [passiveFits c s e h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,owed,finish]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,owed,finish]
 
 theorem passiveOffers (r : Row) :
     offer c (appendPassive s e) r = offer c s r := by
   have full : fullInHand c (appendPassive s e) r ↔ fullInHand c s r := by
     unfold fullInHand
     rw [passiveFits c s e h]
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,owed,finish]
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,owed,finish]
   have keys : typingKeys c (appendPassive s e) r = typingKeys c s r := by
     unfold typingKeys
     rw [passiveFits c s e h]
     apply List.filter_congr
     intro k _
     apply Bool.eq_iff_iff.mpr
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,coversKey,owed,finish]
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,coversKey,owed,finish]
   simp only [offer,keys,passiveNeeds s e h,passiveClosed s e h,full]
 
 theorem passiveActions :
@@ -3241,7 +3362,7 @@ theorem passiveActions :
 
 theorem passiveHeld (id : String) (p : FittedPattern V) (q : String) :
     heldFit c (appendPassive s e) id p q ↔ heldFit c s id p q := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
 
 end PassiveReaders
 
@@ -3786,6 +3907,7 @@ different answer on the same ending. A positive answer closes it. -/
 def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
   | .operatorAnswer _ w r false _ => canNow || !(w == words && r == receipt)
   | .skim _ => true
+  | .naming _ => false
   | _ => false
 
 /-- A bare entry remains the last answerable entry through a suffix
@@ -3795,7 +3917,7 @@ def answerTarget (s : SavedOn V) (i : ℕ) : Option ReturnReasons :=
   match s.trail[i]? with
   | some (.returned ds _) => some ds
   | some (.lengthReached ..) => some (retryReasons s)
-  | some (.operatorAnswer ..) | some (.skim _) | none => none
+  | some (.operatorAnswer ..) | some (.skim _) | some (.naming _) | none => none
   | some _ => if (s.trail.drop (i+1)).all (mayAnswer "" "" true) then some (retryReasons s) else none
 
 /-- Only rows that actually received a failed prior close their spell.
@@ -3878,6 +4000,10 @@ theorem lastFailure (s : SavedOn V) (i : ℕ) (q : HoleStatement) (o : HoleObser
     (p b : ℚ) (a : List String) (last : s.trail[i]? = some (.fill q o p b a))
     (endAt : i+1 = s.trail.length) :
     answerTarget s i = some (retryReasons s) := by simp [answerTarget,last,endAt]
+
+theorem namingTarget (s : SavedOn V) (i : ℕ) (a : NamingAnswer)
+    (h : s.trail[i]? = some (.naming a)) : answerTarget s i = none := by
+  rw [answerTarget,h]
 
 theorem skimTarget (s : SavedOn V) (i : ℕ) (n : SkimNote) (h : s.trail[i]? = some (.skim n)) :
     answerTarget s i = none ∧ ∀ words receipt canNow, answer s i words receipt canNow = s := by

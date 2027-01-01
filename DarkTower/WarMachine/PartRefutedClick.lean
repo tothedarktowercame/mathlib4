@@ -45,7 +45,10 @@ theorem sameStart :
     unfold begun skimOnly
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,appendPassive,writtenA,restoreTrail]
-    simp [writeFill])]
+    simp [writeFill]
+    intro h
+    have work := preamblePassive _ _ h _ (List.mem_append_right installedNew.trail List.mem_cons_self)
+    simp [Passive] at work)]
   rfl
 
 theorem firstMoves :
