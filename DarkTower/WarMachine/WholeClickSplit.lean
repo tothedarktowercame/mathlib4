@@ -888,6 +888,8 @@ theorem ready : pending v shut "initial" = [proposed] ∧ SituatedSplitRow.ready
       wrotePart.2,negative,firstNote]
     simp [apply,declineWrite,findNone,show v.textHash = view.textHash by rw [v,wrotePart.1]; rfl,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
   simp [pending,v,wrotePart.1,writtenView,trails.2,trails.1,proposedTrail,endMark,reviewedName,nothing,ok]
+  simp [used,mentioned,Ledger.splits,nothing,same.1,rowList.2.1,parent,LifecycleStart.row,
+    proposed,offeredDraft,a,b,trails.2,trails.1,proposedTrail,endMark,note,narrowPattern,patternOn,citation]
 
 theorem reviewNext : WholeClick.plan shut v ps = .act review [] [] := by
   have rows : shut.mission.rows = [parent] := by rw [same.1,rowList.2.1]
@@ -997,7 +999,7 @@ theorem writtenA : firstA = restoreCompleted (writeFill installedNew passedA
 theorem firstFill : firstA.mission.rows = [passedA,child proofReply partB] ∧
     firstA.mission.wantOf = installedNew.mission.wantOf ∧ firstA.mission.stated.holds = ∅ ∧
     firstA.splits = installedNew.splits := by
-  refine ⟨?_,?_,?_,applySplits _ _ tryA _ (by simp [reviewMove,tryA])⟩
+  refine ⟨?_,?_,?_,applySplits _ _ tryA _ (by simp [reviewMove,tryA,LifecycleSplit.Example.pass])⟩
   · rw [writtenA]
     have openPart : ¬ LifecycleSplit.complete (writeFill installedNew passedA
         (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}

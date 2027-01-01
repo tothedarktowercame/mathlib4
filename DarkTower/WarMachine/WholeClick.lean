@@ -235,7 +235,7 @@ def TraceOn.holeTies (t : TraceOn V) := (t.moves.filter fun m => !m.holeTies.isE
 a worker report or fill in the reply may have been rejected. -/
 def MoveOn.heldResult (m : MoveOn V) : Bool :=
   match m.action, m.after.trail.getLast? with
-  | .attemptFill _, some (.fill ..) | .attemptFill _, some (.notDone ..) => true
+  | .attemptFill _, some (.fill ..) | .attemptFill _, some (.notDone ..) | .attemptFill _, some (.partRefuted _) => true
   | _, _ => false
 
 open LifecycleClick (EntryOn LengthWork oneLengthGrace needsWrite settled answered actions appendPassive)
@@ -342,7 +342,20 @@ theorem restoreCurrent (s : SavedOn V) : (LifecycleSplit.restoreCompleted s).cur
     induction xs generalizing t with
     | nil => rfl
     | cons x xs ih => rw [List.foldl_cons,ih]; rfl
-  cases a <;> cases v <;> dsimp only [LifecycleClick.apply] <;> try rfl
+  have extra (t : SavedOn V) (id : String) (i : ℕ) (o : LifecycleTurn.HoleObservation) :
+      (LifecycleSplit.Refuted.recorded t id i o).current = t.current := by
+    unfold LifecycleSplit.Refuted.recorded
+    split
+    · rfl
+    split
+    · rfl
+    · unfold LifecycleSplit.Refuted.retire LifecycleSplit.Refuted.write
+      split <;> rfl
+  cases a <;> induction v <;> dsimp only [LifecycleClick.apply] <;> try rfl
+  case attemptFill.withReading reply i o ih =>
+    cases reply <;> dsimp only <;> try rfl
+    all_goals split
+    all_goals first | exact (extra _ _ _ _).trans ih | exact ih
   all_goals try (unfold LifecycleSplit.reviewReply; split_ifs <;> simp only [LifecycleSplit.split]; split_ifs <;> first | rfl | exact restoreCurrent _)
   all_goals repeat' first | rfl | exact batch _ _ _ | exact restoreCurrent _ | split
 
@@ -480,8 +493,8 @@ theorem reusedDrive (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (reply : Repl
 /-- Every checkpoint extends the saved history. Only a review can append a split. -/
 theorem driveSplits (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
     let t := drive reply n s c ps
-    s.splits <+: t.last.splits ∧
-    ∀ m ∈ t.moves, s.splits <+: m.before.splits ∧ m.before.splits <+: m.after.splits ∧
+    LifecycleClick.ledgerHistory s <+: LifecycleClick.ledgerHistory t.last ∧
+    ∀ m ∈ t.moves, LifecycleClick.ledgerHistory s <+: LifecycleClick.ledgerHistory m.before ∧ LifecycleClick.ledgerHistory m.before <+: LifecycleClick.ledgerHistory m.after ∧
       (¬ LifecycleClick.reviewMove m.action m.verdict → m.after.splits = m.before.splits) := by
   induction n generalizing s c ps with
   | zero => exact ⟨List.prefix_rfl,by simp [drive]⟩
@@ -490,7 +503,7 @@ theorem driveSplits (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     split <;> try exact ⟨List.prefix_rfl,by simp⟩
     rename_i a p b _
     let m := step s c a (reply s c a) p b
-    have same : s.splits <+: m.after.splits := LifecycleClick.applyHistory _ _ _ _
+    have same : LifecycleClick.ledgerHistory s <+: LifecycleClick.ledgerHistory m.after := LifecycleClick.applyHistory _ _ _ _
     have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (extend ps s c a m.verdict)
     refine ⟨same.trans rest.1,fun u hu => ?_⟩
     rcases List.mem_cons.mp hu with rfl|hu
@@ -1714,7 +1727,11 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
     have eq : LifecycleSplit.reviewedName (appendPassive s e) id = LifecycleSplit.reviewedName s id := by
       funext name
       rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
-    simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
+    have ids : LifecycleSplit.used ⟨appendPassive s e⟩ = LifecycleSplit.used ⟨s⟩ := by
+      unfold LifecycleSplit.used
+      rw [LifecycleSplit.passiveMentioned s e quiet]
+      rfl
+    simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch,ids]
     rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.passiveNarrow c s e quiet,LifecycleClick.passiveParts c s e quiet,LifecycleSplit.passiveParent s e quiet,LifecycleSplit.passiveSingleMiss c s e quiet]
@@ -3290,7 +3307,7 @@ theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after 
         LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,LifecycleClick.update,
         LifecycleTurn.Examples.instrument]
       norm_num
-    simp [LifecycleClick.apply,one,trail,show m₁.after.splits = [] from LifecycleClick.applySplits _ _ _ _ (by simp [LifecycleClick.reviewMove]),first,b,other,row,canFill,Available,LifecycleClick.evidence,
+    simp [LifecycleClick.apply,one,trail,show m₁.after.splits = [] from LifecycleClick.applySplits _ _ _ _ (by simp [LifecycleClick.reviewMove,reply]),first,b,other,row,canFill,Available,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
       waitingNeed,met,settled,assumed,LifecycleHoleContext.fill,Filled,LifecycleClick.writeFill,a,
       LifecycleClick.update,LifecycleTurn.Examples.instrument]

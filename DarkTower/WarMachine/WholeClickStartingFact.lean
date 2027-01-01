@@ -213,15 +213,16 @@ def oneRow (s : SavedOn V) :=
   ∃ r, s.mission.rows = [r] ∧ r.hole.id = "initial" ∧ r.scope = .inScope ∧
     s.mission.stated.holds = ∅
 
-theorem rowHistory (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+theorem rowHistory (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (plain : v.plain)
     (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) :
     (apply c s a v).splits = s.splits := by
   by_cases h : LifecycleClick.reviewMove a v
   · cases a <;> cases v <;> try contradiction
+
     simp [apply,LifecycleSplit.reviewReply,closed]
   exact LifecycleClick.applySplits c s a v h
 
-theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (plain : v.plain)
     (one : oneRow s) (fresh : s.splits = []) (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) :
     let t := apply c s a v
     oneRow t ∧ (∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
@@ -231,6 +232,7 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       s.mission.wantOf u.hole.id = s.mission.wantOf u.hole.id ∧ u ∈ s.mission.rows) :=
     ⟨⟨r,rows,id,scope,empty⟩,fun _ h _ => ⟨rfl,h⟩⟩
   cases a <;> cases v <;> dsimp only [apply] <;> try exact same
+  all_goals try exact (plain : False).elim
   · split
     · exact same
     · unfold oneRow
@@ -282,13 +284,13 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
   · simp [LifecycleSplit.reviewReply,closed]
     exact ⟨same.1,fun _ h _ => h⟩
 
-theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (plain : v.plain)
     (one : oneRow s) (fresh : s.splits = []) (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r) (_openRow : delivered s = false) :
     s.mission.wantOf "initial" ⊆ (apply c s a v).mission.wantOf "initial" := by
   obtain ⟨r,rows,id,scope,base⟩ := one
   intro f hf
-  have keep := LifecycleClick.preservesDue c s a v f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩)
-  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v ⟨r,rows,id,scope,base⟩ fresh closed).1
+  have keep := LifecycleClick.preservesDue c s a v f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩) plain
+  obtain ⟨t,ts,tid,_,empty⟩ := (rowStep s c a v plain ⟨r,rows,id,scope,base⟩ fresh closed).1
   rw [LifecycleClick.dueIff,empty,ts] at keep
   rcases keep with h|⟨u,hu,_,w⟩
   · simp at h
@@ -297,7 +299,7 @@ theorem stillOwed (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
 
 theorem deliveredFrom (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     (ps : Supply V) (done : (drive reply n s c ps).ending = .delivered) (x : V)
-    (owed : LifecycleClick.due s x) : x ∈ finish (drive reply n s c ps).last := by
+    (owed : LifecycleClick.due s x) (ordinary : ∀ s c a, (reply s c a).plain) : x ∈ finish (drive reply n s c ps).last := by
   induction n generalizing s c ps with
   | zero => exact LifecycleClick.deliveredDue s ((bounded reply 0 s c ps).2.1.mp done) x owed
   | succ n ih =>
@@ -312,19 +314,20 @@ theorem deliveredFrom (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn 
       rw [e] at done
       let v := reply s c a
       let m := step s c a v p h
-      apply ih _ _ _ _ (LifecycleClick.preservesDue c s a v x owed)
+      apply ih _ _ _ _ (LifecycleClick.preservesDue c s a v x owed (ordinary _ _ _))
       cases h' : (drive reply n m.after (SituatedMove.step c s a v).2 (extend ps s c a v)).ending <;>
         simp [m,v,h',Ending.advance] at done ⊢
       exact h'
 
 theorem deliveryWithCoverage (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
-    (one : oneRow s) (done : (drive reply n s c).ending = .delivered) :
+    (one : oneRow s) (done : (drive reply n s c).ending = .delivered)
+    (ordinary : ∀ s c a, (reply s c a).plain) :
     s.mission.wantOf "initial" ⊆ finish (drive reply n s c).last := by
   obtain ⟨r,rows,id,scope,_⟩ := one
   intro f hf
-  exact deliveredFrom reply n s c [] done f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩)
+  exact deliveredFrom reply n s c [] done f (.inr ⟨r,by simp [rows],scope,id.symm ▸ hf⟩) ordinary
 
-theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (plain : v.plain)
     (closed : ∀ r, ¬ LifecycleSplit.canAsk c s r)
     (i : String) (x : V) (old : LifecycleClick.singleHistory s i x)
     (one : ∀ r ∈ s.mission.rows, r.hole.id = i → r.hole.typing = .untyped →
@@ -348,6 +351,7 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     split_ifs <;> simp
   cases a <;> cases v <;> dsimp only [apply] at mem <;>
     try exact old _ _ _ _ _ _ mem id
+  all_goals try exact (plain : False).elim
   all_goals try
     rw [List.mem_append,or_iff_left (noTyping _ _)] at mem
     exact old _ _ _ _ _ _ mem id
@@ -420,7 +424,7 @@ theorem keepTyped (s : SavedOn V) (h : noUntyped s) :
       · exact old
     · exact old
 
-theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (plain : v.plain)
     (h : noUntyped s) : noUntyped (apply c s a v) := by
   have write (r : LifecycleHoleRows.Row) (e : EntryOn V) (t : r.hole.typing ≠ .untyped) :
       noUntyped (writeFill s r e) := by
@@ -430,13 +434,14 @@ theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     obtain ⟨z,hz,rfl⟩ := hu
     split <;> first | exact t | exact h.1 z hz
   cases a <;> cases v <;> dsimp only [apply] <;> try exact h
+  all_goals try exact (plain : False).elim
   · rename_i id xs
     split
     · exact h
     · refine ⟨by rw [fitKeeps]; exact h.1,?_⟩
       have eq : (xs.foldl (LifecycleClick.recordFit c id) s).splits = s.splits := by
         rename_i nonempty
-        clear h write nonempty
+        clear h write nonempty plain
         induction xs generalizing s with
         | nil => rfl
         | cons a xs ih => rw [List.foldl_cons,ih]; rfl
@@ -504,7 +509,8 @@ theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
 
 theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     (one : oneRow s) (fresh : s.splits = []) (noQuote : ∀ l, EntryOn.conditions l ∉ s.trail) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
-      ∃ v, s.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory s r.hole.id v) :
+      ∃ v, s.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory s r.hole.id v)
+    (ordinary : ∀ s c a, (reply s c a).plain) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n s c).view (drive reply n s c).last r := by
   have none (t : SavedOn V) (w : ViewOn V) (single : ∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
       ∃ v, t.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory t r.hole.id v) : ∀ r, ¬ LifecycleClick.maySplit w t r := by
@@ -532,8 +538,8 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
         | succ m ih =>
           rw [drive]
           split <;> try exact h
-          exact ih _ _ _ (typedStep _ _ _ _ h)
-      exact never _ _ (rest _ _ _ _ (typedStep _ _ _ _ all))
+          exact ih _ _ _ (typedStep _ _ _ _ (ordinary _ _ _) h)
+      exact never _ _ (rest _ _ _ _ (typedStep _ _ _ _ (ordinary _ _ _) all))
     obtain ⟨t,ht,untyped⟩ := has
     have closed : ∀ r, ¬ LifecycleSplit.canAsk c s r := by
       rintro r (ask|worker)
@@ -559,9 +565,10 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
         obtain ⟨_,typed⟩ := worker.1.2.2.2.1
         rw [List.mem_singleton.mp hr,← List.mem_singleton.mp ht,untyped] at typed
         contradiction
-    have step := rowStep s c a v one fresh closed
-    refine ih _ _ step.1 ((rowHistory s c a v closed).trans fresh) ?_ ?_ _
+    have step := rowStep s c a v (ordinary _ _ _) one fresh closed
+    refine ih _ _ step.1 ((rowHistory s c a v (ordinary _ _ _) closed).trans fresh) ?_ ?_ _
     · intro l
+      have plain : v.plain := ordinary _ _ _
       have batch (r : String) (xs : List (LifecyclePatternInput.FittedPattern V × String × LifecycleClick.FitReply))
           (t : SavedOn V) (old : EntryOn.conditions l ∉ t.trail) :
           EntryOn.conditions l ∉ (xs.foldl (LifecycleClick.recordFit c r) t).trail := by
@@ -571,10 +578,12 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
           apply ih
           simp only [LifecycleClick.recordFit,List.mem_append,List.mem_singleton]
           split_ifs <;> simp [old]
+      clear_value v
       cases a <;> cases v <;> dsimp only [apply] <;> try exact noQuote l
+      all_goals try exact (plain : False).elim
       all_goals try simp [LifecycleSplit.reviewReply,closed,noQuote, LifecycleClick.writeFill, LifecycleClick.supplyTrail,
         LifecycleClick.describe,LifecycleSplit.askReply]
-      all_goals split_ifs <;> try simp [noQuote]
+      all_goals try split_ifs <;> try simp [noQuote]
       all_goals try exact batch _ _ _ (noQuote l)
       all_goals split
       all_goals try split
@@ -582,23 +591,25 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     intro r hr untyped
     obtain ⟨eq,old⟩ := step.2 r hr untyped
     obtain ⟨f,goal,his⟩ := single r old untyped
-    refine ⟨f,eq.trans goal,singleStep s c a v closed _ _ his ?_⟩
+    refine ⟨f,eq.trans goal,singleStep s c a v (ordinary _ _ _) closed _ _ his ?_⟩
     exact fun _ _ _ _ => goal
 
 theorem listedDelivery (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
     (ok : l.issue x.text.contentHash = none) (reply : ReplyOn V) (n : ℕ) (c : LifecycleClick.ViewOn V)
-    (done : (drive reply n (resumeOn x v none (some l)) c).ending = .delivered) :
+    (done : (drive reply n (resumeOn x v none (some l)) c).ending = .delivered)
+    (ordinary : ∀ s c a, (reply s c a).plain) :
     l.goals ⊆ finish (drive reply n (resumeOn x v none (some l)) c).last := by
   rw [← (readList x v l ok).1]
-  apply deliveryWithCoverage _ _ _ _ _ done
+  apply deliveryWithCoverage _ _ _ _ _ done ordinary
   rw [show resumeOn x v none (some l) = {freshFor x l.goals with trail := [.conditions l]} by
     simp [resumeOn,ok]]
   exact ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩
 
 theorem singleStart (x : LifecycleStart.StartInput) (v : V) (reply : ReplyOn V)
-    (n : ℕ) (c : LifecycleClick.ViewOn V) :
+    (n : ℕ) (c : LifecycleClick.ViewOn V)
+    (ordinary : ∀ s c a, (reply s c a).plain) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n (fresh x v) c).view (drive reply n (fresh x v) c).last r := by
-  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩ rfl (by simp [fresh])
+  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩ rfl (by simp [fresh]) _ ordinary
   intro r hr _
   have eq : r = LifecycleStart.row x := List.mem_singleton.mp hr
   subst r
@@ -785,12 +796,13 @@ theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "
     DecisionOn.work (run raw) 1 a x start view (plan start view []) []) = _
   rw [if_neg (not_not.mpr (show (start).mission.entry.id = "a" from rfl)),choice]
 
-theorem withoutList (reply : ReplyOn (Fin 3)) (n : ℕ) :
+theorem withoutList (reply : ReplyOn (Fin 3)) (n : ℕ)
+    (ordinary : ∀ s c a, (reply s c a).plain) :
     decide plain = .work (run raw) 1 a x (fresh x 0) view (.act (.fitRow "initial") [] []) ∧
     (fresh x (0 : Fin 3)).mission.wantOf "initial" = {0} ∧
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n (fresh x 0) view).view
       (drive reply n (fresh x 0) view).last r := by
-  refine ⟨?_,(LifecycleClick.freshGoal x 0).1,singleStart x 0 reply n view⟩
+  refine ⟨?_,(LifecycleClick.freshGoal x 0).1,singleStart x 0 reply n view ordinary⟩
   have choice := freshPlan x (0 : Fin 3) view []
   unfold decide
   dsimp only

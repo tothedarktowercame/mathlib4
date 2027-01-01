@@ -1,8 +1,7 @@
 import DarkTower.WarMachine.LifecycleNestedSplit
 
 /-! A later judgment on a part, separate from a failed fill. This write uses
-the split entry, current rows and saved evidence. The click has yet to offer
-it or append its record. As with credit, the facts are read from this mission.
+the split entry, current rows and saved evidence. The click can append its record after a failed attempt. As with credit, the facts are read from this mission.
 A built part has no fill entry, so its needs stand for its assumptions.
 The closure takes the least withdrawals, not a traversal of old dependencies.
 The row write is local. retire marks the ended entries in their original positions.
@@ -11,311 +10,10 @@ Cases.Small.cycle gives the obstruction on a supplied table. -/
 namespace DarkTower.WarMachine.LifecycleSplit.Refuted
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleClick LifecycleHoleContext
 open LifecycleFirstStep.Defaults (provisional)
+open LifecycleClick.Refuted (Refusal)
 open scoped Classical
 noncomputable section
 variable {V : Type} [Fintype V] [DecidableEq V]
-
-def standing (s : SavedOn V) (e : Entry V) :=
-  e ∈ s.splits ∧ e.active = true ∧ absent s e.proposal
-
-def openPart (s : SavedOn V) (e : Entry V) (i : String) :=
-  ∃ a ∈ e.proposal.parts, a.id = i ∧ ∃ r ∈ s.mission.rows,
-    r.hole.id = i ∧ r.hole.typing = .typed a.statement ∧ ¬ settled s r
-
-def usedReading (s : SavedOn V) (o : HoleObservation) :=
-  repeatedRevision s o.holeId o ∨
-  (∃ e ∈ s.splits, ∃ a ∈ e.proposal.parts, a.id = o.holeId ∧
-    ((∃ t, a.vote = some t ∧ t.evidence.artifactRevision = o.artifactRevision) ∨
-     (∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision))) ∨
-  ∃ q b n ids audit f, EntryOn.fill q f b n ids audit ∈ s.trail ∧ f.holeId = o.holeId ∧
-    f.artifactRevision = o.artifactRevision
-
-inductive Refusal where
-  | noStandingSplit | notOpen | notIndependent | notMismatch | usedRevision
-  deriving DecidableEq
-
-def refusal (s : SavedOn V) (e : Entry V) (o : HoleObservation) : Option Refusal :=
-  if ¬ standing s e then some .noStandingSplit
-  else if ¬ openPart s e o.holeId then some .notOpen
-  else if ¬ JudgeIndependent o ∨ o.judge = "" ∨ o.instrument ≠ provisional.instrument then some .notIndependent
-  else if o.value ≠ .recordedMismatch then some .notMismatch
-  else if o.artifactRevision = "" ∨ usedReading s o then some .usedRevision
-  else none
-
-/-- Only the latest successful fill supplies assumptions and the old belief.
-An already built part starts from its feasibility posterior. -/
-def lastPass (s : SavedOn V) (r : Row) :=
-  s.trail.reverse.findSome? fun
-    | .fill q o b _ ids _ =>
-      if o.holeId = r.hole.id ∧ r.hole.typing = .filled q ∧ o.value = .passingWitness
-      then some (b,ids) else none
-    | _ => none
-
-def basis (s : SavedOn V) (r : Row) : Option ℚ × List String :=
-  match lastPass s r with
-  | some (b,ids) => (some b,ids)
-  | none =>
-    let built := s.splits.reverse.findSome? fun e =>
-      if e.active then e.proposal.parts.findSome? fun a =>
-        if a.id = r.hole.id ∧ a.built.isSome then some a.posterior else none
-      else none
-    (built.orElse fun _ => r.belief, r.needs.getD [])
-
-/-- Standing splits below this division. Follow only accepted entries with an
-absent parent. The old entries themselves are kept for the next unit. -/
-def below (s : SavedOn V) (p : Proposal V) (i : String) :=
-  ∀ f : String → Prop, (∀ j ∈ p.parts.map Part.id, f j) →
-    (∀ e, standing s e → f e.proposal.parent.hole.id → ∀ j ∈ e.proposal.parts.map Part.id, f j) → f i
-
-def lower (s : SavedOn V) (p : Proposal V) :=
-  s.splits.filter fun e => decide (standing s e ∧ below s p e.proposal.parent.hole.id)
-
-def division (s : SavedOn V) (p : Proposal V) :=
-  p.parts.map Part.id ++ (lower s p).flatMap fun e => e.proposal.parts.map Part.id
-
-theorem lowerClosed (s : SavedOn V) (p : Proposal V) (e : Entry V)
-    (standingEntry : standing s e) (parent : e.proposal.parent.hole.id ∈ division s p) :
-    e ∈ lower s p := by
-  refine List.mem_filter.mpr ⟨standingEntry.1,decide_eq_true ⟨standingEntry,?_⟩⟩
-  intro f direct next
-  rcases List.mem_append.mp parent with a|a
-  · exact direct _ a
-  obtain ⟨t,ht,child⟩ := List.mem_flatMap.mp a
-  have info := of_decide_eq_true (List.mem_filter.mp ht).2
-  exact next t info.1 (info.2 f direct next) _ child
-
-theorem lowerLeast (s : SavedOn V) (p : Proposal V) (f : String → Prop)
-    (direct : ∀ i ∈ p.parts.map Part.id, f i)
-    (next : ∀ e, standing s e → f e.proposal.parent.hole.id →
-      ∀ j ∈ e.proposal.parts.map Part.id, f j) (i : String) (h : i ∈ division s p) : f i := by
-  rcases List.mem_append.mp h with a|a
-  · exact direct _ a
-  obtain ⟨e,he,child⟩ := List.mem_flatMap.mp a
-  have info := of_decide_eq_true (List.mem_filter.mp he).2
-  exact next e info.1 (info.2 f direct next) _ child
-
-theorem flat (s : SavedOn V) (p : Proposal V)
-    (h : ∀ e ∈ s.splits, e.proposal.parent.hole.id ∉ p.parts.map Part.id) :
-    lower s p = [] := by
-  apply List.eq_nil_iff_forall_not_mem.mpr
-  intro e he
-  obtain ⟨mem,ok⟩ := List.mem_filter.mp he
-  exact h e mem ((of_decide_eq_true ok).2 (· ∈ p.parts.map Part.id) (fun _ x => x)
-    (fun t ht x => (h t ht.1 x).elim))
-
-def leaves (s : SavedOn V) (p : Proposal V) (i : String) :=
-  i ∈ division s p ∧ ¬ ∃ r ∈ s.mission.rows, r.hole.id = i ∧ Filled r
-
-/-- Only a pass that assumed this parent has its routed needs read back.
-An earlier built part with no saved pass is read by its present needs. -/
-def beforeSplit (s : SavedOn V) (p : Proposal V) (r : Row) :=
-  ∃ b ids, lastPass s r = some (b,ids) ∧ p.parent.hole.id ∈ ids
-
-def redirect (s : SavedOn V) (p : Proposal V) (r : Row) : Row :=
-  if ∃ i ∈ r.needs.getD [], i ∈ division s p then
-    {r with needs := r.needs.map fun ids =>
-      (ids.map fun i => if i ∈ division s p then p.parent.hole.id else i).eraseDups}
-  else r
-
-def current (s : SavedOn V) (p : Proposal V) (r : Row) :=
-  if beforeSplit s p r then (redirect s p r).needs.getD [] else r.needs.getD []
-
-def relied (s : SavedOn V) (p : Proposal V) (r : Row) :=
-  ((basis s r).2 ++ current s p r).eraseDups
-
-/-- The same least credit rule as supports. A removed name can be met by
-its whole goal even in the absence of its row. The parent is back, untyped.
-Only the suppliers shrink as the excluded set grows. -/
-def supplies (s : SavedOn V) (f : Row → Prop) (v : V) :=
-  v ∈ s.mission.stated.holds ∨ ∃ u ∈ s.mission.rows, f u ∧ v ∈ s.mission.wantOf u.hole.id
-
-def supports (s : SavedOn V) (p : Proposal V) (f : Row → Prop) (r : Row) :=
-  ∀ i ∈ current s p r,
-    (∃ t ∈ s.mission.rows, t.hole.id = i ∧ f t) ∨
-    ((i ∈ division s p ∨ i = p.parent.hole.id ∨ ∃ t ∈ s.mission.rows, t.hole.id = i) ∧
-      (s.mission.wantOf i).Nonempty ∧ ∀ v ∈ s.mission.wantOf i, supplies s f v)
-
-def credit (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row) :=
-  ∀ f : Row → Prop, (∀ t, Filled t → ¬g t.hole.id → supports s p f t → f t) → f r
-
-theorem liftSupport (s : SavedOn V) (p : Proposal V) {f k : Row → Prop}
-    (h : ∀ u, f u → k u) {r : Row} (a : supports s p f r) : supports s p k r := by
-  intro i hi
-  rcases a i hi with ⟨t,ht,id,c⟩|⟨present,ne,all⟩
-  · exact .inl ⟨t,ht,id,h _ c⟩
-  · refine .inr ⟨present,ne,fun v hv => ?_⟩
-    rcases all v hv with st|⟨u,hu,c,w⟩
-    · exact .inl st
-    · exact .inr ⟨u,hu,h _ c,w⟩
-
-theorem earns (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row)
-    (f : Filled r) (alive : ¬g r.hole.id) (h : supports s p (credit s p g) r) :
-    credit s p g r :=
-  fun k step => step r f alive (liftSupport s p (fun _ c => c k step) h)
-
-def missingFrom (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row) (i : String) :=
-  (s.mission.wantOf i).filter fun v => ¬ supplies s (credit s p (fun j => g j ∨ j = r.hole.id)) v
-
-def depends (s : SavedOn V) (p : Proposal V) (g : String → Prop) (i j : String) :=
-  ∃ r ∈ s.mission.rows, r.hole.id = j ∧ Filled r ∧
-    i ∈ relied s p r ∧ (missingFrom s p g r i).Nonempty
-
-theorem monotone (s : SavedOn V) (p : Proposal V) {g k : String → Prop}
-    (sub : ∀ i, g i → k i) {i j} (h : depends s p g i j) : depends s p k i j := by
-  obtain ⟨r,hr,id,f,need,v,hv⟩ := h
-  obtain ⟨want,no⟩ := Finset.mem_filter.mp hv
-  refine ⟨r,hr,id,f,need,v,Finset.mem_filter.mpr ⟨want,fun a => no ?_⟩⟩
-  rcases a with st|⟨t,ht,c,w⟩
-  · exact .inl st
-  · exact .inr ⟨t,ht,fun q step => c q (fun u b alive => step u b
-      (fun h => alive (h.imp (sub _) (fun x => x)))),w⟩
-
-def gone (s : SavedOn V) (p : Proposal V) (i : String) :=
-  ∀ g : String → Prop, (∀ j, leaves s p j → g j) →
-    (∀ a b, g a → depends s p g a b → g b) → g i
-
-theorem least (s : SavedOn V) (p : Proposal V) (g : String → Prop)
-    (start : ∀ i, leaves s p i → g i) (next : ∀ i j, g i → depends s p g i j → g j)
-    (i : String) (h : gone s p i) : g i := h g start next
-
-theorem seed (s : SavedOn V) (p : Proposal V) {i} (h : leaves s p i) : gone s p i :=
-  fun _ start _ => start i h
-
-theorem propagates (s : SavedOn V) (p : Proposal V) {i j}
-    (lost : gone s p i) (edge : depends s p (gone s p) i j) : gone s p j :=
-  fun g start next => next i j (lost g start next) (monotone s p
-    (fun _ h => h g start next) edge)
-
-theorem independent (s : SavedOn V) (p : Proposal V) (g : String → Prop)
-    (start : ∀ i, leaves s p i → g i) (next : ∀ i j, g i → depends s p g i j → g j)
-    (minimal : ∀ k : String → Prop, (∀ i, leaves s p i → k i) →
-      (∀ i j, k i → depends s p k i j → k j) → ∀ i, g i → k i)
-    (i : String) : g i ↔ gone s p i :=
-  ⟨minimal _ (fun _ => seed s p) (fun _ _ => propagates s p) i, least s p g start next i⟩
-
-theorem reason (s : SavedOn V) (p : Proposal V) {i} (h : gone s p i) :
-    leaves s p i ∨ ∃ j, gone s p j ∧ depends s p (gone s p) j i := by
-  let g := fun i => leaves s p i ∨ ∃ j, gone s p j ∧ depends s p (gone s p) j i
-  have sub : ∀ i, g i → gone s p i := by
-    rintro a (x|⟨_,x,y⟩)
-    · exact seed s p x
-    · exact propagates s p x y
-  exact h g (fun _ x => .inl x) (fun j _ a b => .inr ⟨j,sub _ a,monotone s p sub b⟩)
-
-def causes (s : SavedOn V) (p : Proposal V) (r : Row) :=
-  ((relied s p r).filter fun i => decide (gone s p i ∧
-    (missingFrom s p (gone s p) r i).Nonempty)).map fun i => (i,missingFrom s p (gone s p) r i)
-
-def parentBack (s : SavedOn V) (p : Proposal V) : Row :=
-  returnNeeds s {p.parent with hole := {p.parent.hole with typing := .untyped}, belief := some (belief ((lower s p).foldr roll s) p)}
-
-def retained (s : SavedOn V) (p : Proposal V) (r : Row) :=
-  r.hole.id ∉ division s p ∨ ¬ gone s p r.hole.id
-
-def removedName (s : SavedOn V) (p : Proposal V) (i : String) :=
-  i ∈ division s p ∧ gone s p i
-
-def revise (s : SavedOn V) (p : Proposal V) (r : Row) : Row :=
-  if gone s p r.hole.id then
-    {redirect s p r with hole := {r.hole with typing := .typed ((claim r).getD "")}, belief := (basis s r).1}
-  else if ¬Filled r then redirect s p r
-  else if beforeSplit s p r then redirect s p r
-  else {r with needs := r.needs.map fun ids => ids.filter fun i => decide (¬removedName s p i)}
-
-def returned (s : SavedOn V) (p : Proposal V) : SavedOn V :=
-  {s with mission := {s.mission with rows := parentBack s p ::
-    (s.mission.rows.filter fun r => decide (retained s p r)).map (revise s p)}}
-
-structure Record (V : Type) [Fintype V] [DecidableEq V] where
-  reading : HoleObservation
-  reason : Option Refusal
-  stayed : List String
-  removed : List String
-  withdrawn : List (Row × List (String × Finset V))
-  ended : List (Entry V)
-  discharged : List (Row × String × Finset V)
-
-def write (s : SavedOn V) (e : Entry V) (o : HoleObservation) : SavedOn V × Record V :=
-  let p := e.proposal
-  match refusal s e o with
-  | some why => (s,⟨o,some why,[],[],[],[],[]⟩)
-  | none =>
-    let ids := division s p
-    (returned s p,⟨o,none,ids.filter fun i => decide (¬ gone s p i),
-      ids.filter fun i => decide (gone s p i),
-      (s.mission.rows.filter fun r => decide (Filled r ∧ gone s p r.hole.id)).map
-        fun r => (r,causes s p r), e :: lower s p,
-      s.mission.rows.flatMap fun r =>
-        if Filled r ∧ ¬gone s p r.hole.id ∧ ¬beforeSplit s p r then
-          (r.needs.getD []).filterMap fun i =>
-            if removedName s p i then some (r,i,s.mission.wantOf i) else none
-        else []⟩)
-
-/-- Mark the entries recorded by the write, preserving their positions,
-original saves, acceptance and evidence. A refused write has an empty list. -/
-def mark (s : SavedOn V) (record : Record V) :=
-  {s with splits := s.splits.map fun e => if e ∈ record.ended then {e with ended := true} else e}
-
-def retire (s : SavedOn V) (e : Entry V) (o : HoleObservation) :=
-  let w := write s e o
-  (mark w.1 w.2,w.2)
-
-theorem markHistory (s : SavedOn V) (r : Record V) :
-    (mark s r).splits.map (fun e => {e with ended := false}) =
-      s.splits.map (fun e => {e with ended := false}) := by
-  simp only [mark,List.map_map]
-  apply List.map_congr_left
-  intro e _
-  simp only [Function.comp_apply]
-  split <;> rfl
-
-theorem markEnded (s : SavedOn V) (r : Record V) (e : Entry V)
-    (mem : e ∈ s.splits) (endHere : e ∈ r.ended) :
-    {e with ended := true} ∈ (mark s r).splits ∧
-    ¬standing (mark s r) {e with ended := true} := by
-  refine ⟨List.mem_map.mpr ⟨e,mem,if_pos endHere⟩,?_⟩
-  simp [standing,SplitEntry.active]
-
-theorem markRefused (s : SavedOn V) (e : Entry V) (o : HoleObservation)
-    (bad : refusal s e o ≠ none) : (retire s e o).1 = s := by
-  cases h : refusal s e o <;> simp [h] at bad
-  simp [retire,write,h,mark]
-  cases s; rfl
-
-theorem noSplit (s : SavedOn V) (e : Entry V) (o : HoleObservation)
-    (empty : ∀ a ∈ s.splits, a.accepted ≠ true) :
-    write s e o = (s,⟨o,some .noStandingSplit,[],[],[],[],[]⟩) := by
-  have no : ¬ standing s e := fun h => empty e h.1 (Bool.and_eq_true _ _ |>.mp h.2.1).1
-  simp [write,refusal,no]
-
-theorem refused (s : SavedOn V) (e : Entry V) (o : HoleObservation)
-    (h : refusal s e o ≠ none) : (write s e o).1 = s ∧ (write s e o).2.reason = refusal s e o := by
-  cases a : refusal s e o <;> simp [write,a] at h ⊢
-
-theorem independentReading (s : SavedOn V) (e : Entry V) (o : HoleObservation)
-    (ok : refusal s e o = none) :
-    standing s e ∧ openPart s e o.holeId ∧ JudgeIndependent o ∧ o.value = .recordedMismatch ∧
-    ¬ usedReading s o := by
-  unfold refusal at ok
-  split_ifs at ok with h a b c d; try contradiction
-  exact ⟨h,a,not_not.mp (not_or.mp b).1,not_not.mp c,(not_or.mp d).2⟩
-
-theorem markApplied (s : SavedOn V) (e : Entry V) (o : HoleObservation)
-    (ok : refusal s e o = none) (q : Entry V) (h : q ∈ (retire s e o).2.ended) :
-    {q with ended := true} ∈ (retire s e o).1.splits ∧
-      ¬standing (retire s e o).1 {q with ended := true} := by
-  apply markEnded (write s e o).1 (write s e o).2 q _ h
-  rw [retire,write,ok] at h
-  change q ∈ e :: lower s e.proposal at h
-  rcases List.mem_cons.mp h with rfl|b
-  · rw [write,ok]
-    exact (independentReading s q o ok).1.1
-  · rw [write,ok]
-    exact (List.mem_filter.mp b).1
-
-theorem skipped (s : SavedOn V) (e : Entry V) (ended : e.ended = true) :
-    roll e s = s ∧ (if e.active then restoreRows s e.proposal else s) = s := by
-  simp [roll,SplitEntry.active,ended]
 
 theorem sameId (s : SavedOn V) (p : Proposal V) (r : Row) :
     (revise s p r).hole.id = r.hole.id := by
@@ -338,6 +36,21 @@ theorem unchanged (s : SavedOn V) (p : Proposal V) (r : Row) (h : ¬ gone s p r.
     (revise s p r).hole.typing = r.hole.typing ∧ (revise s p r).belief = r.belief := by
   unfold revise redirect
   split_ifs <;> exact ⟨rfl,rfl⟩
+
+theorem noPrevious (s : SavedOn V) (r : Row)
+    (clean : ∀ n, EntryOn.partRefuted n ∉ s.trail) : previousNeeds s r = [] := by
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro i hi
+  obtain ⟨e,he,mem⟩ := List.mem_flatMap.mp hi
+  cases e <;> try simp at mem
+  exact clean _ (List.mem_reverse.mp ((List.takeWhile_sublist _).subset he))
+
+theorem priorDischarge (s : SavedOn V) (p : Proposal V) (r : Row)
+    (hr : r ∈ s.mission.rows) (filled : Filled r) (i : String)
+    (old : i ∈ previousNeeds s r) (loss : (missingFrom s p (gone s p) r i).Nonempty)
+    (absent : ¬∃ t ∈ s.mission.rows, t.hole.id = i ∧ Filled t) : gone s p r.hole.id :=
+  propagates s p (seed s p ⟨.inr ⟨r,hr,filled,old⟩,absent⟩)
+    ⟨r,hr,rfl,filled,by simp [relied,old],loss⟩
 
 theorem reasonFor (s : SavedOn V) (p : Proposal V) (r : Row)
     (ids : UniqueIds s.mission.rows) (hr : r ∈ s.mission.rows) (f : Filled r)
@@ -440,13 +153,13 @@ theorem noDangling (s : SavedOn V) (p : Proposal V)
     have rem : ¬removedName s p i := fun x => fresh i old x.1
     by_cases present : ∃ t ∈ s.mission.rows, t.hole.id = i
     · exact .inl (namePresent s p i (.inr ⟨present,rem⟩))
-    · exact .inr ⟨present,fun x => rem ⟨x,seed s p ⟨x,fun ⟨t,ht,id,_⟩ => present ⟨t,ht,id⟩⟩⟩,.inl old⟩
+    · exact .inr ⟨present,fun x => rem ⟨x,seed s p ⟨.inl x,fun ⟨t,ht,id,_⟩ => present ⟨t,ht,id⟩⟩⟩,.inl old⟩
   obtain ⟨u,hu,rfl⟩ := List.mem_map.mp h
   rcases needsAfter s p u i hi with root|⟨old,keep⟩
   · exact .inl (namePresent s p i (.inl root))
   by_cases present : ∃ t ∈ s.mission.rows, t.hole.id = i
   · exact .inl (namePresent s p i (.inr ⟨present,keep⟩))
-  · exact .inr ⟨present,fun x => keep ⟨x,seed s p ⟨x,fun ⟨t,ht,id,_⟩ => present ⟨t,ht,id⟩⟩⟩,
+  · exact .inr ⟨present,fun x => keep ⟨x,seed s p ⟨.inl x,fun ⟨t,ht,id,_⟩ => present ⟨t,ht,id⟩⟩⟩,
       .inr ⟨u,(List.mem_filter.mp hu).1,old⟩⟩
 
 theorem namesReturned (s : SavedOn V) (p : Proposal V) (old : namesPresent s)
@@ -514,7 +227,7 @@ theorem creditAfter (s : SavedOn V) (p : Proposal V) (r : Row)
       · rcases a with div|root|seen
         · exact .inr ⟨by
             by_contra no
-            exact keep ⟨div,seed s p ⟨div,fun ⟨u,hu,id,_⟩ => no ⟨u,hu,id⟩⟩⟩,keep⟩
+            exact keep ⟨div,seed s p ⟨.inl div,fun ⟨u,hu,id,_⟩ => no ⟨u,hu,id⟩⟩⟩,keep⟩
         · exact .inl root
         · exact .inr ⟨seen,keep⟩
   rcases h i required with ⟨u,hu,id,c⟩|⟨_,ne,all⟩
@@ -580,7 +293,7 @@ theorem creditBack (s : SavedOn V) (p : Proposal V)
     · contradiction
     · cases e : r.needs <;> simp [e] at hi present
       exact present hi
-  have asked : i ∈ relied s p r := by simp [relied,hi]
+  have asked : i ∈ relied s p r := by simp [relied,previousNeeds,hi]
   refine .inr ⟨.inl rem.1,?_,fun v hv => ?_⟩
   · -- The nonempty goal is needed for the ordinary alternative only.
     exact goals i rem.1
@@ -649,7 +362,7 @@ theorem freeOfLoss (s : SavedOn V) (p : Proposal V) (r : Row)
     r ∈ (returned s p).mission.rows ∧ revise s p r = r := by
   have stay := supplied s p r hr ids f (fun i a b => (h i a b).elim)
   have same := unchangedNeeds s p r stay f plain (fun i hi loss =>
-    h i (by simp [relied,current,plain,hi]) loss.2)
+    h i (by simp [relied,previousNeeds,current,plain,hi]) loss.2)
   exact ⟨same ▸ stays s p r hr stay,same⟩
 
 theorem recordedDischarge (s : SavedOn V) (e : Entry V) (o : HoleObservation)
@@ -665,7 +378,7 @@ theorem recordedDischarge (s : SavedOn V) (e : Entry V) (o : HoleObservation)
     · rename_i lost
       cases eq
       exact ⟨rfl,dischargedFacts s e.proposal r ht alive.1 alive.2.1 i
-        (by simp [relied,current,alive.2.2,hj]) lost.2⟩
+        (by simp [relied,previousNeeds,current,alive.2.2,hj]) lost.2⟩
     · contradiction
   · simp at mem
 
@@ -676,7 +389,7 @@ theorem lowerParts (s : SavedOn V) (p : Proposal V) (e : Entry V)
     restoreRows (returned s p) e.proposal = returned s p := by
   have part : a.id ∈ division s p :=
     List.mem_append_right _ (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨a,ha,rfl⟩⟩)
-  exact noRestore s p e.proposal a ha different ⟨part,seed s p ⟨part,openRow⟩⟩
+  exact noRestore s p e.proposal a ha different ⟨part,seed s p ⟨.inl part,openRow⟩⟩
 
 theorem flatProduct (s : SavedOn V) (p : Proposal V) (low : lower s p = []) :
     (parentBack s p).belief = some (belief s p) := by simp [parentBack,low]
@@ -907,10 +620,10 @@ theorem deliveryOnly :
   have leaf (i : String) : gone once outer4 i ↔ leaves once outer4 i := by
     apply leafOnly
     intro j
-    simp [depends,relied,current,beforeSplit,root,Example.whole,LifecycleStart.row,outer4,shape.1,shape.2.2.2.2.2.2,filled4,fill,child,a4,b4,Filled,basis,lastPass,evidence,LifecycleTurn.Examples.obs]
+    simp [depends,relied,previousNeeds,current,beforeSplit,root,Example.whole,LifecycleStart.row,outer4,shape.1,shape.2.2.2.2.2.2,filled4,fill,child,a4,b4,Filled,basis,lastPass,evidence,LifecycleTurn.Examples.obs]
   have both : gone once outer4 "B" ∧ ¬gone once outer4 "A" := by
     rw [leaf,leaf]
-    simp [leaves,division,shape.1,outer4,a4,b4,child,filled4,fill,Filled]
+    simp [shape.2.2.2.2.2.2,leaves,lostNeed,previousNeeds,division,shape.1,outer4,a4,b4,child,filled4,fill,Filled]
   rw [write,ok]
   have table : (returned once outer4).mission.rows = [parentBack once outer4,filled4 outer4 a4 (9/10)] := by
     have same := freeRevise once outer4 (filled4 outer4 a4 (9/10)) both.2 rfl
@@ -994,7 +707,7 @@ def routedC := route outer4 c4
     ¬ repeatedRevision s i o := by
   simp [repeatedRevision,known,outer4,a4,b4,Example.reading,evidence,LifecycleTurn.Examples.obs,fresh]
 
-@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _
+@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _ (by simp [reviewMove,pass4])
 
 @[local simp] theorem partsHistory : parts.trail = [] := by
   rw [parts,split,if_pos allowed4,restoreTrail]; rfl
@@ -1149,12 +862,12 @@ theorem withdrawn : let w := write afterC record (impossible "B")
     simp [basis,lastPass,outsideFill.2.1,keptC,routedC,route,c4,evidence,LifecycleTurn.Examples.obs]
   have relies : relied afterC outer4 keptC = ["B","A"] := by
     rw [relied,source]
-    simp [current,beforeSplit,lastPass,outsideFill.2.1,keptC,routedC,route,c4,outer4,root,Example.whole,LifecycleStart.row,a4,b4,evidence,LifecycleTurn.Examples.obs]
+    simp [previousNeeds,current,beforeSplit,lastPass,outsideFill.2.1,keptC,routedC,route,c4,outer4,root,Example.whole,LifecycleStart.row,a4,b4,evidence,LifecycleTurn.Examples.obs]
     decide
   have bad : gone afterC outer4 "B" :=
-    seed _ _ (by simp [leaves,division,outsideFill.1,outer4,a4,b4,child,filled4,fill,keptC,routedC,route,c4,Filled])
+    seed _ _ (by simp [outsideFill.2.1,leaves,lostNeed,previousNeeds,division,outsideFill.1,outer4,a4,b4,child,filled4,fill,keptC,routedC,route,c4,Filled])
   have drop : gone afterC outer4 "C" :=
-    propagates _ _ bad ⟨keptC,by rw [outsideFill.1]; simp,rfl,⟨rfl,"C",rfl⟩,by simp [relied,source],by simp [miss]⟩
+    propagates _ _ bad ⟨keptC,by rw [outsideFill.1]; simp,rfl,⟨rfl,"C",rfl⟩,by simp [outsideFill.2.1,relied,previousNeeds,source],by simp [miss]⟩
   have keep : ¬ gone afterC outer4 "A" := by
     intro h
     rcases reason _ _ h with leaf|⟨_,_,u,hu,id,_,need,_⟩
@@ -1162,7 +875,7 @@ theorem withdrawn : let w := write afterC record (impossible "B")
     · rw [outsideFill.1] at hu
       simp at hu
       rcases hu with rfl|rfl|rfl
-      · simp [relied,current,beforeSplit,basis,lastPass,outsideFill.2.1,onceHistory,evidence,LifecycleTurn.Examples.obs,filled4,fill,child,outer4,a4,b4] at need
+      · simp [relied,previousNeeds,current,beforeSplit,basis,lastPass,outsideFill.2.1,onceHistory,evidence,LifecycleTurn.Examples.obs,filled4,fill,child,outer4,a4,b4] at need
       · contradiction
       · contradiction
   have ok : refusal afterC record (impossible "B") = none := by
@@ -1228,11 +941,11 @@ theorem nested : (write two.saved innerEntry (impossible "Y")).2.reason = none �
   have miss (i : String) : gone two.saved Nested.inner i ↔ leaves two.saved Nested.inner i := by
     apply leafOnly
     intro j
-    simp [depends,relied,current,beforeSplit,redirect,root,Example.whole,LifecycleStart.row,rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
+    simp [twoHistory,depends,relied,previousNeeds,current,beforeSplit,redirect,root,Example.whole,LifecycleStart.row,rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
   have both : gone two.saved Nested.inner "X" ∧ gone two.saved Nested.inner "Y" ∧ ¬gone two.saved Nested.inner "B" := by
     rw [miss,miss,miss]
     simp only [leaves,division,low,List.flatMap_nil,List.append_nil]
-    simp [rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
+    simp [twoHistory,previousNeeds,lostNeed,rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
   have table : innerBack.mission.rows = [parentBack two.saved Nested.inner,child outer b] := by
     rw [innerBack,write,ok]
     have same := freeRevise two.saved Nested.inner (child outer b) both.2.2 rfl
@@ -1316,10 +1029,10 @@ theorem lemmaRefuted : let w := write Example.LemmaStep.parts entry (impossible 
   have leave (i : String) : gone Example.LemmaStep.parts Example.LemmaStep.proposal i ↔ leaves Example.LemmaStep.parts Example.LemmaStep.proposal i := by
     apply leafOnly
     intro j
-    simp [depends,relied,current,beforeSplit,redirect,Example.whole,LifecycleStart.row,table.1,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled]
+    simp [initialTable.1,depends,relied,previousNeeds,current,beforeSplit,redirect,Example.whole,LifecycleStart.row,table.1,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled]
   have both : gone Example.LemmaStep.parts Example.LemmaStep.proposal "A" ∧ gone Example.LemmaStep.parts Example.LemmaStep.proposal "B" := by
     rw [leave,leave]
-    simp [leaves,division,table.1,Example.LemmaStep.proposal,child,final,Example.a,Example.b,Filled]
+    simp [initialTable.1,leaves,lostNeed,previousNeeds,division,table.1,Example.LemmaStep.proposal,child,final,Example.a,Example.b,Filled]
   rw [write,ok]
   simp [division,show entry.proposal = Example.LemmaStep.proposal from rfl,show Example.LemmaStep.proposal.parts.map Part.id = ["B","A"] from rfl,returned,table.1,retained,division,low,both,child,final,Example.a,Example.b,Filled,
     finish,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,parentBack]
@@ -1347,7 +1060,7 @@ theorem assumedRefuted : let w := write early entry (impossible "B")
       LifecycleTurn.Examples.obs,provisional,Example.whole,LifecycleStart.row,lemmaRow,filledStep,stepRow,fill]
   have low : lower early Example.LemmaStep.proposal = [] := flat _ _ (by simp [log,entry,Example.LemmaStep.proposal,Example.b,final,Example.a,Example.whole,LifecycleStart.row])
   have root : gone early Example.LemmaStep.proposal "B" :=
-    seed _ _ (by simp [leaves,division,rs,Example.LemmaStep.proposal,final,Example.a,Example.b,lemmaRow,filledStep,stepRow,fill,child,Filled])
+    seed _ _ (by simp [withAssumption.1,leaves,lostNeed,previousNeeds,division,rs,Example.LemmaStep.proposal,final,Example.a,Example.b,lemmaRow,filledStep,stepRow,fill,child,Filled])
   have miss : missingFrom early Example.LemmaStep.proposal (gone early Example.LemmaStep.proposal) filledStep "B" = {false} := by
     rw [waiting.1]
     have no : ¬ supplies Example.LemmaStep.written
@@ -1365,10 +1078,10 @@ theorem assumedRefuted : let w := write early entry (impossible "B")
     simp [basis,lastPass,withAssumption.1,filledStep,stepRow,fill,child,final,Example.a,evidence,LifecycleTurn.Examples.obs]
   have relies : relied early Example.LemmaStep.proposal filledStep = ["B"] := by
     rw [relied,basisA]
-    simp [current,beforeSplit,lastPass,withAssumption.1,filledStep,stepRow,fill,child,final,Example.a,Example.LemmaStep.proposal,Example.whole,LifecycleStart.row,evidence,LifecycleTurn.Examples.obs]
+    simp [previousNeeds,current,beforeSplit,lastPass,withAssumption.1,filledStep,stepRow,fill,child,final,Example.a,Example.LemmaStep.proposal,Example.whole,LifecycleStart.row,evidence,LifecycleTurn.Examples.obs]
     decide
   have goneA : gone early Example.LemmaStep.proposal "A" :=
-    propagates _ _ root ⟨filledStep,by rw [rs]; simp,rfl,⟨rfl,_,rfl⟩,by simp [relied,basisA],by simp [miss]⟩
+    propagates _ _ root ⟨filledStep,by rw [rs]; simp,rfl,⟨rfl,_,rfl⟩,by simp [withAssumption.1,relied,previousNeeds,basisA],by simp [miss]⟩
   have st : early.mission.stated.holds = ∅ := by rw [waiting.1]; exact table.2.2.2.1
   rw [write,ok]
   simp [division,show entry.proposal = Example.LemmaStep.proposal from rfl,show Example.LemmaStep.proposal.parts.map Part.id = ["B","A"] from rfl,returned,rs,retained,division,low,root,goneA,
@@ -1400,11 +1113,11 @@ theorem stepRefuted : let w := write firstDone entry (impossible "A")
   have leave (i : String) : gone firstDone Example.LemmaStep.proposal i ↔ leaves firstDone Example.LemmaStep.proposal i := by
     apply leafOnly
     intro j
-    simp [depends,relied,current,beforeSplit,Example.whole,LifecycleStart.row,rows,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled,filledLemma,lemmaRow,fill,stepRow,
+    simp [depends,relied,previousNeeds,current,beforeSplit,Example.whole,LifecycleStart.row,rows,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled,filledLemma,lemmaRow,fill,stepRow,
       basis,lastPass,initialTable.2.2.2.1,evidence,LifecycleTurn.Examples.obs]
   have both : gone firstDone Example.LemmaStep.proposal "A" ∧ ¬gone firstDone Example.LemmaStep.proposal "B" := by
     rw [leave,leave]
-    simp [leaves,division,rows,Example.LemmaStep.proposal,child,final,Example.a,Example.b,Filled,filledLemma,lemmaRow,fill,stepRow]
+    simp [initialTable.2.2.2.1,leaves,lostNeed,previousNeeds,division,rows,Example.LemmaStep.proposal,child,final,Example.a,Example.b,Filled,filledLemma,lemmaRow,fill,stepRow]
   have parentGoal : Example.LemmaStep.parts.mission.wantOf "initial" = {true} := by
     rw [Example.LemmaStep.parts,show (split Example.LemmaStep.start Example.LemmaStep.proposal).saved.mission.wantOf "initial" = _ from
       splitKeepsGoal valid "initial" (.inl (by simp [Example.LemmaStep.start,Example.whole,LifecycleStart.row]))]
@@ -1514,11 +1227,11 @@ theorem reopens : backA.mission.rows = [r,keptB] ∧ backA.mission.wantOf "initi
   have leaf (i : String) : gone firstB outer i ↔ leaves firstB outer i := by
     apply leafOnly
     intro j
-    simp [depends,relied,current,beforeSplit,root,Example.whole,LifecycleStart.row,beforeB.1,child,outer,plan,a,b,part,Filled,keptB,filled,fill,basis,lastPass,
+    simp [depends,relied,previousNeeds,current,beforeSplit,root,Example.whole,LifecycleStart.row,beforeB.1,child,outer,plan,a,b,part,Filled,keptB,filled,fill,basis,lastPass,
       beforeB.2.2.2.2,evidence,LifecycleTurn.Examples.obs]
   have both : gone firstB outer "A" ∧ ¬gone firstB outer "B" := by
     rw [leaf,leaf]
-    simp [leaves,division,beforeB.1,outer,plan,child,a,b,part,Filled,keptB,filled,fill]
+    simp [beforeB.2.2.2.2,leaves,lostNeed,previousNeeds,division,beforeB.1,outer,plan,child,a,b,part,Filled,keptB,filled,fill]
   have table : backA.mission.rows = [r,keptB] := by
     rw [backA,write,ok]
     have same := freeRevise firstB outer keptB both.2 rfl
@@ -1775,7 +1488,7 @@ theorem rows : s.mission.rows = [child p a,child p x,U,K,B,E,F] := by rw [shape.
 theorem ids : UniqueIds s.mission.rows := by simp [UniqueIds,rows,U,K,B,E,F,child,p,a,x,u,k,b,e,f,part]
 theorem sources : relied s p U = ["A"] ∧ relied s p K = ["X"] ∧
     relied s p B = ["K"] ∧ relied s p E = ["K"] := by
-  simp [relied,current,beforeSplit,basis,lastPass,shape.2.1,shape.2.2,record,U,K,B,E,child,p,u,k,b,e,part,root,Example.whole,LifecycleStart.row]
+  simp [relied,previousNeeds,current,beforeSplit,basis,lastPass,shape.2.1,shape.2.2,record,U,K,B,E,child,p,u,k,b,e,part,root,Example.whole,LifecycleStart.row]
   decide
 theorem first (g : String → Prop) (alive : ¬g "U") : credit s p g U := by
   refine earns _ _ _ _ ⟨rfl,"U",rfl⟩ alive ?_
@@ -1862,7 +1575,7 @@ theorem counter : let w := write s record o
     · exact ⟨stays s p E (by simp [rows]) ok.2.2.2,creditAfter s p E (by simp [rows]) ep⟩
   have lost : gone s p "A" ∧ gone s p "X" ∧ gone s p "F" := by
     refine ⟨seed _ _ ?_,seed _ _ ?_,seed _ _ ?_⟩ <;>
-      simp [leaves,division,rows,U,K,B,E,F,child,p,a,x,u,k,b,e,f,part,Filled]
+      simp [shape.2.1,leaves,lostNeed,previousNeeds,division,rows,U,K,B,E,F,child,p,a,x,u,k,b,e,f,part,Filled]
   refine ⟨rfl,?_,?_,all,?_⟩
   · simp [division,low,show p.parts.map Part.id = ["A","X","U","K","B","E","F"] from rfl,ok,lost]
   · simp [rows,show U.hole.id = "U" from rfl,show K.hole.id = "K" from rfl,show B.hole.id = "B" from rfl,
@@ -1984,11 +1697,11 @@ theorem dangling : let w := write s record o
   have low : lower s p = [] := flat _ _ (by simp [shape.2.2,record,p,root,Example.whole,LifecycleStart.row,a,u,f,part])
   have rs : s.mission.rows = [child p a,U,F] := by rw [shape.1,facts.1]
   have lost : gone s p "A" ∧ gone s p "F" := by
-    refine ⟨seed _ _ ?_,seed _ _ ?_⟩ <;> simp [leaves,division,rs,U,F,child,p,a,u,f,part,Filled]
+    refine ⟨seed _ _ ?_,seed _ _ ?_⟩ <;> simp [shape.2.1,leaves,lostNeed,previousNeeds,division,rs,U,F,child,p,a,u,f,part,Filled]
   have stay : ¬gone s p "U" := by
     refine supplied s p U (by simp [rs]) (by simp [UniqueIds,rs,U,F,child,p,a,u,f,part]) ⟨rfl,"U",rfl⟩ ?_
     intro i hi _
-    have eq : i = "A" := by simpa [relied,current,beforeSplit,basis,lastPass,shape.2.1,shape.2.2,record,U,child,p,u,part,root,Example.whole,LifecycleStart.row] using hi
+    have eq : i = "A" := by simpa [previousNeeds,relied,current,beforeSplit,basis,lastPass,shape.2.1,shape.2.2,record,U,child,p,u,part,root,Example.whole,LifecycleStart.row] using hi
     subst i
     simp [missingFrom,shape.1,facts.2.2.1,supplies,facts.2.1]
   rw [write,valid,show record.proposal = p from rfl]
@@ -2076,7 +1789,7 @@ theorem low (ls : List String) : lower (table ls) outer = [] :=
 theorem uniqueTable (ls : List String) : UniqueIds (table ls).mission.rows := by
   simp [UniqueIds,table,show A.hole.id = "A" from rfl,show B.hole.id = "B" from rfl,show E.hole.id = "E" from rfl]
 theorem lost (ls : List String) : gone (table ls) outer "A" :=
-  seed _ _ (by simp [leaves,division,table,outer,Nested.plan,A,B,E,child,fill,a,b,Nested.part,Filled])
+  seed _ _ (by simp [pass,evidence,LifecycleTurn.Examples.obs,leaves,lostNeed,previousNeeds,division,table,outer,Nested.plan,A,B,E,child,fill,a,b,Nested.part,Filled])
 theorem small : let w := write s outerEntry o
     w.2.reason = none ∧ w.2.removed = ["A","B"] ∧
     w.2.withdrawn = [(B,[("A",{0,1})]),(E,[("B",{2})])] ∧
@@ -2084,7 +1797,8 @@ theorem small : let w := write s outerEntry o
   have aLost : gone s outer "A" := lost _
   have eb : relied s outer B = ["A"] ∧ relied s outer E = ["B"] := by
     rw [relied,relied,show s = table ["A"] from rfl,(source _).1,(source _).2]
-    simp [current,beforeSplit,lastPass,table,B,E,fill,child,outer,Nested.plan,a,b,Nested.part,pass,evidence,LifecycleTurn.Examples.obs,root,Example.whole,LifecycleStart.row]
+
+    simp [previousNeeds,current,beforeSplit,lastPass,table,B,E,fill,child,outer,Nested.plan,a,b,Nested.part,pass,evidence,LifecycleTurn.Examples.obs,root,Example.whole,LifecycleStart.row]
     decide
   have no (g : String → Prop) (h : g "B") (z : Row) (c : credit s outer g z)
       (hz : z ∈ s.mission.rows) : False := by
@@ -2147,7 +1861,8 @@ theorem outside : let w := write t outerEntry o
     credited w.1.mission E := by
   have eb : relied t outer B = [] ∧ relied t outer E = ["B"] := by
     rw [relied,relied,show t = table [] from rfl,(source _).1,(source _).2]
-    simp [current,beforeSplit,lastPass,table,B,E,fill,child,outer,Nested.plan,a,b,Nested.part,pass,evidence,LifecycleTurn.Examples.obs,root,Example.whole,LifecycleStart.row]
+
+    simp [previousNeeds,current,beforeSplit,lastPass,table,B,E,fill,child,outer,Nested.plan,a,b,Nested.part,pass,evidence,LifecycleTurn.Examples.obs,root,Example.whole,LifecycleStart.row]
     decide
   have keep : ¬gone t outer "B" := supplied t outer B (by simp [t,table]) (uniqueTable _) ⟨rfl,"B",rfl⟩ (by simp [eb])
   have stay : ¬gone t outer "E" := supplied t outer E (by simp [t,table]) (uniqueTable _) ⟨rfl,"E",rfl⟩ (by simp [eb,keep])
@@ -2201,7 +1916,7 @@ theorem waitsAfter : let w := write earlier outerEntry o
     simp [beforeSplit,lastPass,earlier,pass,evidence,LifecycleTurn.Examples.obs,show E.hole.id = "E" from rfl,show E.hole.typing = .filled "E" from rfl,show outer.parent.hole.id = "initial" from rfl]
   have needs : relied earlier outer E = ["initial"] := by
     rw [relied,current,if_pos pre]
-    simp [basis,lastPass,earlier,pass,evidence,LifecycleTurn.Examples.obs,show E.hole.id = "E" from rfl,
+    simp [previousNeeds,basis,lastPass,earlier,pass,evidence,LifecycleTurn.Examples.obs,show E.hole.id = "E" from rfl,
       show E.hole.typing = .filled "E" from rfl,redirect,show E.needs = some ["B"] from rfl,
       division,show outer.parts.map Part.id = ["A","B"] from rfl,show outer.parent.hole.id = "initial" from rfl]
     decide
@@ -2210,8 +1925,12 @@ theorem waitsAfter : let w := write earlier outerEntry o
     refine (least earlier outer (fun i => i ≠ "initial" ∧ i ≠ "E") ?_ ?_ "E" h).2 rfl
     · intro i hi
       simp only [leaves,division,hd,List.flatMap_nil,List.append_nil] at hi
-      simp [outer,Nested.plan,a,b,Nested.part] at hi
-      rcases hi.1 with rfl|rfl <;> decide
+      rcases hi.1 with h|h
+      · simp [outer,Nested.plan,a,b,Nested.part] at h
+        rcases h with rfl|rfl <;> decide
+      · obtain ⟨r,_,_,need⟩ := h
+        rw [noPrevious _ _ (by simp [earlier,t,table,pass])] at need
+        simp at need
     · intro i j hi step
       obtain ⟨v,hv,rfl,_,mem,_⟩ := step
       simp [earlier,t,table] at hv
@@ -2303,10 +2022,10 @@ theorem cycle :
           splitEntries,decide_eq_true Nested.first];rfl
       simp [loopTable,s,table,entries,outerEntry,outer,Nested.plan,root,Example.whole,LifecycleStart.row,a,b,Nested.part])
   have hi : gone loopTable outer "A" :=
-    seed _ _ (by simp [leaves,division,loopTable,outer,Nested.plan,A,B,loopRow,E,child,fill,a,b,Nested.part,Filled])
+    seed _ _ (by simp [leaves,lostNeed,previousNeeds,division,loopTable,outer,Nested.plan,A,B,loopRow,E,child,fill,a,b,Nested.part,Filled])
   have goneB : gone loopTable outer "B" := by
     refine propagates _ _ hi ⟨B,by simp [loopTable],rfl,⟨rfl,"B",rfl⟩,?_,0,Finset.mem_filter.mpr ⟨by simp [loopTable,s,table],?_⟩⟩
-    · simp [relied,basis,lastPass,loopTable,s,table,pass,evidence,LifecycleTurn.Examples.obs,show B.hole.id = "B" from rfl,show B.hole.typing = .filled "B" from rfl]
+    · simp [relied,previousNeeds,basis,lastPass,loopTable,s,table,pass,evidence,LifecycleTurn.Examples.obs,show B.hole.id = "B" from rfl,show B.hole.typing = .filled "B" from rfl]
     · rintro (st|⟨r,hr,c,g⟩)
       · change (0:F) ∈ one.saved.mission.stated.holds at st
         rw [Nested.oneMission] at st
@@ -2322,8 +2041,12 @@ theorem cycle :
     refine least _ _ (fun j => j ≠ "E") ?_ ?_ _ h rfl
     · intro i hi
       simp only [leaves,division,parent,List.flatMap_nil,List.append_nil] at hi
-      simp [outer,Nested.plan,a,b,Nested.part] at hi
-      rcases hi.1 with rfl|rfl <;> decide
+      rcases hi.1 with h|h
+      · simp [outer,Nested.plan,a,b,Nested.part] at h
+        rcases h with rfl|rfl <;> decide
+      · obtain ⟨r,_,_,need⟩ := h
+        rw [noPrevious _ _ (by simp [loopTable,pass])] at need
+        simp at need
     · intro i j alive step
       obtain ⟨r,hr,rfl,_,need,_⟩ := step
       simp [loopTable] at hr
@@ -2331,7 +2054,7 @@ theorem cycle :
       · decide
       · decide
       · apply (alive ?_).elim
-        simp [relied,basis,lastPass,current,beforeSplit,loopTable,s,table,pass,evidence,LifecycleTurn.Examples.obs,
+        simp [relied,previousNeeds,basis,lastPass,current,beforeSplit,loopTable,s,table,pass,evidence,LifecycleTurn.Examples.obs,
           show loopRow.hole.id = "E" from rfl,show loopRow.hole.typing = .filled "E" from rfl,show loopRow.needs = some ["E"] from rfl,
           outer,Nested.plan,root,Example.whole,LifecycleStart.row] at need
         exact need
@@ -2552,8 +2275,12 @@ theorem result : let w := write state e (impossible "B")
     refine (least state outer4 (fun i => i ≠ "initial" ∧ i ≠ "C") ?_ ?_ "C" h).2 rfl
     · intro i hi
       simp only [leaves,division,low,List.flatMap_nil,List.append_nil] at hi
-      simp [outer4,Nested.outer4,a4,b4,Nested.a4,Nested.b4] at hi
-      rcases hi.1 with rfl|rfl <;> decide
+      rcases hi.1 with h|h
+      · simp [outer4,Nested.outer4,a4,b4,Nested.a4,Nested.b4] at h
+        rcases h with rfl|rfl <;> decide
+      · obtain ⟨r,_,_,need⟩ := h
+        rw [noPrevious _ _ (by simp [shape.2.1,initial.2.1,ev])] at need
+        simp at need
     · intro i j hi step
       obtain ⟨v,hv,rfl,filled,mem,_⟩ := step
       rw [shape.1,rows] at hv
@@ -2561,7 +2288,7 @@ theorem result : let w := write state e (impossible "B")
       rcases hv with rfl|rfl|rfl
       · simp [Filled,z,child,outer4,Nested.outer4,a4,Nested.a4] at filled
       · simp [Filled,r,child,outer4,Nested.outer4,b4,Nested.b4] at filled
-      · simp [relied,source,current,pre,redirect,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at mem
+      · simp [relied,noPrevious state cR (by simp [shape.2.1,initial.2.1]),source,current,pre,redirect,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at mem
         exact (hi.1 mem).elim
   rw [write,ok,show e.proposal = outer4 from rfl]
   refine ⟨rfl,source,rfl,?_,?_⟩
@@ -2593,9 +2320,9 @@ theorem oldClaim : let w := write state e (impossible "B")
       rw [write,yes] at z
       exact z
     have leavesA : gone state outer4 "A" :=
-      seed _ _ (by simp [leaves,division,shape.1,rows,outer4,Nested.outer4,z,r,child,a4,b4,Nested.a4,Nested.b4,Filled,cR,route,cDone,c4,Cases.Counterexample.c4])
+      seed _ _ (by simp [shape.2.1,initial.2.1,ev,evidence,LifecycleTurn.Examples.obs,leaves,lostNeed,previousNeeds,division,shape.1,rows,outer4,Nested.outer4,z,r,child,a4,b4,Nested.a4,Nested.b4,Filled,cR,route,cDone,c4,Cases.Counterexample.c4])
     have leavesB : gone state outer4 "B" :=
-      seed _ _ (by simp [leaves,division,shape.1,rows,outer4,Nested.outer4,z,r,child,a4,b4,Nested.a4,Nested.b4,Filled,cR,route,cDone,c4,Cases.Counterexample.c4])
+      seed _ _ (by simp [shape.2.1,initial.2.1,ev,evidence,LifecycleTurn.Examples.obs,leaves,lostNeed,previousNeeds,division,shape.1,rows,outer4,Nested.outer4,z,r,child,a4,b4,Nested.a4,Nested.b4,Filled,cR,route,cDone,c4,Cases.Counterexample.c4])
     simp [returned,shape.1,rows,retained,division,low,show outer4.parts.map Part.id = ["A","B"] from rfl,
       show z.hole.id = "A" from rfl,show r.hole.id = "B" from rfl,show cR.hole.id = "C" from rfl,leavesA,leavesB] at remain ⊢
     rcases remain with same|same
@@ -2676,7 +2403,7 @@ theorem outerLoss : (write two.saved outerEntry (impossible "B")).2.reason = non
   have lost : gone two.saved outer "X" ∧ gone two.saved outer "Y" ∧ gone two.saved outer "B" := by
     refine ⟨seed _ _ ?_,seed _ _ ?_,seed _ _ ?_⟩ <;>
       simp only [leaves,division,low]
-    all_goals simp [rows,innerEntry,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
+    all_goals simp [lostNeed,previousNeeds,twoHistory,rows,innerEntry,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
   have table : out.mission.rows = [parentBack two.saved outer] := by
     rw [out,write,ok]
     simp [returned,show outerEntry.proposal = outer from rfl,rows.1,retained,division,low,lost,
@@ -2721,11 +2448,11 @@ theorem outerWithX : let w := write firstClick.saved outerEntry (impossible "B")
   have lost : gone firstClick.saved outer "Y" ∧ gone firstClick.saved outer "B" := by
     refine ⟨seed _ _ ?_,seed _ _ ?_⟩ <;>
       simp only [leaves,division,low]
-    all_goals simp [rs,innerEntry,child,Nested.inner,outer,plan,x,y,a,b,part,filled,fill,Filled]
+    all_goals simp [lostNeed,previousNeeds,firstHistory choices.1,evidence,LifecycleTurn.Examples.obs,rs,innerEntry,child,Nested.inner,outer,plan,x,y,a,b,part,filled,fill,Filled]
   have keep : ¬gone firstClick.saved outer "X" := by
     refine supplied _ _ (filled Nested.inner x (243/244)) (by simp [rs])
       (by simp [UniqueIds,rs,child,filled,fill,x,y,b,part]) ⟨rfl,"X",rfl⟩ ?_
-    simp [relied,current,beforeSplit,basis,lastPass,firstHistory choices.1,child,filled,fill,Nested.inner,outer,plan,x,y,a,b,part,root,Example.whole,LifecycleStart.row,evidence,LifecycleTurn.Examples.obs]
+    simp [relied,previousNeeds,current,beforeSplit,basis,lastPass,firstHistory choices.1,child,filled,fill,Nested.inner,outer,plan,x,y,a,b,part,root,Example.whole,LifecycleStart.row,evidence,LifecycleTurn.Examples.obs]
   rw [write,ok]
   have same := freeRevise firstClick.saved outer (filled Nested.inner x (243/244)) keep rfl
   simp [show outerEntry.proposal = outer from rfl,low,returned,rs,retained,division,lost,keep,same,

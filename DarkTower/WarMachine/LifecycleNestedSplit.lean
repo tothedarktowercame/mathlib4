@@ -19,13 +19,6 @@ At 1/1000 the new shares are 1001/2000 and 2/1001. After two positive
 readings and a passing fill on the larger goal, the other part is settled
 without work. The parent reads as filled at (3003/3040)(2/113) = 3003/171760,
 instead of the old 3/40. -/
-def roll (e : Entry V) (s : SavedOn V) :=
-  if e.active = true ∧ absent s e.proposal then
-    if complete s e.proposal then restoreRows s e.proposal
-    else {s with mission := {s.mission with rows :=
-      {e.proposal.parent with belief := some (belief s e.proposal)} :: s.mission.rows}}
-  else s
-
 def readAll (l : Ledger V) := l.splits.foldr roll l.saved
 
 theorem rollFields (e : Entry V) (s : SavedOn V) :
@@ -401,9 +394,9 @@ theorem freshWork (l : Ledger F) (t : Part F) :
     (work library l (pass t)).saved = click library l.saved (pass t) := by
   rfl
 
-@[local simp] theorem firstRecord : firstClick.saved.splits = two.saved.splits := keepsRecord _ _
+@[local simp] theorem firstRecord : firstClick.saved.splits = two.saved.splits := keepsRecord _ _ (by simp [pass,VerdictOn.plain])
 @[local simp] theorem secondRecord : secondClick.saved.splits = two.saved.splits :=
-  (keepsRecord _ _).trans firstRecord
+  (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans firstRecord
 
 theorem fillFields (s : SavedOn V) (view : ViewOn V) (i q : String) (o : HoleObservation) (ids : List String) :
     let t := apply view s (.attemptFill i) (.fill q o ids)
@@ -616,9 +609,9 @@ theorem stages :
       rw [endStep,freshWork,click,choices.2.2]
       exact fillFields _ _ _ _ _ _
     exact ⟨h.1.trans fieldsY.1,h.2.trans fieldsY.2⟩
-  have hs : firstClick.splits = two.splits := keepsRecord _ _
-  have hs₂ : secondClick.splits = two.splits := (keepsRecord _ _).trans hs
-  have hs₃ : endStep.splits = two.splits := (keepsRecord _ _).trans hs₂
+  have hs : firstClick.splits = two.splits := keepsRecord _ _ (by simp [pass,VerdictOn.plain])
+  have hs₂ : secondClick.splits = two.splits := (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans hs
+  have hs₃ : endStep.splits = two.splits := (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans hs₂
   simp only [readAll,hs,hs₂,hs₃,es,List.foldr_cons,List.foldr_nil]
   have outerProduct (s : SavedOn F) (h : absent s outer) :
       prior (roll ⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩ s) (.attemptFill root.hole.id) =
@@ -925,7 +918,7 @@ theorem stagesWithNeeds :
     fillFields _ _ _ _ _ _
   have yg : waitingY.mission.wantOf = installed.mission.wantOf ∧ waitingY.mission.stated = installed.mission.stated :=
     fillFields _ _ _ _ _ _
-  have xs : afterX.splits = installed.splits := applySplits _ _ (.attemptFill "X") (pass x)
+  have xs : afterX.splits = installed.splits := applySplits _ _ (.attemptFill "X") (pass x) (by simp [reviewMove,pass])
   have ys : waitingY.splits = installed.splits := applySplits _ _ (.attemptFill "Y") _
   have xe : afterX.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
   have ye : waitingY.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
@@ -1067,7 +1060,7 @@ def routedC := route outer4 c4
     ¬ repeatedRevision s i o := by
   simp [repeatedRevision,known,outer4,a4,b4,Example.reading,evidence,LifecycleTurn.Examples.obs,fresh]
 
-@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _
+@[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _ (by simp [reviewMove,pass4])
 
 @[local simp] theorem partsHistory : parts.trail = [] := by
   rw [parts,split,if_pos allowed4,restoreTrail]; rfl
@@ -1264,7 +1257,7 @@ def other := apply view4 firstB (.attemptFill a4.id) (pass4 a4)
 theorem otherFields : other.mission = both.mission := by
   have goal := goalsB
   have g := goalsAfter
-  have entry : firstB.splits = parts.splits := applySplits _ _ (.attemptFill "B") _
+  have entry : firstB.splits = parts.splits := applySplits _ _ (.attemptFill "B") _ (by simp [reviewMove,pass4])
   simp [other,both,apply,writeFill,pass4,rowsB,afterFill,entry,child,outer4,root,Example.whole,a4,b4,canFill,Available,restoreCompleted,restoreRows,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,routedC,route,c4,filled4,fill,goal,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,settled,Filled,held,

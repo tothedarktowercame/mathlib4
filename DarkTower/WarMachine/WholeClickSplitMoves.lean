@@ -1041,7 +1041,9 @@ theorem onOffer :
     apply List.filter_congr
     intro t _
     apply Bool.eq_iff_iff.mpr
-    simp [reviewedName,sharesMatch,same.1,same.2.1,eq]
+    have ids : used ⟨resumed⟩ = used ⟨drafted⟩ := by
+      simp [used,Ledger.splits,resumed,refresh,List.map_map,Function.comp_def,(reanchorFields moved _).1]
+    simp [reviewedName,sharesMatch,same.1,same.2.1,eq,ids]
   refine ⟨p.trans pendingDraft,?_⟩
   have h := LifecycleSplit.Example.Refusal.ready
   have old : drafted.mission.rows = [parent] := by rw [afterDraft.1,rowList.1,rowList.2.1]
@@ -1141,7 +1143,7 @@ theorem writtenA : filledA = restoreCompleted (writeFill accepted passedA
 theorem firstFill : filledA.mission.rows = [passedA,child answer partB] ∧
     filledA.mission.wantOf = accepted.mission.wantOf ∧ filledA.mission.stated.holds = ∅ ∧
     filledA.splits = accepted.splits := by
-  refine ⟨?_,?_,?_,applySplits _ _ tryA _ (by simp [reviewMove,tryA])⟩
+  refine ⟨?_,?_,?_,applySplits _ _ tryA _ (by simp [reviewMove,tryA,LifecycleSplit.Example.pass])⟩
   · rw [writtenA]
     have openPart : ¬ LifecycleSplit.complete (writeFill accepted passedA
         (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}

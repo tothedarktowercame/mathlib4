@@ -1040,10 +1040,12 @@ theorem offers : extra view both = [.inr left,.inr right] := by
   obtain ⟨x,y⟩ := questions both rfl rfl rfl (.inr (.inr rfl))
   have p : pending view both "A" = [left] := by
     simp [pending,both,firstSave,startSave,view,report,reviewedName,left,draft,a,typedRow]
-    exact sharesHere.1
+    refine ⟨sharesHere.1,?_⟩
+    simp [used,mentioned,Ledger.splits,b,typedRow,part]
   have q : pending view both "B" = [right] := by
     simp [pending,both,firstSave,startSave,view,report,reviewedName,right,draft,b,typedRow]
-    exact sharesHere.2
+    refine ⟨sharesHere.2,?_⟩
+    simp [used,mentioned,Ledger.splits,a,typedRow,part]
   have ra : pending view both a.hole.id = [left] := p
   have rb : pending view both b.hole.id = [right] := q
   have wa : needsWrite a.hole.id view.textHash both.trail.reverse = false := rfl

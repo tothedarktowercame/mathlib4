@@ -192,7 +192,11 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
     split
     · rw [restore]; rfl
     · rfl
-  cases a <;> cases v <;> simp only [LifecycleClick.apply] <;> try rfl
+  cases a <;> induction v <;> simp only [LifecycleClick.apply] <;> try rfl
+  case attemptFill.withReading reply i o ih =>
+    cases reply <;> dsimp only <;> try rfl
+    all_goals split
+    all_goals first | exact (congrArg (·.id) (LifecycleSplit.Refuted.recordedGoal _ _ _ _).2).trans ih | exact ih
   all_goals try
     unfold LifecycleSplit.reviewReply
     split_ifs <;> first | rfl | exact splitId _

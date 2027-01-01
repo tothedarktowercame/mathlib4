@@ -226,6 +226,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
   | review (proposal : LifecycleSplit.Proposal V)
+  | withReading (reply : VerdictOn V) (index : ℕ) (reading : HoleObservation)
   | nothing
 
 /-- Only the rendered answer survives a rejection. -/
@@ -310,6 +311,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
   | review (proposal : LifecycleSplit.Proposal V)
+  | withReading (reply : Answer V) (index : ℕ) (reading : HoleObservation)
   | nothing
 
 structure QuotedCondition (V : Type) where
@@ -416,6 +418,31 @@ def SkimNote.used (n : SkimNote) (k : String × (SelectionGOverCascades.Selectio
   n.refusal.isNone ∧ n.key = k ∧ n.failure.isSome = afterFailure
 
 
+namespace Refuted
+
+inductive Refusal where
+  | noStandingSplit | notOpen | notIndependent | notMismatch | usedRevision
+  deriving DecidableEq
+
+/-- A trail item contains positions in the split ledger, never a copy of
+the original saves. A missing parent denotes a refused reading. -/
+structure Note (V : Type) [Fintype V] [DecidableEq V] where
+  index : ℕ
+  reading : HoleObservation
+  reason : Option Refusal
+  parent : Option String
+  stayed : List String
+  removed : List String
+  withdrawn : List (Row × List (String × Finset V))
+  ended : List ℕ
+  discharged : List (Row × String × Finset V)
+  redirected : List (String × Option (List String) × Option (List String))
+  reopened : List String
+  credited : List String
+
+end Refuted
+
+
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
   | lengthReached (n : ℕ) (typed heldResult : Bool) (left : List LengthWork := []) (previous : Bool := false)
@@ -435,6 +462,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
       (comparison : Option (Finset V) := none)
   | rejected (a : Action) (reason : Rejection) (answer : Answer V)
   | skim (note : SkimNote)
+  | partRefuted (note : Refuted.Note V)
 
 end
 end DarkTower.WarMachine.LifecycleClick
@@ -1890,6 +1918,13 @@ theorem endedRestored (s : SavedOn V) (e : LifecycleClick.SplitEntry V) (mem : e
 /-- Only the accepted entry for this part can rule out a revision.
 A sibling may use the same revision. Neither refusal nor a failed fill
 can turn feasibility evidence into a second observation. -/
+def roll (e : LifecycleClick.SplitEntry V) (s : SavedOn V) :=
+  if e.active = true ∧ absent s e.proposal then
+    if complete s e.proposal then restoreRows s e.proposal
+    else {s with mission := {s.mission with rows :=
+      {e.proposal.parent with belief := some (belief s e.proposal)} :: s.mission.rows}}
+  else s
+
 def repeatedRevision (s : SavedOn V) (id : String) (o : HoleObservation) :=
   ∃ e ∈ s.splits, e.accepted = true ∧ ∃ a ∈ e.proposal.parts, a.id = id ∧
     ((∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision) ∨
@@ -1995,6 +2030,7 @@ abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .returned _ _ | .lengthReached .. | .operatorAnswer .. | .skim _ => []
   | .conditions _ => []
+  | .partRefuted n => n.reading.holeId :: n.parent.toList ++ n.removed ++ n.reopened
   | .proposals id _ _ => [id]
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids _ => o.holeId :: ids
@@ -2320,11 +2356,14 @@ theorem Valid.shares {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
   have := ok.size
   simp [empty] at this
 
+/-- A saved draft reserves no part ids. Once another split uses one,
+this draft stays in the trail but no longer blocks a new question. -/
 def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
   s.trail.flatMap fun
     | .proposals row pin drafts =>
       if row = id ∧ pin = c.textHash then
-        drafts.filter fun p => decide (¬ reviewedName s id p.name ∧ sharesMatch s p)
+        drafts.filter fun p => decide (¬ reviewedName s id p.name ∧ sharesMatch s p ∧
+          ∀ a ∈ p.parts, a.id ∉ used ⟨s⟩)
       else []
     | _ => []
 
@@ -2558,6 +2597,408 @@ theorem unchanged (ok : Valid l p) (r : Row) (hr : r ∈ l.saved.mission.rows) :
   simp only [used, List.mem_append, List.mem_map] at fresh
   simp [show a.id ≠ r.hole.id from fun e => fresh (.inl (.inl ⟨r, hr, e.symm⟩))]
 
+namespace Refuted
+open LifecycleClick.Refuted (Refusal)
+open LifecycleHoleContext
+def standing (s : SavedOn V) (e : Entry V) :=
+  e ∈ s.splits ∧ e.active = true ∧ absent s e.proposal
+
+def openPart (s : SavedOn V) (e : Entry V) (i : String) :=
+  ∃ a ∈ e.proposal.parts, a.id = i ∧ ∃ r ∈ s.mission.rows,
+    r.hole.id = i ∧ r.hole.typing = .typed a.statement ∧ ¬ settled s r
+
+def usedReading (s : SavedOn V) (o : HoleObservation) :=
+  (∃ n, EntryOn.partRefuted n ∈ s.trail ∧ n.reading.holeId = o.holeId ∧
+    n.reading.artifactRevision = o.artifactRevision) ∨
+  repeatedRevision s o.holeId o ∨
+  (∃ e ∈ s.splits, ∃ a ∈ e.proposal.parts, a.id = o.holeId ∧
+    ((∃ t, a.vote = some t ∧ t.evidence.artifactRevision = o.artifactRevision) ∨
+     (∃ f, a.feasibility = some f ∧ f.artifactRevision = o.artifactRevision))) ∨
+  ∃ q b n ids audit f, EntryOn.fill q f b n ids audit ∈ s.trail ∧ f.holeId = o.holeId ∧
+    f.artifactRevision = o.artifactRevision
+
+def refusal (s : SavedOn V) (e : Entry V) (o : HoleObservation) : Option Refusal :=
+  if ¬ standing s e then some .noStandingSplit
+  else if ¬ openPart s e o.holeId then some .notOpen
+  else if ¬ JudgeIndependent o ∨ o.judge = "" ∨ o.instrument ≠ provisional.instrument then some .notIndependent
+  else if o.value ≠ .recordedMismatch then some .notMismatch
+  else if o.artifactRevision = "" ∨ usedReading s o then some .usedRevision
+  else none
+
+/-- Only the latest successful fill supplies assumptions and the old belief.
+An already built part starts from its feasibility posterior. -/
+def lastPass (s : SavedOn V) (r : Row) :=
+  s.trail.reverse.findSome? fun
+    | .fill q o b _ ids _ =>
+      if o.holeId = r.hole.id ∧ r.hole.typing = .filled q ∧ o.value = .passingWitness
+      then some (b,ids) else none
+    | _ => none
+
+def basis (s : SavedOn V) (r : Row) : Option ℚ × List String :=
+  match lastPass s r with
+  | some (b,ids) => (some b,ids)
+  | none =>
+    let built := s.splits.reverse.findSome? fun e =>
+      if e.active then e.proposal.parts.findSome? fun a =>
+        if a.id = r.hole.id ∧ a.built.isSome then some a.posterior else none
+      else none
+    (built.orElse fun _ => r.belief, r.needs.getD [])
+
+/-- Standing splits below this division. Follow only accepted entries with an
+absent parent. The old entries themselves are kept for the next unit. -/
+def below (s : SavedOn V) (p : Proposal V) (i : String) :=
+  ∀ f : String → Prop, (∀ j ∈ p.parts.map Part.id, f j) →
+    (∀ e, standing s e → f e.proposal.parent.hole.id → ∀ j ∈ e.proposal.parts.map Part.id, f j) → f i
+
+def lower (s : SavedOn V) (p : Proposal V) :=
+  s.splits.filter fun e => decide (standing s e ∧ below s p e.proposal.parent.hole.id)
+
+def division (s : SavedOn V) (p : Proposal V) :=
+  p.parts.map Part.id ++ (lower s p).flatMap fun e => e.proposal.parts.map Part.id
+
+theorem lowerClosed (s : SavedOn V) (p : Proposal V) (e : Entry V)
+    (standingEntry : standing s e) (parent : e.proposal.parent.hole.id ∈ division s p) :
+    e ∈ lower s p := by
+  refine List.mem_filter.mpr ⟨standingEntry.1,decide_eq_true ⟨standingEntry,?_⟩⟩
+  intro f direct next
+  rcases List.mem_append.mp parent with a|a
+  · exact direct _ a
+  obtain ⟨t,ht,child⟩ := List.mem_flatMap.mp a
+  have info := of_decide_eq_true (List.mem_filter.mp ht).2
+  exact next t info.1 (info.2 f direct next) _ child
+
+theorem lowerLeast (s : SavedOn V) (p : Proposal V) (f : String → Prop)
+    (direct : ∀ i ∈ p.parts.map Part.id, f i)
+    (next : ∀ e, standing s e → f e.proposal.parent.hole.id →
+      ∀ j ∈ e.proposal.parts.map Part.id, f j) (i : String) (h : i ∈ division s p) : f i := by
+  rcases List.mem_append.mp h with a|a
+  · exact direct _ a
+  obtain ⟨e,he,child⟩ := List.mem_flatMap.mp a
+  have info := of_decide_eq_true (List.mem_filter.mp he).2
+  exact next e info.1 (info.2 f direct next) _ child
+
+theorem flat (s : SavedOn V) (p : Proposal V)
+    (h : ∀ e ∈ s.splits, e.proposal.parent.hole.id ∉ p.parts.map Part.id) :
+    lower s p = [] := by
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro e he
+  obtain ⟨mem,ok⟩ := List.mem_filter.mp he
+  exact h e mem ((of_decide_eq_true ok).2 (· ∈ p.parts.map Part.id) (fun _ x => x)
+    (fun t ht x => (h t ht.1 x).elim))
+
+/-- Recheck the discharges made since the claimant's last successful fill.
+A new pass starts a new period of reliance. -/
+def previousNeeds (s : SavedOn V) (r : Row) :=
+  (s.trail.reverse.takeWhile fun
+    | .fill _ o .. => !(o.holeId == r.hole.id && o.value == .passingWitness)
+    | _ => true).flatMap fun
+    | .partRefuted n => n.discharged.filterMap fun (t,i,_) =>
+        if t.hole.id = r.hole.id then some i else none
+    | _ => []
+
+def lostNeed (s : SavedOn V) (i : String) :=
+  ∃ r ∈ s.mission.rows, Filled r ∧ i ∈ previousNeeds s r
+
+
+def leaves (s : SavedOn V) (p : Proposal V) (i : String) :=
+  (i ∈ division s p ∨ lostNeed s i) ∧ ¬ ∃ r ∈ s.mission.rows, r.hole.id = i ∧ Filled r
+
+/-- Only a pass that assumed this parent has its routed needs read back.
+An earlier built part with no saved pass is read by its present needs. -/
+def beforeSplit (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  ∃ b ids, lastPass s r = some (b,ids) ∧ p.parent.hole.id ∈ ids
+
+def redirect (s : SavedOn V) (p : Proposal V) (r : Row) : Row :=
+  if ∃ i ∈ r.needs.getD [], i ∈ division s p then
+    {r with needs := r.needs.map fun ids =>
+      (ids.map fun i => if i ∈ division s p then p.parent.hole.id else i).eraseDups}
+  else r
+
+def current (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  if beforeSplit s p r then (redirect s p r).needs.getD [] else r.needs.getD []
+
+def relied (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  ((basis s r).2 ++ current s p r ++ previousNeeds s r).eraseDups
+
+/-- The same least credit rule as supports. A removed name can be met by
+its whole goal even in the absence of its row. The parent is back, untyped.
+Only the suppliers shrink as the excluded set grows. -/
+def supplies (s : SavedOn V) (f : Row → Prop) (v : V) :=
+  v ∈ s.mission.stated.holds ∨ ∃ u ∈ s.mission.rows, f u ∧ v ∈ s.mission.wantOf u.hole.id
+
+def supports (s : SavedOn V) (p : Proposal V) (f : Row → Prop) (r : Row) :=
+  ∀ i ∈ current s p r,
+    (∃ t ∈ s.mission.rows, t.hole.id = i ∧ f t) ∨
+    ((i ∈ division s p ∨ i = p.parent.hole.id ∨ ∃ t ∈ s.mission.rows, t.hole.id = i) ∧
+      (s.mission.wantOf i).Nonempty ∧ ∀ v ∈ s.mission.wantOf i, supplies s f v)
+
+def credit (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row) :=
+  ∀ f : Row → Prop, (∀ t, Filled t → ¬g t.hole.id → supports s p f t → f t) → f r
+
+theorem liftSupport (s : SavedOn V) (p : Proposal V) {f k : Row → Prop}
+    (h : ∀ u, f u → k u) {r : Row} (a : supports s p f r) : supports s p k r := by
+  intro i hi
+  rcases a i hi with ⟨t,ht,id,c⟩|⟨present,ne,all⟩
+  · exact .inl ⟨t,ht,id,h _ c⟩
+  · refine .inr ⟨present,ne,fun v hv => ?_⟩
+    rcases all v hv with st|⟨u,hu,c,w⟩
+    · exact .inl st
+    · exact .inr ⟨u,hu,h _ c,w⟩
+
+theorem earns (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row)
+    (f : Filled r) (alive : ¬g r.hole.id) (h : supports s p (credit s p g) r) :
+    credit s p g r :=
+  fun k step => step r f alive (liftSupport s p (fun _ c => c k step) h)
+
+def missingFrom (s : SavedOn V) (p : Proposal V) (g : String → Prop) (r : Row) (i : String) :=
+  (s.mission.wantOf i).filter fun v => ¬ supplies s (credit s p (fun j => g j ∨ j = r.hole.id)) v
+
+def depends (s : SavedOn V) (p : Proposal V) (g : String → Prop) (i j : String) :=
+  ∃ r ∈ s.mission.rows, r.hole.id = j ∧ Filled r ∧
+    i ∈ relied s p r ∧ (missingFrom s p g r i).Nonempty
+
+theorem monotone (s : SavedOn V) (p : Proposal V) {g k : String → Prop}
+    (sub : ∀ i, g i → k i) {i j} (h : depends s p g i j) : depends s p k i j := by
+  obtain ⟨r,hr,id,f,need,v,hv⟩ := h
+  obtain ⟨want,no⟩ := Finset.mem_filter.mp hv
+  refine ⟨r,hr,id,f,need,v,Finset.mem_filter.mpr ⟨want,fun a => no ?_⟩⟩
+  rcases a with st|⟨t,ht,c,w⟩
+  · exact .inl st
+  · exact .inr ⟨t,ht,fun q step => c q (fun u b alive => step u b
+      (fun h => alive (h.imp (sub _) (fun x => x)))),w⟩
+
+def gone (s : SavedOn V) (p : Proposal V) (i : String) :=
+  ∀ g : String → Prop, (∀ j, leaves s p j → g j) →
+    (∀ a b, g a → depends s p g a b → g b) → g i
+
+theorem least (s : SavedOn V) (p : Proposal V) (g : String → Prop)
+    (start : ∀ i, leaves s p i → g i) (next : ∀ i j, g i → depends s p g i j → g j)
+    (i : String) (h : gone s p i) : g i := h g start next
+
+theorem seed (s : SavedOn V) (p : Proposal V) {i} (h : leaves s p i) : gone s p i :=
+  fun _ start _ => start i h
+
+theorem propagates (s : SavedOn V) (p : Proposal V) {i j}
+    (lost : gone s p i) (edge : depends s p (gone s p) i j) : gone s p j :=
+  fun g start next => next i j (lost g start next) (monotone s p
+    (fun _ h => h g start next) edge)
+
+theorem independent (s : SavedOn V) (p : Proposal V) (g : String → Prop)
+    (start : ∀ i, leaves s p i → g i) (next : ∀ i j, g i → depends s p g i j → g j)
+    (minimal : ∀ k : String → Prop, (∀ i, leaves s p i → k i) →
+      (∀ i j, k i → depends s p k i j → k j) → ∀ i, g i → k i)
+    (i : String) : g i ↔ gone s p i :=
+  ⟨minimal _ (fun _ => seed s p) (fun _ _ => propagates s p) i, least s p g start next i⟩
+
+theorem reason (s : SavedOn V) (p : Proposal V) {i} (h : gone s p i) :
+    leaves s p i ∨ ∃ j, gone s p j ∧ depends s p (gone s p) j i := by
+  let g := fun i => leaves s p i ∨ ∃ j, gone s p j ∧ depends s p (gone s p) j i
+  have sub : ∀ i, g i → gone s p i := by
+    rintro a (x|⟨_,x,y⟩)
+    · exact seed s p x
+    · exact propagates s p x y
+  exact h g (fun _ x => .inl x) (fun j _ a b => .inr ⟨j,sub _ a,monotone s p sub b⟩)
+
+def causes (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  ((relied s p r).filter fun i => decide (gone s p i ∧
+    (missingFrom s p (gone s p) r i).Nonempty)).map fun i => (i,missingFrom s p (gone s p) r i)
+
+def parentBack (s : SavedOn V) (p : Proposal V) : Row :=
+  returnNeeds s {p.parent with hole := {p.parent.hole with typing := .untyped}, belief := some (belief ((lower s p).foldr roll s) p)}
+
+def retained (s : SavedOn V) (p : Proposal V) (r : Row) :=
+  r.hole.id ∉ division s p ∨ ¬ gone s p r.hole.id
+
+def removedName (s : SavedOn V) (p : Proposal V) (i : String) :=
+  i ∈ division s p ∧ gone s p i
+
+def claim (r : Row) : Option HoleStatement :=
+  match r.hole.typing with
+  | .untyped => none
+  | .typed q | .filled q => some q
+
+def revise (s : SavedOn V) (p : Proposal V) (r : Row) : Row :=
+  if gone s p r.hole.id then
+    {redirect s p r with hole := {r.hole with typing := .typed ((claim r).getD "")}, belief := (basis s r).1}
+  else if ¬Filled r then redirect s p r
+  else if beforeSplit s p r then redirect s p r
+  else {r with needs := r.needs.map fun ids => ids.filter fun i => decide (¬removedName s p i)}
+
+def returned (s : SavedOn V) (p : Proposal V) : SavedOn V :=
+  {s with mission := {s.mission with rows := parentBack s p ::
+    (s.mission.rows.filter fun r => decide (retained s p r)).map (revise s p)}}
+
+structure Record (V : Type) [Fintype V] [DecidableEq V] where
+  reading : HoleObservation
+  reason : Option Refusal
+  stayed : List String
+  removed : List String
+  withdrawn : List (Row × List (String × Finset V))
+  ended : List (Entry V)
+  discharged : List (Row × String × Finset V)
+
+def write (s : SavedOn V) (e : Entry V) (o : HoleObservation) : SavedOn V × Record V :=
+  let p := e.proposal
+  match refusal s e o with
+  | some why => (s,⟨o,some why,[],[],[],[],[]⟩)
+  | none =>
+    let ids := division s p
+    (returned s p,⟨o,none,ids.filter fun i => decide (¬ gone s p i),
+      ids.filter fun i => decide (gone s p i),
+      (s.mission.rows.filter fun r => decide (Filled r ∧ gone s p r.hole.id)).map
+        fun r => (r,causes s p r), e :: lower s p,
+      s.mission.rows.flatMap fun r =>
+        if Filled r ∧ ¬gone s p r.hole.id ∧ ¬beforeSplit s p r then
+          (r.needs.getD []).filterMap fun i =>
+            if removedName s p i then some (r,i,s.mission.wantOf i) else none
+        else []⟩)
+
+/-- Mark the entries recorded by the write, preserving their positions,
+original saves, acceptance and evidence. A refused write has an empty list. -/
+def mark (s : SavedOn V) (record : Record V) :=
+  {s with splits := s.splits.map fun e => if e ∈ record.ended then {e with ended := true} else e}
+
+def retire (s : SavedOn V) (e : Entry V) (o : HoleObservation) :=
+  let w := write s e o
+  (mark w.1 w.2,w.2)
+
+theorem markHistory (s : SavedOn V) (r : Record V) :
+    (mark s r).splits.map (fun e => {e with ended := false}) =
+      s.splits.map (fun e => {e with ended := false}) := by
+  simp only [mark,List.map_map]
+  apply List.map_congr_left
+  intro e _
+  simp only [Function.comp_apply]
+  split <;> rfl
+
+theorem markEnded (s : SavedOn V) (r : Record V) (e : Entry V)
+    (mem : e ∈ s.splits) (endHere : e ∈ r.ended) :
+    {e with ended := true} ∈ (mark s r).splits ∧
+    ¬standing (mark s r) {e with ended := true} := by
+  refine ⟨List.mem_map.mpr ⟨e,mem,if_pos endHere⟩,?_⟩
+  simp [standing,SplitEntry.active]
+
+theorem markRefused (s : SavedOn V) (e : Entry V) (o : HoleObservation)
+    (bad : refusal s e o ≠ none) : (retire s e o).1 = s := by
+  cases h : refusal s e o <;> simp [h] at bad
+  simp [retire,write,h,mark]
+  cases s; rfl
+
+theorem noSplit (s : SavedOn V) (e : Entry V) (o : HoleObservation)
+    (empty : ∀ a ∈ s.splits, a.accepted ≠ true) :
+    write s e o = (s,⟨o,some .noStandingSplit,[],[],[],[],[]⟩) := by
+  have no : ¬ standing s e := fun h => empty e h.1 (Bool.and_eq_true _ _ |>.mp h.2.1).1
+  simp [write,refusal,no]
+
+theorem refused (s : SavedOn V) (e : Entry V) (o : HoleObservation)
+    (h : refusal s e o ≠ none) : (write s e o).1 = s ∧ (write s e o).2.reason = refusal s e o := by
+  cases a : refusal s e o <;> simp [write,a] at h ⊢
+
+theorem independentReading (s : SavedOn V) (e : Entry V) (o : HoleObservation)
+    (ok : refusal s e o = none) :
+    standing s e ∧ openPart s e o.holeId ∧ JudgeIndependent o ∧ o.value = .recordedMismatch ∧
+    ¬ usedReading s o := by
+  unfold refusal at ok
+  split_ifs at ok with h a b c d; try contradiction
+  exact ⟨h,a,not_not.mp (not_or.mp b).1,not_not.mp c,(not_or.mp d).2⟩
+
+theorem markApplied (s : SavedOn V) (e : Entry V) (o : HoleObservation)
+    (ok : refusal s e o = none) (q : Entry V) (h : q ∈ (retire s e o).2.ended) :
+    {q with ended := true} ∈ (retire s e o).1.splits ∧
+      ¬standing (retire s e o).1 {q with ended := true} := by
+  apply markEnded (write s e o).1 (write s e o).2 q _ h
+  rw [retire,write,ok] at h
+  change q ∈ e :: lower s e.proposal at h
+  rcases List.mem_cons.mp h with rfl|b
+  · rw [write,ok]
+    exact (independentReading s q o ok).1.1
+  · rw [write,ok]
+    exact (List.mem_filter.mp b).1
+
+theorem skipped (s : SavedOn V) (e : Entry V) (ended : e.ended = true) :
+    roll e s = s ∧ (if e.active then restoreRows s e.proposal else s) = s := by
+  simp [roll,SplitEntry.active,ended]
+
+def refusedNote (s : SavedOn V) (index : ℕ) (o : HoleObservation) (why : Refusal) : SavedOn V :=
+  {s with trail := s.trail ++ [.partRefuted ⟨index,o,some why,none,[],[],[],[],[],[],[],[]⟩]}
+
+def recorded (s : SavedOn V) (row : String) (index : ℕ) (o : HoleObservation) : SavedOn V :=
+  if o.holeId ≠ row then refusedNote s index o .notOpen else
+  match s.splits[index]? with
+  | none => refusedNote s index o .noStandingSplit
+  | some e =>
+    let w := retire s e o
+    let report := w.2
+    let positions := s.splits.zipIdx.filterMap fun (q,k) =>
+      if q ∈ report.ended then some k else none
+    let parent := if report.reason.isNone then some e.proposal.parent.hole.id else none
+    let changes := s.mission.rows.filterMap fun r =>
+      if report.reason.isNone ∧ retained s e.proposal r ∧ (revise s e.proposal r).needs ≠ r.needs
+      then some (r.hole.id,r.needs,(revise s e.proposal r).needs) else none
+    let reopened := report.withdrawn.filterMap fun (r,_) =>
+      if retained s e.proposal r then some r.hole.id else none
+    let credited := if report.reason.isNone then
+      (LifecyclePlanBoundary.creditedRows w.1.mission).map (·.hole.id) else []
+    {w.1 with trail := w.1.trail ++ [.partRefuted
+      ⟨index,o,report.reason,parent,report.stayed,report.removed,report.withdrawn,
+        positions,report.discharged,changes,reopened,credited⟩]}
+
+theorem recordedPrefix (s : SavedOn V) (row : String) (i : ℕ) (o : HoleObservation) :
+    s.trail <+: (recorded s row i o).trail := by
+  unfold recorded
+  split
+  · exact List.prefix_append _ _
+  split
+  · exact List.prefix_append _ _
+  · unfold retire write
+    split <;> exact List.prefix_append _ _
+
+theorem recordedGoal (s : SavedOn V) (row : String) (i : ℕ) (o : HoleObservation) :
+    (recorded s row i o).mission.wantOf = s.mission.wantOf ∧
+    (recorded s row i o).mission.entry = s.mission.entry := by
+  unfold recorded
+  split
+  · exact ⟨rfl,rfl⟩
+  split
+  · exact ⟨rfl,rfl⟩
+  · unfold retire write
+    split <;> exact ⟨rfl,rfl⟩
+
+theorem recordedHistory (s : SavedOn V) (row : String) (i : ℕ) (o : HoleObservation) :
+    (recorded s row i o).splits.map (fun e => {e with ended := false}) =
+      s.splits.map (fun e => {e with ended := false}) := by
+  unfold recorded
+  split
+  · rfl
+  split
+  · rfl
+  · unfold retire write
+    split <;> apply markHistory
+
+
+
+theorem writtenNote (s : SavedOn V) (row : String) (i : ℕ) (o : HoleObservation) :
+    ∃ n, (recorded s row i o).trail = s.trail ++ [.partRefuted n] ∧
+        n.index = i ∧ n.reading = o := by
+  unfold recorded
+  split
+  · exact ⟨_,rfl,rfl,rfl⟩
+  split
+  · exact ⟨_,rfl,rfl,rfl⟩
+  · unfold retire write
+    split <;> exact ⟨_,rfl,rfl,rfl⟩
+
+theorem badReading (s : SavedOn V) (id : String) (i : ℕ) (o : HoleObservation)
+    (e : Entry V) (atIndex : s.splits[i]? = some e) (same : o.holeId = id)
+    (why : refusal s e o ≠ none) :
+    (recorded s id i o).mission = s.mission ∧ (recorded s id i o).splits = s.splits := by
+  unfold recorded
+  rw [if_neg (not_not.mpr same),atIndex]
+  dsimp only
+  rw [markRefused s e o why]
+  exact ⟨rfl,rfl⟩
+
+end Refuted
 end
 end DarkTower.WarMachine.LifecycleSplit
 
@@ -2646,6 +3087,7 @@ def describe : VerdictOn V → Answer V
   | .notDone id q worker reason receipt ids => .notDone id q worker reason receipt ids
   | .proposals drafts => .proposals drafts
   | .review p => .review p
+  | .withReading reply i o => .withReading (describe reply) i o
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)
@@ -2851,6 +3293,18 @@ theorem typingOnFault (s : SavedOn V) (r : Row) (o : HoleObservation) (check : F
       if d.fault = .statement then some (update (typingBelief s r.hole.id) .recordedMismatch) else none := by
   simp [auditOf,fault]
 
+def VerdictOn.plain : VerdictOn V → Prop
+  | .withReading .. => False
+  | _ => True
+
+def failedAttempt (s : SavedOn V) (id : String) : Bool :=
+  match s.trail.getLast? with
+  | some (.notDone row ..) => row == id
+  | some (.fill _ a ..) => a.holeId == id && a.value == .recordedMismatch
+  | _ => false
+
+
+
 def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   let reject := fun (reason : Rejection) (answer : Answer V) => { s with trail := s.trail ++ [.rejected a reason answer] }
   let find := fun i => s.mission.rows.find? (fun r => r.hole.id == i)
@@ -2907,11 +3361,19 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
       {s with trail := s.trail ++ [.noneFits id h f t]}
     else reject .invalidReading (describe v)
   | .splitBy id name, .review p => LifecycleSplit.reviewReply c s id name p
+  | .attemptFill id, .withReading reply index o =>
+    match reply with
+    | .fill .. | .notDone .. =>
+      let t := apply s a reply
+      if failedAttempt t id then LifecycleSplit.Refuted.recorded t id index o else t
+    | _ => reject .wrongAction (describe v)
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
+termination_by structural v
 
 def reviewMove : Action → VerdictOn V → Prop
   | .splitBy .., .review _ => True
+  | .attemptFill _, .withReading .. => True
   | _, _ => False
 
 theorem noWriting (s : SavedOn V) (id who words : String) :
@@ -2971,20 +3433,35 @@ theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) (ordinary : �
 
   · split <;> rfl
 
+def ledgerHistory (s : SavedOn V) := s.splits.map fun e => {e with ended := false}
+
 theorem applyHistory (s : SavedOn V) (a : Action) (v : VerdictOn V) :
-    s.splits <+: (apply c s a v).splits := by
+    ledgerHistory s <+: ledgerHistory (apply c s a v) := by
   by_cases h : reviewMove a v
   · cases a <;> cases v <;> try contradiction
-    simp only [apply,LifecycleSplit.reviewReply]
-    split
-    · exact List.prefix_rfl
-    split
-    · exact List.prefix_rfl
-    split
-    · exact List.prefix_rfl
-    split <;> simp only [LifecycleSplit.split] <;> split <;>
-      simp only [LifecycleSplit.restoreSplits] <;> exact List.prefix_append _ _
-  · rw [applySplits _ _ _ _ h]
+    · rename_i id reply i o
+      have step (x : VerdictOn V) (raw : ¬ reviewMove (.attemptFill id) x) :
+          ledgerHistory s <+: ledgerHistory (if failedAttempt (apply c s (.attemptFill id) x) id
+            then LifecycleSplit.Refuted.recorded (apply c s (.attemptFill id) x) id i o
+            else apply c s (.attemptFill id) x) := by
+        split
+        · unfold ledgerHistory
+          rw [LifecycleSplit.Refuted.recordedHistory,applySplits _ _ _ _ raw]
+        · unfold ledgerHistory
+          rw [applySplits _ _ _ _ raw]
+      cases reply <;> first | exact List.prefix_rfl | exact step _ (by simp [reviewMove])
+    · simp only [apply,LifecycleSplit.reviewReply]
+      split
+      · exact List.prefix_rfl
+      split
+      · exact List.prefix_rfl
+      split
+      · exact List.prefix_rfl
+      split <;> simp only [LifecycleSplit.split,ledgerHistory] <;> split <;>
+        simp only [LifecycleSplit.restoreSplits,List.map_append] <;> exact List.prefix_append _ _
+  · unfold ledgerHistory
+    rw [applySplits _ _ _ _ h]
+
 
 /-- All recorded answers are appended. A citation can keep its original
 index even when the same receipt is used more than once. -/
@@ -2998,8 +3475,11 @@ theorem applyPrefix (s : SavedOn V) (a : Action) (v : VerdictOn V) :
       rw [List.foldl_cons]
       apply List.IsPrefix.trans _ (ih (recordFit c id t x))
       exact List.prefix_append _ _
-  cases a <;> cases v <;> dsimp only [apply] <;> try exact List.prefix_append _ _
-  all_goals try exact List.prefix_rfl
+  cases a <;> induction v <;> dsimp only [apply] <;> first | exact List.prefix_append _ _ | exact List.prefix_rfl | skip
+  case attemptFill.withReading reply i o ih =>
+    cases reply <;> dsimp only <;> try exact List.prefix_append _ _
+    all_goals split
+    all_goals first | exact ih.trans (LifecycleSplit.Refuted.recordedPrefix _ _ _ _) | exact ih
   · split
     · exact List.prefix_append _ _
     · exact batch _ _ _
@@ -3222,6 +3702,7 @@ Only answers that restored this row's belief end its spell of failures.
 The cited position is in the whole trail. Keep the old entries and positions. -/
 def closesFailures (id : String) : EntryOn V → Bool
   | .operatorAnswer _ _ _ true restored => restored.contains id
+  | .partRefuted n => n.parent == some id || n.reopened.contains id
   | .fill _ o .. => o.holeId == id && o.value == .passingWitness
   | _ => false
 
@@ -4414,25 +4895,27 @@ theorem fillKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missio
   · simp [f,ex,ey] at ne ⊢
     exact wf x hx (by simpa [f,ex] using st) y hy (by simpa [f,ey] using su) ne
 
-theorem choiceDoesNotReview (s : SavedOn V) (v : VerdictOn V) :
+theorem choiceDoesNotReview (s : SavedOn V) (v : VerdictOn V)
+    (plain : v.plain := by simp [VerdictOn.plain]) :
     ¬ reviewMove (choose c s) v := by
   rw [choose_eq]
   split
   · cases v <;> simp [reviewMove]
   · have mem := (best c s).property
     generalize (best c s).val = a at mem ⊢
-    cases a <;> cases v <;> try simp [reviewMove]
+    cases a <;> cases v <;> try simp [reviewMove,VerdictOn.plain] at plain ⊢
     simp only [actions,menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap,reduceCtorEq,false_or] at mem
     obtain ⟨r,_,mem⟩ := mem
     unfold offer at mem
     split_ifs at mem <;> simp at mem
 
 theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.mission) (empty : s.splits = [])
-    (v : VerdictOn V) : LifecycleFirstFit.DistinctGoals (click c s v).mission := by
+    (v : VerdictOn V) (plain : v.plain := by simp [VerdictOn.plain]) : LifecycleFirstFit.DistinctGoals (click c s v).mission := by
   unfold click
-  have allowed := choiceDoesNotReview c s v
+  have allowed := choiceDoesNotReview c s v plain
   generalize choose c s = act at allowed ⊢
   cases act <;> cases v <;> simp only [apply, LifecycleSplit.noRepeated _ _ _ empty, false_or] <;> try exact wf
+  all_goals try exact (plain : False).elim
   all_goals try exact (allowed trivial).elim
   · split
     · exact wf
@@ -4581,9 +5064,10 @@ theorem _root_.DarkTower.WarMachine.LifecycleSplit.splitDue (l : Ledger V) (p : 
   · exact old
 
 theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
-    (before : due s x) : due (apply c s a v) x := by
+    (before : due s x) (plain : v.plain := by simp [VerdictOn.plain]) : due (apply c s a v) x := by
   rw [dueIff] at before ⊢
   cases a <;> cases v <;> dsimp only [apply] <;> try exact before
+  all_goals try exact (plain : False).elim
   · split
     · exact before
     · rw [fitKeeps]; exact before
@@ -6284,12 +6768,12 @@ theorem offeredAgain (v : ViewOn (Fin 3)) (k : String) :
       LifecycleTurn.Examples.instrument]
     norm_num
   have rs : s.mission.rows = [{repaired k with belief := some (1/2)},a5 k,a9 k] := by
-    simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
+    simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _ (by simp [reply,reviewMove]),(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,repaired,LifecycleHoleContext.fill,
       update,LifecycleTurn.Examples.instrument]
     norm_num
   have g : s.mission.wantOf = (overlap k).mission.wantOf := by
-    simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _,(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
+    simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _ (by simp [reply,reviewMove]),(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,(sameGoals v k).1]
   have st : s.mission.stated = statedFacts := by
     simp [s,apply,writeFill,repairReply,reply,a1,a5,a9,canFill,Available,

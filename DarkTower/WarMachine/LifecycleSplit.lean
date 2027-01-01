@@ -270,6 +270,16 @@ theorem pendingOnly {c : ViewOn V} {s : SavedOn V} {id : String} {p : Proposal V
   obtain ⟨⟨rfl,rfl⟩,mem,openName⟩ := hp
   exact ⟨⟨ds,he,mem⟩,openName.1⟩
 
+theorem superseded {c : ViewOn V} {s : SavedOn V} {id : String}
+    {p : Proposal V} {a : Part V} (ha : a ∈ p.parts) (taken : a.id ∈ used ⟨s⟩) :
+    p ∉ pending c s id := by
+  intro h
+  obtain ⟨e,_,hp⟩ := List.mem_flatMap.mp h
+  cases e <;> try simp at hp
+  rename_i row pin ds
+  obtain ⟨_,_,openName⟩ := hp
+  exact openName.2.2 a ha taken
+
 theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :
     pending c {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} r.hole.id = ds := by
@@ -279,12 +289,36 @@ theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Propos
       reviewedName s r.hole.id := by
     funext name
     simp [reviewedName]
-  simp only [same]
+  have parent : r.hole.id ∈ used ⟨s⟩ := by
+    obtain ⟨p,hp⟩ := List.exists_mem_of_ne_nil ds ok.2.1
+    have d := ok.2.2.2.2 p hp
+    obtain ⟨t,ht,eq⟩ := d.2.2.2.2.2.available.1
+    simp only [used,List.mem_append,List.mem_map]
+    exact .inl (.inl ⟨t,ht.1,(parentFields _ _ _ eq).1.trans d.2.1⟩)
+  have names (i : String) : i ∈ used ⟨{s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]}⟩ ↔ i ∈ used ⟨s⟩ := by
+    simp only [used,Ledger.splits,List.flatMap_append,List.flatMap_cons,List.flatMap_nil,mentioned,
+      List.append_nil,List.mem_append,List.mem_singleton] at parent ⊢
+    constructor
+    · rintro ((old|(old|same))|old)
+      · exact .inl (.inl old)
+      · exact .inl (.inr old)
+      · exact same.symm ▸ parent
+      · exact .inr old
+    · rintro ((old|old)|old)
+      · exact .inl (.inl old)
+      · exact .inl (.inr (.inl old))
+      · exact .inr old
+  have shares : sharesMatch {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} =
+      sharesMatch s := rfl
+  simp only [same,shares,names]
   change pending c s r.hole.id ++ _ = ds
   rw [ok.1.2.1]
   simp only [List.nil_append,List.flatMap_cons,List.flatMap_nil,List.append_nil]
-  exact List.filter_eq_self.mpr fun p hp => decide_eq_true
-    ⟨(ok.2.2.2.2 p hp).2.2.2.1,(ok.2.2.2.2 p hp).2.2.2.2.2.shares⟩
+  apply List.filter_eq_self.mpr
+  intro p hp
+  have d := ok.2.2.2.2 p hp
+  have valid := d.2.2.2.2.2
+  exact decide_eq_true ⟨d.2.2.2.1,valid.shares,fun a ha => (valid.parts a ha).2.1⟩
 
 theorem noSecondAsk {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :
@@ -341,8 +375,8 @@ theorem refusedRevision (view : ViewOn V) (q : HoleStatement) (o : HoleObservati
       [.rejected (.attemptFill o.holeId) .reusedRevision (.fill q o ids)] := by
   simp [work,click,chosen,apply,same]
 
-theorem keepsRecord (view : ViewOn V) (v : VerdictOn V) : (work view l v).splits = l.splits :=
-  applySplits _ _ _ _ (choiceDoesNotReview _ _ _)
+theorem keepsRecord (view : ViewOn V) (v : VerdictOn V) (plain : v.plain := by simp [VerdictOn.plain]) : (work view l v).splits = l.splits :=
+  applySplits _ _ _ _ (choiceDoesNotReview _ _ _ plain)
 
 def UniqueIds (rs : List Row) := (rs.map (·.hole.id)).Nodup
 
@@ -561,26 +595,26 @@ theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i 
       · rfl
     · rfl
 
-theorem work_step (view : ViewOn V) (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) :
+theorem work_step (view : ViewOn V) (v : VerdictOn V) (ok : UniqueIds l.saved.mission.rows) (plain : v.plain := by simp [VerdictOn.plain]) :
     Stable l.splits l.saved.mission.rows (work view l v).saved.mission.rows :=
-  preserves _ _ _ _ ok (choiceDoesNotReview _ _ _)
+  preserves _ _ _ _ ok (choiceDoesNotReview _ _ _ plain)
 
-theorem work_list (view : ViewOn V) (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) :
+theorem work_list (view : ViewOn V) (vs : List (VerdictOn V)) (ok : UniqueIds l.saved.mission.rows) (plain : ∀ v ∈ vs, v.plain) :
     Stable l.splits l.saved.mission.rows (vs.foldl (work view) l).saved.mission.rows := by
   induction vs generalizing l with
   | nil => exact still _ _ ok
   | cons v vs ih =>
-    have step := work_step view v ok
-    have rest := ih step.2.2
-    rw [keepsRecord] at rest
+    have step := work_step view v ok (plain _ List.mem_cons_self)
+    have rest := ih step.2.2 (fun _ x => plain _ (List.mem_cons_of_mem _ x))
+    rw [keepsRecord _ _ (plain _ List.mem_cons_self)] at rest
     exact step.trans rest
 
-theorem part_statements (view : ViewOn V) (ok : Valid l p) (vs : List (VerdictOn V)) (a : Part V) (ha : a ∈ p.parts) :
+theorem part_statements (view : ViewOn V) (ok : Valid l p) (vs : List (VerdictOn V)) (a : Part V) (ha : a ∈ p.parts) (plain : ∀ v ∈ vs, v.plain) :
     let ts := (vs.foldl (work view) {l with saved := install l.saved p}).saved.mission.rows
     ∃ r ∈ ts, r.hole.id = a.id ∧ claim r = some a.statement := by
   have mem : child p a ∈ (install l.saved p).mission.rows :=
     ok.installed a ha
-  apply (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok)).2.1 _ mem
+  apply (work_list (l := {l with saved := install l.saved p}) view vs (install_unique ok) plain).2.1 _ mem
   cases h : a.built <;> simp [child,claim,fill,h]
 
 theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.mission.rows.map Row.hole = s.holes)
@@ -2097,7 +2131,8 @@ def filled (t : Part Bool) : Row :=
 def firstA := apply library openParts (.attemptFill a.id) (pass a)
 def firstB := apply library openParts (.attemptFill b.id) (pass b)
 @[local simp] theorem firstEntries : firstA.splits = openParts.splits ∧ firstB.splits = openParts.splits :=
-  ⟨applySplits _ _ (.attemptFill a.id) (pass a),applySplits _ _ (.attemptFill b.id) (pass b)⟩
+  ⟨applySplits _ _ (.attemptFill a.id) (pass a) (by simp [pass,reviewMove]),
+    applySplits _ _ (.attemptFill b.id) (pass b) (by simp [pass,reviewMove])⟩
 
 @[local simp] theorem planEntries : openParts.splits =
     [⟨initial.saved,plan,true,[a.posterior,b.posterior],false⟩] := by

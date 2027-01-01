@@ -1,7 +1,7 @@
 import DarkTower.WarMachine.WholeClickSplit
 
-/-! A single condition on a fresh save. The independent forecast is still
-the one in SituatedSplitRow. The click itself checks the recorded need.
+/-! A single condition on a fresh save. SituatedSplitRow forecasts
+the last step's credit only with its lemma. The click checks the recorded need.
 The second attempt has its own receipt. A positive answer between clicks
 restores the chance to one half. The plan retries, and the original draft
 is pending again when its shares match the new belief. -/
@@ -276,7 +276,12 @@ theorem againReview : accepts ⟨again⟩ proposal ∧ pending view again "initi
       simpa [sharesMatch,prior,eq] using q
     simp [pending,history,nos,secondLog,firstLog,panel,mark,continued,typedTrail,reportedEntry,
       reviewedName,draft,Proposal.draft,proposal]
-    exact matchShares
+    refine ⟨matchShares,?_⟩
+    simpa [draft,Proposal.draft,proposal,lem,last,a,b] using
+      (show "B" ∉ used ⟨again⟩ ∧ "A" ∉ used ⟨again⟩ from by
+        simp [used,mentioned,Ledger.splits,nos,eq,rows,history,secondLog,firstLog,panel,mark,continued,
+          typedTrail,reportedEntry,hole,parent,LifecycleStart.row,LifecycleFirstFit.breadcrumb,
+          LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,note,citation,full,patternOn])
   · right
     simp [workerReady,reported,workerHistory,canFill,Available,waitingNeed,settled,
       finish,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,

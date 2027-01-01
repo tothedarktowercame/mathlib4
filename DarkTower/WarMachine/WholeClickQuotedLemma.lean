@@ -544,8 +544,13 @@ theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
     have matchShares : sharesMatch t draft ↔ sharesMatch asked draft := by
       simp only [sharesMatch,prior,same]
     rw [onReview.2.2.2.2] at log old
-    rcases log with e|e <;> rw [e] <;> simp [reviewSame,matchShares,duplicateFit] at old ⊢
-    all_goals exact old
+    rcases log with e|e <;> rw [e] <;> simp [duplicateFit,used,mentioned,Ledger.splits,
+      same,splitLog,onReview.2.2.2.2,onReview.2.2.2.1,draft,Proposal.draft,proposal,lem,last,a,b,
+      narrowPattern,patternOn,note,citation] at old ⊢
+    all_goals refine ⟨reviewSame.not.mpr old.1,matchShares.mpr old.2.1,?_⟩
+    all_goals rw [e]
+    all_goals simp [duplicateFit,narrowPattern,patternOn,note,citation]
+    all_goals exact old.2.2
   have extra : SituatedNextMove.extra view t = [item] := by
     have ready : canAsk view t parent := by
       rw [onReview.2.2.2.2] at log
@@ -683,7 +688,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
   have openDraft : pending view again "initial" = [draft] := by
     have q := savedDraft.2
     rw [againSave]
-    simp [pending,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior] at q ⊢
+    simp [pending,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at q ⊢
     exact q
   have noType : Action.typeHole "initial" (key narrowPattern) ∉ actions view again := by
     have h := onlyFit again [] (by rw [againSave,savedDraft.1,firstNote])
@@ -740,7 +745,7 @@ theorem remains : delivered endedSave = false ∧ pending view endedSave "initia
     exact (onlyFit asked [narrowPattern] (by rw [savedDraft.1,firstNote]) (.inr (.inl (by rw [savedDraft.1])))).2.1
   · have h := savedDraft.2
     rw [endedSave,againSave]
-    simp [pending,appendPassive,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior,endMark] at h ⊢
+    simp [pending,appendPassive,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior,endMark,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at h ⊢
     exact h
   · have h := SelectionFeasibility.empty again (by simp [againSave,onReview.2.2.2.2,duplicateFit,SelectionFeasibility.observation])
     change SelectionFeasibility.chance (SelectionFeasibility.read endedSave) = _
