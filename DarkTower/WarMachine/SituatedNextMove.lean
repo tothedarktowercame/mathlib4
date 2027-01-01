@@ -101,7 +101,7 @@ theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (
       exact .inr ⟨r,hr,by simp [ok.1.2.2.2.1,ok.2.1,mem]⟩
     cases e : LifecycleClick.fitsInHand c s r with
     | nil =>
-      exact (h _ (each (.fitRow r.hole.id) (by exact (LifecycleClick.offersFitting c s r _).mpr ⟨rfl,e,write,openWrite r hr⟩))).1 _ rfl
+      exact (h _ (each (.fitRow r.hole.id) (by exact (LifecycleClick.offersFitting c s r _).mpr ⟨rfl,LifecycleClick.noFull c s r e,write,openWrite r hr⟩))).1 _ rfl
     | cons k ks =>
       exact (h _ (each (.typeHole r.hole.id k) (by simp [e]))).2 _ _ rfl
   have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2.1⟩
@@ -164,7 +164,6 @@ theorem closedSplit (id : String) (h : LifecycleClick.closed s id c.textHash .sp
     obtain ⟨r,_,m⟩ := old
     unfold LifecycleClick.offer at m
     split_ifs at m <;> simp at m
-    all_goals split at m <;> simp at m
   · obtain ⟨k,there,eq⟩ := List.mem_map.mp (List.mem_toFinset.mp new)
     cases k with
     | inr _ => contradiction
@@ -185,7 +184,8 @@ theorem closedSplit (id : String) (h : LifecycleClick.closed s id c.textHash .sp
 are recovered with precisely the same entries. The trial reads only
 these entries and the unchanged forecasts. -/
 theorem oldEntries (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write ∧
-                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split) :
+                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split)
+    (full : ∀ r ∈ s.mission.rows, LifecycleClick.fitsInHand c s r ≠ [] → LifecycleClick.fullInHand c s r) :
     let ordinary := fun r : LifecycleHoleRows.Row =>
       if (LifecycleClick.fitsInHand c s r).isEmpty then
         [if LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse then
@@ -204,7 +204,7 @@ theorem oldEntries (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.h
     congr 2
     apply List.flatMap_congr
     intro r hr
-    rw [LifecycleClick.oldOffer c s r (h r hr).1]
+    rw [LifecycleClick.oldOffer c s r (h r hr).1 (full r hr)]
   · unfold extra
     apply List.flatMap_congr
     intro r hr
@@ -436,7 +436,8 @@ def choose (hand : InHand c fits s) : Action :=
 /-- Reconstruct the unguarded menus, both trials and the first action
 on a text for which neither request has been declined. -/
 theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write ∧
-                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split) :
+                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split)
+    (full : ∀ r ∈ s.mission.rows, LifecycleClick.fitsInHand c s r ≠ [] → LifecycleClick.fullInHand c s r) :
     let ordinary := fun r : LifecycleHoleRows.Row =>
       if (LifecycleClick.fitsInHand c s r).isEmpty then
         [if LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse then
@@ -473,7 +474,7 @@ theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ Lif
     choose c fits s ht hand = (if delivered s then .done else
       (first order options).getD (if last = .stop then (first order writing).getD .stop else last)) := by
   dsimp only
-  obtain ⟨menu,more⟩ := oldEntries c s h
+  obtain ⟨menu,more⟩ := oldEntries c s h full
   have ord := show ordered c s = (s.mission.rows.flatMap fun r =>
       if LifecycleClick.settled s r then [] else
         (if LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") then (if (LifecycleClick.fitsInHand c s r).isEmpty then
@@ -492,7 +493,7 @@ theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ Lif
     congr 1
     apply List.flatMap_congr
     intro r hr
-    rw [LifecycleClick.oldOffer c s r (h r hr).1]
+    rw [LifecycleClick.oldOffer c s r (h r hr).1 (full r hr)]
   refine ⟨?_,rfl,?_,?_,?_⟩
   · rw [requests,menu]; rfl
   · rw [← more]
@@ -675,7 +676,9 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
         [.typeHole "initial" (key (pattern x))] := by
       rw [LifecycleClick.offer,LifecycleClick.lastFit (seen x) (s := state x .untyped (1/2) l)
         (r := LifecycleStart.row x) named ok [] rfl (by simp)]
-      rfl
+      have full := LifecycleClick.fullFit _ (s := state x .untyped (1/2) l) (r := LifecycleStart.row x)
+        named ok (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
+      rw [if_pos ⟨by simp,full⟩]; rfl
     have noFill : ¬ LifecycleClick.canFill (state x .untyped (1/2) l) (LifecycleStart.row x) (LifecycleStart.row x).hole.id := by
       intro h
       obtain ⟨_,eq⟩ := h.2.2.2.1

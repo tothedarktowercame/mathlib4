@@ -855,12 +855,10 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
     obtain ⟨r,_,h⟩ := h
     unfold offer at h
     split_ifs at h <;> simp at h
-    all_goals split at h <;> simp at h
   · simp only [actions,menu,Finset.mem_insert,reduceCtorEq,false_or,List.mem_toFinset,List.mem_flatMap] at h
     obtain ⟨r,_,h⟩ := h
     unfold offer at h
     split_ifs at h <;> simp at h
-    all_goals split at h <;> simp at h
 
 theorem openSibling (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) (openPart : a.built = none) :
     ∃ t ∈ (split l p).saved.mission.rows, t.hole.id = a.id ∧
@@ -1294,7 +1292,7 @@ def view := oneView input true
 def narrowPattern := patternOn input true
 def words := "This omits the second fact."
 def fitted := click view (startTwo input) (.fit [(narrowPattern,"One fact",.fits)])
-def saved := click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
+def saved := apply view fitted (.typeHole "initial" (key narrowPattern)) (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
 def log : Ledger Bool := ⟨saved⟩
 def parent := LifecycleStart.row input
 def q := {pattern parent true Finset.univ with cite := fun _ _ => ⟨15,21⟩}
@@ -1343,10 +1341,10 @@ theorem otherRow : ¬ Fitted log wrong := by
   simp [log,wrong,proposal,sourceText,refusalText,savedWords,other,parent,LifecycleStart.row,
     LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor]
 
-theorem oldWords : ¬ Fitted ⟨click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false})⟩ proposal := by
+theorem oldWords : ¬ Fitted ⟨apply view fitted (.typeHole "initial" (key narrowPattern)) (.typing narrowPattern "One fact" "receipt" .inadequate {false})⟩ proposal := by
   apply emptySource _ _ rfl true (by simp [q,pattern])
   have h := (narrowTyping input "One fact" "receipt").1
-  simp only [proposal,sourceText,refusalText,show (click view fitted (.typing narrowPattern "One fact" "receipt" .inadequate {false})).trail = _ from h]
+  simp only [proposal,sourceText,refusalText,show (apply view fitted (.typeHole "initial" (key narrowPattern)) (.typing narrowPattern "One fact" "receipt" .inadequate {false})).trail = _ from h]
   simp [leavesOut,LifecycleFirstFit.breadcrumb,
     LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,patternOn,LifecycleStart.row]
 def conditions : JudgedList Bool :=
@@ -1449,7 +1447,15 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
     rw [refusedOnList,applySplits _ _ _ _ (by simp [reviewMove]),onList,applySplits _ _ _ _ (by simp [reviewMove])]
     simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
   have base := refusalOnList.2.1
-  refine ⟨⟨askOnList,by simp [pending,refusalOnList.1],by simp [needsWrite,refusalOnList.1]⟩,by simp,by simp,by simp [offeredDraft,a,b],?_⟩
+  have ask : canAsk writtenView refusedOnList parent := by
+    have old := askOnList.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])
+    have keep : narrow writtenView refusedOnList parent ≠ [] := by
+      simp [narrow,refusalOnList.1,refusalOnList.2.1,conditions,JudgedList.goals,
+        parent,LifecycleStart.row,LifecycleStart.start,narrowPattern,patternOn,view,writtenView,oneView,leavesOut,
+        LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,finish,contextOf,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled,Finset.disjoint_left]
+    exact .inl ⟨⟨old.1.1,old.1.2.1,old.1.2.2.1,old.1.2.2.2.1,.inl keep⟩,old.2⟩
+  refine ⟨⟨ask,by simp [pending,refusalOnList.1],by simp [needsWrite,refusalOnList.1]⟩,by simp,by simp,by simp [offeredDraft,a,b],?_⟩
   intro p hp
   rw [List.mem_singleton.mp hp]
   refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft,proposal,plan],by simp [reviewedName,noRecord,refusalOnList.1],

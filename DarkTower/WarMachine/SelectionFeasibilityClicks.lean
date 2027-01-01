@@ -223,14 +223,14 @@ theorem writerReturned : plan afterWriter emptyView [] = .returned writerReasons
     apply SituatedNextMove.noExtra
     intro r hr
     refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
-    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,afterWriter,pendingWrite,
+    simp [LifecycleSplit.listedAsk,LifecycleSplit.parentStatement,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,afterWriter,pendingWrite,
       LifecycleClick.state,LifecycleClick.apply,asked]
   rw [SituatedMove.resolved _ _ _ _ openRow table,
     SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) plain]
   simp [SituatedMove.reasons,SituatedMove.why,SituatedMove.given,writerReasons,afterWriter,pendingWrite,
     LifecycleClick.state,LifecycleClick.apply,emptyView,asked,LifecycleStart.start,LifecycleStart.row,
     LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
-    LifecycleHoleContext.Filled,Finset.subset_iff,SituatedMove.lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,
+    LifecycleHoleContext.Filled,Finset.subset_iff,SituatedMove.lackingList,LifecycleSplit.parentStatement,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,
     LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,LifecycleClick.waitingNeed]
 
 theorem writerAnswer :
@@ -699,8 +699,8 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
         canFill,b,other,row,LifecycleHoleContext.fill])]
   have lack : ¬ SituatedMove.lackingList finish op := by
     rintro ⟨_,c,h⟩
-    apply h.2.2.2.2
-    simp [LifecycleClick.narrow,finish,step,pass,action,WholeClick.Example.TwoFacts.reply,SituatedMove.step,
+    apply h.2.2.2.2.elim <;> intro ex <;> apply ex
+    all_goals simp [LifecycleClick.narrow,LifecycleClick.inHandParts,finish,step,pass,action,WholeClick.Example.TwoFacts.reply,SituatedMove.step,
       LifecycleClick.apply,LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,
       canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection]
@@ -1474,7 +1474,10 @@ theorem typedStep :
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,inHand,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,
       LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.offer] at one ⊢
-    rw [one]
+    have full := LifecycleClick.fullFit _ (r := row x) named eligible
+      (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
+    simp [inHand,state,row,LifecycleStart.start] at full
+    rw [one,if_pos ⟨by simp,full⟩]
     exact Finset.pair_comm _ _
   · change LifecycleClick.apply view inHand (.typeHole (row x).hole.id (key (alternative x))) (retry x q) = _
     rw [retry,LifecycleClick.applyTyping _ _ _ _ named eligible (LifecycleClick.oneComparison eligible)]
@@ -1784,8 +1787,8 @@ theorem hand (s : SavedOn Bool) (outstanding : delivered s = false)
       · simp [e,good]
   have noStop : Action.stop ∉ ordered view s := by
     simp [ordered,plain,LifecycleClick.offer]
-    intro r _ _ _ m
-    split_ifs at m <;> simp at m
+    intro r _ _ _ _ _
+    split_ifs <;> simp
   have chosen : SituatedNextMove.handOver view s =
       if LifecycleClick.beats s "initial" then .attemptFill "initial" else .writePattern "other" := by
     cases e : SituatedNextMove.first (ordered view s) (holeTies view s) with
@@ -1904,7 +1907,13 @@ theorem missing :
       LifecycleClick.FitReply.read,LifecycleClick.citation,LifecycleClick.key]
   have menu : actions library fitted = {.attemptFill "initial",.typeHole "other" (LifecycleClick.key weak),.stop} := by
     have eq : LifecycleClick.offer library fitted b = [.typeHole "other" (LifecycleClick.key weak)] := by
-      rw [LifecycleClick.offer,offered]; rfl
+      have full : LifecycleClick.fullInHand library fitted b :=
+        ⟨_,List.mem_append_right _ (List.mem_singleton_self (EntryOn.fitted (LifecycleClick.note weak q) .fits)),
+          by rw [offered]; exact List.mem_singleton_self _,rfl,rfl,⟨rfl,rfl⟩,by
+          apply Finset.sdiff_subset.trans
+          change fitted.mission.wantOf b.hole.id ⊆ {false}
+          exact Finset.Subset.rfl⟩
+      rw [LifecycleClick.offer,offered,if_pos ⟨by simp,full⟩]; rfl
     simp only [actions,LifecycleClick.menu,show fitted.mission.rows = [{a with belief := some (1/10)},b] from rfl,
       List.flatMap_cons,List.flatMap_nil,eq]
     simp [settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,

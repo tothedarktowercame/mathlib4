@@ -14,7 +14,8 @@ The filter uses the hole level's own comparison and follows any change to
 its preference or instrument. An omitted row stays open for entry 6.
 The click's menu supplies eligibility, including any waiting condition.
 The forecast also gives a value to builds with two squares for one row.
-The rule good forbids them, so no policy with weight reads that value.
+The plan forbids them, so no policy with weight reads that value.
+Item 57 credits an incomplete named typing with no facts.
 -/
 namespace DarkTower.WarMachine.SituatedHandOver
 open DarkTower.AIF DarkTower.AIF.CascadeBuild PolicyRollout PolicyHorizon
@@ -217,8 +218,8 @@ theorem requestBounds (s : SavedOn V) (i : String) : 0 ≤ requestChance s i ∧
   constructor <;> linarith
 
 def added := chance 1 provisional.adequacy (1/2)
-def yields (i : SituatedMissionTrial.I fits) := (fits.get i).1.square.thenYields
-def forecast := predict (attempts c s) s.mission.wantOf (rate s) (yields fits)
+def yields (i : SituatedMissionTrial.I fits) := SituatedMissionTrial.credit s (fits.get i).1
+def forecast := predict (attempts c s) s.mission.wantOf (rate s) (yields fits s)
   (fun i => requestChance s (fits.get i).1.rowId) (rateBounds s) (fun _ => requestBounds s _)
 
 variable (p : Partial (SituatedMissionTrial.I fits) Empty) (x z : Finset V)
@@ -236,7 +237,7 @@ theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
 
 theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
     (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) :
-    (forecast c fits s).mass p x z = mix (requestChance s (fits.get i).1.rowId) x (yields fits i) z := by
+    (forecast c fits s).mass p x z = mix (requestChance s (fits.get i).1.rowId) x (yields fits s i) z := by
   simp only [forecast,predict,if_pos h,units,none,oneSquare,Finset.image_empty,
     Finset.image_singleton,Finset.empty_union,one,Sum.elim_inr]
 theorem typed (h : p.phase = .justHanded) (none : p.squares = ∅)
@@ -248,14 +249,14 @@ theorem rowCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c
     let goal := s.mission.wantOf i
     let chance := ∑ z ∈ Finset.univ.filter (fun z => goal ⊆ z), (forecast c fits s).mass p x z
     rate s i ≤ chance ∧ (¬ goal ⊆ x ∪ ((units (attempts c s) p).erase (.inl i)).biUnion
-      (Sum.elim s.mission.wantOf (yields fits)) → rate s i = chance) := by
+      (Sum.elim s.mission.wantOf (yields fits s)) → rate s i = chance) := by
   simp only [forecast,predict,if_pos h]
   have prob (j : String ⊕ SituatedMissionTrial.I fits) :
       0 ≤ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ∧ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ≤ 1 := by
     cases j with
     | inl j => exact rateBounds s j
     | inr j => exact requestBounds s _
-  exact cover (Sum.elim s.mission.wantOf (yields fits)) _ (units (attempts c s) p) x prob
+  exact cover (Sum.elim s.mission.wantOf (yields fits s)) _ (units (attempts c s) p) x prob
     (Sum.inl i) (Finset.mem_union_left _ (Finset.mem_image_of_mem _ hi))
 theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
     (none : p.squares = ∅) (a : attempts c s = {i}) (b : attempts c t = {i})
@@ -305,7 +306,11 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     rw [held]
     grind
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
-  simp only [forecast,predict,ids,same,rates,requestChance,LifecycleClick.typingOrder s t perm trail]
+  have eq : yields fits s = yields fits t := by
+    funext i
+    simp only [yields,SituatedMissionTrial.credit,LifecycleClick.missing,same,held]
+    rfl
+  simp only [forecast,predict,ids,same,rates,eq,requestChance,LifecycleClick.typingOrder s t perm trail]
 
 namespace Example
 open SituatedMissionTrial.Example (view saved)
@@ -320,6 +325,7 @@ theorem noTyped : attempts view saved = ∅ := by
     saved,two,other,row]
   grind
 theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card ≤ 1)
+    (full : ∀ i ∈ p.squares, LifecycleClick.missing saved (cat.get i).1.rowId (cat.get i).1 = ∅)
     (x z : Finset (Fin 3)) :
     (forecast view cat saved).mass p x z = (Q added h).mass p x z := by
   by_cases phase : p.phase = .justHanded
@@ -328,6 +334,7 @@ theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card
     by_cases has : i ∈ p.squares
     · have eq := Finset.Subset.antisymm sub (Finset.singleton_subset_iff.mpr has)
       rw [single _ _ _ _ _ _ phase noTyped i eq,Q,SituatedTypingChoice.Forecast.slot _ _ _ _ _ phase eq]
+      rw [yields,SituatedMissionTrial.full _ _ (full i has)]
       norm_num [requestChance,LifecycleClick.typingBelief,saved,added,bound,provisional]
       rfl
     · have empty : p.squares = ∅ := Finset.eq_empty_iff_forall_notMem.mpr
@@ -450,7 +457,10 @@ theorem jointMass (z : Finset (Fin 3)) :
     {k} from rfl,Finset.image_singleton,Finset.singleton_union,pairMass _ _ _ _ (Sum.inl "other") (Sum.inr k) (by simp)]
   simp only [Sum.elim_inl,Sum.elim_inr]
   rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar,
-    show yields oneFit k = {2} from rfl,
+    show yields oneFit (mixed (9/10)) k = {2} from by
+      rw [yields,SituatedMissionTrial.full]
+      · rfl
+      · simp [LifecycleClick.missing,mixed,k,oneFit,alt,LifecycleFirstFit.Example.pattern],
     show requestChance (mixed (9/10)) (oneFit.get k).1.rowId = added by
       norm_num [requestChance,LifecycleClick.typingBelief,mixed,bound,provisional,added],added,fresh]
   norm_num [bound]

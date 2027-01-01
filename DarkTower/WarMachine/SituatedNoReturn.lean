@@ -684,9 +684,9 @@ theorem noHand (h : SituatedFitRow.InHand c fits s)
     let q := SituatedHandOver.forecast c fits s
     have ok : g {i} ∅ := by
       obtain ⟨r,e,_⟩ := h.1 i
-      simp [g,SituatedMissionTrial.allowed,LifecycleFirstFit.good]
+      simp [g,SituatedMissionTrial.allowed]
       exact ⟨r,e⟩
-    have strict := comparison ht s g q i (by simp [g,SituatedMissionTrial.allowed,LifecycleFirstFit.good])
+    have strict := comparison ht s g q i (by simp [g,SituatedMissionTrial.allowed])
       ok (ScoreOrder ht s g q (fun p y z hp => SituatedHandOver.unchanged c fits s p y z
         (hp.imp id fun a => ⟨noneLeft,a⟩)) (preserves _ _ _ _ _ _ _) i)
     intro mem

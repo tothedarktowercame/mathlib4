@@ -298,15 +298,19 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   have allowedEq : readyEntry s = readyEntry t := by
     funext i
     cases i <;> simp only [readyEntry,sharesMatch,LifecycleSplit.sharesMatch,beliefs]
+  have y : SituatedHandOver.yields fits s = SituatedHandOver.yields fits t := by
+    funext i
+    simp only [SituatedHandOver.yields,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]
+    rfl
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
     have good : allowed c s fits r l.toFinset = allowed c t fits r l.toFinset := by
       funext a b
       apply propext
-      simp only [allowed,elig,allowedEq,yields,SituatedFitRow.yields,same]
+      simp only [allowed,elig,allowedEq,yields,SituatedFitRow.yields,y,same]
     simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,dist,
-      attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields]
+      attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields,y]
   unfold trial
   rw [ids,both]
 
@@ -416,7 +420,10 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
     exact ⟨r,eligibleRow,(menu.1 _).mpr (by rw [namedFit]; exact List.mem_singleton.mpr rfl)⟩
   · intro id key h
     simp [LifecycleClick.actions,LifecycleClick.menu,rows,LifecycleClick.offer,namedFit] at h
-    exact ⟨⟨0,by decide⟩,h.2.2.1.symm,h.2.2.2.symm⟩
+    rcases h.2.2 with good|bad
+    · exact ⟨⟨0,by decide⟩,good.1.symm,good.2.symm⟩
+    · have eq := bad.2.2
+      split at eq <;> contradiction
   · intro i
     fin_cases i
     refine ⟨"Both",⟨rfl,rfl,by simp [view,LifecycleClick.key,cat]⟩,?_,?_⟩
@@ -461,7 +468,7 @@ theorem nextRequest (x : LifecycleStart.StartInput) (text receipt : String) :
     let c := LifecycleClick.oneView x true
     let p := LifecycleClick.patternOn x true
     let s := LifecycleClick.click c (LifecycleClick.OmissionExample.startTwo x) (.fit [(p,text,.fits)])
-    let t := LifecycleClick.click c s (.typing p text receipt .inadequate {false})
+    let t := LifecycleClick.apply c s (.typeHole "initial" (LifecycleClick.key p)) (.typing p text receipt .inadequate {false})
     LifecycleClick.maySplit c t (row x) ∧
       SituatedFitRow.requestChance t "initial" = 9/100 ∧ typingChance t "initial" = 9/100 := by
   dsimp only

@@ -277,8 +277,8 @@ theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand 
     cases e : LifecycleClick.fitsInHand c s r with
     | nil =>
       cases f : LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse
-      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [-LifecycleClick.closed,e,f,closed]),.inl ⟨_,rfl⟩⟩
-      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [-LifecycleClick.closed,e,f,closed]))
+      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [-LifecycleClick.closed,LifecycleClick.noFull c s r e,f,closed]),.inl ⟨_,rfl⟩⟩
+      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [-LifecycleClick.closed,LifecycleClick.noFull c s r e,f,closed]))
     | cons k ks =>
       exact work ⟨_,each (.typeHole r.hole.id k) (by simp [e]),.inr ⟨_,k,rfl⟩⟩
   · intro fill win
@@ -530,7 +530,9 @@ theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
         [.typeHole "initial" (key (pattern x))] := by
       rw [LifecycleClick.offer,LifecycleClick.lastFit (seen x) (s := LifecycleClick.state x .untyped (1/2) t)
         (r := row x) held ok [] rfl (by simp)]
-      rfl
+      have full := LifecycleClick.fullFit _ (s := LifecycleClick.state x .untyped (1/2) t) (r := row x)
+        held ok (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
+      rw [if_pos ⟨by simp,full⟩]; rfl
     have noFill : ¬ canFill (LifecycleClick.state x .untyped (1/2) t) (row x) (row x).hole.id := by
       intro h
       obtain ⟨_,eq⟩ := h.2.2.2.1
@@ -714,8 +716,8 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
     refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
     simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr
     subst r
-    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
-  simp [reasons,why,given,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
+  simp [reasons,why,given,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
     start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
 

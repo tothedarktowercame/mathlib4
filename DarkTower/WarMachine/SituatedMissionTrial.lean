@@ -11,7 +11,7 @@ The caller supplies the judged fits in hand as a separate catalogue.
 With none in hand the plan can only hand over.
 A library entry is not a fit.
 
-The settings are provisional. The fit and adequacy bits are independent
+Item 57 uses the click’s comparison for each named typing. The settings are provisional. The fit and adequacy bits are independent
 within and across entries. Two patterns for one row are never built
 together anyway. As in model3 the fit reader reports fits for either bit.
 -/
@@ -46,7 +46,29 @@ theorem wants (v : V) : v ∈ wanted s ↔
   simp [wanted, and_assoc]
 
 abbrev eligible := EligibleIndex c.text s.mission (judgments s.trail) fits
-abbrev allowed := good c.text s.mission (judgments s.trail) fits (J := Empty)
+/-- Item 57. A named typing with omissions will be refused even if the answer
+says adequate. Compare the same outstanding facts as the click. -/
+def credit (s : SavedOn V) (p : LifecyclePatternInput.FittedPattern V) :=
+  if LifecycleClick.missing s p.rowId p = ∅ then p.square.thenYields else ∅
+
+theorem refused (p : LifecyclePatternInput.FittedPattern V)
+    (h : (LifecycleClick.missing s p.rowId p).Nonempty) :
+    credit s p = ∅ ∧ LifecycleClick.typingRead .adequate (LifecycleClick.missing s p.rowId p) =
+      (.inadequate,true) := by
+  simp [credit,LifecycleClick.typingRead,h.ne_empty]
+
+theorem full (p : LifecyclePatternInput.FittedPattern V) (h : LifecycleClick.missing s p.rowId p = ∅) :
+    credit s p = p.square.thenYields := if_pos h
+
+def allowed (sq : Finset (I fits)) (_ : Finset Empty) :=
+  (∀ i ∈ sq, ∃ t, eligible c fits s i t) ∧
+  ∀ i ∈ sq, ∀ j ∈ sq, (fits.get i).1.rowId = (fits.get j).1.rowId ∨
+    credit s (fits.get i).1 = credit s (fits.get j).1 → i = j
+
+theorem fullMenu (all : ∀ i : I fits, LifecycleClick.missing s (fits.get i).1.rowId (fits.get i).1 = ∅) :
+    allowed c fits s = good c.text s.mission (judgments s.trail) fits (J := Empty) := by
+  funext sq j
+  simp only [allowed,good,credit,all,if_true,eligible]
 
 def initial : Outcome fits := (((finish s,start),none,none),none)
 
@@ -193,7 +215,7 @@ theorem handAllowed (horizon : 2 ≤ T) : Allowable (allowed c fits s) (hand fit
   · rw [List.ofFn_const]
     exact tidy_replicate_handOver _ _
   · rw [built,eq,h.1]
-    simp [p,step,start,allowed,good]
+    simp [p,step,start,allowed]
 
 theorem handOnly (none : NoEligibleIndex c.text s.mission (judgments s.trail) fits)
     (π : Plan fits T) : 0 < (trial c fits s Q ht).gen.E.weight π ↔ π = hand fits T := by
@@ -240,7 +262,13 @@ theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     simp [finish,saved,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,two,ctx0,mission,other,LifecycleStart.row,Filled]
   have wantedEq : wanted saved = SituatedTypingChoice.wanted := by
     simp [wanted,saved,two,other,LifecycleStart.row,SituatedTypingChoice.wanted]
-  simp only [trial,trial3,model,model3,pref,wantedEq,startEq]
+  have same : allowed view cat saved = good text two [] cat (J := Empty) := by
+    funext sq j
+    unfold allowed good
+    have row : ∀ i : I cat, (cat.get i).1.rowId = "initial" := by intro i; fin_cases i <;> rfl
+    simp only [row,true_or,eligible]
+    rfl
+  simp only [trial,trial3,model,model3,pref,wantedEq,startEq,habit,same]
   rfl
 
 def one : Catalogue (Fin 3) := [(alt,.fits)]

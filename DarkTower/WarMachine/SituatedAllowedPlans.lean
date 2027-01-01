@@ -408,6 +408,12 @@ theorem entries (i : A) : i = a ∨ i = b := by
     rw [twoEntries.1] at mem
     exact congrArg Sum.inr (Subtype.ext (Finset.mem_singleton.mp mem))
 
+theorem valueA : SituatedFitRow.yields catalogue mixed MixedRequests a = {2} := by
+  change SituatedMissionTrial.credit mixed (catalogue.get ⟨0,by decide⟩).1 = _
+  rw [SituatedMissionTrial.full]
+  · rfl
+  · simp [LifecycleClick.missing,mixed,catalogue,LifecycleFirstFit.Example.alt,LifecycleFirstFit.Example.pattern]
+
 theorem both (sq : Finset A) (js : Finset Empty) : allowed view catalogue mixed MixedRequests sq js := by
   constructor
   · intro i _
@@ -418,10 +424,10 @@ theorem both (sq : Finset A) (js : Finset Empty) : allowed view catalogue mixed 
     · exact fun _ => rfl
     · rintro (h|h)
       · exact ((by decide : "initial" ≠ "other") h).elim
-      · exact ((by decide : ({2} : Finset (Fin 3)) ≠ {1}) h).elim
+      · rw [valueA] at h; exact ((by decide : ({2} : Finset (Fin 3)) ≠ {1}) h).elim
     · rintro (h|h)
       · exact ((by decide : "other" ≠ "initial") h).elim
-      · exact ((by decide : ({1} : Finset (Fin 3)) ≠ {2}) h).elim
+      · rw [valueA] at h; exact ((by decide : ({1} : Finset (Fin 3)) ≠ {2}) h).elim
     · exact fun _ => rfl
 
 abbrev x := expanded view catalogue mixed MixedRequests (T := 3) (by decide)

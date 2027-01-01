@@ -3,6 +3,8 @@ import DarkTower.WarMachine.SituatedHandOver
 /-! # Fitting an open row in the situated plan
 
 A fit request uses the row’s saved typing belief, including a refusal.
+Item 57 credits no facts to a named typing with omissions. A full hand
+keeps its old forecast. A partial hand may offer another request.
 One entry stands for the fit, typing and eventual fill. No plan adds a later
 typing for the same row. The extra move has no charge yet. Writing a pattern
 waits outside this trial under 24(d). The hand-over forecast counts offered
@@ -50,7 +52,9 @@ def InHand :=
   Function.Injective (fun i : I fits => ((fits.get i).1.rowId, LifecycleClick.key (fits.get i).1))
 
 theorem separate (hand : InHand c fits s) (i : I fits)
-    (unique : (s.mission.rows.map (·.hole.id)).Nodup) : (fits.get i).1.rowId ∉ requests c s := by
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (full : ∀ r, eligible c fits s i r → LifecycleClick.fullInHand c s r) :
+    (fits.get i).1.rowId ∉ requests c s := by
   obtain ⟨r,e,named⟩ := hand.1 i
   have openRow : ¬ LifecycleClick.settled s r := by
     rintro (done|held)
@@ -59,8 +63,7 @@ theorem separate (hand : InHand c fits s) (i : I fits)
   have h := LifecycleClick.offers c s r (e.work "") openRow unique
   rw [← e.fit.2.2.1.2.1, offered,h.2.2]
   intro bad
-  have mem := (h.1 _).mp named
-  simp [bad.1] at mem
+  exact bad.1 (full r e)
 
 abbrev Entry (rs : Finset String) := I fits ⊕ ↥rs
 variable (rs : Finset String)
@@ -68,7 +71,15 @@ variable (rs : Finset String)
 def owner : Entry fits rs → String :=
   Sum.elim (fun i => (fits.get i).1.rowId) Subtype.val
 def yields : Entry fits rs → Finset V :=
-  Sum.elim (SituatedHandOver.yields fits) (fun i => s.mission.wantOf i.val)
+  Sum.elim (SituatedHandOver.yields fits s) (fun i => s.mission.wantOf i.val)
+theorem fullYield (all : ∀ i : I fits, LifecycleClick.missing s (fits.get i).1.rowId (fits.get i).1 = ∅) :
+    yields fits s rs = Sum.elim (fun i => (fits.get i).1.square.thenYields)
+      (fun i => s.mission.wantOf i.val) := by
+  funext i
+  cases i with
+  | inl i => exact SituatedMissionTrial.full _ _ (all i)
+  | inr i => rfl
+
 def allowed (sq : Finset (Entry fits rs)) (_ : Finset Empty) : Prop :=
   (∀ i, Sum.inl i ∈ sq → ∃ r, eligible c fits s i r) ∧
   ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs i = owner fits rs j ∨
@@ -145,6 +156,18 @@ def buildTrial {A : Type} [Fintype A] [DecidableEq A] (q : EndPrediction V A Emp
 def expanded : ModelTrial V (Entry fits rs) T :=
   buildTrial s (prediction c fits s rs) (allowed c fits s rs) ht
 
+theorem fullTrial (all : ∀ i : I fits, LifecycleClick.missing s (fits.get i).1.rowId (fits.get i).1 = ∅) :
+    expanded c fits s rs ht =
+    buildTrial s (SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
+      (Sum.elim (fun i => (fits.get i).1.square.thenYields) (fun i => s.mission.wantOf i.val))
+      (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs))
+      (fun sq _ => (∀ i, Sum.inl i ∈ sq → ∃ r, eligible c fits s i r) ∧
+        ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs i = owner fits rs j ∨
+          Sum.elim (fun k => (fits.get k).1.square.thenYields) (fun k => s.mission.wantOf k.val) i =
+          Sum.elim (fun k => (fits.get k).1.square.thenYields) (fun k => s.mission.wantOf k.val) j → i = j) ht := by
+  unfold expanded prediction allowed
+  rw [fullYield fits s rs all]
+
 def weights {A : Type} [Fintype A] [DecidableEq A] (t : ModelTrial V A T) := t.gen.E.weight
 
 theorem supported (π : Policy (Move (Entry fits rs) Empty) T) :
@@ -216,7 +239,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
   have facts : (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds := held
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have sameOffer (r) : LifecycleClick.offer c s r = LifecycleClick.offer c t r := by
-    simp only [LifecycleClick.offer,eq,trail,LifecycleClick.closed]; rfl
+    simp only [LifecycleClick.offer,eq,trail,LifecycleClick.closed,LifecycleClick.fullInHand,LifecycleClick.owed,held,same]; rfl
   ext a
   simp [actions,LifecycleClick.menu,sameOffer,LifecycleClick.canFill,
     LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,LifecycleClick.settled,
@@ -241,22 +264,27 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
   have good : SituatedMissionTrial.allowed c fits s = SituatedMissionTrial.allowed c fits t := by
     funext a b
     apply propext
-    unfold SituatedMissionTrial.allowed LifecycleFirstFit.good
+    unfold SituatedMissionTrial.allowed
     change (∀ i ∈ a, ∃ r, eligible c fits s i r) ∧ _ ↔ (∀ i ∈ a, ∃ r, eligible c fits t i r) ∧ _
-    rw [elig]
+    simp only [elig,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]
+    rfl
+  have y : SituatedHandOver.yields fits s = SituatedHandOver.yields fits t := by
+    funext i
+    simp only [SituatedHandOver.yields,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]
+    rfl
   have both (r : Finset String) : trialFor c fits s r ht = trialFor c fits t r ht := by
     unfold trialFor
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,SituatedHandOver.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+        SituatedHandOver.forecast,y,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
-        simp only [yields,same]
-      simp only [expanded,buildTrial,prediction,h,yields,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+        simp only [yields,y,same]
+      simp only [expanded,buildTrial,prediction,h,yields,y,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
   unfold trial
   rw [ids,both]
 end Order
@@ -389,8 +417,13 @@ theorem mixedMenu :
     simp [LifecycleClick.fitsInHand,mixed,LifecycleClick.listedPattern,other,row,LifecycleClick.note,
       LifecycleClick.citation,alt,LifecycleFirstFit.Example.pattern]
     grind
+  have full : LifecycleClick.fullInHand view mixed (row input) :=
+    ⟨_,List.mem_singleton_self _,by rw [named]; exact List.mem_singleton_self _,rfl,rfl,⟨rfl,rfl⟩,by
+      simp [LifecycleClick.owed,finish,mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,
+        LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern]⟩
   simp only [actions,LifecycleClick.menu,show mixed.mission.rows = [row input,other] from rfl,
-    List.flatMap_cons,List.flatMap_nil,LifecycleClick.offer,named,otherNone]
+    List.flatMap_cons,List.flatMap_nil,LifecycleClick.offer,named,otherNone,if_pos (And.intro (by simp : [LifecycleClick.key alt] ≠ []) full)]
   simp [LifecycleClick.needsWrite,LifecycleClick.canFill,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,mixed,two,
       LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff]
