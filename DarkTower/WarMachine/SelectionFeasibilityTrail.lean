@@ -2,7 +2,7 @@ import DarkTower.WarMachine.SelectionFeasibilityCore
 import DarkTower.WarMachine.LifecycleClick
 
 /-!
-The mission's own trail is read in order. A fill is keyed by row and work
+The mission's own trail is read in order. A fill is keyed by row, statement and work
 revision, a worker report by row, worker and receipt. The first occurrence
 counts. A reused key loses later evidence, including a conflicting value.
 There is no reset on retyping, no reading from the split ledger alone and
@@ -24,13 +24,13 @@ noncomputable section
 variable {V : Type} [Fintype V] [DecidableEq V]
 
 inductive Attempt where
-  | fill (row revision : String)
+  | fill (row statement revision : String)
   | report (row worker receipt : String)
   deriving DecidableEq
 
 def observation : EntryOn V → Option (Option Attempt × ObservationValue)
   | .skim n => n.observed.head?.map fun v => (none,v)
-  | .fill _ o .. => some (some (.fill o.holeId o.artifactRevision),o.value)
+  | .fill q o .. => some (some (.fill o.holeId q o.artifactRevision),o.value)
   | .notDone id _ worker _ receipt .. => some (some (.report id worker receipt),.recordedMismatch)
   | .returned _ false => some (none,.recordedMismatch)
   | .lengthReached _ false false left prev =>

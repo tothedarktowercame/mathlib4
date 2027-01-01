@@ -716,65 +716,20 @@ def trial {T : ℕ} (ht : 2 ≤ T) :=
 end Forecast
 
 section Keys
-open SelectionFeasibility (Attempt observation keep)
-open PatternUse (Work Event Witness)
+open SelectionFeasibility (Attempt observation)
+open PatternUse (Work)
 
-/-- The hole's seenFill test already has all three fields. Reports keep
-the other key, which names a worker and a receipt. -/
-inductive Key where
-  | fill (row statement revision : String)
-  | report (row worker receipt : String)
-  deriving DecidableEq
+-- The trail reader and the pattern ledger now use the same key as the hole.
+abbrev Key := Attempt
+abbrev workKey (w : Work) : Key := w.key
+abbrev readings (s : SavedOn V) := SelectionFeasibility.readings s
+abbrev ledger (s : SavedOn V) := PatternUse.read s
 
-def Key.old : Key → Attempt
-  | .fill id _ rev => .fill id rev
-  | .report id w recpt => .report id w recpt
+/-- Projection for comparing with the former row and revision rule. -/
+def Key.old : Key → (String × String) ⊕ (String × String × String)
+  | .fill id _ rev => .inl (id,rev)
+  | .report id w recpt => .inr (id,w,recpt)
 
-def workKey (w : Work) : Key :=
-  match w.result with
-  | .fill _ rev => .fill w.row w.statement rev
-  | .notDone who recpt => .report w.row who recpt
-
-theorem workOld (w : Work) : (workKey w).old = w.key := by
-  cases w with
-  | mk _ _ x => cases x <;> rfl
-
-def reading (e : EntryOn V) : Option (Option Key × ObservationValue) :=
-  match e with
-  | .fill q o .. => some (some (.fill o.holeId q o.artifactRevision),o.value)
-  | .notDone id _ w _ recpt .. => some (some (.report id w recpt),.recordedMismatch)
-  | _ => (observation e).map fun t => (none,t.2)
-
-theorem readOld (e : EntryOn V) :
-    (reading e).map (fun t => (t.1.map Key.old,t.2)) = observation e := by
-  cases e <;> simp [reading,observation,Key.old,Function.comp_def]
-  case returned => rename_i b; cases b <;> rfl
-  case lengthReached =>
-    rename_i n a b k t
-    cases a <;> cases b <;> simp
-    split <;> rfl
-
-def scan (seen : List Key) : List (EntryOn V) → List ObservationValue
-  | [] => []
-  | e :: es => match reading e with
-    | none => scan seen es
-    | some (none,v) => keep es v (scan seen es)
-    | some (some k,v) => if k ∈ seen then scan seen es else keep es v (scan (k :: seen) es)
-
-def readings (s : SavedOn V) := scan [] s.trail
-
-def witnesses (us : List PatternUse.Use) (seen : List Key) : List Event → List Witness
-  | [] => []
-  | .inl u :: es => witnesses (us ++ [u]) seen es
-  | .inr w :: es =>
-    (if workKey w ∈ seen then [] else [⟨w,PatternUse.owner us w⟩]) ++
-      witnesses us (seen ++ [workKey w]) es
-
-def ledger (s : SavedOn V) : PatternUse.Ledger :=
-  ⟨(PatternUse.events s).filterMap PatternUse.claim,witnesses [] [] (PatternUse.events s)⟩
-
-/-- This condition includes every history with a single statement per row.
-It also permits different statements if their work revisions differ. -/
 def separate (ks : List Key) := ∀ a ∈ ks, ∀ b ∈ ks, a.old = b.old → a = b
 
 theorem sameMember (ks : List Key) (k : Key) (ok : separate (k :: ks)) :
@@ -785,91 +740,30 @@ theorem sameMember (ks : List Key) (k : Key) (ok : separate (k :: ks)) :
     exact (ok a (by simp [ha]) k (by simp) e) ▸ ha
   · exact fun h => List.mem_map_of_mem h
 
-def entryKey (e : EntryOn V) := (reading e).bind Prod.fst
-
-theorem sameScan (es : List (EntryOn V)) (seen : List Key)
-    (ok : separate (seen ++ es.filterMap entryKey)) :
-    scan seen es = SelectionFeasibility.scan (seen.map Key.old) es := by
-  induction es generalizing seen with
-  | nil => rfl
-  | cons e es ih =>
-    have old := readOld e
-    rw [scan,SelectionFeasibility.scan,← old]
-    cases h : reading e with
-    | none =>
-      exact ih seen (by simpa [entryKey,h] using ok)
-    | some t =>
-      rcases t with ⟨_ | k,v⟩
-      · simp only [Option.map_some,Option.map_none]
-        rw [ih seen (by simpa [entryKey,h] using ok)]
-      · have all : separate (seen ++ k :: es.filterMap entryKey) := by
-          simpa [entryKey,h] using ok
-        have small : separate (k :: seen) := by
-          intro a ha b hb
-          exact all a (by simp at ha ⊢; tauto) b (by simp at hb ⊢; tauto)
-        have tail : separate (seen ++ es.filterMap entryKey) := by
-          intro a ha b hb
-          exact all a (by simp at ha ⊢; tauto) b (by simp at hb ⊢; tauto)
-        have next : separate (k :: seen ++ es.filterMap entryKey) := by
-          intro a ha b hb
-          exact all a (by simp at ha ⊢; tauto) b (by simp at hb ⊢; tauto)
-        simp only [Option.map_some,sameMember _ _ small,ih seen tail,ih (k :: seen) next,List.map_cons]
-
-theorem sameReadings (s : SavedOn V) (ok : separate (s.trail.filterMap entryKey)) :
-    readings s = SelectionFeasibility.readings s := sameScan _ [] (by simpa using ok)
-
-def eventKey : Event → Option Key
-  | .inl _ => none
-  | .inr w => some (workKey w)
-
-theorem sameWitnesses (es : List Event) (us : List PatternUse.Use) (seen : List Key)
-    (ok : separate (seen ++ es.filterMap eventKey)) :
-    witnesses us seen es = PatternUse.scan us (seen.map Key.old) es := by
-  induction es generalizing seen us with
-  | nil => rfl
-  | cons e es ih =>
-    cases e with
-    | inl a => exact ih _ _ (by simpa [eventKey] using ok)
-    | inr w =>
-      let k := workKey w
-      have all : separate (seen ++ k :: es.filterMap eventKey) := by
-        simpa [eventKey,k] using ok
-      have small : separate (k :: seen) := by
-        intro a ha b hb
-        exact all a (by simp at ha ⊢; tauto) b (by simp at hb ⊢; tauto)
-      have next : separate ((seen ++ [k]) ++ es.filterMap eventKey) := by
-        simpa using all
-      rw [witnesses,PatternUse.scan,ih us (seen ++ [k]) next,List.map_append,List.map_singleton]
-      rw [← workOld w]
-      have e := sameMember _ _ small
-      change (workKey w).old ∈ seen.map Key.old ↔ workKey w ∈ seen at e
-      simp only [e]
-      rfl
-
-theorem sameLedger (s : SavedOn V) (ok : separate ((PatternUse.events s).filterMap eventKey)) :
-    ledger s = PatternUse.read s := by
-  unfold ledger PatternUse.read
-  rw [sameWitnesses _ _ [] (by simpa using ok)]
-  rfl
+def entryKey (e : EntryOn V) := (observation e).bind Prod.fst
 
 theorem scopeKey (ks : List Key)
-    (same : ∀ i q q' a b, Key.fill i q a ∈ ks → Key.fill i q' b ∈ ks → q = q') :
+    (same : ∀ i q q' a b, Attempt.fill i q a ∈ ks → Attempt.fill i q' b ∈ ks → q = q') :
     separate ks := by
   intro u hu v hv e
   cases u <;> cases v <;> simp [Key.old] at e
   · obtain ⟨rfl,rfl⟩ := e
-    exact congrArg (fun q => Key.fill _ q _) (same _ _ _ _ _ hu hv)
+    exact congrArg (fun q => Attempt.fill _ q _) (same _ _ _ _ _ hu hv)
   · obtain ⟨rfl,rfl,rfl⟩ := e
     rfl
 
 theorem matchesSeen (s : SavedOn V) (id q rev : String) :
-    LifecycleClick.seenFill s id q rev = true ↔ Key.fill id q rev ∈ s.trail.filterMap entryKey := by
+    LifecycleClick.seenFill s id q rev = true ↔ Attempt.fill id q rev ∈ s.trail.filterMap entryKey := by
   simp only [LifecycleClick.seenFill,List.any_eq_true,List.mem_filterMap]
   apply exists_congr
   intro e
   apply and_congr Iff.rfl
-  cases e <;> simp [entryKey,reading,observation,and_assoc,Function.comp_def]
-  all_goals simp [Option.bind_eq_some_iff]
+  cases e with
+  | returned _ b => cases b <;> simp [entryKey,observation]
+  | lengthReached _ b h _ _ =>
+    cases b <;> cases h <;> simp [entryKey,observation]
+    split <;> simp
+  | _ => simp [entryKey,observation,and_assoc,and_left_comm,and_comm,Option.bind_eq_some_iff]
 
 end Keys
 
@@ -1170,14 +1064,12 @@ theorem differentKey :
     (workKey (PatternUse.fill q fail)).old = (workKey (PatternUse.fill new pass)).old ∧
     workKey (PatternUse.fill q fail) ≠ workKey (PatternUse.fill new pass) := by
   rw [written]
-  exact ⟨rfl,rfl,rfl,by simp [workKey,PatternUse.fill,new,q]⟩
+  exact ⟨rfl,rfl,rfl,by simp [workKey,PatternUse.Work.key,PatternUse.fill,new,q]⟩
 
 theorem delivery :
     LifecycleClick.delivered completed = true ∧
     LifecycleClick.prior completed (.attemptFill "initial") = 9/10 ∧
-    SelectionFeasibility.readings completed = [.recordedMismatch] ∧
     readings completed = [.recordedMismatch,.passingWitness] ∧
-    chance (belief (SelectionFeasibility.readings completed)) = 2/11 ∧
     chance (belief (readings completed)) = 2/3 := by
   have endState : completed = state x (.filled new) (9/10)
       (oldTrail ++ [faultEntry .statement,.typing (breadcrumb .adequate),.fill new pass (1/2) (9/10)]) := by
@@ -1189,7 +1081,7 @@ theorem delivery :
       oldTrail,altNote,judge,faultEntry,new,q]
     norm_num
   rw [endState]
-  refine ⟨?_,rfl,rfl,rfl,SelectionFeasibility.mismatch,?_⟩
+  refine ⟨?_,rfl,rfl,?_⟩
   · simp [LifecycleClick.delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start]
   · change chance (belief [.recordedMismatch,.passingWitness]) = 2/3
@@ -1257,7 +1149,7 @@ theorem spent (d : TypingVerdict) :
     target (breadcrumb d) ∅ ∅ ∅ d "" rfl
 
 theorem ledgerChange :
-    (PatternUse.read completed).witnesses.length = 1 ∧
+    (ledger completed).keys = [.fill "initial" q fail.artifactRevision, .fill "initial" new pass.artifactRevision] ∧
     (ledger completed).witnesses.length = 2 := by
   have endState : completed = state x (.filled new) (9/10)
       (oldTrail ++ [faultEntry .statement,.typing (breadcrumb .adequate),.fill new pass (1/2) (9/10)]) := by

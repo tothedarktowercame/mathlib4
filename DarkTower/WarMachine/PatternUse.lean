@@ -9,7 +9,7 @@ verdict. A division keeps the review and the acceptance separately.
 Only an accepted division installs statements and contributes built work.
 A use without results says nothing about whether the row is still open.
 
-A fill is keyed by row and revision, a report by row, worker and receipt.
+A fill is keyed by row, statement and revision, a report by row, worker and receipt.
 The same artifact judged for a parent and later for a part is two judgments
 on two claims. Keep both. A matching installation may lack a pattern key.
 No installation means the attempt is listed separately.
@@ -67,7 +67,7 @@ structure Work where
 
 def Work.key (w : Work) : Attempt :=
   match w.result with
-  | .fill _ revision => .fill w.row revision
+  | .fill _ revision => .fill w.row w.statement revision
   | .notDone worker receipt => .report w.row worker receipt
 
 def fill (q : String) (o : HoleObservation) : Work :=
@@ -655,6 +655,14 @@ theorem retyped : summary history =
      (some ("name-alt","name-v2"),[.fill .passingWitness "r2"])] := by
   rfl
 
+theorem sameRevision :
+    let s := {history with trail := [.typing first,.fill "first" failure (1/2) (1/10),
+      .typing second,.fill "second" {success with artifactRevision := "r1"} (1/2) (9/10),
+      .fill "second" {success with artifactRevision := "r1"} (1/2) (9/10)]}
+    (read s).keys = [.fill "initial" "first" "r1",.fill "initial" "second" "r1"] ∧
+    summary s = [(some ("name","name-v1"),[.fill .recordedMismatch "r1"]),
+      (some ("name-alt","name-v2"),[.fill .passingWitness "r1"])] := ⟨rfl,rfl⟩
+
 theorem openUse :
     (uses {history with trail := [.typing first]}).uses.map (fun a => a.2) =
       [.acceptedWithoutResult] := by
@@ -714,7 +722,7 @@ theorem sharedRevision :
        .fill "Show both facts" {failure with artifactRevision := "built"} (1/12) (1/100)]}
     let d : SplitEntry Bool := ⟨prior,partialPlan .passingWitness,true,[],false⟩
     (uses {prior with splits := [d]}).listed.map Work.key =
-      [.fill "initial" "built",.fill "A" "built"] := by
+      [.fill "initial" "Show both facts" "built",.fill "A" a.statement "built"] := by
   rfl
 
 theorem rejected :

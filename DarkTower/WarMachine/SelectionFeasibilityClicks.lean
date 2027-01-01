@@ -1457,13 +1457,13 @@ theorem afterReset :
   · exact againReady.1
 
 /-- A new statement on the same row and work revision is a different
-question at the hole. Layer one has only the row and revision. -/
+question at the hole and in the mission reading. -/
 theorem statementKey :
     let s := state x (.typed q) (1/2)
       [.fill "Earlier statement" (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)]
     let t := LifecycleClick.apply (seen x) s (.attemptFill "initial")
       (.fill q (LifecycleClick.evidence .passingWitness))
-    LifecycleClick.delivered t = true ∧ readings t = [.recordedMismatch] := by
+    LifecycleClick.delivered t = true ∧ readings t = [.recordedMismatch,.passingWitness] := by
   dsimp only
   simp [LifecycleClick.apply,state,row,LifecycleClick.canFill, LifecycleHoleRows.Available,
     LifecycleClick.writeFill,LifecycleClick.evidence,LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,
