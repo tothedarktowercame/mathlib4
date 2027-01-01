@@ -2081,16 +2081,22 @@ def newNames (s : SavedOn V) (p : Proposal V) : Finset V :=
   partFactsOf p \ (rowFacts s ∪ (s.splits.filter (·.accepted)).toFinset.biUnion
     (fun e => rowFacts e.original ∪ partFactsOf e.proposal))
 
-def namesOK (s : SavedOn V) (p : Proposal V) :=
-  (reservedNames s ∪ newNames s p).card ≤ spareNames ∧
-  Disjoint (partFactsOf p) (reservedNames s) ∧
+/-- A reserved fact may pass to the parts only from the row that owes it.
+Lean compares no meanings: the parent's statement remains authoritative
+and the judge checks the assembly against that parent. -/
+@[simp] def inheritedNames (s : SavedOn V) (p : Proposal V) :=
+  Disjoint (partFactsOf p \ s.mission.wantOf p.parent.hole.id) (reservedNames s)
+
+def namesOK (s : SavedOn V) (p : Proposal V) (n : ℕ := spareNames) :=
+  (reservedNames s ∪ newNames s p).card ≤ n ∧
+  inheritedNames s p ∧
   ∀ a ∈ p.parts, ∀ b ∈ p.parts, a.id ≠ b.id →
     Disjoint (a.goal ∩ newNames s p) b.goal
 
 /-- A final inference can keep the goal of the row it replaces if it
 needs an earlier part. The ancestor test still applies to every part:
 the same goal cannot be passed down twice in succession. -/
-structure Valid (l : Ledger V) (p : Proposal V) : Prop where
+structure Valid (l : Ledger V) (p : Proposal V) (rule : Prop := namesOK l.saved p) : Prop where
   available : availableParent l.saved p.parent
   typed : p.parent.hole.fillClaim.isSome
   prior : p.parent.belief = some (before p)
@@ -2114,7 +2120,7 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   parentNotSelf : p.parent.hole.id ∉ p.parent.needs.getD []
   earlier : ∀ a ∈ p.parts, ∀ i ∈ a.needs,
     i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id
-  names : namesOK l.saved p
+  names : rule
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
@@ -2134,13 +2140,30 @@ def approved (p : Proposal V) :=
       a.feasibility = some o ∧ observedBy p a.id o ∧ o.judge = t.evidence.judge ∧
       o.artifactRevision = t.evidence.artifactRevision ∧ o.value = .passingWitness
 
-def accepts (l : Ledger V) (p : Proposal V) :=
-  Valid l p ∧ approved p ∧ before p < after p
+def accepts (l : Ledger V) (p : Proposal V) (n : ℕ := spareNames) :=
+  Valid l p (namesOK l.saved p n) ∧ approved p ∧ before p < after p
 
-def split (l : Ledger V) (p : Proposal V) : Ledger V :=
-  let entries := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+/-- The former test is used here only to compare the two rules. -/
+def earlierNames (s : SavedOn V) (p : Proposal V) :=
+  (reservedNames s ∪ newNames s p).card ≤ spareNames ∧
+  Disjoint (partFactsOf p) (reservedNames s) ∧
+  ∀ a ∈ p.parts, ∀ b ∈ p.parts, a.id ≠ b.id →
+    Disjoint (a.goal ∩ newNames s p) b.goal
+
+theorem noReservation (s : SavedOn V) (p : Proposal V) (h : reservedNames s = ∅) :
+    namesOK s p ↔ earlierNames s p := by simp [namesOK,earlierNames,inheritedNames,h]
+
+theorem keepsAcceptance (l : Ledger V) (p : Proposal V)
+    (ok : Valid l p (earlierNames l.saved p) ∧ approved p ∧ before p < after p) :
+    accepts l p := by
+  obtain ⟨v,yes,rise⟩ := ok
+  have h := v.names
+  exact ⟨{v with names := ⟨h.1,h.2.1.mono_left Finset.sdiff_subset,h.2.2⟩},yes,rise⟩
+
+def split (l : Ledger V) (p : Proposal V) (n : ℕ := spareNames) : Ledger V :=
+  let entries := l.splits ++ [⟨l.saved,p,decide (accepts l p n),
      if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]
-  if accepts l p then ⟨restoreCompleted {install l.saved p with splits := entries}⟩
+  if accepts l p n then ⟨restoreCompleted {install l.saved p with splits := entries}⟩
   else ⟨{l.saved with splits := entries}⟩
 
 /-- The proposal was judged only once. A name belongs to one row; a
@@ -2226,12 +2249,12 @@ def draftIds (ds : List (Proposal V)) := ds.flatMap fun p => p.parts.map Part.id
 
 def namesReason (s : SavedOn V) (p : Proposal V) (otherwise : LifecycleClick.Rejection) :=
   if spareNames < (reservedNames s ∪ newNames s p).card then .tooManyNames
-  else if ¬ Disjoint (partFactsOf p) (reservedNames s) then .usedName else otherwise
+  else if ¬ inheritedNames s p then .usedName else otherwise
 
 def batchReason (s : SavedOn V) (ds : List (Proposal V)) :=
   if ¬ (draftIds ds).Nodup then LifecycleClick.Rejection.sharedPartIds
   else if ∃ p ∈ ds, spareNames < (reservedNames s ∪ newNames s p).card then .tooManyNames
-  else if ∃ p ∈ ds, ¬ Disjoint (partFactsOf p) (reservedNames s) then .usedName
+  else if ∃ p ∈ ds, ¬ inheritedNames s p then .usedName
   else .invalidDrafts
 
 def askReply (c : ViewOn V) (s : SavedOn V) (id : String) (ds : List (Proposal V)) :=
@@ -2262,8 +2285,9 @@ theorem overBudget (c : ViewOn V) (s : SavedOn V) (id : String) (ds : List (Prop
     ⟨p,hp,limit⟩]
 
 theorem namesSpent (s : SavedOn V) (p : Proposal V) (x : V)
-    (old : x ∈ reservedNames s) (part : x ∈ partFactsOf p) : ¬ Valid ⟨s⟩ p :=
-  fun ok => Finset.disjoint_left.mp ok.names.2.1 part old
+    (old : x ∈ reservedNames s) (part : x ∈ partFactsOf p)
+    (other : x ∉ s.mission.wantOf p.parent.hole.id) : ¬ Valid ⟨s⟩ p :=
+  fun ok => Finset.disjoint_left.mp ok.names.2.1 (Finset.mem_sdiff.mpr ⟨part,other⟩) old
 
 theorem Valid.located {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     ∃ r ∈ l.saved.mission.rows, r.hole.id = p.parent.hole.id ∧ r.needs = p.parent.needs := by
@@ -2401,7 +2425,7 @@ theorem keptSettled (s : SavedOn V) (p : Proposal V) (r : Row) (done : settled s
 
 variable {l : Ledger V} {p : Proposal V}
 
-theorem listed (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) :
+theorem listed {rule : Prop} (ok : Valid l p rule) (a : Part V) (ha : a ∈ p.parts) :
     goals p l.saved a.id = a.goal := by
   have f : p.parts.find? (fun b => b.id == a.id) = some a := by
     cases h : p.parts.find? (fun b => b.id == a.id) with

@@ -2378,7 +2378,7 @@ theorem allowed4 : accepts start4 outer4 := by
       fin_cases i <;> simp [newNames,partFactsOf,rowFacts,initial.1,initial.2.2.1,initial.2.2.2.1,
         initial.2.2.2.2,priorStart,Cases.Counterexample.start4,outer4,Nested.outer4,root,Nested.root,
         Example.whole,LifecycleStart.row,cDone,c4,Cases.Counterexample.c4,a4,b4,Nested.a4,Nested.b4,fresh]
-    rw [namesOK,show start4.saved = passed from rfl,no,freshNames]
+    rw [namesOK,show start4.saved = passed from rfl,inheritedNames,no,freshNames]
     simp [spareNames,outer4,Nested.outer4,a4,b4,Nested.a4,Nested.b4]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,outer4,voteOK,observedBy,Nested.outer4,Nested.a4,Nested.b4,root,Nested.root,Example.whole,LifecycleStart.row,a4,b4,Example.ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]

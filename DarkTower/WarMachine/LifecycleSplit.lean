@@ -142,8 +142,8 @@ theorem singleList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
     parentStatement (resumeOn x v none (some l)) (LifecycleStart.row x) = none ∧
     ∀ p : Proposal V, ¬ Valid ⟨resumeOn x v none (some l)⟩ p := by
   have bad : l.issue x.text.contentHash ≠ none := fun h => (by omega : ¬ 2 ≤ l.goals.card) (l.enough h)
-  simp only [resumeOn,if_neg bad]
-  exact ⟨trivial,rfl,missingStatement _ _ rfl rfl rfl⟩
+  rw [show resumeOn x v none (some l) = fresh x v by simp [resumeOn,bad]]
+  exact ⟨rfl,rfl,missingStatement _ _ rfl rfl rfl⟩
 
 theorem noEarlyAsk (c : ViewOn V) (x : LifecycleStart.StartInput) (v : V) (r : Row) :
     ¬ canAsk c (fresh x v) r := by
@@ -196,12 +196,12 @@ theorem dangling {l : Ledger V} {p : Proposal V} {r : Row} (hr : r ∈ l.saved.m
   obtain ⟨t,ht,eq⟩ := ok.available.2 r hr i hi
   exact bad t ht eq
 
-theorem splitOpen (l : Ledger V) (p : Proposal V) (ok : accepts l p)
+theorem splitOpen (l : Ledger V) (p : Proposal V) {n : ℕ} (ok : accepts l p n)
     (openParts : ¬ complete (install l.saved p) p)
     (earlier : ∀ e ∈ l.splits, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
-    (split l p).saved.mission = (install l.saved p).mission := by
+    (split l p n).saved.mission = (install l.saved p).mission := by
   rw [split,if_pos ok]
-  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p n),
        if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
   have step (es : List (Entry V)) (h : ∀ e ∈ es, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
       es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s = s := by
@@ -221,8 +221,8 @@ theorem splitOpen (l : Ledger V) (p : Proposal V) (ok : accepts l p)
   · exact earlier _ old
   · rw [List.mem_singleton.mp new]; exact fun _ => openParts
 
-theorem splitEntries (l : Ledger V) (p : Proposal V) :
-    (split l p).splits = l.splits ++ [⟨l.saved,p,decide (accepts l p),
+theorem splitEntries (l : Ledger V) (p : Proposal V) (n : ℕ := spareNames) :
+    (split l p n).splits = l.splits ++ [⟨l.saved,p,decide (accepts l p n),
        if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩] := by
   rw [split]
   dsimp only [Ledger.splits]
@@ -637,7 +637,7 @@ theorem filled_iff (ok : Valid l p) (s : SavedOn V) :
   cases h : p.parent.hole.typing <;> simp [Hole.fillClaim, h] at typed
   split <;> simp [Filled, fill, ok.scope, *]
 
-theorem heldFacts (ok : Valid l p) (s : SavedOn V) (done : complete s p)
+theorem heldFacts {rule : Prop} (ok : Valid l p rule) (s : SavedOn V) (done : complete s p)
     (same : ∀ a ∈ p.parts, s.mission.wantOf a.id = a.goal) :
     l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts s.mission).holds := by
   intro v hv
@@ -1213,7 +1213,7 @@ theorem restoredDelivered (s : SavedOn V) (p : Proposal V)
     simpa [h] using keptSettled s p r (old (by simpa [(joinedFields s p r).2] using sc))
   · simpa [restored,h] using done
 
-theorem restoredParent (ok : Valid l p) (s : SavedOn V) (same : ∀ a ∈ p.parts, s.mission.wantOf a.id = a.goal)
+theorem restoredParent {rule : Prop} (ok : Valid l p rule) (s : SavedOn V) (same : ∀ a ∈ p.parts, s.mission.wantOf a.id = a.goal)
     (parent : s.mission.wantOf p.parent.hole.id = l.saved.mission.wantOf p.parent.hole.id)
     (done : complete s p) : settled (restored s p) (parentNow s p) := by
   refine .inr ⟨?_,?_⟩
@@ -1354,20 +1354,40 @@ theorem ancestorMem (l : Ledger V) (id : String) (g : Finset V) :
       e.original.mission.wantOf e.proposal.parent.hole.id = g := by
   simp [ancestralGoals,and_assoc]
 
-theorem noAncestorRepeat {l : Ledger V} {p : Proposal V} (ok : Valid l p) (a : Part V)
+/-- Read the limits from a refusal and the save at that move. Both can
+hold. An ancestor test is on the entire goal, not on a shared fact. -/
+def limitWords (s : SavedOn V) (entry : EntryOn V) : List String :=
+  let explain (ps : List (Proposal V)) :=
+    (if ∃ p ∈ ps, spareNames < (reservedNames s ∪ newNames s p).card then
+      ["The mission has used its spare fact names. This draft needs more."] else []) ++
+    (if ∃ p ∈ ps, ∃ a ∈ p.parts, a.goal ∈ ancestralGoals ⟨s⟩ p.parent.hole.id then
+      ["One lemma split per result along a branch. A part repeats an ancestor's exact goal."] else [])
+  match entry with
+  | .rejected (.askSplit _) _ (.proposals ps) => explain ps
+  | .rejected (.splitBy ..) _ (.review p) => explain [p]
+  | _ => []
+
+/-- Count drafts refused under the recorded batch reason. A mixed batch
+is refused whole. Count each submitted draft once, not its later review. -/
+def overLimitCount (s : SavedOn V) : ℕ :=
+  (s.trail.map fun e => match e with
+    | .rejected (.askSplit _) .tooManyNames (.proposals ds) => ds.length
+    | _ => 0).sum
+
+theorem noAncestorRepeat {l : Ledger V} {p : Proposal V} {rule : Prop} (ok : Valid l p rule) (a : Part V)
     (ha : a ∈ p.parts) : a.goal ∉ ancestralGoals l p.parent.hole.id := by
   intro h
   obtain ⟨e,he,path,eq⟩ := (ancestorMem _ _ _).mp h
   exact (ok.parts a ha).2.2.2.2.2.2.2.2 e he path eq.symm
 
-theorem childAncestors {l : Ledger V} {p : Proposal V} (ok : accepts l p)
+theorem childAncestors {l : Ledger V} {p : Proposal V} {n : ℕ} (ok : accepts l p n)
     (a : Part V) (ha : a ∈ p.parts) :
     insert (l.saved.mission.wantOf p.parent.hole.id) (ancestralGoals l p.parent.hole.id) ⊆
-      ancestralGoals (split l p) a.id := by
-  let t := split l p
-  let e : Entry V := ⟨l.saved,p,decide (accepts l p),
+      ancestralGoals (split l p n) a.id := by
+  let t := split l p n
+  let e : Entry V := ⟨l.saved,p,decide (accepts l p n),
     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩
-  have ledger : t.splits = l.splits ++ [e] := splitEntries l p
+  have ledger : t.splits = l.splits ++ [e] := splitEntries l p n
   have edge : ∃ b ∈ t.splits, b.accepted = true ∧ b.proposal.parent.hole.id = p.parent.hole.id ∧
       a.id ∈ b.proposal.parts.map Part.id :=
     ⟨e,by rw [ledger]; simp,decide_eq_true ok,rfl,List.mem_map_of_mem ha⟩
@@ -1398,16 +1418,16 @@ def positions (l : Ledger V) (id : String) :=
 def branchBudget (l : Ledger V) (id : String) :=
   (Fintype.card (Finset V) + 1) ^ positions l id
 
-theorem positionsDrop {l : Ledger V} {p : Proposal V} (ok : accepts l p)
+theorem positionsDrop {l : Ledger V} {p : Proposal V} {n : ℕ} (ok : accepts l p n)
     (a : Part V) (ha : a ∈ p.parts) :
-    positions (split l p) a.id < positions l p.parent.hole.id := by
+    positions (split l p n) a.id < positions l p.parent.hole.id := by
   let g := l.saved.mission.wantOf p.parent.hole.id
   let old := ancestralGoals l p.parent.hole.id
-  let next := ancestralGoals (split l p) a.id
+  let next := ancestralGoals (split l p n) a.id
   have sub : insert g old ⊆ next := childAncestors ok a ha
   have count := Finset.card_le_card sub
   have max := Finset.card_le_univ next
-  have goal : (split l p).saved.mission.wantOf a.id = a.goal := by
+  have goal : (split l p n).saved.mission.wantOf a.id = a.goal := by
     rw [split,if_pos ok,restoreGoals]
     exact listed ok.1 a ha
   unfold positions
@@ -1429,8 +1449,8 @@ theorem positionsDrop {l : Ledger V} {p : Proposal V} (ok : accepts l p)
 /-- Each accepted split consumes one branch and leaves less capacity
 in all its children together. The base exceeds the largest number of
 distinct part goals. This is a proof bound, not a run setting. -/
-theorem splitSpends {l : Ledger V} {p : Proposal V} (ok : accepts l p) :
-    (p.parts.map fun a => branchBudget (split l p) a.id).sum < branchBudget l p.parent.hole.id := by
+theorem splitSpends {l : Ledger V} {p : Proposal V} {n : ℕ} (ok : accepts l p n) :
+    (p.parts.map fun a => branchBudget (split l p n) a.id).sum < branchBudget l p.parent.hole.id := by
   let k := Fintype.card (Finset V)
   let d := positions l p.parent.hole.id
   have size : p.parts.length ≤ k := by
@@ -1441,7 +1461,7 @@ theorem splitSpends {l : Ledger V} {p : Proposal V} (ok : accepts l p) :
     obtain ⟨a,ha⟩ := List.length_pos_iff_exists_mem.mp (show 0 < p.parts.length from by have := ok.1.size; omega)
     exact (Nat.zero_le _).trans_lt (positionsDrop ok a ha)
   let w := (k+1) ^ (d-1)
-  have children : (p.parts.map fun a => branchBudget (split l p) a.id).sum ≤
+  have children : (p.parts.map fun a => branchBudget (split l p n) a.id).sum ≤
       (p.parts.map fun _ => w).sum := by
     apply List.sum_le_sum
     intro a ha
