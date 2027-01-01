@@ -188,7 +188,7 @@ theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
   · exact (LifecycleClick.noWork c s r listed unique done).2.1 bad
   have key (t : LifecycleHoleRows.Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
-  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill] at bad
+  simp [actions,LifecycleClick.menu,LifecycleClick.canFill] at bad
   grind
 def bound (b : ℚ) := max 0 (min 1 b)
 theorem directBelief (b : ℚ) :
@@ -299,7 +299,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   have ids : attempts c s = attempts c t := by
     ext i
     rw [offered,offered,beats,beats,LifecycleClick.beats,LifecycleClick.beats,beliefs]
-    simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+    simp [actions,LifecycleClick.menu,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
     change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
     rw [held]

@@ -88,7 +88,8 @@ theorem noTextList (h : ∀ r ∈ s.mission.rows,
   noExtra _ _ fun r hr => LifecycleSplit.noList c s r (h r hr).1 (h r hr).2
 
 theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
-    (noWorker : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.workerReady c s r) :
+    (noWorker : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.workerReady c s r)
+    (openWrite : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write) :
     extra c s = [] := by
   apply List.flatMap_eq_nil_iff.mpr
   intro r hr
@@ -100,10 +101,10 @@ theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (
       exact .inr ⟨r,hr,by simp [ok.1.2.2.2.1,ok.2.1,mem]⟩
     cases e : LifecycleClick.fitsInHand c s r with
     | nil =>
-      exact (h _ (each (.fitRow r.hole.id) (by simp [LifecycleClick.offer,e,write]))).1 _ rfl
+      exact (h _ (each (.fitRow r.hole.id) (by exact (LifecycleClick.offersFitting c s r _).mpr ⟨rfl,e,write,openWrite r hr⟩))).1 _ rfl
     | cons k ks =>
-      exact (h _ (each (.typeHole r.hole.id k) (by simp [LifecycleClick.offer,e]))).2 _ _ rfl
-  have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2⟩
+      exact (h _ (each (.typeHole r.hole.id k) (by simp [e]))).2 _ _ rfl
+  have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2.1⟩
   simp [ask,no]
 
 theorem oneFact (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1) :
@@ -113,15 +114,101 @@ theorem oneFact (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).ca
   have many := ready.2.2.2.1
   omega
 
+theorem oneFactNoSplit (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1) :
+    ¬ LifecycleSplit.canAsk c s r := by
+  rintro (listed|worker)
+  · obtain ⟨_,_,l,_,good,eq⟩ := listed
+    rw [← eq] at h
+    exact (by omega : ¬ 2 ≤ l.goals.card) (l.enough good)
+  · exact oneFact c s r h worker
+
 theorem singleFact [Subsingleton V] (r : LifecycleHoleRows.Row) :
     ¬ LifecycleClick.workerReady c s r := by
   apply oneFact
   exact Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _
 
 theorem noAttemptEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
-    (off : ∀ i, Action.attemptFill i ∉ actions c s) :
+    (off : ∀ i, Action.attemptFill i ∉ actions c s)
+    (openWrite : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write) :
     extra c s = [] :=
-  noWorkEntries _ _ h fun r _ ok => off _ (LifecycleClick.workerOffer c s r ok)
+  noWorkEntries _ _ h (fun r _ ok => off _ (LifecycleClick.workerOffer c s r ok)) openWrite
+
+theorem splitClosed (r : LifecycleHoleRows.Row) (h : LifecycleClick.closed s r.hole.id c.textHash .split) :
+    ¬ LifecycleSplit.askNow c s r := fun t => t.2.2.2 h
+
+theorem closedWrite (id : String) (h : LifecycleClick.closed s id c.textHash .write) :
+    Action.writePattern id ∉ planMenu c s := by
+  intro mem
+  rcases Finset.mem_union.mp mem with old|new
+  · simp only [actions,LifecycleClick.menu,Finset.mem_insert,reduceCtorEq,false_or,
+      List.mem_toFinset,List.mem_flatMap] at old
+    obtain ⟨r,_,m⟩ := old
+    split at m
+    · contradiction
+    simp only [List.mem_append] at m
+    rcases m with left|right
+    · split at left
+      · obtain ⟨eq,_,_,fresh⟩ := (LifecycleClick.offersWriting _ _ _ _).mp left
+        exact fresh (by rw [← eq]; exact h)
+      · contradiction
+    · split at right <;> simp at right
+  · obtain ⟨k,_,eq⟩ := List.mem_map.mp (List.mem_toFinset.mp new)
+    cases k <;> contradiction
+
+theorem closedSplit (id : String) (h : LifecycleClick.closed s id c.textHash .split) :
+    Action.askSplit id ∉ planMenu c s := by
+  intro mem
+  rcases Finset.mem_union.mp mem with old|new
+  · simp only [actions,LifecycleClick.menu,Finset.mem_insert,reduceCtorEq,false_or,
+      List.mem_toFinset,List.mem_flatMap] at old
+    obtain ⟨r,_,m⟩ := old
+    unfold LifecycleClick.offer at m
+    split_ifs at m <;> simp at m
+    all_goals split at m <;> simp at m
+  · obtain ⟨k,there,eq⟩ := List.mem_map.mp (List.mem_toFinset.mp new)
+    cases k with
+    | inr _ => contradiction
+    | inl i =>
+      cases eq
+      obtain ⟨r,_,m⟩ := List.mem_flatMap.mp there
+      split at m
+      · rename_i good
+        have eq := List.mem_singleton.mp m
+        cases eq
+        exact good.2.2.2 h
+      · split at m
+        · obtain ⟨_,_,eq⟩ := List.mem_map.mp m
+          contradiction
+        · contradiction
+
+/-- On rows without a negative answer the old ordering and menus
+are recovered with precisely the same entries. The trial reads only
+these entries and the unchanged forecasts. -/
+theorem oldEntries (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write ∧
+                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split) :
+    let ordinary := fun r : LifecycleHoleRows.Row =>
+      if (LifecycleClick.fitsInHand c s r).isEmpty then
+        [if LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse then
+           Action.writePattern r.hole.id else .fitRow r.hole.id]
+      else (LifecycleClick.fitsInHand c s r).map (Action.typeHole r.hole.id)
+    let more := s.mission.rows.flatMap fun r =>
+      if LifecycleSplit.canAsk c s r ∧ LifecycleSplit.pending c s r.hole.id = [] ∧
+         LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then [Sum.inl r.hole.id]
+      else if LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then
+        (LifecycleSplit.pending c s r.hole.id).map Sum.inr
+      else ([] : List (SituatedSplitRow.Candidate V))
+    actions c s = LifecycleClick.menu s (LifecycleClick.settled s) ordinary ∧ extra c s = more := by
+  dsimp only
+  constructor
+  · unfold actions LifecycleClick.menu
+    congr 2
+    apply List.flatMap_congr
+    intro r hr
+    rw [LifecycleClick.oldOffer c s r (h r hr).1]
+  · unfold extra
+    apply List.flatMap_congr
+    intro r hr
+    simp only [LifecycleSplit.askNow,(h r hr).2,not_false_eq_true,and_true]
 
 theorem ordinaryMenu (h : extra c s = []) : planMenu c s = actions c s := by
   simp [planMenu,h]
@@ -345,6 +432,75 @@ theorem addition (hand : InHand c fits s) (a : Action) :
 def choose (hand : InHand c fits s) : Action :=
   if delivered s then .done else
     (first (ordered c s) (additions c fits s ht hand)).getD (handOver c s)
+
+/-- Reconstruct the unguarded menus, both trials and the first action
+on a text for which neither request has been declined. -/
+theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write ∧
+                         ¬ LifecycleClick.closed s r.hole.id c.textHash .split) :
+    let ordinary := fun r : LifecycleHoleRows.Row =>
+      if (LifecycleClick.fitsInHand c s r).isEmpty then
+        [if LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse then
+           Action.writePattern r.hole.id else .fitRow r.hole.id]
+      else (LifecycleClick.fitsInHand c s r).map (Action.typeHole r.hole.id)
+    let more := s.mission.rows.flatMap fun r =>
+      if LifecycleSplit.canAsk c s r ∧ LifecycleSplit.pending c s r.hole.id = [] ∧
+         LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then [Sum.inl r.hole.id]
+      else if LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then
+        (LifecycleSplit.pending c s r.hole.id).map Sum.inr
+      else ([] : List (SituatedSplitRow.Candidate V))
+    let menu := LifecycleClick.menu s (LifecycleClick.settled s) ordinary
+    let rows := menu.biUnion fun a => match a with
+      | .fitRow i => {i}
+      | _ => ∅
+    let trial := SituatedFitRow.trialFor c fits s (requests c s) ht
+    let proposals := SituatedSplitRow.trial c s fits ht hand more
+    let result := if more = [] then winnersFor fits s ht (requests c s) trial
+      else (tied s ht proposals).image (translate (extendedAction fits (requests c s) more.toFinset))
+    let order := (s.mission.rows.flatMap fun r =>
+      if LifecycleClick.settled s r then [] else
+        (if LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") then ordinary r else []) ++
+        (if LifecycleClick.canFill s r r.hole.id then [.attemptFill r.hole.id] else [])) ++
+      more.map splitAction
+    let m := menu.filter fun a => a = .stop ∨ ∃ i, a = .attemptFill i
+    let holes := (Finset.univ.filter fun a : ↥m =>
+      ∀ b : ↥m, LifecycleClick.scoreOn s m a ≤ LifecycleClick.scoreOn s m b).image Subtype.val
+    let writing := if ∃ a ∈ menu, (∃ i, a = .fitRow i) ∨ ∃ i k, a = .typeHole i k then ∅
+      else menu.filter fun a => ∃ i, a = .writePattern i
+    let last := (first order holes).getD .stop
+    let options := result.biUnion fun u => match u with | none => ∅ | some a => {a}
+    requests c s = rows ∧ SituatedFitRow.trial c fits s ht hand = trial ∧
+    winners c fits s ht hand = result ∧ holeTies c s = holes ∧
+    choose c fits s ht hand = (if delivered s then .done else
+      (first order options).getD (if last = .stop then (first order writing).getD .stop else last)) := by
+  dsimp only
+  obtain ⟨menu,more⟩ := oldEntries c s h
+  have ord := show ordered c s = (s.mission.rows.flatMap fun r =>
+      if LifecycleClick.settled s r then [] else
+        (if LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") then (if (LifecycleClick.fitsInHand c s r).isEmpty then
+        [if LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse then
+           Action.writePattern r.hole.id else .fitRow r.hole.id]
+      else (LifecycleClick.fitsInHand c s r).map (Action.typeHole r.hole.id)) else []) ++
+        (if LifecycleClick.canFill s r r.hole.id then [.attemptFill r.hole.id] else [])) ++
+      (s.mission.rows.flatMap fun r =>
+      if LifecycleSplit.canAsk c s r ∧ LifecycleSplit.pending c s r.hole.id = [] ∧
+         LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then [Sum.inl r.hole.id]
+      else if LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false then
+        (LifecycleSplit.pending c s r.hole.id).map Sum.inr
+      else ([] : List (SituatedSplitRow.Candidate V))).map splitAction from by
+    unfold ordered
+    rw [more]
+    congr 1
+    apply List.flatMap_congr
+    intro r hr
+    rw [LifecycleClick.oldOffer c s r (h r hr).1]
+  refine ⟨?_,rfl,?_,?_,?_⟩
+  · rw [requests,menu]; rfl
+  · rw [← more]
+    rfl
+  · rw [← menu]
+    rfl
+  · rw [← ord,← more,← menu]
+    rfl
 
 theorem firstMiss {xs : List Action} {set : Finset Action} (h : first xs set = none)
     {a : Action} (ha : a ∈ xs) : a ∉ set := by

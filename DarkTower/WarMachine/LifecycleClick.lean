@@ -171,11 +171,16 @@ theorem FitReply.cautious (words : String) :
 
 @[simp] theorem FitReply.readFits : FitReply.fits.read.1 = .fits := rfl
 
+inductive Request where
+  | write | split
+  deriving DecidableEq, Repr
+
 inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   /-- The caller supplies the judge's words with the receipt. An outside
   check compares them with that receipt. The words do not enter a score. -/
   | typing (p : FittedPattern V) (statement receipt : String) (d : TypingVerdict) (omitted : Finset V := ∅) (words : String := "")
   | fit (answers : List (FittedPattern V × String × FitReply))
+  | noAnswer (who words : String)
   | noneFits (tension fitter textHash : String)
   | supply (moves : List (MoveFor V))
   | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
@@ -255,6 +260,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | fit (data : FitNote V) (verdict : CascadeBuild.Verdict)
   | batch (data : List (FitNote V × CascadeBuild.Verdict))
   | unjudged (cited : Citation) (fitter : String)
+  | noAnswer (who words : String)
   | noneFits (tension fitter textHash : String)
   | supply (cited : List Citation)
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
@@ -306,6 +312,7 @@ inductive Cause where
   | waiting (need : String)
   | notBetter
   | noJudgedList
+  | noAnswer (request : Request) (textHash who words : String)
   | nothingToAsk
   deriving DecidableEq, Repr
 
@@ -322,6 +329,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String)
       (prior posterior : ℚ) (assumptions : List String := []) (textHash : String := "")
+  | noAnswer (request : Request) (row textHash who words : String)
   | noneFits (row textHash fitter tension : String)
   | written (row textHash : String) (patterns : List ((String × String) × String))
   | fitted (data : FitNote V) (verdict : CascadeBuild.Verdict)
@@ -961,9 +969,16 @@ theorem mutualNeeds (s : SavedOn V) (r t : Row) (hr : t.hole.id ∈ r.needs.getD
 when a later fit of the written pattern is refused. -/
 def needsWrite (id hash : String) : List (EntryOn V) → Bool
   | [] => false
+  | .noAnswer k i h _ _ :: rest => if k = .write ∧ i = id ∧ h = hash then false else needsWrite id hash rest
   | .noneFits i h _ _ :: rest => if i = id ∧ h = hash then true else needsWrite id hash rest
   | .written i h _ :: rest => if i = id ∧ h = hash then false else needsWrite id hash rest
   | _ :: rest => needsWrite id hash rest
+
+/-- A negative answer closes just its request on this row and text. A
+writer's answer consumes the outstanding write. The ordinary fit question
+is exhausted, but a separately earned split is still available. -/
+@[simp] def closed (s : SavedOn V) (id hash : String) (request : Request) :=
+  ∃ who words, EntryOn.noAnswer request id hash who words ∈ s.trail
 
 variable (c : ViewOn V)
 /-- An adequate typing can replace this row's goal. Read only the suffix
@@ -1141,9 +1156,42 @@ theorem sameEligibility (s : SavedOn V) (r : Row) {p u : FittedPattern V} {q z :
 def offer (s : SavedOn V) (r : Row) : List Action :=
   let ids := fitsInHand c s r
   if ids.isEmpty then
+    if closed s r.hole.id c.textHash .write then [] else
     [if needsWrite r.hole.id c.textHash s.trail.reverse then
       .writePattern r.hole.id else .fitRow r.hole.id]
   else ids.map (Action.typeHole r.hole.id)
+
+@[simp] theorem offersTyping (s : SavedOn V) (r : Row) (i : String) (k : String × String) :
+    Action.typeHole i k ∈ offer c s r ↔ i = r.hole.id ∧ k ∈ fitsInHand c s r := by
+  unfold offer
+  dsimp only
+  cases h : fitsInHand c s r with
+  | nil => split_ifs <;> simp
+  | cons j js => simp [and_or_left,and_comm]; grind
+
+@[simp] theorem offersWriting (s : SavedOn V) (r : Row) (i : String) :
+    Action.writePattern i ∈ offer c s r ↔ i = r.hole.id ∧ fitsInHand c s r = [] ∧
+      needsWrite r.hole.id c.textHash s.trail.reverse = true ∧ ¬ closed s r.hole.id c.textHash .write := by
+  unfold offer
+  dsimp only
+  cases h : fitsInHand c s r with
+  | nil => split_ifs <;> simp_all
+  | cons j js => simp
+
+@[simp] theorem offersFitting (s : SavedOn V) (r : Row) (i : String) :
+    Action.fitRow i ∈ offer c s r ↔ i = r.hole.id ∧ fitsInHand c s r = [] ∧
+      needsWrite r.hole.id c.textHash s.trail.reverse = false ∧ ¬ closed s r.hole.id c.textHash .write := by
+  unfold offer
+  dsimp only
+  cases h : fitsInHand c s r with
+  | nil => split_ifs <;> simp_all
+  | cons j js => simp
+
+@[simp] theorem noAttemptOffer (s : SavedOn V) (r : Row) (i : String) :
+    Action.attemptFill i ∉ offer c s r := by
+  unfold offer
+  dsimp only
+  split_ifs <;> simp
 
 def menu (s : SavedOn V) (skip : Row → Prop) (ask : Row → List Action := fun r => [.fitRow r.hole.id]) : Finset Action :=
   insert .stop (s.mission.rows.flatMap fun r =>
@@ -1164,11 +1212,7 @@ theorem refreshAttempts (x : StartInput) (s : SavedOn V) (i : String) :
       ∃ r ∈ t.mission.rows, ¬ settled t r ∧ canFill t r i := by
     simp only [actions,menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
     have noAsk (r : Row) : Action.attemptFill i ∉ offer c t r := by
-      unfold offer
-      dsimp only
-      split
-      · split <;> simp
-      · simp
+      exact noAttemptOffer c t r i
     simp only [reduceCtorEq,false_or]
     apply exists_congr
     intro r
@@ -1228,17 +1272,26 @@ theorem untypedA1 (view : ViewOn (Fin 3)) (k : String) :
 
 end NeedsExample
 
+theorem oldOffer (s : SavedOn V) (r : Row)
+    (h : ¬ closed s r.hole.id c.textHash .write) :
+    offer c s r =
+      if (fitsInHand c s r).isEmpty then
+        [if needsWrite r.hole.id c.textHash s.trail.reverse then
+           .writePattern r.hole.id else .fitRow r.hole.id]
+      else (fitsInHand c s r).map (Action.typeHole r.hole.id) := by
+  simp only [offer,if_neg h]
+
 theorem offers (s : SavedOn V) (r : Row) (work : CanWork s.mission.rows r (.typeHole r.hole.id ""))
     (openRow : ¬ settled s r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     (∀ k, Action.typeHole r.hole.id k ∈ actions c s ↔ k ∈ fitsInHand c s r) ∧
     (Action.writePattern r.hole.id ∈ actions c s ↔ fitsInHand c s r = [] ∧
-      needsWrite r.hole.id c.textHash s.trail.reverse = true) ∧
+      needsWrite r.hole.id c.textHash s.trail.reverse = true ∧ ¬ closed s r.hole.id c.textHash .write) ∧
     (Action.fitRow r.hole.id ∈ actions c s ↔ fitsInHand c s r = [] ∧
-      needsWrite r.hole.id c.textHash s.trail.reverse = false) := by
+      needsWrite r.hole.id c.textHash s.trail.reverse = false ∧ ¬ closed s r.hole.id c.textHash .write) := by
   have same (t : Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht work.1.1 eq
   have listed := work.1.1
-  simp [actions,menu,offer]
+  simp [actions,menu,-closed]
   grind
 
 theorem noWork (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
@@ -1247,7 +1300,7 @@ theorem noWork (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
     Action.writePattern r.hole.id ∉ actions c s ∧ Action.fitRow r.hole.id ∉ actions c s := by
   have same (t : Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
-  simp [actions,menu,offer]
+  simp [actions,menu,-closed]
   grind
 
 theorem filledIdle (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
@@ -1257,7 +1310,7 @@ theorem filledIdle (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
   have same (t : Row) (ht : t ∈ s.mission.rows) (eq : t.hole.id = r.hole.id) :=
     List.inj_on_of_nodup_map unique ht listed eq
   obtain ⟨_,q,e⟩ := h
-  simp [actions,menu,offer,CanWork,canFill]
+  simp [actions,menu,CanWork,canFill,-closed]
   grind
 
 abbrev Work (s : SavedOn V) := ↥(actions c s)
@@ -1346,7 +1399,8 @@ theorem choose_eq (s : SavedOn V) : choose c s = if delivered s then .done else 
 
 def ready (s : SavedOn V) :=
   ∀ r ∈ s.mission.rows, ¬ settled s r → CanWork s.mission.rows r (.typeHole r.hole.id "") →
-    fitsInHand c s r = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false
+    fitsInHand c s r = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false ∧
+      ¬ closed s r.hole.id c.textHash .write
 
 theorem sameActions (s : SavedOn V) (ok : ready c s) :
     actions c s = menu s (settled s) := by
@@ -1357,7 +1411,7 @@ theorem sameActions (s : SavedOn V) (ok : ready c s) :
   by_cases done : settled s r
   · simp [done]
   by_cases work : CanWork s.mission.rows r (.typeHole r.hole.id "")
-  · simp [done,work,offer,(ok r hr done work).1,(ok r hr done work).2]
+  · simp [done,work,offer,-closed,(ok r hr done work).1,(ok r hr done work).2.1,(ok r hr done work).2.2]
   · simp [done,work]
 
 theorem unchanged (s : SavedOn V) (ok : ready c s) :
@@ -1606,7 +1660,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
   | .fill _ o _ _ ids => o.holeId :: ids
   | .notDone id _ _ _ _ _ _ ids _ => id :: ids
-  | .noneFits id .. | .written id .. => [id]
+  | .noAnswer _ id .. | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
   | .rejected a _ v =>
     (match a with | .fitRow i | .typeHole i _ | .writePattern i | .attemptFill i | .askSplit i | .splitBy i _ => [i] | _ => []) ++
@@ -1826,7 +1880,8 @@ def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
     | _ => []
 
 def askNow (c : ViewOn V) (s : SavedOn V) (r : Row) :=
-  canAsk c s r ∧ pending c s r.hole.id = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false
+  canAsk c s r ∧ pending c s r.hole.id = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false ∧
+    ¬ closed s r.hole.id c.textHash .split
 
 def unreviewed (p : Proposal V) :=
   p.review = none ∧ p.failures = "" ∧ ∀ a ∈ p.parts, a.vote = none ∧ a.feasibility = none
@@ -2110,6 +2165,7 @@ def supplied (moves : List (MoveFor V)) : Answer V :=
 def describe : VerdictOn V → Answer V
   | .typing p q receipt d omitted words => rendered p q receipt d omitted words
   | .fit xs => .batch (xs.map fun (p,q,v) => (note p q p.judge v,v.read.1))
+  | .noAnswer who words => .noAnswer who words
   | .noneFits t f h => .noneFits t f h
   | .supply moves => supplied moves
   | .fill q o ids => .fill q o ids
@@ -2188,9 +2244,13 @@ theorem passiveWorker (r : Row) :
   simp only [workerReady,history]
   rfl
 
+theorem passiveClosed (id hash : String) (request : Request) :
+    closed (appendPassive s e) id hash request ↔ closed s id hash request := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,closed]
+
 theorem passiveOffers (r : Row) :
     offer c (appendPassive s e) r = offer c s r := by
-  simp only [offer,passiveFits c s e h,passiveNeeds s e h]
+  simp only [offer,passiveFits c s e h,passiveNeeds s e h,passiveClosed s e h]
 
 theorem passiveActions :
     actions c (appendPassive s e) = actions c s := by
@@ -2265,6 +2325,10 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
     if h = c.textHash ∧ t ≠ "" ∧ f ≠ "" then
       {s with trail := s.trail ++ [.noneFits id h f t]}
     else reject .invalidReading (describe v)
+  | .writePattern id, .noAnswer who words =>
+    {s with trail := s.trail ++ [.noAnswer .write id c.textHash who words]}
+  | .askSplit id, .noAnswer who words =>
+    {s with trail := s.trail ++ [.noAnswer .split id c.textHash who words]}
   | .writePattern id, .supply moves =>
     {s with trail := s.trail ++ supplyTrail c s id moves}
   | .attemptFill i, .fill q o ids =>
@@ -2301,6 +2365,30 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
 def reviewMove : Action → VerdictOn V → Prop
   | .splitBy .., .review _ => True
   | _, _ => False
+
+theorem noWriting (s : SavedOn V) (id who words : String) :
+    let t := apply c s (.writePattern id) (.noAnswer who words)
+    t.mission = s.mission ∧ t.trail = s.trail ++ [.noAnswer .write id c.textHash who words] ∧
+    closed t id c.textHash .write ∧ needsWrite id c.textHash t.trail.reverse = false ∧
+    ∀ r, r.hole.id = id → Action.writePattern id ∉ offer c t r := by
+  dsimp only
+  have stop : closed (apply c s (.writePattern id) (.noAnswer who words)) id c.textHash .write :=
+    ⟨who,words,by simp [apply]⟩
+  refine ⟨rfl,rfl,stop,by simp [apply,needsWrite],?_⟩
+  intro r h
+  exact fun mem => (offersWriting c _ _ _ |>.mp mem).2.2.2 (by rw [h]; exact stop)
+
+theorem noDivision (s : SavedOn V) (id who words : String) :
+    let t := apply c s (.askSplit id) (.noAnswer who words)
+    t.mission = s.mission ∧ t.trail = s.trail ++ [.noAnswer .split id c.textHash who words] ∧
+    closed t id c.textHash .split ∧ needsWrite id c.textHash t.trail.reverse = needsWrite id c.textHash s.trail.reverse ∧
+    ∀ r, r.hole.id = id → ¬ LifecycleSplit.askNow c t r := by
+  dsimp only
+  have stop : closed (apply c s (.askSplit id) (.noAnswer who words)) id c.textHash .split :=
+    ⟨who,words,by simp [apply]⟩
+  refine ⟨rfl,rfl,stop,by simp [apply,needsWrite],?_⟩
+  intro r h a
+  exact a.2.2.2 (by rw [h]; exact stop)
 
 theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) (ordinary : ¬ reviewMove a v := by simp [reviewMove]) :
     (apply c s a v).splits = s.splits := by
@@ -2399,6 +2487,11 @@ theorem indexKept (s t : SavedOn V) (h : s.trail <+: t.trail)
 
 theorem returnPrefix (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :
     s.trail <+: (appendReturn s ds heldResult).trail := List.prefix_append _ _
+
+theorem stillClosed (s : SavedOn V) (id hash : String) (k : Request) (a : Action) (v : VerdictOn V)
+    (h : closed s id hash k) : closed (apply c s a v) id hash k := by
+  obtain ⟨who,words,mem⟩ := h
+  exact ⟨who,words,(applyPrefix c s a v).subset mem⟩
 
 theorem resumeTrail (x : StartInput) (v : V) (s : SavedOn V) (l : Option (JudgedList V)) :
     (resumeOn x v (some s) l).trail = s.trail := rfl
@@ -2989,6 +3082,8 @@ theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reas
     rw [trail,List.reverse_append]
     rfl
   rw [noWrite]
+  have same : closed t u.hole.id c.textHash .write ↔ closed s u.hole.id c.textHash .write := by simp [closed,trail]
+  rw [same]
   have judgeEq : judgments (s.trail ++ [.notDone r.hole.id q worker reason receipt
       (r.belief.getD provisional.adequacy) (update (r.belief.getD provisional.adequacy) .recordedMismatch) (assumed s r) r.hole.place.reading.contentHash]) =
       judgments s.trail := by simp [judgments]
@@ -3534,7 +3629,8 @@ theorem noRestoredFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
 
 theorem nextFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     (chosen : choose c s = .writePattern id) (made : additions c s id moves ≠ []) (r : Row)
-    (rowId : r.hole.id = id) (empty : fitsInHand c s r = []) :
+    (rowId : r.hole.id = id) (empty : fitsInHand c s r = [])
+    (openWrite : ¬ closed s id c.textHash .write) :
     offer (next c s (.supply moves)) (click c s (.supply moves)) r = [.fitRow id] := by
   let d := next c s (.supply moves)
   let t := click c s (.supply moves)
@@ -3560,7 +3656,9 @@ theorem nextFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
   change offer d t r = _
   rw [offer,eq,none]
   by_cases old : copies c moves = []
-  all_goals simp [needsWrite,hist,supplyTrail,made,old,rowId,d,next,publish]
+  all_goals
+    simp [closed] at openWrite
+    simp [needsWrite,hist,supplyTrail,made,old,rowId,d,next,publish,openWrite]
 
 theorem clickTyping {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (q receipt : String) (d : TypingVerdict) (named : heldFit c s r.hole.id p q)
@@ -3622,8 +3720,11 @@ theorem choiceDoesNotReview (s : SavedOn V) (v : VerdictOn V) :
   · have mem := (best c s).property
     generalize (best c s).val = a at mem ⊢
     cases a <;> cases v <;> try simp [reviewMove]
-    simp [actions,menu,offer] at mem
-    grind
+    simp only [actions,menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap,reduceCtorEq,false_or] at mem
+    obtain ⟨r,_,mem⟩ := mem
+    unfold offer at mem
+    split_ifs at mem <;> simp at mem
+    all_goals split at mem <;> simp at mem
 
 theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.mission) (empty : s.splits = [])
     (v : VerdictOn V) : LifecycleFirstFit.DistinctGoals (click c s v).mission := by
@@ -4157,7 +4258,8 @@ theorem eligible (x : StartInput) (l : List Entry)
 
 theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
     (different : ∀ i f t, EntryOn.noneFits i c.textHash f t ∉ s.trail)
-    (fresh : ∀ f : FitNote V, EntryOn.fitted f .fits ∈ s.trail → f.cited.textHash ≠ c.textHash) :
+    (fresh : ∀ f : FitNote V, EntryOn.fitted f .fits ∈ s.trail → f.cited.textHash ≠ c.textHash)
+    (openWrite : ¬ closed s r.hole.id c.textHash .write) :
     offer c s r = [.fitRow r.hole.id] := by
   have clear (l : List (EntryOn V)) (h : ∀ i f t, EntryOn.noneFits i c.textHash f t ∉ l) :
       needsWrite r.hole.id c.textHash l = false := by
@@ -4181,7 +4283,7 @@ theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
     rintro ⟨p,h,listed,_⟩
     exact fresh f he ((congrArg (fun z => z.cited.textHash) h).symm.trans listed.2.1)
   rw [offer,noFits,clear s.trail.reverse (by simpa using different)]
-  rfl
+  simp only [List.isEmpty_nil,if_true,if_neg openWrite,Bool.false_eq_true,if_false]
 
 theorem priorRefusal (x y : StartInput) (q : String) :
     let t := state x .untyped (1/2) [.typing (judge x q .inadequate)]
@@ -4958,7 +5060,7 @@ theorem deliveredSecond :
     Wins library before (.fitRow "other") typeG ∧ Wins library typed (.attemptFill "other") typeG ∧
     typed.mission.rows = [done,{other with hole := {other.hole with typing := .typed statement}}] ∧
     filled.mission.rows = [done,{other with hole := {other.hole with typing := .filled statement}, belief := some (9/10)}] ∧ delivered filled = true := by
-  have ask : offer library before other = [.fitRow "other"] := rfl
+  have ask : offer library before other = [.fitRow "other"] := by simp [offer,before,fitsInHand,needsWrite,other]
   have a : Wins library before (.fitRow "other") typeG := by
     have h := two library before (.fitRow "other") (by simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row])
       (by simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _))
@@ -5448,7 +5550,7 @@ theorem sameRefusal (s : SavedOn V) (b : TypingBreadcrumb) (omitted : Finset V) 
   have offersEq (r : Row) : offer c a r = offer c t r := by
     simp only [offer,fitsInHand,refused,judgments,a,t,List.filterMap_append,List.filterMap_cons,
       List.filterMap_nil,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append]
-    simp only [mayJudge,writtenBy,a,t,List.any_append,List.any_cons,List.any_nil,Bool.or_false]
+    simp only [mayJudge,writtenBy,a,t,List.any_append,List.any_cons,List.any_nil,Bool.or_false,closed,List.mem_append,List.mem_singleton,reduceCtorEq,or_false]
     rfl
   dsimp only
   refine ⟨rfl,?_,offersEq,?_,(sameTrial c c a t rfl (fun _ _ => Iff.rfl)

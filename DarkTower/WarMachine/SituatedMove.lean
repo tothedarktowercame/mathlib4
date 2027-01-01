@@ -177,7 +177,16 @@ open SituatedHandOver (beats attempts)
 def lackingList (s : SavedOn V) (r : Row) :=
   LifecycleSplit.parentStatement s r = none ∧ ∃ c : ViewOn V, LifecycleClick.maySplit c s r
 
+/-- Include the text hash with the words, so an earlier answer stays
+attributable even after the row is read against a new text. -/
+def given (s : SavedOn V) (r : Row) : List Cause :=
+  s.trail.filterMap fun
+    | .noAnswer kind id hash who words =>
+      if id = r.hole.id then some (.noAnswer kind hash who words) else none
+    | _ => none
+
 def why (s : SavedOn V) (r : Row) : List Cause :=
+  given s r ++
   (if lackingList s r then [.noJudgedList] else []) ++
   (if r.hole.resolver = .operator then [.operator] else []) ++
   ((r.needs.getD []).filter fun i => decide (¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r))).map Cause.waiting ++
@@ -190,6 +199,7 @@ def reasons (s : SavedOn V) :=
     fun r => (r.hole.id,why s r)
 
 def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
+  | .noAnswer kind hash who words => LifecycleClick.EntryOn.noAnswer kind r.hole.id hash who words ∈ s.trail
   | .operator => r.hole.resolver = .operator
   | .waiting i => i ∈ r.needs.getD [] ∧ ¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r)
   | .notBetter => canFill s r r.hole.id ∧ ¬ beats s r.hole.id
@@ -198,7 +208,21 @@ def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
       ¬ canFill s r r.hole.id ∧ ¬ CanWork s.mission.rows r (.typeHole r.hole.id "")
 
 theorem trueWhy (r : Row) (d : Cause) : d ∈ why s r ↔ trueOf s r d := by
-  cases d <;> simp [why,trueOf]
+  have mem : d ∈ given s r ↔ ∃ k hash who words, d = .noAnswer k hash who words ∧
+      LifecycleClick.EntryOn.noAnswer k r.hole.id hash who words ∈ s.trail := by
+    constructor
+    · intro m
+      obtain ⟨e,he,h⟩ := List.mem_filterMap.mp m
+      cases e <;> try contradiction
+      dsimp only at h
+      split at h
+      · rename_i eq
+        subst_vars
+        exact ⟨_,_,_,_,(Option.some.inj h).symm,he⟩
+      · contradiction
+    · rintro ⟨k,hash,who,words,rfl,he⟩
+      exact List.mem_filterMap.mpr ⟨_,he,by simp⟩
+  cases d <;> simp [why,mem,trueOf]
 
 theorem openRows (id : String) (ds : List Cause) :
     (id,ds) ∈ reasons s ↔ ∃ r ∈ s.mission.rows, r.scope = .inScope ∧ ¬ settled s r ∧
@@ -209,7 +233,7 @@ variable {T : ℕ} (ht : 2 ≤ T) {l : Catalogue V}
 
 theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand = .stop)
     (r : Row) (openRow : ¬ settled s r) :
-    ¬ CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
+    (¬ CanWork s.mission.rows r (.typeHole r.hole.id "") ∨ LifecycleClick.closed s r.hole.id c.textHash .write) ∧
     (canFill s r r.hole.id → ¬ beats s r.hole.id) := by
   obtain ⟨empty,noReq⟩ := SituatedNoReturn.stopOnly ht c l s hand h
   obtain ⟨only,idle⟩ := SituatedNextMove.returns c l s ht hand h
@@ -243,17 +267,20 @@ theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand 
         simp at m
     · contradiction
   constructor
-  · intro w
+  · by_cases closed : LifecycleClick.closed s r.hole.id c.textHash .write
+    · exact .inr closed
+    left
+    intro w
     have each (a : Action) (mem : a ∈ LifecycleClick.offer c s r) : a ∈ actions c s := by
       simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
       exact .inr ⟨r,w.1.1,by simp [openRow,w,mem]⟩
     cases e : LifecycleClick.fitsInHand c s r with
     | nil =>
       cases f : LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse
-      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [LifecycleClick.offer,e,f]),.inl ⟨_,rfl⟩⟩
-      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [LifecycleClick.offer,e,f]))
+      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [-LifecycleClick.closed,e,f,closed]),.inl ⟨_,rfl⟩⟩
+      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [-LifecycleClick.closed,e,f,closed]))
     | cons k ks =>
-      exact work ⟨_,each (.typeHole r.hole.id k) (by simp [LifecycleClick.offer,e]),.inr ⟨_,k,rfl⟩⟩
+      exact work ⟨_,each (.typeHole r.hole.id k) (by simp [e]),.inr ⟨_,k,rfl⟩⟩
   · intro fill win
     have mem : Action.attemptFill r.hole.id ∈ actions c s := by
       simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
@@ -264,6 +291,8 @@ theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand 
 theorem explained (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand = .stop)
     (r : Row) (openRow : ¬ settled s r) : why s r ≠ [] := by
   obtain ⟨ask,fill⟩ := noWork c s ht hand h r openRow
+  rcases ask with ask|⟨who,words,mem⟩
+  case inr => exact List.ne_nil_of_mem ((trueWhy s r (.noAnswer .write c.textHash who words)).mpr mem)
   by_cases op : r.hole.resolver = .operator
   · exact List.ne_nil_of_mem ((trueWhy s r .operator).mpr op)
   by_cases filled : LifecycleHoleContext.Filled r
@@ -451,7 +480,8 @@ theorem returning (h : InHand c [] s) (openRow : delivered s = false)
     refine ⟨?_,SituatedNextMove.ordinaryOnly _ _ plain ha⟩
     rintro rfl
     simp [ordered,LifecycleClick.offer,plain] at ha
-    grind
+    obtain ⟨r,_,m⟩ := ha
+    split_ifs at m <;> simp at m
   have firstNone (w : Finset Action) (off : ∀ a ∈ ordered c s, a ∉ w) :
       first (ordered c s) w = none := List.find?_eq_none.mpr fun a ha => by simp [off a ha]
   have stop : SituatedNextMove.choose c [] s ht h = .stop := by
@@ -546,12 +576,10 @@ theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supp
   have menu : actions (v x) (LifecycleClick.first x q) = {.attemptFill "initial",.stop} := by
     rw [run.2.1]; exact typedMenu _ _ _ _
   have plain : SituatedNextMove.extra (v x) (LifecycleClick.first x q) = [] := by
-    apply SituatedNextMove.noWorkEntries
-    swap
-    · exact fun r _ => SituatedNextMove.singleFact _ _ _
-    intro a ha
-    simp [menu] at ha
-    rcases ha with rfl|rfl <;> simp
+    apply SituatedNextMove.noExtra
+    intro r _
+    apply SituatedNextMove.oneFactNoSplit
+    exact Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _
   apply singleAction _ _ _ _ _ run.2.2.2.1 ((SituatedNextMove.ordinaryMenu _ _ plain).trans menu)
   · intro k hk
     have m := (needed _ _ _).mp hk
@@ -567,7 +595,8 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
-theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit)) :
+theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
+    (clear : given (LifecycleClick.state x (.typed q) (1/10) trail) (row x) = []) :
     decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
       .returned [("initial",[.notBetter])] := by
   have menu : actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = {.attemptFill "initial",.stop} := by
@@ -588,9 +617,11 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
   rw [resolved _ _ _ _ out table]
   have whyBad : reasons (LifecycleClick.state x (.typed q) (1/10) trail) = [("initial",[.notBetter])] := by
     simp [LifecycleClick.state,row,start] at stop
-    simp [reasons,why,lackingList,LifecycleClick.maySplit,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+    simp [given,LifecycleClick.state,row,start] at clear
+    simp [reasons,why,given,lackingList,LifecycleClick.maySplit,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start,CanWork,canFill,
       LifecycleHoleRows.Available,waitingNeed,stop]
+    exact clear
   rw [← whyBad]
   have noWork : ∀ a ∈ actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail), a ≠ .stop →
       a ∉ holeTies (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ∧ a ∉ writes (v x) (LifecycleClick.state x (.typed q) (1/10) trail) := by
@@ -615,12 +646,18 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
         LifecycleFirstStep.obs LifecycleTurnEFE.returnPolicy 0 at least
     rw [SituatedHandOver.stopScore,EReal.coe_le_coe_iff] at least
     exact (not_le_of_gt LifecycleClick.retryOrder) least
-  exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by apply SituatedNextMove.noWorkEntries _ _ _ (fun r _ => SituatedNextMove.singleFact _ _ r); intro a ha; rw [menu] at ha; simp at ha; rcases ha with rfl|rfl <;> simp)
+  exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by
+    apply SituatedNextMove.noExtra
+    intro r hr
+    refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
+    simp [LifecycleClick.state,start,row] at hr
+    subst r
+    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit])
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by
   rw [bad,v,(LifecycleClick.run_failed_fill x q).1]
-  exact lowPlan x q ht _ _
+  exact lowPlan x q ht _ _ rfl
 
 theorem noPattern : decideMove (v x) (fitted x q) [] ht =
     .missingPattern "initial" (key (pattern x)) := by
@@ -671,8 +708,14 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
     simp [delivered,settled,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
       start,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
-  rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu]) (by apply SituatedNextMove.noAttemptEntries <;> simp [menu])]
-  simp [reasons,why,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+  rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu]) (by
+    apply SituatedNextMove.noExtra
+    intro r hr
+    refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
+    simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr
+    subst r
+    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
+  simp [reasons,why,given,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
     start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
 
@@ -777,7 +820,7 @@ theorem chainReturn (ht : 2 ≤ T) :
     have c := notSettled last (by simp [chain])
     simp only [reasons,show chain.mission.rows = [root,mid,last] from rfl,List.filter_cons,
       List.filter_nil,a,b,c,not_false_eq_true]
-    simp [why,lackingList,LifecycleClick.maySplit,root,mid,last,a1,a9,Filled,canFill,LifecycleHoleRows.Available,waitingNeed,no,stop,
+    simp [why,show chain.trail = [] from rfl,given,lackingList,LifecycleClick.maySplit,root,mid,last,a1,a9,Filled,canFill,LifecycleHoleRows.Available,waitingNeed,no,stop,
       show chain.mission.rows = [root,mid,last] from rfl,CanWork]
   · intro a ha ne
     have eq : a = .attemptFill "A1" := by simpa [menu,ne] using ha

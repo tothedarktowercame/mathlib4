@@ -215,10 +215,12 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
     · rfl
   have facts : (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds := held
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
+  have sameOffer (r) : LifecycleClick.offer c s r = LifecycleClick.offer c t r := by
+    simp only [LifecycleClick.offer,eq,trail,LifecycleClick.closed]; rfl
   ext a
-  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+  simp [actions,LifecycleClick.menu,sameOffer,LifecycleClick.canFill,
     LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,LifecycleClick.settled,
-    eq,trail,same,facts,perm.mem_iff]
+    same,facts,perm.mem_iff]
   grind
 
 include perm same held trail in

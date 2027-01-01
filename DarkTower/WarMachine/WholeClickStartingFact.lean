@@ -882,11 +882,12 @@ theorem counterexample :
   have no : ¬ delivered typed = true := by rw [eq]; exact Bool.eq_false_iff.mp openRow
   have menu (t : SavedOn (Fin 3)) (same : t.mission = start.mission)
       (none : LifecycleClick.fitsInHand view t (row x) = [])
-      (write : LifecycleClick.needsWrite "initial" view.textHash t.trail.reverse = false) :
+      (write : LifecycleClick.needsWrite "initial" view.textHash t.trail.reverse = false)
+      (fresh : ¬ LifecycleClick.closed t "initial" view.textHash .write) :
       actions view t = {.fitRow "initial",.stop} := by
     have offer : LifecycleClick.offer view t (row x) = [.fitRow "initial"] := by
       rw [LifecycleClick.offer,none]
-      simp [row,write]
+      simpa [row,write] using fresh
     have rows : t.mission.rows = [row x] := by rw [same]; rfl
     have openRow : ¬ settled t (row x) := by
       unfold settled
@@ -916,7 +917,8 @@ theorem counterexample :
   have noDelivery (n : ℕ) (u : SavedOn (Fin 3)) (ps : Supply (Fin 3))
       (same : u.mission = typed.mission) (blocked : LifecycleClick.fitsInHand view u (row x) = [])
       (clear : LifecycleClick.needsWrite "initial" view.textHash u.trail.reverse = false)
-      (denied : p.patternHash ∈ refused "initial" view.textHash u) :
+      (denied : p.patternHash ∈ refused "initial" view.textHash u)
+      (fresh : ¬ LifecycleClick.closed u "initial" view.textHash .write) :
       (drive (answer adequate) n u view ps).ending ≠ .delivered := by
     have openU : delivered u = false := by
       have h : delivered u = delivered typed := by
@@ -940,7 +942,7 @@ theorem counterexample :
       | missingPattern | returned => simp
       | act a l b =>
         have offer := (plannedOffered _ _ _ _ _ _ h).2
-        rw [SituatedNextMove.planMenu,Finset.mem_union,menu _ (same.trans (by rw [eq,steps.1])) blocked clear] at offer
+        rw [SituatedNextMove.planMenu,Finset.mem_union,menu _ (same.trans (by rw [eq,steps.1])) blocked clear fresh] at offer
         have key : a = .fitRow "initial" ∨ ∃ i, a = .askSplit i ∨ ∃ k, a = .splitBy i k := by
           rcases offer with h'|h'
           · exact .inl ((by simpa using h' : a = .fitRow "initial" ∨ a = .stop).resolve_right (plannedOffered _ _ _ _ _ _ h).1)
@@ -985,6 +987,7 @@ theorem counterexample :
           · rcases tail with rfl|rfl <;> simp [LifecycleClick.needsWrite,clear]
           · simp only [refused,List.filterMap_append,List.mem_append]
             exact .inl denied
+          · rcases tail with rfl|rfl <;> simpa [LifecycleClick.closed] using fresh
           · exact openU
         have vw : (SituatedMove.step view u a (answer adequate u view a)).2 = view := by
           rcases key with rfl|⟨i,rfl|⟨k,rfl⟩⟩ <;> rfl
@@ -1022,7 +1025,7 @@ theorem counterexample :
       show (step fitted view typeAction adequate).after = typed from rfl,
       show (SituatedMove.step view fitted typeAction adequate).2 = view from rfl,
       show extend [p] fitted view typeAction adequate = [p] from rfl]
-    have rest := noDelivery 2 typed [p] rfl none (by rw [eq,steps.1]; rfl) deny
+    have rest := noDelivery 2 typed [p] rfl none (by rw [eq,steps.1]; rfl) deny (by rw [eq,steps.1]; simp)
     exact advance _ (advance _ rest)
 
 end Conditions

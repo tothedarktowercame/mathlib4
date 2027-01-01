@@ -121,7 +121,8 @@ theorem writing :
   have eq : drive writer 3 (LifecycleClick.state x .untyped (1/2) [asked]) emptyView =
       drive emptyReply 3 (LifecycleClick.state x .untyped (1/2) [asked]) emptyView := by
     have same (n : ℕ) (l : List LifecycleClick.Entry)
-        (h : LifecycleClick.needsWrite "initial" emptyView.textHash l.reverse = true) :
+        (h : LifecycleClick.needsWrite "initial" emptyView.textHash l.reverse = true)
+        (openWrite : ¬ LifecycleClick.closed (LifecycleClick.state x .untyped (1/2) l) "initial" emptyView.textHash .write) :
         drive writer n (LifecycleClick.state x .untyped (1/2) l) emptyView =
           drive emptyReply n (LifecycleClick.state x .untyped (1/2) l) emptyView := by
       induction n generalizing l with
@@ -131,7 +132,11 @@ theorem writing :
             .act (.writePattern "initial") [] [] := by
           apply writePlan _ _ _ _ (by simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
             LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
-            Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start])
+            Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start]) _ (by
+              intro r hr
+              simp [LifecycleClick.state,LifecycleStart.start] at hr
+              subst r
+              exact openWrite)
           have offer : LifecycleClick.offer emptyView (LifecycleClick.state x .untyped (1/2) l)
               (LifecycleStart.row x) = [.writePattern "initial"] := by
             have empty : LifecycleClick.fitsInHand emptyView (LifecycleClick.state x .untyped (1/2) l)
@@ -143,7 +148,7 @@ theorem writing :
               cases d <;> try rfl
               simp [LifecycleClick.listedPattern,emptyView]
             rw [LifecycleClick.offer,empty]
-            simp [LifecycleClick.state,LifecycleStart.row,h]
+            simpa [LifecycleClick.state,LifecycleStart.row,h] using openWrite
           simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
             LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
             Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start,
@@ -153,10 +158,11 @@ theorem writing :
           LifecycleClick.proposed,List.nil_append]
         have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
           (by simpa [LifecycleClick.needsWrite] using h)
+          (by simpa [LifecycleClick.closed,LifecycleClick.state] using openWrite)
         let m := step (LifecycleClick.state x .untyped (1/2) l) emptyView (.writePattern "initial") (.supply [])
         exact congrArg (fun z : TraceOn Unit => {z with moves := m :: z.moves, ending := z.ending.advance}) t
-    exact same _ _ rfl
-  have h := emptySupply 3 [asked] rfl
+    exact same _ _ rfl (by simp [LifecycleClick.state,asked])
+  have h := emptySupply 3 [asked] rfl (by simp [LifecycleClick.state,asked])
   dsimp only at h ⊢
   rw [show plannedLength = 4 from rfl,drive,show plan (LifecycleClick.resume x none) emptyView [] =
     .act (.fitRow "initial") [] [] from freshPlan x () emptyView]
@@ -181,6 +187,152 @@ theorem emptyWrites :
   · rw [readings,writing.2.2]; rfl
   · rw [WholeClickDelivered.pending,writing.2.2]; rfl
   · rw [writing.1]; simp
+
+/-- The writer's words reach the operator. A return without an attempt
+is still a failed feasibility reading. A new text opens the fit question
+if the mission is picked again. -/
+def noPattern : Reply := fun _ _ a => match a with
+  | .fitRow _ => .noneFits "no matching tension" "author" x.text.contentHash
+  | _ => .noAnswer "writer" "the library already says it"
+
+def pendingWrite := LifecycleClick.state x .untyped (1/2) [asked]
+def afterWriter := LifecycleClick.apply emptyView pendingWrite (.writePattern "initial")
+  (.noAnswer "writer" "the library already says it")
+def writerReasons : LifecycleClick.ReturnReasons :=
+  [("initial",[.noAnswer .write emptyView.textHash "writer" "the library already says it"])]
+def writerTrace := drive noPattern plannedLength (LifecycleClick.resume x none) emptyView
+
+theorem writerReturned : plan afterWriter emptyView [] = .returned writerReasons := by
+  have menu : LifecycleClick.actions emptyView afterWriter = {Action.stop} := by
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+      LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,afterWriter,pendingWrite,emptyView,asked,
+      LifecycleClick.apply,LifecycleClick.state,LifecycleStart.start,LifecycleStart.row]
+  have no : SituatedMove.names emptyView afterWriter = [] := by
+    cases h : SituatedMove.names emptyView afterWriter with
+    | nil => rfl
+    | cons k ks =>
+      have m := (SituatedMove.needed _ _ k).mp (by rw [h]; simp)
+      rcases k with ⟨i,k⟩
+      simp [menu] at m
+  have table : SituatedMove.catalogue emptyView afterWriter [] = .inr [] := by rw [SituatedMove.catalogue,no]; rfl
+  change SituatedMove.decideMove _ _ _ _ = _
+  have openRow : delivered afterWriter = false := LifecycleClick.freshOpen x ()
+  have plain : SituatedNextMove.extra emptyView afterWriter = [] := by
+    apply SituatedNextMove.noExtra
+    intro r hr
+    refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
+    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,afterWriter,pendingWrite,
+      LifecycleClick.state,LifecycleClick.apply,asked]
+  rw [SituatedMove.resolved _ _ _ _ openRow table,
+    SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) plain]
+  simp [SituatedMove.reasons,SituatedMove.why,SituatedMove.given,writerReasons,afterWriter,pendingWrite,
+    LifecycleClick.state,LifecycleClick.apply,emptyView,asked,LifecycleStart.start,LifecycleStart.row,
+    LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+    LifecycleHoleContext.Filled,Finset.subset_iff,SituatedMove.lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,
+    LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,LifecycleClick.waitingNeed]
+
+theorem writerAnswer :
+    writerTrace.moves.map MoveOn.action = [.fitRow "initial",.writePattern "initial"] ∧
+    writerTrace.ending = .returned writerReasons ∧ writerTrace.last = afterWriter ∧
+    writerTrace.saved = LifecycleClick.appendReturn afterWriter writerReasons false := by
+  have next : plan pendingWrite emptyView [] = .act (.writePattern "initial") [] [] := by
+    apply writePlan pendingWrite _ _ _ (LifecycleClick.freshOpen x ()) _ (by simp [pendingWrite,LifecycleClick.state,asked])
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+      LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,pendingWrite,emptyView,asked,
+      LifecycleClick.needsWrite,LifecycleClick.state,LifecycleStart.start,LifecycleStart.row]
+    exact Finset.pair_comm _ _
+  have reply₁ : (step (LifecycleClick.resume x none) emptyView (.fitRow "initial")
+      (noPattern (LifecycleClick.resume x none) emptyView (.fitRow "initial"))).after = pendingWrite := rfl
+  simp only [writerTrace,plannedLength,drive,show plan (LifecycleClick.resume x none) emptyView [] = .act (.fitRow "initial") [] [] from freshPlan x () emptyView,reply₁,
+    show (SituatedMove.step emptyView (LifecycleClick.resume x none) (.fitRow "initial")
+      (noPattern (LifecycleClick.resume x none) emptyView (.fitRow "initial"))).2 = emptyView from rfl,
+    show extend [] (LifecycleClick.resume x none) emptyView (.fitRow "initial")
+      (noPattern (LifecycleClick.resume x none) emptyView (.fitRow "initial")) = [] from rfl,next,
+    show (step pendingWrite emptyView (.writePattern "initial")
+      (noPattern pendingWrite emptyView (.writePattern "initial"))).after = afterWriter from rfl,
+    show (SituatedMove.step emptyView pendingWrite (.writePattern "initial")
+      (noPattern pendingWrite emptyView (.writePattern "initial"))).2 = emptyView from rfl,
+    show extend [] pendingWrite emptyView (.writePattern "initial")
+      (noPattern pendingWrite emptyView (.writePattern "initial")) = [] from rfl,writerReturned]
+  repeat' constructor
+
+theorem noWriterAgain :
+    let i := inputFor emptyView i₁.saved
+    let j := inputFor emptyView (store' i noPattern)
+    click i noPattern = .work (run raw) "a" (.act (.fitRow "initial") [] []) writerTrace ∧
+    j.saved "a" = some writerTrace.saved ∧ chance (read writerTrace.saved) = 2/11 ∧
+    click j noPattern = .noMission (run j.fed) ∧ store' j noPattern = j.saved ∧
+    plan (LifecycleClick.resume x (some writerTrace.saved)) emptyView [] = .returned writerReasons ∧
+    selected (run j.fed) = none := by
+  have result := first emptyView noPattern
+  dsimp only at result ⊢
+  change click _ _ = .work (run raw) "a" (.act (.fitRow "initial") [] []) writerTrace at result
+  have saved : store' (inputFor emptyView i₁.saved) noPattern =
+      Function.update i₁.saved "a" (some writerTrace.saved) := by
+    funext id
+    by_cases id' : id = "a"
+    · subst id
+      rw [store',result,Function.update_self]
+      have len : writerTrace.moves.length = 2 := by simpa using congrArg List.length writerAnswer.1
+      simp only [storeAt,closeStore,plannedLength,len,show 2 ≤ 4 by decide,if_true,writerAnswer.2.1,Function.update_self]
+    · rw [Function.update_of_ne id']
+      apply others_untouched
+      intro a
+      rw [result]
+      intro he; cases he; exact id' rfl
+  have low : chance (read writerTrace.saved) = 2/11 := by
+    rw [writerAnswer.2.2.2,read,returned]
+    exact mismatch
+  have fed : (inputFor emptyView (Function.update i₁.saved "a" (some writerTrace.saved))).fed =
+      {raw with feasible := failedChance} := by
+    simp [inputFor,ClickInputOn.fed,input3,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+      i₁,raw,show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+      show SelectionMissionField.Example.e.id = "e" from rfl,show delivered writerTrace.saved = false by rw [writerAnswer.2.2.2]; exact LifecycleClick.freshOpen x ()]
+    constructor
+    · funext id; by_cases eq : id = "a" <;> simp [eq,show WholeClickDelivered.pending writerTrace.saved = false by rw [writerAnswer.2.2.2]; rfl,
+        SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+    · funext id; by_cases eq : id = "a" <;> simp [eq,failedChance]
+      exact Subtype.ext low
+  rw [saved]
+  have skip := noMission _ noPattern (show selected (run (inputFor emptyView (Function.update i₁.saved "a" (some writerTrace.saved))).fed) = none by rw [fed,failedPick])
+  refine ⟨result,by simp [inputFor,input3],low,skip.1,skip.2,?_,by rw [fed,failedPick]⟩
+  rw [writerAnswer.2.2.2,show LifecycleClick.resume x (some (LifecycleClick.appendReturn afterWriter writerReasons false)) =
+    LifecycleClick.appendReturn afterWriter writerReasons false from rfl,returnPlan,writerReturned]
+
+theorem writerNewText (z : LifecycleStart.StartInput) (h : z.text.contentHash ≠ x.text.contentHash) :
+    let t := LifecycleClick.resume z (some writerTrace.saved)
+    let v : LifecycleClick.View := ⟨"",z.text.contentHash,[]⟩
+    LifecycleClick.offer v t (LifecycleStart.row z) = [.fitRow "initial"] ∧
+    ¬ LifecycleClick.closed t "initial" v.textHash .write := by
+  dsimp only
+  rw [writerAnswer.2.2.2]
+  simp [LifecycleClick.offer,LifecycleClick.fitsInHand,LifecycleClick.closed,LifecycleClick.needsWrite,
+    LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendReturn,
+    afterWriter,pendingWrite,emptyView,asked,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,h,Ne.symm h]
+
+/-- The layer-one return still counts after a new text. A new reading
+changes the menu on resumption, without erasing that return. -/
+theorem writerChangedClick (z : LifecycleStart.StartInput) (h : z.text.contentHash ≠ x.text.contentHash) :
+    let i := inputFor emptyView i₁.saved
+    let j := inputFor emptyView (store' i noPattern)
+    let k := {j with text := fun _ => z.text, view := fun _ => ⟨"",z.text.contentHash,[]⟩}
+    click k noPattern = .noMission (run k.fed) ∧ store' k noPattern = k.saved ∧
+    LifecycleClick.offer (k.view "a") (LifecycleClick.resume z (k.saved "a")) (LifecycleStart.row z) =
+      [.fitRow "initial"] := by
+  dsimp only
+  have result := noWriterAgain
+  dsimp only at result
+  have pick := result.2.2.2.2.2.2
+  let j := inputFor emptyView (store' (inputFor emptyView i₁.saved) noPattern)
+  let k := {j with text := fun _ => z.text, view := fun _ => ⟨"",z.text.contentHash,[]⟩}
+  have skip := noMission k noPattern pick
+  refine ⟨skip.1,skip.2,?_⟩
+  rw [result.2.1]
+  exact (writerNewText z h).1
 
 end WithoutResult
 
@@ -535,7 +687,16 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
       simp [menu] at m
   have table : SituatedMove.catalogue view finish [] = .inr [] := by rw [SituatedMove.catalogue,no]; rfl
   refine ⟨openRow,?_⟩
-  rw [plan,SituatedMove.resolved _ _ _ _ openRow table,SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) (by apply SituatedNextMove.noAttemptEntries <;> simp [menu])]
+  rw [plan,SituatedMove.resolved _ _ _ _ openRow table,SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) (by
+    apply SituatedNextMove.noExtra
+    intro r hr
+    rw [eq] at hr
+    simp at hr
+    rcases hr with rfl|rfl
+    · simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,canFill,op,row,
+        LifecycleHoleWork.CanWork]
+    · simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,
+        canFill,b,other,row,LifecycleHoleContext.fill])]
   have lack : ¬ SituatedMove.lackingList finish op := by
     rintro ⟨_,c,h⟩
     apply h.2.2.2.2
@@ -546,7 +707,13 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
   simp [SituatedMove.reasons,SituatedMove.why,ds,settled,eq,op,start,WholeClick.Example.TwoFacts.initial,other,row,b,LifecycleHoleContext.fill,
     LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,waitingNeed,canFill]
-  simpa [op,row,div_eq_mul_inv] using lack
+  have noWords : SituatedMove.given finish op = [] := by
+    simp [SituatedMove.given,finish,step,pass,action,WholeClick.Example.TwoFacts.reply,SituatedMove.step,
+      LifecycleClick.apply,LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,
+      canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection,LifecycleSplit.restoreCompleted]
+  simp [op,row,div_eq_mul_inv] at lack noWords
+  simp [lack,noWords]
 
 theorem pick (s : SavedOn Bool) (chosen : selected (run (input s).fed) = some 1)
     (accountOk : dispose (input s).fed = .ok account) (same : LifecycleClick.refresh x s = s)
@@ -1024,7 +1191,11 @@ theorem failedTwice :
     click (atSave secondFailure) (result .recordedMismatch) = .noMission (run (atSave secondFailure).fed) := by
   have next : plan failed (seen x) [] = .returned reason := by
     rw [failedState]
-    exact SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+    apply SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+    rw [againState]
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    rfl
   have re : readings secondFailure = [.recordedMismatch] := by
     rw [secondFailure,returned,failedState,againState]
     unfold afterFailure tried bad
@@ -1543,11 +1714,10 @@ theorem hand (s : SavedOn Bool) (outstanding : delivered s = false)
       else .writePattern "other") [] [] := by
   let ht : 2 ≤ plannedLength := by decide
   have plain : SituatedNextMove.extra view s = [] := by
-    apply SituatedNextMove.noWorkEntries _ _ _ (fun r _ => SituatedNextMove.oneFact _ _ _ (by
-      rw [goals]; simp [start,WholeClick.Example.TwoFacts.initial]; split <;> simp))
-    intro x h
-    simp [menu] at h
-    rcases h with rfl|rfl|rfl <;> simp
+    apply SituatedNextMove.noExtra
+    intro r _
+    apply SituatedNextMove.oneFactNoSplit
+    rw [goals]; simp [start,WholeClick.Example.TwoFacts.initial]; split <;> simp
   have table : SituatedMove.catalogue view s [] = .inr [] := by
     have no : names view s = [] := by
       cases h : names view s with
@@ -1614,7 +1784,8 @@ theorem hand (s : SavedOn Bool) (outstanding : delivered s = false)
       · simp [e,good]
   have noStop : Action.stop ∉ ordered view s := by
     simp [ordered,plain,LifecycleClick.offer]
-    grind
+    intro r _ _ _ m
+    split_ifs at m <;> simp at m
   have chosen : SituatedNextMove.handOver view s =
       if LifecycleClick.beats s "initial" then .attemptFill "initial" else .writePattern "other" := by
     cases e : SituatedNextMove.first (ordered view s) (holeTies view s) with

@@ -851,8 +851,16 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   · exact no.1 _ h
   · exact no.2.2.1 h
   · exact no.2.1 h
-  · simp [actions,menu,offer] at h; grind
-  · simp [actions,menu,offer] at h; grind
+  · simp only [actions,menu,Finset.mem_insert,reduceCtorEq,false_or,List.mem_toFinset,List.mem_flatMap] at h
+    obtain ⟨r,_,h⟩ := h
+    unfold offer at h
+    split_ifs at h <;> simp at h
+    all_goals split at h <;> simp at h
+  · simp only [actions,menu,Finset.mem_insert,reduceCtorEq,false_or,List.mem_toFinset,List.mem_flatMap] at h
+    obtain ⟨r,_,h⟩ := h
+    unfold offer at h
+    split_ifs at h <;> simp at h
+    all_goals split at h <;> simp at h
 
 theorem openSibling (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts) (openPart : a.built = none) :
     ∃ t ∈ (split l p).saved.mission.rows, t.hole.id = a.id ∧
