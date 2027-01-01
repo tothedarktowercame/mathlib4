@@ -837,10 +837,20 @@ theorem stagesWithNeeds :
     finish waitingY = ∅ ∧ finish releasedY = {0,1} ∧
     belief installed dependentPlan = 243/266 ∧ belief afterX dependentPlan = 2187/2318 ∧
     belief afterY dependentPlan = 19683/19886 := by
-  have goodX (t : Option LifecycleCostLearning.Counts) : liveWins t (27/28) :=
-    liveMonotone _ (by norm_num) (liveHalf _)
-  have goodY (t : Option LifecycleCostLearning.Counts) : liveWins t (18/19) :=
-    liveMonotone _ (by norm_num) (liveHalf _)
+  have cur : installed.current = none := by
+    rw [installed,splitReadout,show priorRows.saved.current = one.saved.current from rfl,
+      one,splitReadout]
+    rfl
+  have xCur : afterX.current = none := by
+    unfold afterX pass apply
+    dsimp only
+    rw [← cur]
+    repeat' first | rfl | exact restoreReadout _ | split
+  have yCur : waitingY.current = none := by
+    unfold waitingY apply
+    dsimp only
+    rw [← cur]
+    repeat' first | rfl | exact restoreReadout _ | split
   have rows' := installedRows.1
   have goalX : installed.mission.wantOf "X" = {0} := by
     rw [dependentMission]
@@ -913,7 +923,7 @@ theorem stagesWithNeeds :
       prior,List.find?_cons,goalX,goalY,goalB,facts]
     norm_num
     simp only [or_and_right,exists_or]
-    simp [Filled,neg,goalX,goalY,facts,goodX]
+    simp [Filled,neg,goalX,goalY,facts,cur,wx]
   have xg : afterX.mission.wantOf = installed.mission.wantOf ∧ afterX.mission.stated = installed.mission.stated :=
     fillFields _ _ _ _ _ _
   have yg : waitingY.mission.wantOf = installed.mission.wantOf ∧ waitingY.mission.stated = installed.mission.stated :=
@@ -936,7 +946,7 @@ theorem stagesWithNeeds :
       prior,List.find?_cons,goalX,goalY,goalB,facts,held,settled,Finset.subset_iff,Filled,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows]
     norm_num
-    simp [goodX]
+    simp [cur,wx]
   let parent := {fill (child outer a) with belief := some (19683/19886)}
   have yx : afterY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
     simp [afterY,apply,writeFill,pass,hx,xr,xg,xe,xs,noReuse,restoreCompleted,es,restoreRows,complete,absent,joined,
@@ -987,7 +997,7 @@ theorem stagesWithNeeds :
     Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons,fx,fy,fill,parent,back]
   norm_num
   simp only [or_and_right,exists_or]
-  simp [goodX,goodY,Filled,goalY,goalB,Finset.pair_comm,yn,yc,held,
+  simp [cur,xCur,yCur,wx,wy,Filled,goalY,goalB,Finset.pair_comm,yn,yc,held,
     Finset.ext_iff,or_and_right,exists_or]
   simp [facts,gA,goalX,or_assoc,or_comm,or_left_comm]
 

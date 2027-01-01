@@ -483,7 +483,7 @@ theorem ordinary (s : SavedOn Bool) (r : Row)
 
 theorem tryChoice : plan typed view [full] = .act attempt [] [] := by
   have info := ordinary typed row (by rw [typedSave]) rfl rfl rfl (by rw [typedSave]; simp) (by rw [typedSave]; rfl)
-  apply fillPlan _ _ _ "initial" info.1 info.2.1 (by rw [typedSave]; rfl)
+  apply fillPlan _ _ _ "initial" info.1 info.2.1 (by rw [typedSave]; rfl) (by rw [typedSave]; rfl)
   apply SituatedNextMove.noExtra
   rw [typedSave]
   simp [canAsk,listedAsk,workerReady,reported,workerHistory,row,hole,parent,LifecycleStart.row,
@@ -535,7 +535,7 @@ theorem retryChoice : plan restoredSave view [full] = .act attempt [] [] := by
     intro h
     subst i
     exact (SituatedHandOver.offered _ _ _).mp
-      (SituatedHandOver.halfIn view restoredSave "initial" (by simp [info.2.1,attempt]) reopened.2.2.1) |>.2
+      (SituatedHandOver.halfIn view restoredSave "initial" (by simp [info.2.1,attempt]) reopened.2.2.1 (by rw [restoredCurrent]; rfl)) |>.2
   have extras : SituatedNextMove.extra view restoredSave = [.inl "initial"] := by
     have yes : askNow view restoredSave row := by
       unfold askNow
@@ -780,7 +780,8 @@ theorem startDecision :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((startCase.text mission.id).source ≠ input.text.source ∨
       (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-    simp only [working,show startCase.costs.seen = ∅ from rfl,if_true]
+    simp only [working,show startCase.costs.seen = ∅ from rfl,
+      show startCase.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
       (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -811,25 +812,26 @@ theorem savedFirstWork : store' startCase reply = Function.update startCase.save
   split <;> simp [persistedEq saved savedCurrent]
 
 theorem inputFor (caseOn : ClickInputOn Bool) (t : SavedOn Bool)
-    (raw : caseOn.raw = freshRaw) (st : caseOn.saved = Function.update startCase.saved "a" (some t))
+    (raw : caseOn.raw = freshRaw) (pref : caseOn.preferences = LifecyclePreferenceTable.initial)
+    (st : caseOn.saved = Function.update startCase.saved "a" (some t))
     (openRow : delivered t = false) (no : WholeClickDelivered.pending t = true)
     (p : String → SelectionLumped.Chance) (value : SelectionFeasibility.fromSave (some t) = p "a")
     (other : ∀ i, i ≠ "a" → SelectionFeasibility.fromSave (V := Bool) none = p i) :
     caseOn.fed = {freshRaw with pending := (· == "a"), feasible := p} := by
   unfold ClickInputOn.fed WholeClickDelivered.feedOn
-  rw [st,raw]
-  congr 1
+  rw [st,raw,pref]
   · simp [startCase,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
       SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
       SelectionMissionField.Example.row,SelectionMissionField.Row.id,openRow]
-  · funext i
-    by_cases h : i = "a"
-    · subst i; simp [no,startCase,freshRaw,WholeClick.Example.raw]
-    · simp [h,startCase,freshRaw,WholeClick.Example.raw,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
-  · funext i
-    by_cases h : i = "a"
-    · subst i; exact value
-    · rw [Function.update_of_ne h]; exact other i h
+    apply And.intro
+    · funext i
+      by_cases h : i = "a"
+      · subst i; simp [no]
+      · simp [h,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; exact value
+      · rw [Function.update_of_ne h]; exact other i h
 theorem stopped : WholeClick.click laterCase reply = .noMission (run laterCase.fed) ∧
     store' laterCase reply = laterCase.saved ∧ (SelectionFeasibility.fromSave (some saved)).val = 2/11 := by
   have st : laterCase.saved = Function.update startCase.saved "a" (some saved) := savedFirstWork
@@ -847,7 +849,7 @@ theorem stopped : WholeClick.click laterCase reply = .noMission (run laterCase.f
   have no : WholeClickDelivered.pending saved = true := by
     simp [WholeClickDelivered.pending,saved,appendPassive,askedSave,firstLog,panel,typedTrail,judgments,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
-  have fed := inputFor laterCase saved rfl st openRow no _ empty (by
+  have fed := inputFor laterCase saved rfl rfl st openRow no _ empty (by
     intro i h
     simp [WholeClick.Example.Changed.failedChance,h]
     apply Subtype.ext
@@ -890,7 +892,7 @@ theorem nextReady : nextCase.saved = Function.update startCase.saved "a" (some r
         reportedSave.1,reportedSave.2.2.2.2]
     exact (ordinary restoredSave row reopened.1 rfl rfl rfl goal facts).1
   let p := SelectionFeasibility.fromSave (V := Bool) none
-  have fed := inputFor nextCase restoredSave rfl st openRow no (fun _ => p)
+  have fed := inputFor nextCase restoredSave rfl rfl st openRow no (fun _ => p)
     (Subtype.ext (read.trans SelectionFeasibility.noSave.symm)) (fun _ _ => rfl)
   rw [fed]
   apply (pickedFor (· == "a") (fun _ => p) (SelectionFeasibility.focusScore (5/7)) (by
@@ -969,7 +971,8 @@ theorem nextDecision : WholeClick.decide nextCase =
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,
       LifecycleHoleContext.Filled,Finset.subset_iff,initial,fresh,LifecycleStart.start,LifecycleStart.row,
       row,hole,parent,typedTrail,input,LifecycleStart.Example.single]
-  simp only [working,show nextCase.costs.seen = ∅ from rfl,if_true]
+  simp only [working,show nextCase.costs.seen = ∅ from rfl,
+      show nextCase.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
   rw [current,if_neg (not_not.mpr (show restoredSave.mission.entry.id = mission.id from id))]
   change DecisionOn.work (run nextCase.fed) 1 mission input restoredSave view (plan restoredSave view [full]) [full] = _
   rw [retryChoice]

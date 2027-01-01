@@ -619,7 +619,8 @@ theorem starts : WholeClick.decide startInput =
   rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
   rw [if_neg (show ¬ ((startInput.text mission.id).source ≠ input.text.source ∨
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,if_true]
+  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,
+    show startInput.preferences.lower.history.isEmpty = true from rfl, true_and, if_true]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]

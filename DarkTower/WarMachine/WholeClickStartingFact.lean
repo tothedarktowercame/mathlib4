@@ -15,7 +15,7 @@ variable {V : Type} [Fintype V] [DecidableEq V] {i j : ClickInputOn V}
 
 open LifecycleClick (JudgedList ListIssue)
 
-theorem sameDecision (costs : i.costs = j.costs) (raw : i.raw = j.raw) (text : i.text = j.text)
+theorem sameDecision (book : i.preferences = j.preferences) (costs : i.costs = j.costs) (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
     (fresh : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       LifecycleClick.begun (i.saved row.id) = false → ∀ x : LifecycleStart.StartInput, x.text = i.text row.id →
@@ -24,12 +24,12 @@ theorem sameDecision (costs : i.costs = j.costs) (raw : i.raw = j.raw) (text : i
     decide i = decide j := by
   unfold decide
   dsimp only
-  rw [show j.fed = i.fed by rw [ClickInputOn.fed,ClickInputOn.fed,raw,saved]]
+  rw [show j.fed = i.fed by rw [ClickInputOn.fed,ClickInputOn.fed,raw,saved,book]]
   cases chosen : selected (run i.fed) with
   | none => rfl
   | some t =>
     dsimp only
-    rw [show lookup j t = lookup i t by rw [lookup, lookup, ClickInputOn.fed,ClickInputOn.fed, raw,saved]]
+    rw [show lookup j t = lookup i t by rw [lookup, lookup, ClickInputOn.fed,ClickInputOn.fed, raw,saved,book]]
     cases found : lookup i t with
     | none => rfl
     | some row =>
@@ -47,19 +47,19 @@ theorem sameDecision (costs : i.costs = j.costs) (raw : i.raw = j.raw) (text : i
             exact q
           · cases i.conditions row.id <;> cases j.conditions row.id <;> simp [LifecycleClick.resumeOn,b]
       rw [← text,← view,← patterns]
-      simp only [working,costs]
+      simp only [working,costs,book]
       by_cases empty : row.kind = .set []
       · simp [empty]
       · simp only [dif_neg empty,start (LifecycleStart.fromRow row (i.text row.id) empty) rfl]
 
-theorem sameClick (costs : i.costs = j.costs) (frame : i.frame = j.frame) (saved : i.saved = j.saved) (decision : decide i = decide j)
+theorem sameClick (book : i.preferences = j.preferences) (costs : i.costs = j.costs) (frame : i.frame = j.frame) (saved : i.saved = j.saved) (decision : decide i = decide j)
     (issue : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       startIssue i row.id = startIssue j row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
   refine ⟨decision,fun reply => ?_⟩
   have eq : click i reply = click j reply := by
     unfold click
-    rw [← decision,frame,costs]
+    rw [← decision,frame,costs,book]
     cases h : decide i with
     | noMission | error => rfl
     | work r t row x s c a ps =>
@@ -67,12 +67,12 @@ theorem sameClick (costs : i.costs = j.costs) (frame : i.frame = j.frame) (saved
       simp only [complete,issue t row (e.1 ▸ e.2.1) e.2.2.1]
   exact ⟨eq,by rw [store',store',eq,saved]⟩
 
-theorem selectedFact (costs : i.costs = j.costs) (frame : i.frame = j.frame) (raw : i.raw = j.raw) (text : i.text = j.text)
+theorem selectedFact (book : i.preferences = j.preferences) (costs : i.costs = j.costs) (frame : i.frame = j.frame) (raw : i.raw = j.raw) (text : i.text = j.text)
     (saved : i.saved = j.saved) (view : i.view = j.view) (patterns : i.patterns = j.patterns)
     (fact : ∀ t row, selected (run i.fed) = some t → lookup i t = some row →
       i.fact row.id = j.fact row.id ∧ i.conditions row.id = j.conditions row.id) :
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
-  apply sameClick costs frame saved (sameDecision costs raw text saved view patterns ?_)
+  apply sameClick book costs frame saved (sameDecision book costs raw text saved view patterns ?_)
   · intro t row h k
     simp only [startIssue,(fact t row h k).2,text,saved]
   · intro t row h k _ x _
@@ -86,7 +86,7 @@ theorem resumedWith (i : ClickInputOn V) (f : MissionId → V) (ls : MissionId �
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply := by
   let j := {i with fact := f, conditions := ls}
   have eq : decide i = decide j :=
-    sameDecision rfl rfl rfl rfl rfl rfl fun t row h k absent => (Bool.false_ne_true (absent.symm.trans (present t row h k))).elim
+    sameDecision rfl rfl rfl rfl rfl rfl rfl fun t row h k absent => (Bool.false_ne_true (absent.symm.trans (present t row h k))).elim
   refine ⟨eq,fun reply => ?_⟩
   unfold store' click
   rw [← eq]
@@ -97,13 +97,13 @@ theorem resumed (i : ClickInputOn V) (f : MissionId → V)
       LifecycleClick.begun (i.saved row.id) = true) :
     let j := {i with fact := f}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply :=
-  sameClick rfl rfl rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
+  sameClick rfl rfl rfl rfl (resumedWith i f i.conditions present).1 (fun _ _ _ _ => rfl)
 
 theorem shared (i : ClickInputOn V) {t row} (chosen : selected (run i.fed) = some t)
     (found : lookup i t = some row) :
     let j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}
     decide i = decide j ∧ ∀ reply, click i reply = click j reply ∧ store' i reply = store' j reply := by
-  refine selectedFact (i := i) (j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}) rfl rfl rfl rfl rfl rfl rfl ?_
+  refine selectedFact (i := i) (j := {i with fact := fun _ => i.fact row.id, conditions := fun _ => i.conditions row.id}) rfl rfl rfl rfl rfl rfl rfl rfl ?_
   intro u r h k
   cases chosen.symm.trans h
   cases found.symm.trans k
@@ -116,11 +116,11 @@ theorem fallback (i : ClickInputOn V)
         l.issue (i.text row.id).contentHash ≠ none) :
     let j := {i with conditions := fun _ => none}
     decide i = decide j ∧ ∀ reply, store' i reply = store' j reply ∧
-      click j reply = complete (decide i) reply (fun _ => some .noList) i.frame i.costs ∧
-      click i reply = complete (decide j) reply (startIssue i) i.frame i.costs := by
+      click j reply = complete (decide i) reply (fun _ => some .noList) i.frame i.costs i.preferences ∧
+      click i reply = complete (decide j) reply (startIssue i) i.frame i.costs i.preferences := by
   let j := {i with conditions := fun _ => none}
   have eq : decide i = decide j := by
-    refine sameDecision (i := i) (j := j) rfl rfl rfl rfl rfl rfl ?_
+    refine sameDecision (i := i) (j := j) rfl rfl rfl rfl rfl rfl rfl ?_
     intro t row h k absent x reading
     cases e : i.conditions row.id with
     | none => rfl

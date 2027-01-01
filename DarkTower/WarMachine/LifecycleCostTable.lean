@@ -252,24 +252,27 @@ def fixedChance (b : ℚ) := SituatedTypingChoice.Forecast.pass (fixedClamp b)
 /-- LifecycleClick.direct with the two cost arguments exposed, as in
 LifecycleTurnModel.trial. The initial (none, low) event is still the
 initial reading, not an extra measured step. The trial's novelty is zero. -/
-def direct (work back : CostMass) (b : ℚ) :=
+def direct (work back : CostMass) (b : ℚ)
+    (C : LifecycleTurnModel.DeclaredPreference := provisional.preference) :=
   LifecycleTurnModel.trial provisional.instrument work.mass back.mass
     work.nonneg work.sum_one back.nonneg back.sum_one
     (max 0 (min 1 b)) (le_max_left _ _) (max_le zero_le_one (min_le_left _ _))
-    provisional.preference
+    C
 
-def score (c : Counts) (a : Kind) (b : ℚ) (u : SliceAction) :=
+def score (c : Counts) (a : Kind) (b : ℚ) (u : SliceAction)
+    (C : LifecycleTurnModel.DeclaredPreference := provisional.preference) :=
   let work := forecast c a
   let back := forecast c (if u = .attempt then .stop else a)
-  (direct work back b).expectedFreeEnergy LifecycleFirstStep.obs (fun _ => u) 0
+  (direct work back b C).expectedFreeEnergy LifecycleFirstStep.obs (fun _ => u) 0
 
 /-- LifecycleClick.wins compares only the hole scores. LifecycleClick.prior
 supplies b. No comparison with a plan score is made here. -/
-def wins (c : Counts) (b : ℚ) :=
-  score c .attemptFill b .attempt < score c .stop provisional.adequacy .returnToOperator
+def wins (c : Counts) (b : ℚ) (C : LifecycleTurnModel.DeclaredPreference := provisional.preference) :=
+  score c .attemptFill b .attempt C < score c .stop provisional.adequacy .returnToOperator C
 
-theorem noNovelty (work back : CostMass) (b : ℚ) :
-    (direct work back b).novelty = fun _ _ => 0 := rfl
+theorem noNovelty (work back : CostMass) (b : ℚ)
+    (C : LifecycleTurnModel.DeclaredPreference := provisional.preference) :
+    (direct work back b C).novelty = fun _ _ => 0 := rfl
 
 /-- LifecycleHoleChoice.pref_eq gives the same cost factor for every
 verdict. Only the two expensive levels add log 2 to the price. -/

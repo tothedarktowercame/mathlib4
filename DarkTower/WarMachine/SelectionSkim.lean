@@ -136,13 +136,17 @@ the refusal checks, on an admitted expanded menu with the live preference.
 See scored for the equality at every index, including repeated targets. -/
 def cost (p : Chances) (i : I m) := value (evaluate m.C (label m i) (p (target m i)).val)
 
-theorem scored (p : Chances) (i : I m) (hc : m.C = preference)
+theorem admissibleFor (hc : ∀ d, 0 < (m.C 0).mass () d) (p q : ℝ) (e : EndingClass) (b : Bool) (n : ℕ) :
+    score m.C p q e b n = some (.ok ((∑ d, klTerm (forecast p q e b d) ((m.C 0).mass () d)) - n * (1/4:ℝ))) := by
+  simp only [score,evaluate,termsOf,Option.map_some,assess,if_pos (show ∀ d, forecast p q e b d ≠ 0 →
+    0 < (m.C 0).mass () d from fun d _ => hc d)]
+
+theorem scored (p : Chances) (i : I m) (hc : ∀ d, 0 < (m.C 0).mass () d)
     (ok : SelectionCascadeTrial.Admitted (expand m)) :
     SelectionCascadeTrial.score (expand {m with feasible := p}) i = some (.ok (cost m p i)) := by
   rw [scoredBy]
   change evaluate m.C (label m i) (p (target m i)).val = _
   unfold cost
-  rw [hc]
   cases h : label m i with
   | none =>
     obtain ⟨g,hg⟩ := ok i
@@ -150,23 +154,35 @@ theorem scored (p : Chances) (i : I m) (hc : m.C = preference)
     contradiction
   | some k =>
     obtain ⟨q,e,b,n⟩ := k
-    rw [← score,admissible]
+    rw [← score,admissibleFor m hc]
     rfl
 
 theorem other (p : Chances) (t : Target) (a : Answer) (i : I m) (h : target m i ≠ t) :
     step p t a (target m i) = p (target m i) ∧ cost m (step p t a) i = cost m p i := by
   simp [step,h,cost]
 
-def best {ι : Type} [Fintype ι] (f : ι → ℝ) :=
-  (insert stop (Finset.univ.image f)).min' (by simp)
+def stopAt := -Real.log ((m.C 0).mass () .notYetEvaluated)
 
-theorem bestLe {ι : Type} [Fintype ι] (f : ι → ℝ) (i : Option ι) :
-    best f ≤ i.elim stop f := by
+theorem stopAgrees (h : ∀ d, 0 < (m.C 0).mass () d) :
+    SelectionLiveInputs.stopScore m.facts 1 m.C = .ok (stopAt m) := by
+  rw [SelectionLiveInputs.stopOne,if_pos (h _)]
+  rfl
+
+theorem stopInitial (hc : m.C = preference) : stopAt m = stop := by
+  apply Except.ok.inj
+  rw [← stopAgrees m (by rw [hc]; exact massPos),hc]
+  exact (stops m.facts).1
+
+def best {ι : Type} [Fintype ι] (f : ι → ℝ) (z : ℝ := stop) :=
+  (insert z (Finset.univ.image f)).min' (by simp)
+
+theorem bestLe {ι : Type} [Fintype ι] (f : ι → ℝ) (i : Option ι) (z : ℝ := stop) :
+    best f z ≤ i.elim z f := by
   apply Finset.min'_le
   cases i <;> simp
 
 def price (p : Chances) (t : Target) :=
-  r (p t).val * best (cost m (step p t .yes)) + (1-r (p t).val) * best (cost m (step p t .no))
+  r (p t).val * best (cost m (step p t .yes)) (stopAt m) + (1-r (p t).val) * best (cost m (step p t .no)) (stopAt m)
 
 private theorem convexTerm (x y w c : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y)
     (hw : 0 ≤ w) (hw' : 0 ≤ 1-w) (hc : 0 < c) :
@@ -178,17 +194,17 @@ private theorem convexTerm (x y w c : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y)
     klTerm_expand hx (fun _ => hc),klTerm_expand hy (fun _ => hc)]
   linarith
 
-private theorem convexScore (p : Chance) (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1)
+private theorem convexScore (hc : ∀ d, 0 < (m.C 0).mass () d) (p : Chance) (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1)
     (e : EndingClass) (b : Bool) (n : ℕ) :
-    value (score preference p.val q e b n) ≤
-      r p.val * value (score preference (after p.val .yes) q e b n) +
-      (1-r p.val) * value (score preference (after p.val .no) q e b n) := by
+    value (score m.C p.val q e b n) ≤
+      r p.val * value (score m.C (after p.val .yes) q e b n) +
+      (1-r p.val) * value (score m.C (after p.val .no) q e b n) := by
   have hp : 0 ≤ p.val ∧ p.val ≤ 1 := p.property
   have w : 0 ≤ r p.val := by unfold r; linarith
   have w' : 0 ≤ 1-r p.val := by unfold r; linarith
   have h := Finset.sum_le_sum (s := Finset.univ) fun d _ =>
     convexTerm _ _ _ _ (forecastNonneg (move p .yes).property hq e b d)
-      (forecastNonneg (move p .no).property hq e b d) w w' (massPos d)
+      (forecastNonneg (move p .no).property hq e b d) w w' (hc d)
   have law (d : EndingClass) : r p.val * forecast (move p .yes).val q e b d +
       (1-r p.val) * forecast (move p .no).val q e b d = forecast p.val q e b d := by
     have ht := total p
@@ -199,17 +215,17 @@ private theorem convexScore (p : Chance) (q : ℝ) (hq : 0 ≤ q ∧ q ≤ 1)
     · linear_combination (predictMass q e b d - 1) * ht
     · linear_combination predictMass q e b d * ht
   simp only [law,Finset.sum_add_distrib,← Finset.mul_sum] at h
-  simp only [admissible,value,Option.bind_some,Except.toOption,Option.getD_some]
-  change _ ≤ r p.val * ((∑ d, klTerm (forecast (move p .yes).val q e b d) (mass d)) - _) +
-    (1-r p.val) * ((∑ d, klTerm (forecast (move p .no).val q e b d) (mass d)) - _)
+  simp only [admissibleFor m hc,value,Option.bind_some,Except.toOption,Option.getD_some]
+  change _ ≤ r p.val * ((∑ d, klTerm (forecast (move p .yes).val q e b d) ((m.C 0).mass () d)) - _) +
+    (1-r p.val) * ((∑ d, klTerm (forecast (move p .no).val q e b d) ((m.C 0).mass () d)) - _)
   linarith
 
-theorem noGain (p : Chances) (t : Target) (hc : m.C = preference) (i : Option (I m))
+theorem noGain (p : Chances) (t : Target) (hc : ∀ d, 0 < (m.C 0).mass () d) (i : Option (I m))
     (same : ∀ a : Answer, a ≠ .cannotTell →
-      best (cost m (step p t a)) = i.elim stop (cost m (step p t a))) :
-    best (cost m p) ≤ price m p t := by
+      best (cost m (step p t a)) (stopAt m) = i.elim (stopAt m) (cost m (step p t a))) :
+    best (cost m p) (stopAt m) ≤ price m p t := by
   have hp := (p t).property
-  have h := bestLe (cost m p) i
+  have h := bestLe (cost m p) i (stopAt m)
   rw [price,same .yes (by decide),same .no (by decide)]
   cases i with
   | none => dsimp at h ⊢; linarith
@@ -217,7 +233,7 @@ theorem noGain (p : Chances) (t : Target) (hc : m.C = preference) (i : Option (I
     dsimp at h ⊢
     apply h.trans
     by_cases hit : target m i = t
-    · simp only [cost,hc,step,hit,if_true]
+    · simp only [cost,step,hit,if_true]
       have valid : ∀ k, label m i = some k → 0 ≤ k.1 ∧ k.1 ≤ 1 := by
         intro k hk
         simp only [label] at hk
@@ -239,7 +255,7 @@ theorem noGain (p : Chances) (t : Target) (hc : m.C = preference) (i : Option (I
       | none => simp [evaluate,termsOf,assess,value]
       | some k =>
         obtain ⟨q,e,b,n⟩ := k
-        exact convexScore (p t) q (valid _ h') e b n
+        exact convexScore m hc (p t) q (valid _ h') e b n
     · rw [(other m p t .yes i hit).2,(other m p t .no i hit).2]
       exact le_of_eq (by ring)
 
@@ -258,7 +274,7 @@ def lowest (s : Finset Target) (f : Target → ℝ) :=
   s.filter fun t => ∀ u ∈ s, f t ≤ f u
 
 def bids (p : Chances) (s : Finset Target) :=
-  s.filter fun t => price m p t < best (cost m p)
+  s.filter fun t => price m p t < best (cost m p) (stopAt m)
 
 def leaders (p : Chances) (s : Finset Target) :=
   lowest (bids m p s) (price m p)
@@ -267,14 +283,14 @@ def ranked (rank : Target → ℕ) (p : Chances) (s : Finset Target) :=
   (leaders m p s).filter fun t => ∀ u ∈ leaders m p s, rank t ≤ rank u
 
 theorem rankedBest (rank : Target → ℕ) (p : Chances) (s : Finset Target) (t : Target) :
-    t ∈ ranked m rank p s ↔ t ∈ s ∧ price m p t < best (cost m p) ∧
+    t ∈ ranked m rank p s ↔ t ∈ s ∧ price m p t < best (cost m p) (stopAt m) ∧
       (∀ u ∈ s, price m p t ≤ price m p u) ∧
       (∀ u ∈ s, price m p u = price m p t → rank t ≤ rank u) := by
   simp only [ranked,leaders,lowest,bids,Finset.mem_filter]
   constructor
   · rintro ⟨⟨⟨ht,lt⟩,lo⟩,hi⟩
     have low (u) (hu : u ∈ s) : price m p t ≤ price m p u := by
-      by_cases h : price m p u < best (cost m p)
+      by_cases h : price m p u < best (cost m p) (stopAt m)
       · exact lo u ⟨hu,h⟩
       · exact lt.le.trans (le_of_not_gt h)
     refine ⟨ht,lt,low,fun u hu eq => hi u ⟨⟨hu,eq ▸ lt⟩,?_⟩⟩
@@ -285,7 +301,7 @@ theorem rankedBest (rank : Target → ℕ) (p : Chances) (s : Finset Target) (t 
       hi u hu.1.1 (le_antisymm (hu.2 t ⟨ht,lt⟩) (lo u hu.1.1))⟩
 
 theorem noneBetter (rank : Target → ℕ) (p : Chances) (s : Finset Target)
-    (h : ranked m rank p s = ∅) : ∀ t ∈ s, best (cost m p) ≤ price m p t := by
+    (h : ranked m rank p s = ∅) : ∀ t ∈ s, best (cost m p) (stopAt m) ≤ price m p t := by
   intro t ht
   by_contra! better
   let f := price m p

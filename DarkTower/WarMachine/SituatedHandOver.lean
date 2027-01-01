@@ -418,9 +418,10 @@ theorem retryOut (old : s.current = none) (i : String) (h : prior s (.attemptFil
   exact fun a => LifecycleClick.losesRetry a.2
 
 theorem halfIn (i : String) (h : Action.attemptFill i ∈ actions c s)
-    (b : prior s (.attemptFill i) = 1/2) : i ∈ attempts c s := by
+    (b : prior s (.attemptFill i) = 1/2)
+    (base : (s.current.getD LifecyclePreferenceTable.startReadout).learned = none) : i ∈ attempts c s := by
   rw [offered, beats, LifecycleClick.beats, b]
-  exact ⟨h, LifecycleClick.liveHalf _⟩
+  exact ⟨h, LifecycleClick.liveHalf _ base⟩
 
 theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
@@ -695,10 +696,11 @@ theorem high : beats (mixed (9/10)) "other" := by
   exact LifecycleClick.monotoneWin (by norm_num) LifecycleClick.winsHalf
 
 theorem highIn (i : String) (h : Action.attemptFill i ∈ actions c s)
-    (b : prior s (.attemptFill i) = 9/10) : i ∈ attempts c s := by
+    (b : prior s (.attemptFill i) = 9/10)
+    (base : (s.current.getD LifecyclePreferenceTable.startReadout).learned = none) : i ∈ attempts c s := by
   refine (offered c s i).mpr ⟨h,?_⟩
   rw [beats,LifecycleClick.beats,b]
-  exact LifecycleClick.liveMonotone _ (by norm_num) (LifecycleClick.liveHalf _)
+  exact LifecycleClick.liveMonotone _ base (by norm_num) (LifecycleClick.liveHalf _ base)
 
 theorem mixedFree (b : ℚ) : free (mixed b) := by simp [free,mixed,typedRow,other,row]
 

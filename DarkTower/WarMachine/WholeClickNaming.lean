@@ -309,7 +309,7 @@ The same storage rule applies to a positive and a negative naming. -/
 theorem chargedNaming :
     let i := {before with costs := charged}
     let s := WholeClick.working i (LifecycleClick.resume xb none)
-    s.current = some charged.counts ∧
+    s.current = some (LifecyclePreferenceTable.project charged.counts i.preferences) ∧
     naming i answer = some (next.saved,answer) ∧
     naming i {answer with verdict := .notStated} =
       some (Function.update before.saved "b" (some (LifecycleClick.resume xb none)),

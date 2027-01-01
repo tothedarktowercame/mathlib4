@@ -209,11 +209,12 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
   unfold LifecycleSplit.restoreCompleted
   rw [keep]; rfl
 
-theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) (frame : Option (WholeClick.Frame Unit) := none) (tab : LifecycleCostLearning.Table := LifecycleCostLearning.initial) :
-    let t := drive v n s c ps frame tab
+theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) (frame : Option (WholeClick.Frame Unit) := none) (tab : LifecycleCostLearning.Table := LifecycleCostLearning.initial)
+    (book : LifecyclePreferenceTable.Book := LifecyclePreferenceTable.initial) :
+    let t := drive v n s c ps frame tab book
     t.last.mission.entry.id = s.mission.entry.id ∧
     ∀ m ∈ t.moves, m.before.mission.entry.id = s.mission.entry.id ∧ m.after.mission.entry.id = s.mission.entry.id := by
-  induction n generalizing s c ps tab with
+  induction n generalizing s c ps tab book with
   | zero => exact ⟨rfl,by simp [drive]⟩
   | succ n ih =>
     rw [drive]
@@ -230,14 +231,15 @@ theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps
         subst u
         exact ⟨rfl,same⟩
     case' none =>
-      have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) tab
+      have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) tab LifecyclePreferenceTable.initial
       refine ⟨rest.1.trans same,fun u hu => ?_⟩
       rcases List.mem_cons.mp hu with rfl|hu
       · exact ⟨rfl,same⟩
       exact ⟨(rest.2 u hu).1.trans same,(rest.2 u hu).2.trans same⟩
     rename_i f _
     let next := (WholeClick.measure (some f) s c a).elim tab (LifecycleCostLearning.update tab)
-    have rest := ih (WholeClick.afterReceipt m.after next) (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) next
+    let learned := ({m with receipt := WholeClick.measure (some f) s c a} : WholeClick.Move).learn book
+    have rest := ih (WholeClick.afterReceipt m.after next learned) (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) next learned
     refine ⟨rest.1.trans same,fun u hu => ?_⟩
     all_goals rcases List.mem_cons.mp hu with rfl|hu
     all_goals first | exact ⟨rfl,same⟩ | exact ⟨(rest.2 u hu).1.trans same,(rest.2 u hu).2.trans same⟩
@@ -254,14 +256,14 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
     have same : s.mission.entry.id = row.id := by
       rw [w.2.2.2.2.1, WholeClick.workingId, ← w.2.2.2.1]
       exact resume_id (ready i) (feed_kept i h) x
-    let run := drive v WholeClick.plannedLength s c ps i.frame i.costs
+    let run := drive v WholeClick.plannedLength s c ps i.frame i.costs i.preferences
     change WholeClick.closeStore (WholeClick.saveMoves i.saved row.id (run.moves.take WholeClick.plannedLength))
       row.id run WholeClick.plannedLength id = some z → _
-    have eq := (trace_id v WholeClick.plannedLength s c ps i.frame i.costs).1.trans same
+    have eq := (trace_id v WholeClick.plannedLength s c ps i.frame i.costs i.preferences).1.trans same
     have saved : run.saved.mission.entry.id = row.id := by
       unfold WholeClick.TraceOn.saved
       split <;> exact eq
-    rw [List.take_of_length_le (WholeClick.runBounds v _ _ _ ps i.frame i.costs).1,WholeClick.savedLast v _ s c _ _ ps i.frame i.costs]
+    rw [List.take_of_length_le (WholeClick.runBounds v _ _ _ ps i.frame i.costs i.preferences).1,WholeClick.savedLast v _ s c _ _ ps i.frame i.costs i.preferences]
     have last : ∀ t : Saved, t.mission.entry.id = row.id →
         Function.update i.saved row.id (some t) id = some z → z.mission.entry.id = id := by
       intro t ok

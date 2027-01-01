@@ -1046,21 +1046,18 @@ theorem pairScores (j : I (menu both pair)) :
 
 /-- The selected target is read through the publication, decoder, stop
 and budget checks. No alternative is removed for having a low chance. -/
-theorem outcome (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r a = none)
-    (pref : r.C = preference) (budget : work (menu r a) (code a) ≤ r.budget)
+theorem outcomeAt {z : ℝ} (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r a = none)
+    (stopEq : stop r a = .ok z) (budget : work (menu r a) (code a) ≤ r.budget)
     (nonempty : (expand (menu r a)).field ≠ []) (nz : N (menu r a) ≠ 0)
     (g : I (menu r a) → ℝ)
     (ok : ∀ i, score (expand (menu r a)) i = some (.ok (g i))) :
-    ((∀ i, SelectionFeasibility.stop ≤ g i) ∧ selected (run r) = none) ∨
-    (∃ i, g i < SelectionFeasibility.stop ∧
-      (∀ j, g j < SelectionFeasibility.stop → g i ≤ g j) ∧
+    ((∀ i, z ≤ g i) ∧ selected (run r) = none) ∨
+    (∃ i, g i < z ∧
+      (∀ j, g j < z → g i ≤ g j) ∧
       (∀ j, g j = g i → j = i) ∧ selected (run r) = some (atPair r a i)) ∨
     (∃ i j, i ≠ j ∧ g i = g j) := by
   let m := menu r a
   let y := expand m
-  have stopEq : stop r a = .ok SelectionFeasibility.stop := by
-    rw [stop,pref]
-    exact (SelectionFeasibility.stops _).1
   have result : selected (run r) = chosen (liveRun m (code a) r.β r.draw r.budget) := by
     rw [(finishValid _ _ h hc stopEq).1]
     rfl
@@ -1068,8 +1065,8 @@ theorem outcome (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r 
   have live := sameWithin m (code a) r.β r.draw r.budget budget stopEq
   letI : NeZero (N m) := ⟨nz⟩
   have all : SelectionCascadeTrial.Admitted y := fun i => ⟨_,ok i⟩
-  have eligible (i : I m) : SelectionDecision.eligible y SelectionFeasibility.stop i ↔
-      g i < SelectionFeasibility.stop := by
+  have eligible (i : I m) : SelectionDecision.eligible y z i ↔
+      g i < z := by
     unfold SelectionDecision.eligible
     rw [show score y i = _ from ok i]
     simp [y,forced]
@@ -1080,18 +1077,18 @@ theorem outcome (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r 
       Except.ok.inj (Option.some.inj ((valid m all k).symm.trans (ok k)))
     rw [prefers,eq,eq]
   rw [live,SelectionDecision.run,dif_neg nz,dif_pos all,SelectionDecision.decide,if_neg nonempty]
-  by_cases none : ∃ i, SelectionDecision.eligible y SelectionFeasibility.stop i
+  by_cases none : ∃ i, SelectionDecision.eligible y z i
   · rw [if_neg (not_not.mpr none)]
-    obtain ⟨i,hi,least⟩ := Finset.exists_min_image (Finset.univ.filter (SelectionDecision.eligible y SelectionFeasibility.stop))
+    obtain ⟨i,hi,least⟩ := Finset.exists_min_image (Finset.univ.filter (SelectionDecision.eligible y z))
       g (by obtain ⟨k,hk⟩ := none; exact ⟨k,by simp [hk]⟩)
     have win := (Finset.mem_filter.mp hi).2
-    have least' (j) (hj : g j < SelectionFeasibility.stop) := least j (by simp [(eligible j).mpr hj])
+    have least' (j) (hj : g j < z) := least j (by simp [(eligible j).mpr hj])
     by_cases tied : ∃ i j, i ≠ j ∧ g i = g j
     · exact .inr (.inr tied)
     have unique (j) (eq : g j = g i) : j = i := by
       by_contra ne
       exact tied ⟨j,i,ne,eq⟩
-    have best : Finset.univ.filter (SelectionDecision.best y all (Habit.uniform _) r.β SelectionFeasibility.stop) = {i} := by
+    have best : Finset.univ.filter (SelectionDecision.best y all (Habit.uniform _) r.β z) = {i} := by
       ext k
       simp only [Finset.mem_filter,Finset.mem_univ,true_and,Finset.mem_singleton,SelectionDecision.best,eligible,mass]
       exact ⟨fun h => unique k (le_antisymm (h.2 _ ((eligible i).mp win)) (least' _ h.1)),
@@ -1104,6 +1101,19 @@ theorem outcome (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r 
     rfl
   · rw [if_pos none]
     exact .inl ⟨fun i => le_of_not_gt fun lt => none ⟨i,(eligible i).mpr lt⟩,rfl⟩
+
+theorem outcome (r : Raw) (a : Account) (h : dispose r = .ok a) (hc : failure r a = none)
+    (pref : r.C = preference) (budget : work (menu r a) (code a) ≤ r.budget)
+    (nonempty : (expand (menu r a)).field ≠ []) (nz : N (menu r a) ≠ 0)
+    (g : I (menu r a) → ℝ)
+    (ok : ∀ i, score (expand (menu r a)) i = some (.ok (g i))) :
+    ((∀ i, SelectionFeasibility.stop ≤ g i) ∧ selected (run r) = none) ∨
+    (∃ i, g i < SelectionFeasibility.stop ∧
+      (∀ j, g j < SelectionFeasibility.stop → g i ≤ g j) ∧
+      (∀ j, g j = g i → j = i) ∧ selected (run r) = some (atPair r a i)) ∨
+    (∃ i j, i ≠ j ∧ g i = g j) := by
+  exact outcomeAt r a h hc (by rw [stop,pref]; exact (SelectionFeasibility.stops _).1)
+    budget nonempty nz g ok
 
 theorem oneChoice (b : Bool) (p : Chance) (g : ℝ)
     (hg : SelectionFeasibility.score preference p.val (3/5) .notYetEvaluated b 1 = some (.ok g)) :

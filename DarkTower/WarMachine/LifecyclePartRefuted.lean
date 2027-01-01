@@ -765,7 +765,13 @@ theorem assumedB : assumed once routedC = ["B"] := by
     a4,b4,child,filled4,fill,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,g]
   norm_num [beats,prior,afterFill,List.find?_cons,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,filled4,fill,child,outer4,a4,b4,Part.posterior,Example.reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument]
-  exact liveHalf _
+  apply liveHalf
+  have read : once.current = parts.current := by
+    unfold once pass4 apply
+    dsimp only
+    repeat' first | rfl | exact restoreReadout _ | split
+  rw [read,parts,splitReadout]
+  rfl
 
 theorem noC (t : SavedOn Four) (rows : t.mission.rows =
     [filled4 outer4 a4 (9/10),child outer4 b4,keptC]) (ag : t.mission.wantOf "A" = {0,1,2})

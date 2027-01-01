@@ -717,7 +717,7 @@ theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPatte
     simp [SituatedSplitRow.simple,SituatedHandOver.free,rows,items,item,proposed,offeredDraft,Example.Refusal.proposal,
       SituatedSplitRow.flatPart,fromList,parent,LifecycleStart.row,a,b]
   rw [choiceDist _ _ _ none free]
-  have h := SituatedSplitRow.Example.masses _ SituatedSplitRow.Example.noParent.1 z
+  have h := SituatedSplitRow.Example.masses _ rfl SituatedSplitRow.Example.noParent.1 z
   have flat : SituatedSplitRow.flatPart SituatedSplitRow.Example.named := by
     simp [SituatedSplitRow.flatPart,SituatedSplitRow.Example.named,SituatedSplitRow.Example.r,LifecycleStart.row,a,b]
   have ok : SituatedSplitRow.flatPart proposed := by
@@ -880,7 +880,7 @@ theorem reviewPlan : WholeClick.plan drafted sent.2 [narrowPattern,q] = .act rev
       Example.Refusal.proposal,SituatedSplitRow.flatPart,fromList,parent,LifecycleStart.row,a,b])
   apply splitCost
   intro z
-  have forecast := SituatedSplitRow.Example.masses _ SituatedSplitRow.Example.noParent.1 z
+  have forecast := SituatedSplitRow.Example.masses _ rfl SituatedSplitRow.Example.noParent.1 z
   have flat : SituatedSplitRow.flatPart SituatedSplitRow.Example.named := by
     simp [SituatedSplitRow.flatPart,SituatedSplitRow.Example.named,SituatedSplitRow.Example.r,LifecycleStart.row,a,b]
   have easy : SituatedSplitRow.flatPart offeredDraft := by
@@ -1561,7 +1561,7 @@ theorem typeChoice : WholeClick.plan checked catalog [both] = .act (.typeHole "i
       parent,LifecycleStart.start,LifecycleStart.row]
 
 theorem tryChoice : WholeClick.plan typed catalog [both] = .act (.attemptFill "initial") [] [] := by
-  refine WholeClick.fillPlan _ _ _ "initial" ?_ ?_ beforeReport.2 ?_
+  refine WholeClick.fillPlan _ _ _ "initial" ?_ ?_ beforeReport.2 (by rw [typedSaved,fitSaved]; rfl) ?_
   · rw [typedSaved]
     simp [delivered,settled,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,
       hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,

@@ -595,7 +595,7 @@ theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supp
     simp [menu] at m
   · right; right
     have mem := SituatedHandOver.halfIn (v x) (LifecycleClick.first x q) "initial" (by simp [menu])
-      (by rw [run.2.1]; rfl)
+      (by rw [run.2.1]; rfl) (by rw [run.2.1]; rfl)
     exact fun h => by simp [h] at mem
 
 theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
@@ -603,9 +603,9 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
-theorem lowPlanAt (current : Option LifecycleCostLearning.Counts) (worse : LifecycleCostLearning.score (current.getD LifecycleCostLearning.seed) .stop
-       LifecycleFirstStep.Defaults.provisional.adequacy .returnToOperator <
-      LifecycleCostLearning.score (current.getD LifecycleCostLearning.seed) .attemptFill (1/10) .attempt) (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
+theorem lowPlanAt (current : Option LifecyclePreferenceTable.Readout) (worse : LifecycleCostLearning.score (current.getD LifecyclePreferenceTable.startReadout).costs .stop
+       LifecycleFirstStep.Defaults.provisional.adequacy .returnToOperator (current.getD LifecyclePreferenceTable.startReadout).preference <
+      LifecycleCostLearning.score (current.getD LifecyclePreferenceTable.startReadout).costs .attemptFill (1/10) .attempt (current.getD LifecyclePreferenceTable.startReadout).preference) (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
     (clear : given ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) (row x) = [])
     (quiet : ∀ r ∈ ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}).mission.rows,
       ¬ LifecycleClick.reported (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) r) :

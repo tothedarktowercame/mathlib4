@@ -63,8 +63,9 @@ theorem allowed (i : ClickInputOn V) (a : Account) (h : dispose i.fed = .ok a)
     (ok : SelectionCascadeTrial.Admitted (SelectionSurvivors.expand (menu i.fed a)))
     (draw : i.fed.draw = none) :
     admitted (SelectionRunRecord.run i.fed) i.fed.draw.isNone = true := by
-  have hs : SelectionRunRecord.stop i.fed a = .ok SelectionFeasibility.stop :=
-    (SelectionFeasibility.stops _).1
+  have hs : SelectionRunRecord.stop i.fed a = .ok (SelectionSkim.stopAt (menu i.fed a)) := by
+    rw [SelectionRunRecord.stop,SelectionLiveInputs.stopOne,if_pos ((WholeClick.currentPreference i).2 _)]
+    rfl
   rw [(SelectionRunRecord.finishValid _ _ h hc hs).1]
   simp only [SelectionRunRecord.finish, admitted, SelectionExpandedExplanation.explain,
     SelectionExpandedExplanation.write, SelectionExpandedExplanation.run]
@@ -76,7 +77,7 @@ theorem allowed (i : ClickInputOn V) (a : Account) (h : dispose i.fed = .ok a)
   let E := DarkTower.AIF.Habit.uniform (DarkTower.AIF.Policy (Fin (SelectionSurvivors.N m)) 1)
   letI : NeZero (SelectionSurvivors.N m) := ⟨nz⟩
   cases e : SelectionDecision.drawAt (SelectionDecision.tied (SelectionSurvivors.expand m)
-      (SelectionSurvivors.keys m) ok E i.fed.β SelectionFeasibility.stop) none with
+      (SelectionSurvivors.keys m) ok E i.fed.β (SelectionSkim.stopAt m)) none with
   | none => rfl
   | some _ => rfl
 
@@ -167,7 +168,7 @@ def offer (i : ClickInputOn V) (a : Account) (ts : Finset Target) (t : Target)
     let st := WholeClick.skimStore i t answer
     let note := WholeClick.skimNote i a t r p h answer
     (⟨r.id,q,note,(SelectionFeasibility.fromSave (st r.id)).val,
-      SelectionSkim.best (SelectionSkim.cost m m.feasible), bids i a qs, decide (1 < qs.card)⟩,st), fun _ => rfl⟩
+      SelectionSkim.best (SelectionSkim.cost m m.feasible) (SelectionSkim.stopAt m), bids i a qs, decide (1 < qs.card)⟩,st), fun _ => rfl⟩
 
 /-- No target number survives a read. Only the id is erased. -/
 def next (i : ClickInputOn V) (left : Finset String) : Option (Offer V) × List Bid :=
@@ -216,7 +217,7 @@ theorem member (i : ClickInputOn V) (left : Finset String) (o : Offer V)
 This is the positive part of next. -/
 theorem oneLeader {n : ℕ} {B : Type} (m : SelectionCascadeTrial.Menu n B)
     (rank : Target → ℕ) (p : SelectionSkim.Chances) (ts : Finset Target) (t : Target)
-    (mem : t ∈ ts) (yes : SelectionSkim.price m p t < SelectionSkim.best (SelectionSkim.cost m p))
+    (mem : t ∈ ts) (yes : SelectionSkim.price m p t < SelectionSkim.best (SelectionSkim.cost m p) (SelectionSkim.stopAt m))
     (low : ∀ u ∈ ts, u ≠ t → SelectionSkim.price m p t < SelectionSkim.price m p u) :
     SelectionSkim.ranked m rank p ts = {t} := by
   ext u
@@ -331,7 +332,7 @@ def worked (i : ClickInputOn V) : Option (String × ℝ) := do
   let .work _ _ r .. := WholeClick.decide i | none
   let a ← account i
   let m := menu i.fed a
-  return (r.id, (SelectionSkim.best (SelectionSkim.cost m m.feasible)))
+  return (r.id, (SelectionSkim.best (SelectionSkim.cost m m.feasible) (SelectionSkim.stopAt m)))
 
 structure Record (V : Type) [Fintype V] [DecidableEq V] where
   search : Search V
@@ -347,6 +348,15 @@ def click (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V) : Record V 
 def store' (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V) :=
   let r := click i read reply
   WholeClick.storeAt r.search.last.saved r.work WholeClick.plannedLength
+
+/-- Skimming only changes the mission store and the choice input.
+The work record includes all measured steps and the final wait. -/
+def machine (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V) :=
+  let r := click i read reply
+  WholeClick.machineAt r.search.last r.work WholeClick.plannedLength
+
+theorem machineStore (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V) :
+    (machine i read reply).1 = store' i read reply := rfl
 
 theorem tieDraw (p : Finset SelectionDecision.Alternative) (h : 1 < p.card) :
     SelectionDecision.drawAt p none = none := by
@@ -401,7 +411,7 @@ theorem invalid (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
 theorem noQuestion (i : ClickInputOn V)
     (a : Account) (h : account i = some a)
     (noneBetter : ∀ t ∈ pool i a (initial i),
-      SelectionSkim.best (SelectionSkim.cost (menu i.fed a) (menu i.fed a).feasible) ≤
+      SelectionSkim.best (SelectionSkim.cost (menu i.fed a) (menu i.fed a).feasible) (SelectionSkim.stopAt (menu i.fed a)) ≤
         SelectionSkim.price (menu i.fed a) (menu i.fed a).feasible t) :
     next i (initial i) = (none,[]) := by
   have empty : SelectionSkim.ranked (menu i.fed a) (rankKey (intake a))
@@ -415,7 +425,7 @@ theorem noQuestion (i : ClickInputOn V)
 theorem noGain (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
     (a : Account) (h : account i = some a)
     (noneBetter : ∀ t ∈ pool i a (initial i),
-      SelectionSkim.best (SelectionSkim.cost (menu i.fed a) (menu i.fed a).feasible) ≤
+      SelectionSkim.best (SelectionSkim.cost (menu i.fed a) (menu i.fed a).feasible) (SelectionSkim.stopAt (menu i.fed a)) ≤
         SelectionSkim.price (menu i.fed a) (menu i.fed a).feasible t) :
     (click i read reply).work = WholeClick.click i reply ∧
     store' i read reply = WholeClick.store' i reply := by
@@ -745,26 +755,26 @@ open SelectionFeasibility.Clicks.Answer
 open SelectionMissionField.Example (pin)
 open CTauClassPreference (EndingClass)
 
-theorem minimum {X : Type} [Fintype X] (g : X → ℝ) (x : X) (h : ∀ i, g i = g x) :
-    best g = min stop (g x) := by
+theorem minimum {X : Type} [Fintype X] (g : X → ℝ) (x : X) (h : ∀ i, g i = g x) (z : ℝ := stop) :
+    best g z = min z (g x) := by
   apply le_antisymm
-  · exact le_min (SelectionSkim.bestLe _ none) (SelectionSkim.bestLe _ (some x))
-  · refine Finset.le_min' (s := insert stop (Finset.univ.image g)) _ _ ?_
+  · exact le_min (SelectionSkim.bestLe _ none z) (SelectionSkim.bestLe _ (some x) z)
+  · refine Finset.le_min' (s := insert z (Finset.univ.image g)) _ _ ?_
     intro y hy
     rcases Finset.mem_insert.mp hy with rfl | hy
     · exact min_le_left _ _
     · obtain ⟨i,_,rfl⟩ := Finset.mem_image.mp hy
       rw [h i]
-      exact min_le_right stop (g x)
+      exact min_le_right z (g x)
 
 /-- A sole surviving target. The same scores are used when repricing the
 answer by SelectionSkim.step and when reading the saved chance. -/
 theorem one {n : ℕ} {B : Type} (m : SelectionCascadeTrial.Menu n B)
     (p : SelectionSkim.Chances) (j : I m) (t : Target)
     (only : ∀ i, i = j) (id : target m j = t) :
-    best (cost m p) = min stop (SelectionLumped.value
+    best (cost m p) (SelectionSkim.stopAt m) = min (SelectionSkim.stopAt m) (SelectionLumped.value
       (SelectionLumped.evaluate m.C (SelectionLumped.label m j) (p t).val)) := by
-  rw [minimum _ j (fun i => congrArg _ (only i)),cost,id]
+  rw [minimum _ j (fun i => congrArg _ (only i)) (SelectionSkim.stopAt m),cost,id]
 
 def start := input3 (WholeClick.store' i₁ misses)
 abbrev field := WholeClick.Example.account
@@ -799,9 +809,9 @@ theorem key : SelectionLumped.label m first = some (5/7,.focused,true,1) := by
   exact (SelectionFeasibility.Example.focusedReading first).2
 
 theorem priceAt (p : SelectionSkim.Chances) :
-    best (cost m p) = min stop (SelectionLumped.value
+    best (cost m p) (SelectionSkim.stopAt m) = min stop (SelectionLumped.value
       (SelectionFeasibility.score preference (p 1).val (5/7) .focused true 1)) := by
-  rw [one m p first 1 single point,key]
+  rw [one m p first 1 single point,key,SelectionSkim.stopInitial m rfl]
   rfl
 
 theorem prior : (m.feasible 1).val = 2/11 := by
@@ -809,14 +819,14 @@ theorem prior : (m.feasible 1).val = 2/11 := by
   rw [show start = WholeClick.Example.atSave afterFailure from afterClick,failedFeed]
   exact SelectionFeasibility.Example.failedOnce.2.2
 
-theorem better : price m m.feasible 1 < best (cost m m.feasible) := by
+theorem better : price m m.feasible 1 < best (cost m m.feasible) (SelectionSkim.stopAt m) := by
   obtain ⟨g,bad,hi⟩ := SelectionFeasibility.failedAny (5/7) (by norm_num) .focused (by decide)
   rw [SelectionFeasibility.mismatch] at bad
   have y := SelectionFeasibility.focusWins (5/7) (by norm_num) le_rfl
   have yes : (SelectionSkim.step m.feasible 1 .yes 1).val = 2/3 := by
     norm_num [SelectionSkim.step, SelectionSkim.move, prior, SelectionSkim.after]
-  have n : best (cost m (SelectionSkim.step m.feasible 1 .no)) ≤ stop :=
-    SelectionSkim.bestLe _ none
+  have n : best (cost m (SelectionSkim.step m.feasible 1 .no)) (SelectionSkim.stopAt m) ≤ stop :=
+    (SelectionSkim.stopInitial m rfl) ▸ SelectionSkim.bestLe _ none (SelectionSkim.stopAt m)
   rw [price,priceAt m.feasible,priceAt (SelectionSkim.step m.feasible 1 .yes),yes,
     SelectionFeasibility.focusValue _ (by norm_num) (by norm_num),prior,bad]
   simp only [SelectionLumped.value,Except.toOption,Option.bind_some,Option.getD_some,
@@ -1031,7 +1041,8 @@ theorem val (p : SelectionSkim.Chances) (i : I m₂) :
   rfl
 
 theorem two (p : SelectionSkim.Chances) :
-    best (cost m₂ p) = min stop (min (f (p 1).val) (f (p 2).val)) := by
+    best (cost m₂ p) (SelectionSkim.stopAt m₂) = min stop (min (f (p 1).val) (f (p 2).val)) := by
+  rw [SelectionSkim.stopInitial m₂ rfl]
   apply le_antisymm
   · have a := SelectionSkim.bestLe (cost m₂ p) (some (ix 0))
     have b := SelectionSkim.bestLe (cost m₂ p) (some (ix 1))
@@ -1076,8 +1087,8 @@ theorem improves : yes < now := by
 
 theorem prices :
     let p := m₂.feasible
-    best (cost m₂ p) = now ∧ price m₂ p 1 = expect (2/3) yes now ∧
-    price m₂ p 2 = expect (2/3) yes now ∧ price m₂ p 1 < best (cost m₂ p) := by
+    best (cost m₂ p) (SelectionSkim.stopAt m₂) = now ∧ price m₂ p 1 = expect (2/3) yes now ∧
+    price m₂ p 2 = expect (2/3) yes now ∧ price m₂ p 1 < best (cost m₂ p) (SelectionSkim.stopAt m₂) := by
   have v (t : Target) (h : t = 1 ∨ t = 2) : (m₂.feasible t).val = 2/3 := by
     rcases h with rfl|rfl <;> exact SelectionFeasibility.noSave
   have y : yes < now := improves
@@ -1089,7 +1100,7 @@ theorem prices :
     obtain ⟨g,e,h⟩ := SelectionFeasibility.failedLoses
     rw [SelectionFeasibility.mismatch] at e
     simp [no,f,e,SelectionLumped.value,Except.toOption,h]
-  have a : best (cost m₂ m₂.feasible) = now := by
+  have a : best (cost m₂ m₂.feasible) (SelectionSkim.stopAt m₂) = now := by
     rw [two,v 1 (.inl rfl),v 2 (.inr rfl),min_self,min_eq_right (show f (2/3) ≤ stop from s.le)]
     rfl
   have p (t : Target) (h : t = 1 ∨ t = 2) : price m₂ m₂.feasible t = expect (2/3) yes now := by
@@ -1336,7 +1347,8 @@ theorem costAt (p : SelectionSkim.Chances) (i : I m) :
     rfl
 
 theorem minimumAt (p : SelectionSkim.Chances) :
-    best (cost m p) = min stop (min (a (p 1).val) (min (b (p 2).val) (b (p 3).val))) := by
+    best (cost m p) (SelectionSkim.stopAt m) = min stop (min (a (p 1).val) (min (b (p 2).val) (b (p 3).val))) := by
+  rw [SelectionSkim.stopInitial m rfl]
   apply le_antisymm
   · have x := SelectionSkim.bestLe (cost m p) (some (ix 0))
     have z := SelectionSkim.bestLe (cost m p) (some (ix 1))
@@ -1407,7 +1419,7 @@ theorem scores :
     e.2.2.2.1.trans (lt_add_of_pos_right _ (by norm_num)),want,no⟩
 
 theorem readAt (p : SelectionSkim.Chances) (h : ∀ t, t = 1 ∨ t = 2 ∨ t = 3 → (p t).val = n) :
-    best (cost m p) = a n ∧ price m p 1 = expect n (a y) (b n) ∧
+    best (cost m p) (SelectionSkim.stopAt m) = a n ∧ price m p 1 = expect n (a y) (b n) ∧
     price m p 2 = expect n (b y) (a n) ∧ price m p 3 = expect n (b y) (a n) := by
   obtain ⟨ya,ab,bs,sd,byes,bno⟩ := scores
   have x := h 1 (.inl rfl)
@@ -1424,7 +1436,7 @@ theorem readAt (p : SelectionSkim.Chances) (h : ∀ t, t = 1 ∨ t = 2 ∨ t = 3
 theorem peerTie (p : SelectionSkim.Chances) (h : ∀ t, t = 1 ∨ t = 2 ∨ t = 3 → (p t).val = n) :
     ranked m (rankKey (intake field)) p {2,3} = {2,3} := by
   obtain ⟨base,_,left,right⟩ := readAt p h
-  have gain : price m p 2 < best (cost m p) := by
+  have gain : price m p 2 < best (cost m p) (SelectionSkim.stopAt m) := by
     rw [base,left]
     unfold expect SelectionSkim.r
     have e := scores.2.2.2.2.1
@@ -1448,7 +1460,7 @@ theorem peerTie (p : SelectionSkim.Chances) (h : ∀ t, t = 1 ∨ t = 2 ∨ t = 
 theorem peerAfterNo (p : SelectionSkim.Chances)
     (h : ∀ t, t = 1 ∨ t = 2 ∨ t = 3 → (p t).val = n) :
     let q := step p 1 .no
-    best (cost m q) = b n ∧ price m q 2 = price m q 3 ∧ price m q 2 < best (cost m q) := by
+    best (cost m q) (SelectionSkim.stopAt m) = b n ∧ price m q 2 = price m q 3 ∧ price m q 2 < best (cost m q) (SelectionSkim.stopAt m) := by
   obtain ⟨_,_,bs,sd,byes,bno⟩ := scores
   have x := h 1 (.inl rfl)
   have z := h 2 (.inr (.inl rfl))
@@ -1473,28 +1485,30 @@ theorem chooseA (z : WholeClick.ClickInput) (dis : dispose z.fed = .ok field)
     (ok : SelectionCascadeTrial.Admitted (expand (menu z.fed field)))
     (nonempty : (expand (menu z.fed field)).field ≠ [])
     (j : I (menu z.fed field)) (targetEq : target (menu z.fed field) j = 1)
-    (win : cost (menu z.fed field) (menu z.fed field).feasible j < stop)
+    (win : cost (menu z.fed field) (menu z.fed field).feasible j < SelectionSkim.stopAt (menu z.fed field))
     (be : ∀ i, i ≠ j → cost (menu z.fed field) (menu z.fed field).feasible j <
       cost (menu z.fed field) (menu z.fed field).feasible i) :
     selected (run z.fed) = some 1 := by
     let m := menu z.fed field
-    have hs : SelectionRunRecord.stop z.fed field = .ok stop := (SelectionFeasibility.stops _).1
+    have hs : SelectionRunRecord.stop z.fed field = .ok (SelectionSkim.stopAt m) := by
+      rw [SelectionRunRecord.stop,SelectionLiveInputs.stopOne,if_pos ((WholeClick.currentPreference z).2 _)]
+      rfl
     rw [(SelectionRunRecord.finishValid _ _ dis hc hs).1]
     change SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun m (SelectionRunRecord.code field)
       z.fed.β z.fed.draw z.fed.budget) = _
     rw [SelectionSurvivors.sameWithin _ _ _ _ _ hw hs]
     let E := DarkTower.AIF.Habit.uniform (DarkTower.AIF.Policy (Fin (N m)) 1)
     letI : NeZero (N m) := ⟨Nat.ne_of_gt ((Nat.zero_le _).trans_lt j.isLt)⟩
-    have eligible : SelectionDecision.eligible (expand m) stop j :=
-      ⟨by rw [SelectionSurvivors.forced]; rfl,_,SelectionSkim.scored m _ j rfl ok,win⟩
-    have top : Finset.univ.filter (SelectionDecision.best (expand m) ok E z.fed.β stop) = {j} := by
+    have eligible : SelectionDecision.eligible (expand m) (SelectionSkim.stopAt m) j :=
+      ⟨by rw [SelectionSurvivors.forced]; rfl,_,SelectionSkim.scored m _ j (WholeClick.currentPreference z).2 ok,win⟩
+    have top : Finset.univ.filter (SelectionDecision.best (expand m) ok E z.fed.β (SelectionSkim.stopAt m)) = {j} := by
       ext i
       rw [Finset.mem_filter,Finset.mem_singleton]
       have mass (i j : I m) :
           SelectionCascadeTrial.mass (expand m) ok E z.fed.β j ≤
           SelectionCascadeTrial.mass (expand m) ok E z.fed.β i ↔ cost m m.feasible i ≤ cost m m.feasible j := by
         have eq (k : I m) : SelectionLumped.g m (SelectionLumped.classOf m k) = cost m m.feasible k :=
-          Except.ok.inj (Option.some.inj ((SelectionLumped.valid m ok k).symm.trans (SelectionSkim.scored m _ k rfl ok)))
+          Except.ok.inj (Option.some.inj ((SelectionLumped.valid m ok k).symm.trans (SelectionSkim.scored m _ k (WholeClick.currentPreference z).2 ok)))
         rw [SelectionLumped.prefers,eq,eq]
       constructor
       · rintro ⟨_,_,hi⟩
@@ -1533,7 +1547,8 @@ theorem accepted : account fresh = some field := by
   have winner : selected (run fresh.fed) = some 1 := by
     let j := ix 0
     apply chooseA fresh disposed hc hw ok (List.cons_ne_nil _ _) j (index j)
-    · rw [costAt,if_pos (show j.val = 0 from rfl),freshChance 1 (.inl rfl)]
+    · rw [costAt,if_pos (show j.val = 0 from rfl),freshChance 1 (.inl rfl),
+        SelectionSkim.stopInitial _ rfl]
       exact scores.2.1.trans scores.2.2.1
     · intro i ne
       rw [costAt,if_pos (show j.val = 0 from rfl),freshChance 1 (.inl rfl),
@@ -1654,7 +1669,7 @@ theorem firstRead :
 
 theorem yesAfter :
     let p := step m.feasible 1 .yes
-    best (cost m p) = a y ∧
+    best (cost m p) (SelectionSkim.stopAt m) = a y ∧
     price m p 2 = a y ∧ price m p 3 = a y := by
   obtain ⟨ya,ab,bs,_,byes,bno⟩ := scores
   have above : a y < b y := by
@@ -1800,6 +1815,7 @@ theorem unchangedTargets (v : SelectionSkim.Answer) :
     by_cases h : id = "a" <;> simp [h,stable.2,show fresh.saved = fun _ => none from rfl]
   unfold WholeClickDelivered.feedOn
   rw [same,pending]
+  rfl
 
 theorem samePrices (v : SelectionSkim.Answer) :
     menu (readOne v).fed field = {m with feasible := step m.feasible 1 v} := by
@@ -1964,7 +1980,7 @@ theorem yesWorks :
   have winner : selected (run i.fed) = some 1 := by
     let j : I (menu i.fed field) := ⟨0,by rw [samePrices]; exact (ix 0).isLt⟩
     apply chooseA i dis hc hw ok (List.cons_ne_nil _ _) j (afterIndex .yes j)
-    · rw [afterCost .yes,if_pos (show j.val = 0 from rfl),show SelectionSkim.after n .yes = y from SelectionSkim.readings.2.1]
+    · rw [afterCost .yes,if_pos (show j.val = 0 from rfl),show SelectionSkim.after n .yes = y from SelectionSkim.readings.2.1,SelectionSkim.stopInitial _ rfl]
       exact (scores.1.trans scores.2.1).trans scores.2.2.1
     · intro k ne
       rw [afterCost .yes,if_pos (show j.val = 0 from rfl),afterCost .yes,
@@ -1998,7 +2014,8 @@ theorem yesWorks :
     have no : ¬ ((i.text r.id).source ≠ pin ∨ (i.text r.id).contentHash ≠ pin.sha256) :=
       not_or.mpr ⟨not_not.mpr rfl,not_not.mpr rfl⟩
     simp only [WholeClick.decide,winner,read,dif_neg kind,show r.pin = some pin from rfl,
-      if_neg no,WholeClick.working,show i.costs.seen = ∅ from rfl,if_true,if_neg (not_not.mpr atRow)]
+      if_neg no,WholeClick.working,show i.costs.seen = ∅ from rfl,
+      show i.preferences.lower.history.isEmpty = true from rfl,true_and,if_true,if_neg (not_not.mpr atRow)]
   have valid : account i = some field := by
     simp only [account,dis,if_pos (And.intro (selectedAdmitted _ _ _ winner) ok),dec]
   have rest : next i ((initial fresh).erase "a") = (none,[]) := by
@@ -2031,7 +2048,7 @@ theorem yesWorks :
     List.map_cons,List.map_nil,List.length_cons,List.length_nil,WholeClick.store']
   refine ⟨trivial,rfl,trivial,?_,rfl,rfl⟩
   simp only [worked,dec,valid]
-  change some ("a",best (cost (menu i.fed field) (menu i.fed field).feasible)) = _
+  change some ("a",best (cost (menu i.fed field) (menu i.fed field).feasible) (SelectionSkim.stopAt (menu i.fed field))) = _
   rw [samePrices]
   exact congrArg (fun x => some ("a",x)) yesAfter.1
 
@@ -2060,7 +2077,7 @@ theorem noWorks :
       rw [afterCost .no,show SelectionSkim.after n .no = d from SelectionSkim.readings.2.2.1]
     have eligible (j : I u) : SelectionDecision.eligible (expand u) stop j ↔ j.val ≠ 0 := by
       have g : SelectionLumped.g u (SelectionLumped.classOf u j) = cost u u.feasible j :=
-        Except.ok.inj (Option.some.inj ((SelectionLumped.valid u ok j).symm.trans (SelectionSkim.scored u _ j rfl ok)))
+        Except.ok.inj (Option.some.inj ((SelectionLumped.valid u ok j).symm.trans (SelectionSkim.scored u _ j SelectionFeasibility.massPos ok)))
       rw [SelectionLumped.good u ok, g,win]
       by_cases h : j.val = 0
       · simp [h,scores.2.2.2.1.not_gt]
@@ -2068,7 +2085,7 @@ theorem noWorks :
     have top (j : I u) (h : j.val ≠ 0) : SelectionDecision.best (expand u) ok E i.fed.β stop j := by
       refine ⟨(eligible j).mpr h,fun k hk => ?_⟩
       have eq (z : I u) : SelectionLumped.g u (SelectionLumped.classOf u z) = cost u u.feasible z :=
-        Except.ok.inj (Option.some.inj ((SelectionLumped.valid u ok z).symm.trans (SelectionSkim.scored u _ z rfl ok)))
+        Except.ok.inj (Option.some.inj ((SelectionLumped.valid u ok z).symm.trans (SelectionSkim.scored u _ z SelectionFeasibility.massPos ok)))
       rw [SelectionLumped.prefers,eq,eq,win,win,if_neg h,if_neg ((eligible k).mp hk)]
     let j : I u := ⟨1,by rw [hw']; decide⟩
     let k : I u := ⟨2,by rw [hw']; decide⟩
@@ -2197,14 +2214,14 @@ private theorem prior : (m.feasible 1).val = 2/3 := by
   rw [fed]
   exact SelectionFeasibility.noSave
 
-private theorem priced : price m m.feasible 1 < best (cost m m.feasible) := by
-  have curve (p : SelectionSkim.Chances) : best (cost m p) =
+private theorem priced : price m m.feasible 1 < best (cost m m.feasible) (SelectionSkim.stopAt m) := by
+  have curve (p : SelectionSkim.Chances) : best (cost m p) (SelectionSkim.stopAt m) =
       min stop (SelectionLumped.value (SelectionFeasibility.score preference (p 1).val (3/5) .focused false 1)) := by
-    rw [Example.one m p first 1 only point,label]
+    rw [Example.one m p first 1 only point,label,SelectionSkim.stopInitial m rfl]
     rfl
   have yes : (SelectionSkim.step m.feasible 1 .yes 1).val = 18/19 := by
     simp [SelectionSkim.step,SelectionSkim.move,prior,SelectionSkim.readings.2.1]
-  have hi : best (cost m (SelectionSkim.step m.feasible 1 .yes)) ≤ stop - 1/4 := by
+  have hi : best (cost m (SelectionSkim.step m.feasible 1 .yes)) (SelectionSkim.stopAt m) ≤ stop - 1/4 := by
     rw [curve,yes,SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
     apply min_le_of_right_le
     simp only [SelectionLumped.value,Option.bind_some,Except.toOption,Option.getD_some]
@@ -2226,8 +2243,8 @@ private theorem priced : price m m.feasible 1 < best (cost m m.feasible) := by
   rw [Nat.cast_one,one_mul]
   change _ < min stop blockedValue
   rw [min_eq_right blockedWin.le]
-  have low : best (cost m (SelectionSkim.step m.feasible 1 .no)) ≤ stop :=
-    SelectionSkim.bestLe _ none
+  have low : best (cost m (SelectionSkim.step m.feasible 1 .no)) (SelectionSkim.stopAt m) ≤ stop :=
+    (SelectionSkim.stopInitial m rfl) ▸ SelectionSkim.bestLe _ none (SelectionSkim.stopAt m)
   linarith
 
 private theorem picked : selected (run input.fed) = some 1 := by
@@ -2374,6 +2391,7 @@ private theorem still : state.fed = input.fed := by
     (fun id => SelectionFeasibility.fromSave (input.saved id)) from funext fun id => (q id).2.2]
   simp only [(show ∀ id, (state.saved id).any WholeClickDelivered.pending =
     (input.saved id).any WholeClickDelivered.pending from fun id => (q id).2.1)]
+  rfl
 
 private theorem finalChoice : WholeClickNaming.naming state answer = none := by
   have fixed : WholeClickNaming.ready state = state := by
@@ -2435,7 +2453,8 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
       show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
       show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
     have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
-    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,
+      show state.preferences.lower.history.isEmpty = true from rfl,true_and,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
       show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
     rfl
   have link : trace.last.mission.entry.link = some (.inl answer.benefit) := by
@@ -2455,7 +2474,8 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     split <;> exact link
   rw [store',click,asked]
   simp only [handoff,List.isEmpty_nil,if_true,WholeClick.click,chosen,WholeClick.complete,WholeClick.storeAt,
-    show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl]
+    show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl,
+    show state.preferences = LifecyclePreferenceTable.initial from rfl]
   rw [List.take_of_length_le (WholeClick.bounded reply _ s v ps).1,
     WholeClick.savedLast reply WholeClick.plannedLength s v state.saved namedB.id ps]
   simp only [WholeClick.closeStore,if_pos (WholeClick.bounded reply _ s v ps).1,show namedB.id = "b" from rfl]
@@ -2501,7 +2521,8 @@ theorem namedWork :
       show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
       show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
     have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
-    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,
+      show state.preferences.lower.history.isEmpty = true from rfl,true_and,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
       show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
     rfl
   · change trace.last.mission.entry.link = _

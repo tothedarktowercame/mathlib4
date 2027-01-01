@@ -1615,6 +1615,28 @@ theorem spentBound (n : ℕ) (rows : ℕ → List ℕ)
       · exact splitSpends ok
     omega
 
+theorem restoreReadout (s : SavedOn V) : (LifecycleSplit.restoreCompleted s).current = s.current := by
+  have preserve (es : List (LifecycleClick.SplitEntry V)) :
+      (es.foldr (fun e t => if e.active then LifecycleSplit.restoreRows t e.proposal else t) s).current = s.current := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons]
+      split
+      · unfold LifecycleSplit.restoreRows
+        split <;> exact ih
+      · exact ih
+  exact preserve _
+
+theorem splitReadout (l : Ledger V) (p : Proposal V) :
+    (split l p).saved.current = l.saved.current := by
+  unfold split
+  dsimp only
+  split
+  · rw [restoreReadout]
+    rfl
+  · rfl
+
 namespace Example
 
 open LifecycleFirstStep (typeG stopG)
@@ -2614,7 +2636,9 @@ theorem beforeLemma : finish parts = ∅ ∧ assumed parts (child proposal final
     simp [beats,prior,table.1,child,proposal,b,final,a,Part.posterior,reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
-    exact liveHalf _
+    apply liveHalf
+    rw [parts,splitReadout]
+    rfl
   have assume : assumed parts (child proposal final) = ["B"] := by
     have notYet : ¬met parts "B" := by
       rintro ⟨r,hr,id,ready⟩

@@ -138,7 +138,8 @@ theorem starts : WholeClick.decide startInput =
   rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
   rw [if_neg (show ¬ ((startInput.text mission.id).source ≠ input.text.source ∨
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,if_true]
+  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,
+      show startInput.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]
@@ -268,20 +269,20 @@ theorem continues : laterInput.fed = freshRaw := by
     simp [WholeClickDelivered.pending,endedSave,appendPassive,proposedTrail,judgments,endMark]
   unfold ClickInputOn.fed WholeClickDelivered.feedOn
   rw [st]
-  congr 1
   · simp [laterInput,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
       SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
       SelectionMissionField.Example.row,SelectionMissionField.Row.id,show delivered endedSave = false from firstOpen]
-  · funext i
-    by_cases h : i = "a"
-    · subst i; simp [no,laterInput,startInput,freshRaw,WholeClick.Example.raw]
-    · simp [h,startInput,laterInput,freshRaw,WholeClick.Example.raw]
-  · funext i
-    by_cases h : i = "a"
-    · subst i; exact empty
-    · simp [h,startInput,freshRaw,WholeClick.Example.raw]
-      apply Subtype.ext
-      rfl
+    apply And.intro
+    · funext i
+      by_cases h : i = "a"
+      · subst i; simp [no]
+      · simp [h]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; exact empty
+      · simp [h]
+        apply Subtype.ext
+        rfl
 
 namespace DeniedBatch
 def ds := [offeredDraft,{offeredDraft with name := "second"}]
@@ -501,7 +502,8 @@ theorem ownStore :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((caseInput.text mission.id).source ≠ input.text.source ∨
       (caseInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [caseInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-    simp only [WholeClick.working,show caseInput.costs.seen = ∅ from rfl,if_true]
+    simp only [WholeClick.working,show caseInput.costs.seen = ∅ from rfl,
+      show caseInput.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (caseInput.text mission.id) _)
       (caseInput.fact mission.id) (caseInput.saved mission.id) (caseInput.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -1245,16 +1247,16 @@ theorem thirdFeed : thirdInput.fed = {freshRaw with feasible := thirdChance} := 
     simp [WholeClickDelivered.pending,judgments,endMark,TraceOn.lengthEntry]
   unfold ClickInputOn.fed WholeClickDelivered.feedOn
   rw [savedSecond]
-  congr 1
   · simp [thirdInput,laterInput,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
       SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
       SelectionMissionField.Example.row,SelectionMissionField.Row.id,openRow]
-  · funext i
-    by_cases h : i = "a"
-    · subst i; simp [no,thirdInput,laterInput,startInput,freshRaw,WholeClick.Example.raw]
-    · simp [h,thirdInput,laterInput,startInput,freshRaw,WholeClick.Example.raw]
-  · funext i
-    by_cases h : i = "a" <;> simp [h,thirdChance,startInput]
+    apply And.intro
+    · funext i
+      by_cases h : i = "a"
+      · subst i; simp [no]
+      · simp [h]
+    · funext i
+      by_cases h : i = "a" <;> simp [h,thirdChance]
 
 open SelectionSurvivors SelectionGOverCascades
 theorem pickedThird : selected (run thirdInput.fed) = some 1 := by
@@ -1493,7 +1495,8 @@ theorem startDecision :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((startCase.text mission.id).source ≠ input.text.source ∨
       (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-    simp only [WholeClick.working,show startCase.costs.seen = ∅ from rfl,if_true]
+    simp only [WholeClick.working,show startCase.costs.seen = ∅ from rfl,
+      show startCase.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
       (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -1549,20 +1552,20 @@ theorem stopped : WholeClick.click laterCase workerReply = .noMission (run later
   have fed : laterCase.fed = {freshRaw with pending := (· == "a"), feasible := WholeClick.Example.Changed.failedChance} := by
     unfold ClickInputOn.fed WholeClickDelivered.feedOn
     rw [st]
-    congr 1
     · simp [laterCase,startCase,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
         SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
         SelectionMissionField.Example.row,SelectionMissionField.Row.id,openRow]
-    · funext i
-      by_cases h : i = "a"
-      · subst i; simp [no,laterCase,startCase,startInput,freshRaw,WholeClick.Example.raw]
-      · simp [h,startCase,startInput,laterCase,freshRaw,WholeClick.Example.raw,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
-    · funext i
-      by_cases h : i = "a"
-      · subst i; exact empty
-      · simp [h,startCase,startInput,freshRaw,WholeClick.Example.raw,WholeClick.Example.Changed.failedChance]
-        apply Subtype.ext
-        rfl
+      apply And.intro
+      · funext i
+        by_cases h : i = "a"
+        · subst i; simp [no]
+        · simp [h,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+      · funext i
+        by_cases h : i = "a"
+        · subst i; exact empty
+        · simp [h,WholeClick.Example.Changed.failedChance]
+          apply Subtype.ext
+          rfl
   apply WholeClick.noMission
   rw [fed,pickedAfterReport]
 

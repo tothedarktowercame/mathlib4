@@ -840,7 +840,7 @@ theorem atHalf (i : LifecycleStart.StartInput) (q : String) :
   have menu := SituatedMove.Example.typedMenu i q (1/2) t
   unfold SituatedMove.Example.v at menu
   have mem0 := SituatedHandOver.halfIn (LifecycleClick.seen i)
-    (LifecycleClick.state i (.typed q) (1/2) t) "initial" (by rw [menu]; simp) rfl
+    (LifecycleClick.state i (.typed q) (1/2) t) "initial" (by rw [menu]; simp) rfl rfl
   obtain ⟨id,e,_,mem⟩ := exitAttempt _ _ ⟨_,mem0⟩
   rw [menu] at mem
   simp at mem

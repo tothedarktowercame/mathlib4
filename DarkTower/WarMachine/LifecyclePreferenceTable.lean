@@ -64,6 +64,11 @@ def observe (b : Book) (r : Option Receipt) (attempt wait : Bool)
 def upperC (b : Book) :=
   LifecyclePreferenceLearning.preference (weights selection b.upper.counts)
 
+/-- No observed ending on an old input. Use the original expression in
+that case, so callers of the legacy path keep the same record. -/
+def selectionC (b : Book) :=
+  if b.upper.history.isEmpty then SelectionFeasibility.preference else upperC b
+
 def lowerC (b : Book) :=
   LifecyclePreferenceLearning.hole (weights B b.lower.counts)
 
@@ -71,8 +76,42 @@ theorem start : upperC initial = SelectionFeasibility.preference ∧
     lowerC initial = LifecycleFirstStep.Defaults.provisional.preference :=
   ⟨upperStart,lowerStart B.guarded⟩
 
+theorem selectionPositive (b : Book) (x : EndingClass) : 0 < (selectionC b 0).mass () x := by
+  unfold selectionC
+  split
+  · exact SelectionFeasibility.massPos x
+  · exact (normalized selection b.upper.counts).1 x
+
 theorem positive (b : Book) (x : EndingClass) : 0 < (upperC b 0).mass () x :=
   (normalized selection b.upper.counts).1 x
+
+/-- The working copy carries a projection only. Neither the two
+machine tables nor their histories belong to a saved mission. -/
+structure Readout where
+  costs : LifecycleCostLearning.Counts
+  learned : Option (LifecyclePreferenceLearning.Counts (Learned B)) := none
+
+def project (costs : LifecycleCostLearning.Counts) (b : Book) : Readout :=
+  ⟨costs,if b.lower.history.all (fun e => e.2.1.1 == some .recordedMismatch) then none else some b.lower.counts⟩
+
+def Readout.preference (t : Readout) :=
+  match t.learned with
+  | none => LifecycleFirstStep.Defaults.provisional.preference
+  | some c => LifecyclePreferenceLearning.hole (weights B c)
+
+def startReadout : Readout := ⟨LifecycleCostLearning.seed,none⟩
+
+theorem startingReadout (c : LifecycleCostLearning.Counts) :
+    (project c initial).preference = lowerC initial :=
+  start.2.symm
+
+theorem presentReadout (c : LifecycleCostLearning.Counts) (b : Book)
+    (h : b.lower.history.all (fun e => e.2.1.1 == some .recordedMismatch) = false) :
+    (project c b).preference = lowerC b := by
+  simp [project,h,Readout.preference,lowerC]
+
+theorem initialReadout (c : LifecycleCostLearning.Counts) :
+    project c initial = ⟨c,none⟩ := rfl
 
 theorem moveKeepsUpper (b : Book) (r : Option Receipt) (a w : Bool) (x : Option SliceObservation) :
     (observe b r a w x).upper = b.upper := by

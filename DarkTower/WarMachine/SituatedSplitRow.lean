@@ -40,7 +40,7 @@ theorem bounds (b : ℚ) : 0 ≤ prob b ∧ prob b ≤ 1 := by
   constructor <;> linarith
 
 def post (a : LifecycleSplit.Part V) := update a.share .passingWitness
-def fillChance (a : LifecycleSplit.Part V) (current : Option LifecycleCostLearning.Counts := none) :=
+def fillChance (a : LifecycleSplit.Part V) (current : Option LifecyclePreferenceTable.Readout := none) :=
   if LifecycleClick.liveWins current (post a) then prob (post a) else 0
 def approval := (LifecycleFirstStep.Defaults.proposalAdequacy : ℝ) * ∏ i : Fin p.parts.length, prob (p.parts.get i).share
 theorem approvalBounds : 0 ≤ approval p ∧ approval p ≤ 1 := by
@@ -62,7 +62,7 @@ def freshParts (p : Proposal V) :=
   (Finset.univ : Finset (Fin p.parts.length)).filter fun i => (p.parts.get i).built.isNone
 
 omit [Fintype V] [DecidableEq V] in
-theorem freshBounds (a : LifecycleSplit.Part V) (current : Option LifecycleCostLearning.Counts := none) :
+theorem freshBounds (a : LifecycleSplit.Part V) (current : Option LifecyclePreferenceTable.Readout := none) :
     0 ≤ fillChance a current ∧ fillChance a current ≤ 1 := by
   unfold fillChance
   split
@@ -133,7 +133,8 @@ theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
 /-- The shares come from this row, regardless of its typing. -/
 abbrev sharesMatch := LifecycleSplit.sharesMatch s p
 
-theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ LifecycleClick.liveWins s.current (post a))
+theorem below (base : (s.current.getD LifecyclePreferenceTable.startReadout).learned = none)
+    (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ LifecycleClick.liveWins s.current (post a))
     (free : flatPart p) :
     forecast c s p = refused c s p := by
   have zero {K : Type} [DecidableEq K] (y : K → Finset V) (q : K → ℝ) (d : Finset K)
@@ -167,7 +168,7 @@ theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ LifecycleClick.l
           (show ∀ y ∈ xs, 0 ≤ y.share from fun y hy => (hr y (by simp [hy])).1)))
           (ih fun y hy => hr y (by simp [hy]))
     apply h a (by simp [eq])
-    apply LifecycleClick.liveMonotone _ _ win
+    apply LifecycleClick.liveMonotone _ base _ win
     rw [LifecycleSplit.before,eq,List.map_cons,List.prod_cons]
     apply le_trans (mul_le_of_le_one_right ah.1 restBound)
     simp [post,update,provisional,LifecycleTurn.Examples.instrument]
@@ -777,7 +778,7 @@ theorem refusedIdle (c : ViewOn V) (s : SavedOn V) (p : Proposal V) (h : attempt
   unfold refused
   split <;> simp [fallback,h,mass,massBy,SituatedHandOver.idleResult,weight]
 
-theorem masses (s : SavedOn Bool) (h : attempts view s = ∅) (z : Finset Bool) :
+theorem masses (s : SavedOn Bool) (base : (s.current.getD LifecyclePreferenceTable.startReadout).learned = none) (h : attempts view s = ∅) (z : Finset Bool) :
     forecast view s named z = (if z = ∅ then 46943/60000 else 0) +
       (if z = {true} then 549/20000 else 0) + (if z = {false} then 489/20000 else 0) +
       (if z = {true,false} then 9943/60000 else 0) := by
@@ -786,7 +787,7 @@ theorem masses (s : SavedOn Bool) (h : attempts view s = ∅) (z : Finset Bool) 
   rw [if_pos (by simp [flatPart,named,r,row,a,b]),eq,Finset.prod_pair (by decide +kernel),
     SituatedHandOver.pairMass _ _ _ _ _ _ (by decide +kernel)]
   have yes (i : Fin named.parts.length) : LifecycleClick.liveWins s.current (post (named.parts.get i)) := by
-    apply LifecycleClick.liveMonotone _ _ (LifecycleClick.liveHalf _)
+    apply LifecycleClick.liveMonotone _ base _ (LifecycleClick.liveHalf _ base)
     fin_cases i <;> decide +kernel
   simp only [refusedIdle _ _ _ h,fillChance,if_pos (yes _)]
   norm_num [prob,passing,LifecycleFirstStep.Defaults.proposalAdequacy,provisional,bound,post,update,LifecycleTurn.Examples.instrument,named,a,b]

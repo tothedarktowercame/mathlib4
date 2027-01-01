@@ -519,7 +519,7 @@ theorem stepCost (c : ViewOn V) (s : SavedOn V) (i : String) (v w : ReplyOn V)
 namespace Example
 open WholeClick.Example (x q v₀ v₁ freshFit typeFitAtFor attemptFitAtFor)
 open WholeClickDelivered.Example (first4 raw4 preChoice waiting freshAt)
-open WholeClickDelivered.Example.Measured (label two)
+open WholeClickDelivered.Example.Measured (label two beforeFit beforeAttempt)
 def answerAt (k : CostBucket) : Reply := fun _ _ a => match a with
   | .fitRow _ => v₀
   | .typeHole .. => v₁
@@ -531,7 +531,7 @@ theorem realClick (k : CostBucket) (m : Measurement) :
       .work (SelectionRunRecord.run raw4) "a" (.act (.fitRow "initial") [] []) (trace k m) := by
   let i := {first4 with frame := some (label "a" m)}
   have rawEq : (WholeClickDelivered.ready i).raw = raw4 := by
-    simp [WholeClickDelivered.ready,WholeClickDelivered.readyOn,i,first4,WholeClick.Example.i₁,
+    simp [WholeClickDelivered.ready,WholeClickDelivered.readyOn,WholeClick.ClickInputOn.fed,i,first4,WholeClick.Example.i₁,
       WholeClick.Example.input3,WholeClickDelivered.feed_noneOn,raw4,WholeClick.Example.raw]
   have atOne : WholeClick.lookup (WholeClickDelivered.ready i) 1 = some SelectionMissionField.Example.a := by
     simp [WholeClick.lookup,WholeClickDelivered.ready,WholeClickDelivered.readyFed,
@@ -548,45 +548,91 @@ theorem sample (m : Measurement) :
     a.costs initial = b.costs initial ∧
     (a.costs initial).counts = (LifecycleCostLearning.update (two initial "a") ⟨"a/attempt",.attemptFill,m⟩).counts := by
   dsimp only [trace]
-  let s := afterReceipt (first x q) (two initial "a")
+  let b₁ := beforeFit LifecyclePreferenceTable.initial "a"
+  let b₂ := beforeAttempt LifecyclePreferenceTable.initial "a"
+  let t₁ := LifecycleCostLearning.update initial ⟨"a" ++ "/fit",.fitRow,.whole .low⟩
+  let u := afterReceipt (fitted x q) t₁ b₁
+  let s := afterReceipt (first x q) (two initial "a") b₂
   have eq := fill (seen x) s "initial" q (evidence .passingWitness) [] none .high .low
-  simp only [drive,freshFit,answerAt,WholeClick.measure,Option.bind_some,column,Option.map_some,Option.any_some,
-    Receipt.level,Option.isNone_some,Option.elim_some,Bool.false_eq_true,if_false,label]
-  simp only [show (step (resume x none) (seen x) (.fitRow "initial") v₀).after = fitted x q from WholeClick.Example.firstSteps.1,
-    show (SituatedMove.step (seen x) (resume x none) (.fitRow "initial") v₀).2 = seen x from rfl,
-    show extend [] (resume x none) (seen x) (.fitRow "initial") v₀ = [pattern x] from rfl,afterReceipt,typeFitAtFor]
-  simp only [Option.map_some,Option.any_some,Option.isNone_some,Option.elim_some,Bool.false_eq_true,if_false]
-  have typed (cost : Option Counts) : (step {fitted x q with current := cost} (seen x)
-      (.typeHole "initial" (key (pattern x))) v₁).after = {first x q with current := cost} :=
-    WholeClick.Example.Measured.typeStepFor x cost
-  simp only [typed, show ∀ u, (SituatedMove.step (seen x) u (.typeHole "initial" (key (pattern x))) v₁).2 = seen x from fun _ => rfl,
-    show ∀ u, extend [pattern x] u (seen x) (.typeHole "initial" (key (pattern x))) v₁ = [pattern x] from fun _ => rfl,attemptFitAtFor]
-  cases m
-  case whole k =>
-    have done (j : CostBucket) (n : Counts) :
-        plan {(step {first x q with current := some (two initial "a").counts} (seen x) (.attemptFill "initial")
-          (.fill q (level (evidence .passingWitness) j))).after with current := some n} (seen x) [pattern x] = .heldAlready := by
-      apply SituatedMove.held
-      have h := fill (seen x) s "initial" q (evidence .passingWitness) [] none j .low
-      have good := (run_two x q).2.2.2.2.2.2
-      have pass : (apply (seen x) s (.attemptFill "initial") (.fill q (evidence .passingWitness))).mission =
-          (second x q).mission := by
-        unfold s afterReceipt
-        rw [(run_two x q).2.1,(run_two x q).2.2.2.2.2.1]
-        simp [apply,state,LifecycleStart.row,canFill,LifecycleHoleRows.Available,
-          writeFill,evidence,JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
-          LifecycleClick.update,repeatedRevision,seenFill]
-        norm_num [LifecycleTurn.Examples.instrument]
-      have same : (apply (seen x) s (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission := h.mission.trans pass
-      simp [step,SituatedMove.step,delivered,settled,show (apply (seen x) {first x q with current := some (two initial "a").counts} (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission from same] at good ⊢
-      exact good
-    simp only [Option.map_some,Option.any_some,Option.elim_some,Option.isNone_some,Bool.false_eq_true,if_false,
-      show ∀ u j, (SituatedMove.step (seen x) u (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).2 = seen x from fun _ _ => rfl,
-      show ∀ u j, extend [pattern x] u (seen x) (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j)) = [pattern x] from fun _ _ => rfl]
-    simp only [WholeClickDelivered.Example.Measured.two,carry,List.foldl_cons,List.foldl_nil] at done
-    simp only [done]
-    exact ⟨eq.mission.symm,rfl,rfl,rfl⟩
-  all_goals exact ⟨eq.mission.symm,rfl,rfl,rfl⟩
+  have ready : plan s (seen x) [pattern x] = .act (.attemptFill "initial") [] [] :=
+    attemptFitAtFor x _ _ (by simp [LifecyclePreferenceTable.project,b₂,beforeAttempt,beforeFit,
+      LifecyclePreferenceTable.observe,LifecyclePreferenceTable.initial,LifecycleGuardedPreference.ready,Receipt.level])
+  let c := seen x
+  let f := label "a" m
+  let p := [pattern x]
+  let r₁ : Receipt := ⟨"a" ++ "/fit",.fitRow,.whole .low⟩
+  let r₂ : Receipt := ⟨"a" ++ "/type",.typeHole,.whole .low⟩
+  let m₁ : Move := {step (resume x none) c (.fitRow "initial") v₀ with receipt := some r₁}
+  let m₂ : Move := {step u c (.typeHole "initial" (key (pattern x))) v₁ with receipt := some r₂}
+  let v := answerAt
+  have fit (k : CostBucket) : drive (v k) 4 (resume x none) c [] (some f) initial =
+      let w := drive (v k) 3 u c p (some f) t₁ b₁
+      {w with moves := m₁ :: w.moves, ending := w.ending.advance} := by
+    rw [WholeClickDelivered.Example.Measured.oneMeasured _ _ _ _ _ _ _ _ _ r₁ freshFit rfl rfl]
+    dsimp only
+    rw [show v k (resume x none) c (.fitRow "initial") = v₀ from rfl]
+    let w := drive (v k) 3 (afterReceipt m₁.after t₁ (m₁.learn LifecyclePreferenceTable.initial))
+      c p (some f) t₁ (m₁.learn LifecyclePreferenceTable.initial)
+    change {w with moves := m₁ :: w.moves, ending := w.ending.advance} = _
+    unfold w
+    rw [show m₁.after = fitted x q from WholeClick.Example.firstSteps.1,show m₁.learn LifecyclePreferenceTable.initial = b₁ from rfl]
+  have typed : m₂.after = {first x q with current := u.current} :=
+    WholeClick.Example.Measured.typeStepFor x u.current
+  have type (k : CostBucket) : drive (v k) 3 u c p (some f) t₁ b₁ =
+      let w := drive (v k) 2 s c p (some f) (two initial "a") b₂
+      {w with moves := m₂ :: w.moves, ending := w.ending.advance} := by
+    rw [WholeClickDelivered.Example.Measured.oneMeasured _ _ _ _ _ _ _ _ _ r₂
+      (show plan u c p = _ from typeFitAtFor x _) rfl rfl]
+    dsimp only
+    rw [show v k u c (.typeHole "initial" (key (pattern x))) = v₁ from rfl]
+    let w := drive (v k) 2 (afterReceipt m₂.after (two initial "a") (m₂.learn b₁))
+      c p (some f) (two initial "a") (m₂.learn b₁)
+    change {w with moves := m₂ :: w.moves, ending := w.ending.advance} = _
+    unfold w
+    rw [typed,show m₂.learn b₁ = b₂ from rfl]
+    rfl
+  rw [fit .low,fit .high]
+  dsimp only
+  rw [type .low,type .high]
+  dsimp only
+  let a := Action.attemptFill "initial"
+  let r : Receipt := ⟨"a" ++ "/attempt",.attemptFill,m⟩
+  let m₃ (j : CostBucket) : Move := {step s c a (.fill q (level (evidence .passingWitness) j)) with receipt := some r}
+  let final (j : CostBucket) := afterReceipt (m₃ j).after (LifecycleCostLearning.update (two initial "a") r) ((m₃ j).learn b₂)
+  have last (j : CostBucket) : drive (v j) 2 s c p (some f) (two initial "a") b₂ =
+      ⟨[m₃ j],if r.level.isNone then (m₃ j).after else final j,c,
+        (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none⟩ := by
+    rw [drive,ready]
+    dsimp only
+    rw [show measure (some f) s c a = some r from rfl]
+    cases m <;> simp only [r,Option.any_some,Option.elim_some,Receipt.level,Option.isNone_some,Option.isNone_none,
+      Bool.false_eq_true,if_false,if_true]
+    case whole k =>
+      have done (j : CostBucket) (n : LifecyclePreferenceTable.Readout) :
+          plan {(step s (seen x) (.attemptFill "initial")
+            (.fill q (level (evidence .passingWitness) j))).after with current := some n} (seen x) [pattern x] = .heldAlready := by
+        apply SituatedMove.held
+        have h := fill (seen x) s "initial" q (evidence .passingWitness) [] none j .low
+        have good := (run_two x q).2.2.2.2.2.2
+        have pass : (apply (seen x) s (.attemptFill "initial") (.fill q (evidence .passingWitness))).mission =
+            (second x q).mission := by
+          unfold s afterReceipt
+          rw [(run_two x q).2.1,(run_two x q).2.2.2.2.2.1]
+          simp [apply,state,LifecycleStart.row,canFill,LifecycleHoleRows.Available,
+            writeFill,evidence,JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
+            LifecycleClick.update,repeatedRevision,seenFill]
+          norm_num [LifecycleTurn.Examples.instrument]
+        have same : (apply (seen x) s (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission := h.mission.trans pass
+        simp [step,SituatedMove.step,delivered,settled,show (apply (seen x) s (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission from same] at good ⊢
+        exact good
+      let w := drive (v j) 1 (final j) c p (some f) (LifecycleCostLearning.update (two initial "a") r) ((m₃ j).learn b₂)
+      change {w with moves := m₃ j :: w.moves, ending := w.ending.advance} = _
+      unfold w
+      rw [drive,show plan (final j) c p = .heldAlready from done j _]
+      rfl
+    all_goals rfl
+  rw [last .low,last .high]
+  cases m <;> exact ⟨eq.mission.symm,rfl,rfl,rfl⟩
 
 theorem high : ((trace .low (.whole .high)).costs initial).counts.conc .high .attemptFill =
     seed.conc .high .attemptFill + 1 := by

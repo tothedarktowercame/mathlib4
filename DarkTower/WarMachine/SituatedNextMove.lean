@@ -336,9 +336,9 @@ theorem startingScore (a : ↥(holeMenu c s)) (base : s.current = none) :
   rw [LifecycleClick.directG]
   rcases (Finset.mem_filter.mp a.property).2 with stop|⟨i,fill⟩
   · rw [LifecycleClick.holeScore,stop,base]
-    exact (LifecycleCostLearning.stopCost _).trans (by dsimp only [Option.getD]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
+    exact (LifecycleCostLearning.stopCost _).trans (by dsimp only [Option.getD,LifecyclePreferenceTable.startReadout]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
   · rw [LifecycleClick.holeScore,fill,base]
-    exact (LifecycleCostLearning.attemptCost _ _).trans (by dsimp only [Option.getD]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
+    exact (LifecycleCostLearning.attemptCost _ _).trans (by dsimp only [Option.getD,LifecyclePreferenceTable.startReadout]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
 
 theorem startingOrder (a b : ↥(holeMenu c s)) (base : s.current = none) :
     LifecycleClick.holeScore s _ a ≤ LifecycleClick.holeScore s _ b ↔

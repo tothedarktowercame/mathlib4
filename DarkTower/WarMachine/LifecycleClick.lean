@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.LifecycleCostTable
+import DarkTower.WarMachine.LifecyclePreferenceTable
 import DarkTower.WarMachine.LifecycleFirstFit
 import DarkTower.WarMachine.SelectionSkim
 import DarkTower.WarMachine.SituatedTypingChoice
@@ -487,7 +488,7 @@ structure SavedOn (V : Type) [Fintype V] [DecidableEq V] where
   trail : List (EntryOn V)
   splits : List (SplitEntry V) := []
   /-- Read-only counts for a working copy. Cleared before storage. -/
-  current : Option LifecycleCostLearning.Counts := none
+  current : Option LifecyclePreferenceTable.Readout := none
 structure SplitEntry (V : Type) [Fintype V] [DecidableEq V] where
   original : SavedOn V
   proposal : LifecycleSplit.Proposal V
@@ -998,24 +999,29 @@ theorem half : direct (1/2) = base provisional := LifecycleCostLearning.fixedHal
 
 /-- The standalone one-list comparison keeps the original fixed trial.
 The whole click uses this cost-aware comparison at every hand-over. -/
-def liveWins (current : Option LifecycleCostLearning.Counts) (b : ℚ) :=
+def liveWins (current : Option LifecyclePreferenceTable.Readout) (b : ℚ) :=
   match current with
   | none => wins b
-  | some t => LifecycleCostLearning.wins t b
+  | some t => LifecycleCostLearning.wins t.costs b t.preference
 
 def beats (s : SavedOn V) (i : String) := liveWins s.current (prior s (.attemptFill i))
 
 @[simp] theorem fixedWins (b : ℚ) : liveWins none b = wins b := rfl
 
-theorem startWin (b : ℚ) : liveWins (some LifecycleCostLearning.seed) b ↔ wins b :=
+theorem startWin (b : ℚ) : liveWins (some LifecyclePreferenceTable.startReadout) b ↔ wins b :=
   LifecycleCostLearning.startWins b
 
-theorem liveHalf (t : Option LifecycleCostLearning.Counts) : liveWins t (1/2) := by
+/-- A learned wait can make even a half-belief attempt lose. -/
+theorem liveHalf (t : Option LifecyclePreferenceTable.Readout)
+    (base : (t.getD LifecyclePreferenceTable.startReadout).learned = none) : liveWins t (1/2) := by
   cases t with
   | none => exact winsHalf
-  | some c => exact LifecycleCostLearning.halfWins c
+  | some c =>
+    change c.learned = none at base
+    rw [liveWins,LifecyclePreferenceTable.Readout.preference,base]
+    exact LifecycleCostLearning.halfWins c.costs
 
-theorem liveRetry (t : Option LifecycleCostLearning.Counts) (h : t = none) :
+theorem liveRetry (t : Option LifecyclePreferenceTable.Readout) (h : t = none) :
     liveWins t (1/10) ↔ wins (1/10) := by rw [h]; rfl
 
 def assumed (s : SavedOn V) (r : Row) : List String :=
@@ -1638,10 +1644,10 @@ def G (s : SavedOn V) (a : Work c s) := scoreOn s (actions c s) a
 pair of readings goes to the hole comparison. The old trialOn, scoreOn
 and choose remain the separate one-list comparison. -/
 def holeScore (s : SavedOn V) (m : Finset Action) (a : ↥m) :=
-  let t := s.current.getD LifecycleCostLearning.seed
+  let t := s.current.getD LifecyclePreferenceTable.startReadout
   match a.val with
-  | .attemptFill id => LifecycleCostLearning.score t .attemptFill (prior s (.attemptFill id)) .attempt
-  | _ => LifecycleCostLearning.score t .stop provisional.adequacy .returnToOperator
+  | .attemptFill id => LifecycleCostLearning.score t.costs .attemptFill (prior s (.attemptFill id)) .attempt t.preference
+  | _ => LifecycleCostLearning.score t.costs .stop provisional.adequacy .returnToOperator t.preference
 
 theorem holeComparison (s : SavedOn V) (i : String) (m : Finset Action)
     (a : ↥m) (b : ↥m) (ha : a.val = .attemptFill i) (hb : b.val = .stop) :
@@ -5274,7 +5280,8 @@ theorem attemptScore (b : ℚ) :
   rw [if_pos (by linarith), if_pos (by linarith),Real.log_div one_ne_zero (by norm_num),Real.log_one]
   ring
 
-theorem liveMonotone (current : Option LifecycleCostLearning.Counts) {x y : ℚ}
+theorem liveMonotone (current : Option LifecyclePreferenceTable.Readout) {x y : ℚ}
+    (base : (current.getD LifecyclePreferenceTable.startReadout).learned = none)
     (le : x ≤ y) (ok : liveWins current x) : liveWins current y := by
   let a := attemptChance x
   let b := attemptChance y
@@ -5299,11 +5306,14 @@ theorem liveMonotone (current : Option LifecycleCostLearning.Counts) {x y : ℚ}
     simpa [mul_sub, mul_div_cancel₀ _ hu.ne'] using mul_le_mul_of_nonneg_left h hu.le
   have m := tangent a b (33/8) (by linarith) (by linarith) (by norm_num)
   have n := tangent (1-a) (1-b) 33 (by linarith) (by linarith) (by norm_num)
-  let c := current.getD LifecycleCostLearning.seed
+  let c := (current.getD LifecyclePreferenceTable.startReadout).costs
   have test (u : ℚ) : liveWins current u ↔ LifecycleCostLearning.wins c u := by
     cases current with
     | none => exact (LifecycleCostLearning.startWins _).symm
-    | some _ => exact Iff.rfl
+    | some t =>
+      change t.learned = none at base
+      rw [liveWins,LifecyclePreferenceTable.Readout.preference,base]
+      exact Iff.rfl
   rw [test] at ok ⊢
   rw [LifecycleCostLearning.wins,LifecycleCostLearning.attemptCost,LifecycleCostLearning.stopCost] at ok ⊢
   change (direct _).expectedFreeEnergy _ _ _ + _ < (direct _).expectedFreeEnergy _ _ _ + _ at ok ⊢
@@ -5338,7 +5348,7 @@ theorem liveMonotone (current : Option LifecycleCostLearning.Counts) {x y : ℚ}
   exact h
 
 theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
-  liveMonotone none le ok
+  liveMonotone none rfl le ok
 
 @[simp] theorem losesRetry : ¬ wins (1/10) := by
   have h := (LifecycleFirstStep.scores LifecycleStart.Example.single).2

@@ -26,8 +26,9 @@ def receiptFor (a : LifecycleClick.Action) (id : String) (level : Option CostBuc
 
 /-- LifecycleClick.channel selects the reading, not the column. On the
 return channel a split still uses its own cost. Done enacts no move. -/
-def scoreFor (c : Counts) (a : LifecycleClick.Action) (b : ℚ) :=
-  (column a).map fun k => score c k b (LifecycleClick.channel a)
+def scoreFor (c : Counts) (a : LifecycleClick.Action) (b : ℚ)
+    (C : LifecycleTurnModel.DeclaredPreference := provisional.preference) :=
+  (column a).map fun k => score c k b (LifecycleClick.channel a) C
 
 /-- LifecycleClick.retryScore and the same stop column. -/
 theorem retryLoses (c : Counts) (h : forecast c .stop = forecast seed .stop)

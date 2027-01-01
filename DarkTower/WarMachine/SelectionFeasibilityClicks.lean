@@ -672,7 +672,7 @@ def input (s : SavedOn Bool) : ClickInputOn Bool :=
   fun c => h (LifecyclePlanBoundary.creditFilled _ _ c)
 
 theorem choose (n : ℕ) : plan (before n) view [] = .act action [] [] := by
-  refine fillPlan _ _ _ _ ?_ ?_ rfl ?_
+  refine fillPlan _ _ _ _ ?_ ?_ rfl rfl ?_
   · simp [delivered,settled,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
   · simp [actions,LifecycleClick.menu,settled,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,LifecycleClick.fresh,
@@ -814,7 +814,9 @@ theorem outcome :
       LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,canFill,Available,
       LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection,List.replicate_succ]
-  simp only [WholeClick.complete,show plannedLength = 4 from rfl,show (input (before 0)).frame = none from rfl,show (input (before 3)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,show (input (before 3)).costs = LifecycleCostLearning.initial from rfl]
+  simp only [WholeClick.complete,show plannedLength = 4 from rfl,show (input (before 0)).frame = none from rfl,show (input (before 3)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,show (input (before 3)).costs = LifecycleCostLearning.initial from rfl,
+    show (input (before 0)).preferences = LifecyclePreferenceTable.initial from rfl,
+    show (input (before 3)).preferences = LifecyclePreferenceTable.initial from rfl]
   rw [rejected 0 (by decide) 3,rejected 1 (by decide) 2,rejected 2 (by decide) 1,passStep 0,passStep 3]
   simp only [drive,done.1,done.2]
   refine ⟨rfl,trivial,?_,?_⟩ <;>
@@ -1186,7 +1188,8 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
     rfl
   refine ⟨?_,reads,by rw [read,reads,mismatch]⟩
   rw [store',click,starts,WholeClick.complete]
-  simp only [show (input (before 0)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,show plannedLength = 4 from rfl,storeAt,closeStore,List.take_of_length_le count.le,
+  simp only [show (input (before 0)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,
+    show (input (before 0)).preferences = LifecyclePreferenceTable.initial from rfl,show plannedLength = 4 from rfl,storeAt,closeStore,List.take_of_length_le count.le,
     count,le_refl,if_true,show SelectionMissionField.Example.a.id = "a" from rfl]
   rw [h.2.2.1]
   dsimp only
@@ -1380,6 +1383,7 @@ theorem retryPlan (l : List LifecycleClick.Entry)
     LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
     Finset.subset_iff,state,row,LifecycleStart.start])
   · exact SituatedMove.Example.typedMenu _ _ _ _
+  · rfl
   · rfl
   · exact WholeClick.oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _) quiet (by intro r hr; simp [state] at hr; subst r; exact .inl (by simp))
 
@@ -1850,6 +1854,7 @@ theorem fourth :
         Finset.subset_iff,typed,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,
         LifecycleClick.canFill,LifecycleHoleRows.Available]
       exact Finset.pair_comm _ _
+    · rfl
     · rfl
     · apply SituatedNextMove.noExtra
       intro r hr
