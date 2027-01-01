@@ -2301,6 +2301,51 @@ theorem missingPattern :
     t.trail = fitted.trail ++ [.operatorAnswer 3 words receipt true ["initial"]] :=
   answerBoth ended fitted 3 saved.2 rfl (by simp [LifecycleClick.answerTarget,fitted,written,low,start]) rfl rfl rfl
 
+/-- A negative answer to the bare checkpoint preserves the target.
+Both answers refer to the failure itself, at index one. -/
+theorem noThenYes :
+    let no := answerStore cut "a" 1 "Still blocked" receipt false
+    let yes := answerStore no "a" 1 words receipt true
+    let t := answer low 1 "Still blocked" receipt false
+    let u := answer t 1 words receipt true
+    no "a" = some t ∧ yes "a" = some u ∧ chance (read t) = 2/11 ∧
+    chance (read u) = 2/3 ∧ LifecycleClick.prior u (.attemptFill "initial") = 1/2 ∧
+    answer u 1 words receipt true = u := by
+  let t := answer low 1 "Still blocked" receipt false
+  let u := answer t 1 words receipt true
+  have target := LifecycleClick.lastFailure low 1 q
+    (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10) [] rfl rfl
+  have next := LifecycleClick.afterNo low 1 "Still blocked" receipt words receipt target rfl
+  have first : answerStore cut "a" 1 "Still blocked" receipt false "a" = some t := by
+    rw [answerStore,Function.update_self,saved.1]; rfl
+  have old : readings t = [.recordedMismatch] :=
+    (unchangedReadings low 1 "Still blocked" receipt).trans rfl
+  have restored : u = appendPassive (LifecycleClick.restore t (LifecycleClick.retryReasons t))
+      (.operatorAnswer 1 words receipt true (LifecycleClick.restoredIds t (LifecycleClick.retryReasons t))) :=
+    next.2
+  have changed : u ≠ t := by
+    intro eq
+    have length := congrArg (fun z : SavedOn Bool => z.trail.length) eq
+    simp [restored,appendPassive,LifecycleClick.restore] at length
+  refine ⟨first,by rw [answerStore,Function.update_self,first]; rfl,by rw [read,old,mismatch],
+    by change chance (read (answer t 1 words receipt true)) = _
+       rw [read,answeredReadings _ _ _ _ changed,old]; exact initial,?_,
+    LifecycleClick.answerTwice t 1 words receipt true⟩
+  change LifecycleClick.prior u _ = _
+  rw [restored]
+  have no : t = appendPassive low (.operatorAnswer 1 "Still blocked" receipt false []) := by
+    change answer low 1 "Still blocked" receipt false = _
+    unfold answer
+    rw [if_pos (show (low.trail.drop (1+1)).all (LifecycleClick.mayAnswer "Still blocked" receipt false) = true from rfl),target]
+    rfl
+  rw [no]
+  simp [appendPassive,LifecycleClick.restore,LifecycleClick.resetRow,LifecycleClick.prior,
+    LifecycleClick.retryReasons,LifecycleClick.putsBack,low,start,a,b,row,WholeClick.Example.TwoFacts.initial,
+    LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleClick.beats,canFill,Available,waitingNeed,
+    LifecycleHoleContext.Filled,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+    held,Finset.subset_iff,LifecycleClick.beforeFailures,LifecycleClick.closesFailures,LifecycleClick.failurePrior,
+    miss,request,LifecycleClick.evidence,LifecycleTurn.Examples.obs]
+
 end Checkpoint
 
 end

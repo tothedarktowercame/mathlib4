@@ -2718,12 +2718,20 @@ def retryReasons (s : SavedOn V) : ReturnReasons :=
     canFill s r r.hole.id ∧ ¬ beats s r.hole.id ∧
     (beforeFailures r.hole.id s.trail).isSome)).map fun r => (r.hole.id,[.notBetter])
 
+/-- An older ending is stale. A negative answer may be followed by a
+different answer on the same ending. A positive answer closes it. -/
+def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
+  | .operatorAnswer _ w r false _ => canNow || !(w == words && r == receipt)
+  | _ => false
+
+/-- A bare entry remains the last answerable entry through a suffix
+of negative answers. A positive answer or new work ends that suffix. -/
 def answerTarget (s : SavedOn V) (i : ℕ) : Option ReturnReasons :=
   match s.trail[i]? with
   | some (.returned ds _) => some ds
   | some (.lengthReached ..) => some (retryReasons s)
   | some (.operatorAnswer ..) | none => none
-  | some _ => if i + 1 = s.trail.length then some (retryReasons s) else none
+  | some _ => if (s.trail.drop (i+1)).all (mayAnswer "" "" true) then some (retryReasons s) else none
 
 /-- Only rows that actually received a failed prior close their spell.
 The operator never supplies these ids. -/
@@ -2731,12 +2739,6 @@ def restoredIds (s : SavedOn V) (ds : ReturnReasons) : List String :=
   (s.mission.rows.filter fun r => decide (¬ LifecycleHoleContext.Filled r ∧
     putsBack ds r.hole.id = true ∧ r.hole.resolver ≠ .operator ∧ ¬ beats s r.hole.id ∧
     (beforeFailures r.hole.id s.trail).isSome)).map (·.hole.id)
-
-/-- An older ending is stale. A negative answer may be followed by a
-different answer on the same ending. A positive answer closes it. -/
-def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
-  | .operatorAnswer _ w r false _ => canNow || !(w == words && r == receipt)
-  | _ => false
 
 def answer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) : SavedOn V :=
   if (s.trail.drop (i+1)).all (mayAnswer words receipt canNow) then
@@ -2761,6 +2763,36 @@ theorem answerTwice (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow :
       cases canNow <;> simp [answer,appendPassive,restore,List.drop_append_of_le_length le,mayAnswer,ok,t]
   · rename_i bad
     rw [answer,if_neg bad]
+
+theorem afterNo (s : SavedOn V) (i : ℕ) (words receipt w r : String)
+    (target : answerTarget s i = some (retryReasons s)) (endAt : i+1 = s.trail.length) :
+    let t := answer s i words receipt false
+    answerTarget t i = some (retryReasons t) ∧
+    answer t i w r true = appendPassive (restore t (retryReasons t))
+      (.operatorAnswer i w r true (restoredIds t (retryReasons t))) := by
+  have no : answer s i words receipt false =
+      appendPassive s (.operatorAnswer i words receipt false []) := by
+    simp [answer,target,endAt]
+  dsimp only
+  rw [no]
+  have lt : i < s.trail.length := by omega
+  have tail : (appendPassive s (.operatorAnswer i words receipt false [])).trail.drop (i+1) =
+      [.operatorAnswer i words receipt false []] := by
+    simp [appendPassive,endAt]
+  have eq : retryReasons (appendPassive s (.operatorAnswer i words receipt false [])) = retryReasons s := by
+    have old (id : String) : beforeFailures id (s.trail ++ [.operatorAnswer i words receipt false []]) =
+        beforeFailures id s.trail := by
+      simp [beforeFailures,closesFailures,failurePrior]
+    simp only [retryReasons,appendPassive,old]
+    rfl
+  have yes : answerTarget (appendPassive s (.operatorAnswer i words receipt false [])) i =
+      some (retryReasons (appendPassive s (.operatorAnswer i words receipt false []))) := by
+    unfold answerTarget
+    rw [show (appendPassive s (.operatorAnswer i words receipt false [])).trail[i]? = s.trail[i]? from
+      by simp [appendPassive,List.getElem?_append_left lt],tail,eq]
+    cases e : s.trail[i]? <;> simp [answerTarget,e,endAt,mayAnswer] at target ⊢
+    all_goals split <;> simp_all
+  exact ⟨yes,by simp [answer,tail,mayAnswer,yes]⟩
 
 theorem lastAnswer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool)
     (j : ℕ) (w r : String) (b : Bool) (ids : List String)
