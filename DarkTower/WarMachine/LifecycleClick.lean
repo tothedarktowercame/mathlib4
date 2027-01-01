@@ -1955,7 +1955,7 @@ def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Optio
   | .condition i j =>
     match s.trail[i]? with
     | some (.conditions l) =>
-      if i = 0 ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
+      if (s.trail.take i).all preamble ∧ r.hole.id = "initial" ∧ l.textHash = r.hole.place.reading.contentHash then
         l.conditions[j]?.map (·.words)
       else none
     | _ => none
@@ -1969,6 +1969,36 @@ def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Optio
     | some (.notDone id _ _ reason _ _ _ _ pin) =>
       if id = r.hole.id ∧ pin ≠ "" ∧ pin = r.hole.place.reading.contentHash then some reason else none
     | _ => none
+
+/-- A condition uses the original trail position, including leading skims
+and answers. An intervening work entry ends the search for the first list. -/
+theorem conditionSource (s : SavedOn V) (r : Row) (text : String) (i j : ℕ) (quote : String) :
+    sourceText s r text (.condition i j) = some quote ↔
+      (s.trail.take i).all preamble = true ∧
+      ∃ l q, s.trail[i]? = some (.conditions l) ∧ r.hole.id = "initial" ∧
+        l.textHash = r.hole.place.reading.contentHash ∧ l.conditions[j]? = some q ∧ q.words = quote := by
+  cases h : s.trail[i]? with
+  | none => simp [sourceText,h]
+  | some e =>
+    cases e <;> simp [sourceText,h,and_assoc]
+
+theorem citedList (s : SavedOn V) (r : Row) (text : String) (i j : ℕ) (quote : String)
+    (read : sourceText s r text (.condition i j) = some quote) :
+    ∃ l, s.trail[i]? = some (.conditions l) ∧ parentStatement s r = some l := by
+  obtain ⟨before,l,_,atList,id,hash,_⟩ := (conditionSource s r text i j quote).mp read
+  have clear (es : List (EntryOn V)) (ok : es.all preamble = true) :
+      es.dropWhile preamble = [] := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      simp only [List.all_cons,Bool.and_eq_true] at ok
+      rw [List.dropWhile_cons,if_pos ok.1,ih ok.2]
+  obtain ⟨lt,atList'⟩ := List.getElem?_eq_some_iff.mp atList
+  have first : (s.trail.dropWhile preamble).head? = some (.conditions l) := by
+    rw [← List.take_append_drop i s.trail,List.dropWhile_append,clear _ before,
+      List.drop_eq_getElem_cons lt,atList']
+    simp
+  exact ⟨l,atList,by simp [parentStatement,first,id,hash]⟩
 
 /-- Check each citation with the ordinary fit on its own source. The
 square and all three judgments stay the same. Repeating the one span
@@ -3094,12 +3124,13 @@ def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
   | _ => false
 
 /-- A bare entry remains the last answerable entry through a suffix
-of negative answers. A positive answer or new work ends that suffix. -/
+of negative answers and skims. A skim is never an answer target.
+A positive answer or new work ends that suffix. -/
 def answerTarget (s : SavedOn V) (i : ℕ) : Option ReturnReasons :=
   match s.trail[i]? with
   | some (.returned ds _) => some ds
   | some (.lengthReached ..) => some (retryReasons s)
-  | some (.operatorAnswer ..) | none => none
+  | some (.operatorAnswer ..) | some (.skim _) | none => none
   | some _ => if (s.trail.drop (i+1)).all (mayAnswer "" "" true) then some (retryReasons s) else none
 
 /-- Only rows that actually received a failed prior close their spell.
@@ -3183,6 +3214,10 @@ theorem lastFailure (s : SavedOn V) (i : ℕ) (q : HoleStatement) (o : HoleObser
     (endAt : i+1 = s.trail.length) :
     answerTarget s i = some (retryReasons s) := by simp [answerTarget,last,endAt]
 
+theorem skimTarget (s : SavedOn V) (i : ℕ) (n : SkimNote) (h : s.trail[i]? = some (.skim n)) :
+    answerTarget s i = none ∧ ∀ words receipt canNow, answer s i words receipt canNow = s := by
+  simp [answerTarget,h,answer]
+
 theorem lengthTarget (s : SavedOn V) (i n : ℕ) (typed held : Bool)
     (left : List LengthWork) (previous : Bool)
     (h : s.trail[i]? = some (.lengthReached n typed held left previous)) :
@@ -3191,6 +3226,13 @@ theorem lengthTarget (s : SavedOn V) (i n : ℕ) (typed held : Bool)
 theorem returnedTarget (s : SavedOn V) (i : ℕ) (ds : ReturnReasons) (held : Bool)
     (h : s.trail[i]? = some (.returned ds held)) :
     answerTarget s i = some ds := by simp [answerTarget,h]
+
+theorem returnBeforeSkim (s : SavedOn V) (i : ℕ) (ds : ReturnReasons) (held : Bool)
+    (h : s.trail[i]? = some (.returned ds held)) (n : SkimNote) :
+    answerTarget (appendPassive s (.skim n)) i = some ds := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  apply returnedTarget _ _ _ held
+  simpa [appendPassive,List.getElem?_append_left lt] using h
 
 theorem resetFields (s : SavedOn V) (ds : ReturnReasons) (r : Row) :
     (resetRow s ds r).hole.id = r.hole.id ∧ (resetRow s ds r).hole.typing = r.hole.typing ∧

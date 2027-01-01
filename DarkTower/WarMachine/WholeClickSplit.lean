@@ -1619,5 +1619,94 @@ theorem afterDiagnosis :
 
 end Worker
 
+namespace SkimCitation
+
+def noteBefore := WholeClick.SkimExample.freshNote
+def withList := resumeOn input true (some (saveReading (fresh input true) noteBefore)) (some conditions)
+def withSkim := {afterWriting.1 with trail := .skim noteBefore :: afterWriting.1.trail}
+def citing := {proposed with source := fun _ => .condition 1 0}
+
+theorem firstList :
+    withList.trail = [.skim noteBefore,.conditions conditions] ∧
+    withSkim.trail.take 2 = withList.trail ∧
+    sourceText withSkim citing.parent citing.text (.condition 0 0) = none ∧
+    sourceText withSkim citing.parent citing.text (.condition 1 0) = some "Name" := by
+  have clear : noteBefore.raised = none := by
+    simp [noteBefore,WholeClick.SkimExample.freshNote,skimNote,skimChecked,advanceRow,WholeClick.SkimExample.reply]
+  rw [withList,saveReading,clear,withSkim,wrotePart.2,negative,firstNote]
+  exact ⟨rfl,rfl,rfl,rfl⟩
+
+theorem takesDraft :
+    askReply afterWriting.2 withSkim "initial" [citing] =
+      .proposals "initial" afterWriting.2.textHash [citing] := by
+  have fits := readyBatch
+  have ask : askNow afterWriting.2 withSkim parent := by
+    have old := fits.1.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])
+    have ready := fits.1
+    unfold withSkim
+    rw [wrotePart.2,negative,firstNote] at old ready ⊢
+    refine ⟨.inl ?_,?_,?_,?_⟩
+    · simpa [listedAsk,maySplit,parentStatement,narrow,inHandParts,fitsInHand,
+        refused,judgments,mayJudge,writtenBy,owed,finish,settled] using old
+    · simp [pending]
+    · simpa [needsWrite] using ready.2.2.1
+    · simp [LifecycleClick.closed]
+  have old := fits.2.2.2.2 proposed (by simp)
+  have valid := old.2.2.2.2.2
+  have checked : Valid ⟨withSkim⟩ citing := by
+    refine { valid with available := ?_, parts := ?_, fitted := ?_ }
+    · have h := valid.available
+      unfold withSkim
+      rw [wrotePart.2,negative,firstNote] at h ⊢
+      simpa [availableParent,parentOn,parentStatement,citing,namesPresent] using h
+    · have h := valid.parts
+      unfold withSkim
+      rw [wrotePart.2,negative,firstNote] at h ⊢
+      simpa [used,mentioned,citing,Ledger.splits,ancestor] using h
+    · obtain ⟨q,v,fit,author,⟨nonempty,cites,judge⟩,rest⟩ := valid.fitted
+      refine ⟨q,v,fit,author,⟨nonempty,?_,judge⟩,rest⟩
+      intro i hi
+      obtain ⟨text,read,ok⟩ := cites i hi
+      have eq : text = "Name" := Option.some.inj (read.symm.trans (by
+        rw [wrotePart.2,negative,firstNote]; rfl))
+      exact ⟨text,firstList.2.2.2.trans (congrArg some eq.symm),ok⟩
+  have batch : draftBatch afterWriting.2 withSkim parent [citing] := by
+    refine ⟨ask,by simp,by simp,by simp [citing,proposed,offeredDraft,a,b],?_⟩
+    intro p hp
+    rw [List.mem_singleton.mp hp]
+    exact ⟨old.1,old.2.1,old.2.2.1,by simpa [reviewedName,withSkim,citing] using old.2.2.2.1,
+      old.2.2.2.2.1,checked⟩
+  exact if_pos ⟨parent,rfl,batch⟩
+
+end SkimCitation
+
+namespace SkimAnswer
+open SelectionFeasibility.Clicks.Answer (returnedRow receipt)
+open SelectionMissionField.Example (pin)
+
+def readingAfter := skimNote (WholeClick.Example.atSave returnedRow) WholeClick.Example.account 1
+  SelectionMissionField.Example.a pin (by decide) WholeClick.SkimExample.reply
+def savedReturn := saveReading returnedRow readingAfter
+def said := EntryOn.operatorAnswer (V := Unit) 0 SelectionFeasibility.Clicks.Answer.words receipt true []
+
+theorem atReturn :
+    answerTarget savedReturn 0 = some [("initial",[.operator])] ∧
+    answerTarget savedReturn 1 = none ∧
+    LifecycleClick.answer savedReturn 1 SelectionFeasibility.Clicks.Answer.words receipt true = savedReturn ∧
+    let s := LifecycleClick.answer savedReturn 0 SelectionFeasibility.Clicks.Answer.words receipt true
+    s.trail = savedReturn.trail ++ [said] ∧ answerFor s "initial" said = true ∧
+    workerHistory s (LifecycleStart.row WholeClick.Example.x) = [said] := by
+  have quiet : readingAfter.raised = none := by
+    simp [readingAfter,skimNote,skimChecked,advanceRow,WholeClick.SkimExample.reply]
+  rw [savedReturn,saveReading,quiet]
+  refine ⟨returnBeforeSkim returnedRow 0 _ false rfl _,(skimTarget _ 1 readingAfter rfl).1,
+    (skimTarget _ 1 readingAfter rfl).2 _ _ _,?_⟩
+  simp [LifecycleClick.answer,answerTarget,mayAnswer,appendPassive,restore,returnedRow,said,
+    answerFor,workerHistory,LifecycleStart.row,restoredIds,putsBack,
+    SelectionFeasibility.Clicks.Answer.heldByOperator,SituatedMove.Example.operator,
+    SituatedMove.Example.initial,resume,resumeOn,fresh,freshFor,LifecycleClick.appendReturn,quiet]
+
+end SkimAnswer
+
 end
 end DarkTower.WarMachine.WholeClick.SplitExample
