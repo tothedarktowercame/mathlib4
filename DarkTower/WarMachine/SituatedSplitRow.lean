@@ -91,9 +91,7 @@ theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
   LifecycleClick.monotoneWin le ok
 
 /-- The shares come from this row, regardless of its typing. -/
-def sharesMatch :=
-  p.parts ≠ [] ∧ LifecycleSplit.before p = prior s (.attemptFill (parent p)) ∧
-  ∀ a ∈ p.parts, 0 ≤ a.share ∧ a.share ≤ 1
+abbrev sharesMatch := LifecycleSplit.sharesMatch s p
 
 theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a)) :
     forecast c s p = refused c s p := by
@@ -112,6 +110,7 @@ theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a)) :
   have decline : parent p ∉ attempts c s := by
     intro mem
     have win := (sameTest s _).mpr ((SituatedHandOver.offered c s _).mp mem).2
+    unfold parent at win
     rw [← ok.2.1] at win
     obtain ⟨a,rest,eq⟩ := List.exists_cons_of_ne_nil ok.1
     have ah := ok.2.2 a (by simp [eq])
@@ -298,7 +297,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       LifecycleClick.beats,menu,beliefs,rates,same]
   have allowedEq : readyEntry s = readyEntry t := by
     funext i
-    cases i <;> simp only [readyEntry,sharesMatch,beliefs]
+    cases i <;> simp only [readyEntry,sharesMatch,LifecycleSplit.sharesMatch,beliefs]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
@@ -342,7 +341,7 @@ theorem typing : typingChance startSave "initial" = 1/4 ∧ typingChance afterRe
   norm_num [chance,adequateValue,passing,bound]
 
 theorem shares : sharesMatch startSave named ∧ sharesMatch afterRefusal named := by
-  norm_num [sharesMatch,named,LifecycleSplit.before,parent,prior,startSave,afterRefusal,r,row]
+  norm_num [sharesMatch,LifecycleSplit.sharesMatch,named,LifecycleSplit.before,parent,prior,startSave,afterRefusal,r,row]
   simp
 
 theorem noParent : attempts view startSave = ∅ ∧ attempts view afterRefusal = ∅ := by

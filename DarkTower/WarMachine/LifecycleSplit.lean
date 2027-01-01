@@ -128,25 +128,6 @@ theorem typedParent (s : SavedOn V) (r : Row) (ok : Available s.mission.rows r)
     (names : namesPresent s) : availableParent s r :=
   ⟨⟨r,ok,.inl rfl⟩,names⟩
 
-theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
-    before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
-  obtain ⟨r,here,matchRow⟩ := ok.available.1
-  have id := (parentFields _ _ _ matchRow).1
-  have found : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) = some r := by
-    cases h : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) with
-    | none => exact (by simpa [id] using List.find?_eq_none.mp h r here.1)
-    | some u =>
-      have same := List.inj_on_of_nodup_map ok.unique (List.mem_of_find?_eq_some h) here.1
-        ((beq_iff_eq.mp (List.find?_some (p := fun (t : Row) => t.hole.id == p.parent.hole.id) h)).trans id.symm)
-      rw [same]
-  rw [LifecycleClick.prior,found]
-  have b := ok.prior
-  rcases matchRow with rfl|⟨_,_,_,_,_,same⟩
-  · simp [b]
-  · rw [same] at b
-    simp [fromList] at b
-    simpa using b.symm
-
 theorem dangling {l : Ledger V} {p : Proposal V} {r : Row} (hr : r ∈ l.saved.mission.rows)
     {i : String} (hi : i ∈ r.needs.getD []) (bad : ∀ t ∈ l.saved.mission.rows, t.hole.id ≠ i) :
     ¬ Valid l p := by
@@ -198,7 +179,7 @@ theorem pendingOnly {c : ViewOn V} {s : SavedOn V} {id : String} {p : Proposal V
   cases e <;> try simp at hp
   rename_i row pin ds
   obtain ⟨⟨rfl,rfl⟩,mem,openName⟩ := hp
-  exact ⟨⟨ds,he,mem⟩,openName⟩
+  exact ⟨⟨ds,he,mem⟩,openName.1⟩
 
 theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :
@@ -213,7 +194,8 @@ theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Propos
   change pending c s r.hole.id ++ _ = ds
   rw [ok.1.2.1]
   simp only [List.nil_append,List.flatMap_cons,List.flatMap_nil,List.append_nil]
-  exact List.filter_eq_self.mpr fun p hp => decide_eq_true (ok.2.2.2.2 p hp).2.2.2.1
+  exact List.filter_eq_self.mpr fun p hp => decide_eq_true
+    ⟨(ok.2.2.2.2 p hp).2.2.2.1,(ok.2.2.2.2 p hp).2.2.2.2.2.shares⟩
 
 theorem noSecondAsk {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :
@@ -1433,7 +1415,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
   refine ⟨⟨askOnList,by simp [pending,refusalOnList.1],by simp [needsWrite,refusalOnList.1]⟩,by simp,by simp,by simp [offeredDraft,a,b],?_⟩
   intro p hp
   rw [List.mem_singleton.mp hp]
-  refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft],by simp [reviewedName,noRecord,refusalOnList.1],
+  refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft,proposal,plan],by simp [reviewedName,noRecord,refusalOnList.1],
     ⟨rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩,?_⟩
   refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
   · have eq : refusedOnList.mission = listedStart.mission := by
@@ -1484,6 +1466,20 @@ def proposedOnList : SavedOn Bool := {refusedOnList with
 theorem oneDraft :
     pending writtenView proposedOnList "initial" = [offeredDraft] ∧
     ¬ askNow writtenView proposedOnList parent := ⟨pendingAfter draftFits,noSecondAsk draftFits⟩
+
+theorem failedDraft : ¬ unreviewed {offeredDraft with failures := "judged"} := by
+  simp [unreviewed]
+
+def newBelief : SavedOn Bool :=
+  {proposedOnList with mission := {proposedOnList.mission with
+    rows := [{parent with belief := some (1/10)}]}}
+
+theorem staleDraft :
+    EntryOn.proposals "initial" view.textHash [offeredDraft] ∈ newBelief.trail ∧
+    pending writtenView newBelief "initial" = [] := by
+  simp [pending,sharesMatch,prior,newBelief,proposedOnList,refusalOnList.1,offeredDraft,
+    before,a,b,parent,fromList,LifecycleStart.row,writtenView]
+  norm_num
 
 end Refusal
 

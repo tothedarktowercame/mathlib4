@@ -383,7 +383,7 @@ theorem reviewPlan : WholeClick.plan drafted sent.2 [narrowPattern,q] = .act rev
     rfl
   have ok : SituatedSplitRow.readyEntry drafted (.inr offeredDraft) := by
     change SituatedSplitRow.sharesMatch drafted offeredDraft
-    rw [SituatedSplitRow.sharesMatch,prior,show drafted.mission.rows = [parent] by rw [afterDraft.1,rowList.1,rowList.2.1]]
+    rw [SituatedSplitRow.sharesMatch,LifecycleSplit.sharesMatch,prior,show drafted.mission.rows = [parent] by rw [afterDraft.1,rowList.1,rowList.2.1]]
     norm_num [offeredDraft,a,b,SituatedSplitRow.parent,before,parent,fromList,LifecycleStart.row]
     simp
   apply picked sent.2 drafted (.inr offeredDraft) _ cat openRow none extra ordinary rfl ok fixed wants facts low

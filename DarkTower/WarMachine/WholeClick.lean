@@ -891,8 +891,8 @@ theorem returnExtra : SituatedNextMove.extra c (appendReturn s ds heldResult) = 
     have eq : LifecycleSplit.reviewedName (appendReturn s ds heldResult) id = LifecycleSplit.reviewedName s id := by
       funext name
       simp [LifecycleSplit.reviewedName,appendReturn]
-    simp only [LifecycleSplit.pending,eq]
-    simp [appendReturn]
+    simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
+    simp [appendReturn,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendReturn s ds heldResult) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleClick.maySplit,LifecycleClick.returnNarrow,LifecycleSplit.returnParent]
     rfl

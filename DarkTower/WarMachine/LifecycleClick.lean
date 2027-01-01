@@ -1689,11 +1689,47 @@ def reviewedName (s : SavedOn V) (id name : String) :=
   (∃ e ∈ s.splits, e.proposal.parent.hole.id = id ∧ e.proposal.name = name) ∨
     ∃ reason reply, EntryOn.rejected (.splitBy id name) reason (.review reply) ∈ s.trail
 
+theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) :
+    r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
+  rcases h with rfl|⟨_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
+
+theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
+  obtain ⟨r,here,matchRow⟩ := ok.available.1
+  have id := (parentFields _ _ _ matchRow).1
+  have found : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) = some r := by
+    cases h : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) with
+    | none => exact (by simpa [id] using List.find?_eq_none.mp h r here.1)
+    | some u =>
+      have same := List.inj_on_of_nodup_map ok.unique (List.mem_of_find?_eq_some h) here.1
+        ((beq_iff_eq.mp (List.find?_some (p := fun (t : Row) => t.hole.id == p.parent.hole.id) h)).trans id.symm)
+      rw [same]
+  rw [LifecycleClick.prior,found]
+  have b := ok.prior
+  rcases matchRow with rfl|⟨_,_,_,_,_,same⟩
+  · simp [b]
+  · rw [same] at b
+    simp [fromList] at b
+    simpa using b.symm
+
+/-- The trial and the list of pending drafts use the same starting shares.
+A change of belief leaves the draft in the trail but opens the question again. -/
+def sharesMatch (s : SavedOn V) (p : Proposal V) :=
+  p.parts ≠ [] ∧ before p = prior s (.attemptFill p.parent.hole.id) ∧
+  ∀ a ∈ p.parts, 0 ≤ a.share ∧ a.share ≤ 1
+
+theorem Valid.shares {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    sharesMatch l.saved p := by
+  refine ⟨?_,ok.starting,fun a ha => ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1⟩⟩
+  intro empty
+  have := ok.size
+  simp [empty] at this
+
 def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
   s.trail.flatMap fun
     | .proposals row pin drafts =>
       if row = id ∧ pin = c.textHash then
-        drafts.filter fun p => decide (¬ reviewedName s id p.name)
+        drafts.filter fun p => decide (¬ reviewedName s id p.name ∧ sharesMatch s p)
       else []
     | _ => []
 
@@ -1701,7 +1737,7 @@ def askNow (c : ViewOn V) (s : SavedOn V) (r : Row) :=
   canAsk c s r ∧ pending c s r.hole.id = [] ∧ needsWrite r.hole.id c.textHash s.trail.reverse = false
 
 def unreviewed (p : Proposal V) :=
-  p.review = none ∧ ∀ a ∈ p.parts, a.vote = none ∧ a.feasibility = none
+  p.review = none ∧ p.failures = "" ∧ ∀ a ∈ p.parts, a.vote = none ∧ a.feasibility = none
 
 def draftOK (c : ViewOn V) (s : SavedOn V) (r : Row) (p : Proposal V) :=
   p.name ≠ "" ∧ p.parent.hole.id = r.hole.id ∧ unreviewed p ∧
@@ -1743,10 +1779,6 @@ def reviewReply (c : ViewOn V) (s : SavedOn V) (id name : String) (p : Proposal 
     let t := (split ⟨s⟩ p).saved
     if accepts ⟨s⟩ p then t
     else refuse t (if ¬ Valid ⟨s⟩ p then .invalidSplit else if ¬ approved p then .splitReview else .noRise)
-
-theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) :
-    r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
-  rcases h with rfl|⟨_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
 
 theorem Valid.located {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     ∃ r ∈ l.saved.mission.rows, r.hole.id = p.parent.hole.id ∧ r.needs = p.parent.needs := by
