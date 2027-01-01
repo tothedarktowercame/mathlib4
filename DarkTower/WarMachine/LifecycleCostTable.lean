@@ -8,7 +8,7 @@ step. A separate judgment column would need another measured action.
 LifecycleClick.channel groups actions for the hole forecast, not for counts.
 No verdict or judge reliability is learned here. The table belongs to the
 machine. A reading with a missing job is partial, even if its lower
-level is known. The other missing readings are unknown.
+level is known. With no lower level the reading is unknown.
 -/
 namespace DarkTower.WarMachine.LifecycleCostLearning
 open DarkTower.AIF
@@ -94,11 +94,13 @@ theorem otherColumn (c : Counts) (a u : Kind) (k : CostBucket) (h : u ≠ a) :
   simp only [eq]
 
 /-- Exactly the measurement made by the frame. An incomplete reading
-keeps its lower level but cannot supply an observation. -/
+keeps its lower level but cannot supply an observation. For either
+missing cost the frame gives the job ids it knows. An empty list means
+no ids were supplied. It never makes a partial cost whole. -/
 inductive Measurement where
   | whole (level : CostBucket)
-  | incomplete (lower : CostBucket)
-  | unknown
+  | incomplete (lower : CostBucket) (missing : List String)
+  | unknown (missing : List String)
   deriving DecidableEq
 
 /-- Step identities are supplied by the frame and must be unique across
@@ -125,18 +127,30 @@ def update (t : Table) (r : Receipt) : Table :=
   if r.id ∈ t.seen then t else
     let next := {t with seen := insert r.id t.seen}
     match r.mark with
-    | .unknown => {next with unknown := t.unknown + 1}
-    | .incomplete _ => {next with partialCount := t.partialCount + 1}
+    | .unknown _ => {next with unknown := t.unknown + 1}
+    | .incomplete .. => {next with partialCount := t.partialCount + 1}
     | .whole k => {next with counts := add t.counts r.kind k}
 
-theorem unknownStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (e : r.mark = .unknown) :
+theorem unknownStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (jobs : List String) (e : r.mark = .unknown jobs) :
     (update t r).counts = t.counts ∧ (update t r).unknown = t.unknown + 1 := by
   simp [update, h, e]
 
 theorem partialStep (t : Table) (r : Receipt) (h : r.id ∉ t.seen) (k : CostBucket)
-    (e : r.mark = .incomplete k) :
+    (jobs : List String) (e : r.mark = .incomplete k jobs) :
     (update t r).counts = t.counts ∧ (update t r).partialCount = t.partialCount + 1 := by
   simp [update, h, e]
+
+/-- Replacing the list on a missing cost is a change to the record only. -/
+def Receipt.withJobs (r : Receipt) (jobs : List String) : Receipt :=
+  {r with mark := match r.mark with
+    | .whole k => .whole k
+    | .incomplete k _ => .incomplete k jobs
+    | .unknown _ => .unknown jobs}
+
+theorem updateNames (t : Table) (r : Receipt) (jobs : List String) :
+    update t (r.withJobs jobs) = update t r := by
+  cases r with
+  | mk id kind mark => cases mark <;> rfl
 
 theorem once (t : Table) (r : Receipt) : update (update t r) r = update t r := by
   have seen : r.id ∈ (update t r).seen := by
@@ -162,6 +176,14 @@ def fresh (seen : Finset String) : List Receipt → List Receipt
 
 def carry (t : Table) (rs : List Receipt) := rs.foldl update t
 
+theorem carryNames (t : Table) (rs : List Receipt) (names : Receipt → List String) :
+    carry t (rs.map fun r => r.withJobs (names r)) = carry t rs := by
+  induction rs generalizing t with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [carry,List.map_cons,List.foldl_cons,updateNames]
+    exact ih _
+
 theorem countsAfter (t : Table) (rs : List Receipt) (a : Kind) (k : CostBucket) :
     (carry t rs).counts.conc k a = t.counts.conc k a +
       ((fresh t.seen rs).countP (fun r => r.kind == a && r.level == some k) : ℚ) := by
@@ -180,7 +202,7 @@ theorem countsAfter (t : Table) (rs : List Receipt) (a : Kind) (k : CostBucket) 
       all_goals ring
 
 theorem unknownAfter (t : Table) (rs : List Receipt) :
-    (carry t rs).unknown = t.unknown + (fresh t.seen rs).countP (fun r => r.mark == .unknown) := by
+    (carry t rs).unknown = t.unknown + (fresh t.seen rs).countP (fun r => match r.mark with | .unknown _ => true | _ => false) := by
   induction rs generalizing t with
   | nil => simp [carry, fresh]
   | cons r rs ih =>
@@ -192,7 +214,7 @@ theorem unknownAfter (t : Table) (rs : List Receipt) :
 
 theorem partialAfter (t : Table) (rs : List Receipt) :
     (carry t rs).partialCount = t.partialCount + (fresh t.seen rs).countP
-      (fun r => match r.mark with | .incomplete _ => true | _ => false) := by
+      (fun r => match r.mark with | .incomplete .. => true | _ => false) := by
   induction rs generalizing t with
   | nil => simp [carry, fresh]
   | cons r rs ih =>

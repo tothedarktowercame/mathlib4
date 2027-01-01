@@ -21,12 +21,14 @@ Each move reads the plan's first choice at full length. Only hand-over
 uses the hole trial. A row needing a new pattern waits while other work
 goes on. LifecycleClick.choose, click and next are standalone comparisons,
 not part of this run. The view and pattern supply change with the action.
-The frame measures the whole step in uncached input plus output tokens,
+The frame reports the step's uncached input plus output tokens,
 including a batch of fits or all jobs of a reviewed attempt. Its receipt
 alone is the cost. The fill and typing fields retain the old observation
 and proposal labels, never a second measurement. Only a return is a wait.
 No mission, delivery, missing pattern and length add no stop receipt.
-A partial reading ends the run like an unknown one (provisional).
+A partial reading ends the run like an unknown one. Both retain the
+missing job ids supplied by the frame. The click trusts a whole mark.
+A return appends its own entry even if the same reason recurs.
 -/
 namespace DarkTower.WarMachine.WholeClick
 open SelectionRunRecord
@@ -198,6 +200,8 @@ inductive Ending where
   | missingPattern (row : String) (key : String × String)
   | returned (reasons : LifecycleClick.ReturnReasons)
   | lengthReached (n : ℕ)
+  /-- The cost cut takes precedence over the next delivery check.
+  Read delivery from the save: a passing last fill may have closed it. -/
   | unmeasured (mark : Measurement)
   deriving DecidableEq
 
@@ -375,7 +379,7 @@ def drive (reply : ReplyOn V) : ℕ → SavedOn V → ViewOn V → (ps : Supply 
       | some _ =>
         let recorded := {m with receipt := measure frame s c a}
         if recorded.receipt.any (fun r => r.level.isNone) then
-          ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD .unknown),some .noList,supply,none⟩
+          ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD (.unknown [])),some .noList,supply,none⟩
         else
           let costs := recorded.receipt.elim tab (LifecycleCostLearning.update tab)
           let rest := drive reply n (afterReceipt m.after costs) next supply frame costs
@@ -2438,13 +2442,15 @@ def thirdState := afterReceipt (LifecycleClick.first x q) typeCost
 
 def failedTrace (fill wait : Measurement) : Trace :=
   let work := step thirdState (LifecycleClick.seen x) (.attemptFill "initial") bad
+  let receipt : Receipt := ⟨"attempt",.attemptFill,fill⟩
   ⟨[{fitStep with receipt := some ⟨"fit",.fitRow,.whole .medium⟩},
      {typeStep with before := secondState,after := {LifecycleClick.first x q with current := secondState.current},receipt := some ⟨"type",.typeHole,.whole .high⟩},
-     {work with receipt := some ⟨"attempt",.attemptFill,fill⟩}],
-   (if fill = .unknown ∨ (∃ k, fill = .incomplete k) then {tried with current := thirdState.current} else afterReceipt tried (attemptCost fill)), LifecycleClick.seen x,
-   if fill = .unknown ∨ (∃ k, fill = .incomplete k) then .unmeasured fill else .returned reason,
+     {work with receipt := some receipt}],
+   (if receipt.level.isNone then {tried with current := thirdState.current}
+    else afterReceipt tried (attemptCost fill)), LifecycleClick.seen x,
+   if receipt.level.isNone then .unmeasured fill else .returned reason,
    some .noList,[LifecycleClick.pattern x],
-   if fill = .unknown ∨ (∃ k, fill = .incomplete k) then none else some ⟨"return",.stop,wait⟩⟩
+   if receipt.level.isNone then none else some ⟨"return",.stop,wait⟩⟩
 
 theorem typeStepFor (x : StartInput) (cost : Option LifecycleCostLearning.Counts) :
     let start := {LifecycleClick.fitted x q with current := cost}
@@ -2523,18 +2529,25 @@ theorem measuredRun (fill wait : Measurement) :
   cases fill <;> simp only [Option.isNone_some,Option.isNone_none,Bool.false_eq_true,if_false,if_true]
   case whole k =>
     rw [show afterReceipt {tried with current := thirdState.current} (LifecycleCostLearning.update (LifecycleCostLearning.update (LifecycleCostLearning.update LifecycleCostLearning.initial ⟨"fit",.fitRow,.whole .medium⟩) ⟨"type",.typeHole,.whole .high⟩) ⟨"attempt",.attemptFill,.whole k⟩) = afterReceipt tried (attemptCost (.whole k)) from rfl,next k]
-    simp only [failedTrace,Ending.advance,show a.id = "a" from rfl,reduceCtorEq,false_or,exists_false,if_false,firstSteps.1,finish]
+    simp only [failedTrace,Ending.advance,show a.id = "a" from rfl,Receipt.level,Option.isNone_some,Bool.false_eq_true,if_false,firstSteps.1,finish]
     rfl
-  all_goals simp [input,failedTrace,Ending.advance,show a.id = "a" from rfl]
+  all_goals simp [input,failedTrace,Receipt.level,Ending.advance,show a.id = "a" from rfl]
   all_goals repeat' first | exact firstSteps.1.symm | exact firstSteps.2.symm | exact finish.symm | constructor
 
+/-- The frame's missing jobs survive in both the receipt and the reason
+for the cut. In particular two lists cannot give the same cost issue. -/
+theorem partialIssue (jobs : List String) :
+    let t := failedTrace (.incomplete .medium jobs) (.whole .low)
+    t.receipts[2]? = some ⟨"attempt",.attemptFill,.incomplete .medium jobs⟩ ∧
+    t.costIssue = some (.incomplete .medium jobs) := ⟨rfl,rfl⟩
+
 theorem interruption :
-    store' (input .unknown (.whole .low)) misses "a" = some tried ∧
-    (carryTo (input .unknown (.whole .low)) misses none).costs.unknown = 1 ∧
-    store' (input (.incomplete .medium) (.whole .low)) misses "a" = some tried ∧
-    (carryTo (input (.incomplete .medium) (.whole .low)) misses none).costs.partialCount = 1 := by
+    store' (input (.unknown ["worker"]) (.whole .low)) misses "a" = some tried ∧
+    (carryTo (input (.unknown ["worker"]) (.whole .low)) misses none).costs.unknown = 1 ∧
+    store' (input (.incomplete .medium ["judge"]) (.whole .low)) misses "a" = some tried ∧
+    (carryTo (input (.incomplete .medium ["judge"]) (.whole .low)) misses none).costs.partialCount = 1 := by
   simp only [store',carryTo,machineAt,measuredRun]
-  simp [storeAt,closeStore,saveMoves,costAt,TraceOn.receiptsAt,failedTrace,plannedLength,input,LifecycleCostLearning.carry,LifecycleCostLearning.update,LifecycleCostLearning.initial,show i₁.costs = LifecycleCostLearning.initial from rfl]
+  simp [storeAt,closeStore,saveMoves,costAt,TraceOn.receiptsAt,failedTrace,Receipt.level,plannedLength,input,LifecycleCostLearning.carry,LifecycleCostLearning.update,LifecycleCostLearning.initial,show i₁.costs = LifecycleCostLearning.initial from rfl]
   unfold thirdState afterReceipt step SituatedMove.step
   rw [tried,bad,(LifecycleClick.run_failed_fill x q).1,(LifecycleClick.run_two x q).2.1]
   simp [persisted,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,
@@ -2546,8 +2559,8 @@ theorem interruption :
 theorem waiting :
     (carryTo (input (.whole .high) (.whole .low)) misses none).costs.counts.conc .low .stop =
       LifecycleCostLearning.seed.conc .low .stop + 1 ∧
-    (carryTo (input (.whole .high) .unknown) misses none).costs.unknown = 1 ∧
-    (failedTrace (.whole .high) .unknown).costIssue = some .unknown := by
+    (carryTo (input (.whole .high) (.unknown ["wait"])) misses none).costs.unknown = 1 ∧
+    (failedTrace (.whole .high) (.unknown ["wait"])).costIssue = some (.unknown ["wait"]) := by
   simp only [carryTo,machineAt,measuredRun]
   simp [costAt,TraceOn.receiptsAt,TraceOn.costIssue,failedTrace,plannedLength,input,LifecycleCostLearning.carry,LifecycleCostLearning.update,LifecycleCostLearning.initial,Receipt.level,LifecycleCostLearning.add,show i₁.costs = LifecycleCostLearning.initial from rfl]
 

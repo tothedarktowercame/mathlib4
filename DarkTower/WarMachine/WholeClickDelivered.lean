@@ -904,21 +904,57 @@ theorem twoMoves (z : LifecycleStart.StartInput) (tab : Table) (id : String) (co
   all_goals repeat' first | exact (WholeClick.persistedEq _ (WholeClick.currentSecond z q)) | constructor
 
 def one : WholeClick.ClickInput := {first4 with frame := some (label "a" (.whole .high))}
-def more := WholeClick.carryTo (ready one) (respond x) (some (label "d" (.incomplete .medium)))
+def more := WholeClick.carryTo (ready one) (respond x) (some (label "d" (.incomplete .medium ["judge"])))
 def firstTable := LifecycleCostLearning.carry (two LifecycleCostLearning.initial "a")
   [⟨"a/attempt",.attemptFill,.whole .high⟩]
 
-theorem actualFirst :
-    click one (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
-      (runPart x LifecycleCostLearning.initial "a" (.whole .high)) := by
-  have rawEq : (ready one).raw = raw4 := by
-    simp [ready,readyOn,one,first4,i₁,input3,feed_noneOn,raw4,raw]
-  have atOne : WholeClick.lookup (ready one) 1 = some a := by
-    simp [WholeClick.lookup,ready,readyFed,show (readyOn one).raw = raw4 from rawEq,waiting]
+theorem firstWithCost (cost : Measurement) :
+    let i := {first4 with frame := some (label "a" cost)}
+    click i (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
+      (runPart x LifecycleCostLearning.initial "a" cost) := by
+  intro i
+  have rawEq : (ready i).raw = raw4 := by
+    simp [ready,readyOn,i,first4,i₁,input3,feed_noneOn,raw4,raw]
+  have atOne : WholeClick.lookup (ready i) 1 = some a := by
+    simp [WholeClick.lookup,ready,readyFed,show (readyOn i).raw = raw4 from rawEq,waiting]
     rfl
-  have h := freshAt one a (respond x) (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
+  have h := freshAt i a (respond x) (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
   rw [rawEq] at h
   exact h
+
+theorem actualFirst :
+    click one (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
+      (runPart x LifecycleCostLearning.initial "a" (.whole .high)) :=
+  firstWithCost _
+
+/-- The passing fill is saved before the cost cut. Delivery is read
+from the save even though the ending reports the unknown cost. -/
+theorem unknownDelivery (jobs : List String) :
+    let i := {first4 with frame := some (label "a" (.unknown jobs))}
+    let t := runPart x LifecycleCostLearning.initial "a" (.unknown jobs)
+    click i (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] []) t ∧
+    t.ending = .unmeasured (.unknown jobs) ∧ t.costIssue = some (.unknown jobs) ∧
+    storeOn i (respond x) "a" = some (LifecycleClick.second x q) ∧
+    LifecycleClick.delivered (LifecycleClick.second x q) = true := by
+  intro i t
+  have h := twoMoves x LifecycleCostLearning.initial "a" (.unknown jobs)
+  have cut : t.ending = .unmeasured (.unknown jobs) := h.2.2.2.2
+  have last : t.moves.length = 3 := h.1
+  have ran : click i (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] []) t :=
+    firstWithCost _
+  refine ⟨ran,cut,by simp [WholeClick.TraceOn.costIssue,cut],?_,
+    (LifecycleClick.run_two x q).2.2.2.2.2.2⟩
+  have hs : WholeClick.saveMoves i.saved "a" t.moves =
+      if t.moves.isEmpty then i.saved else Function.update i.saved "a" (some (WholeClick.persisted t.last)) :=
+    WholeClick.savedLast (respond x) 4 (opening x LifecycleCostLearning.initial)
+      (LifecycleClick.seen x) i.saved "a" [] (some (label "a" (.unknown jobs))) LifecycleCostLearning.initial
+  have ne : t.moves.isEmpty = false := by cases m : t.moves <;> simp [m] at last ⊢
+  change WholeClick.storeAt i.saved (click i (respond x)) WholeClick.plannedLength "a" = _
+  rw [ran]
+  change WholeClick.closeStore (WholeClick.saveMoves i.saved "a" (t.moves.take 4)) "a" t 4 "a" = _
+  have bound : t.moves.length ≤ 4 := by omega
+  rw [List.take_of_length_le bound,WholeClick.closeStore,if_pos bound,cut,hs,if_neg (by simp [ne])]
+  exact (Function.update_self _ _ _).trans (congrArg some h.2.2.2.1)
 
 theorem firstSaved : more.saved = next.saved ∧ more.costs = firstTable := by
   let t := runPart x LifecycleCostLearning.initial "a" (.whole .high)
@@ -951,7 +987,7 @@ theorem firstSaved : more.saved = next.saved ∧ more.costs = firstTable := by
 
 theorem secondClick :
     click more (respond xd) = .work (run (ready next).raw) "d" (.act (.fitRow "initial") [] [])
-      (runPart xd firstTable "d" (.incomplete .medium)) := by
+      (runPart xd firstTable "d" (.incomplete .medium ["judge"])) := by
   have rawEq : (ready more).raw = (ready next).raw := by
     change feed more.saved raw4 = feed next.saved raw4
     rw [firstSaved.1]
@@ -965,7 +1001,7 @@ theorem secondClick :
     simp [saved2,saved1,i₁,input3]
   have h := freshAt more d (respond xd) (by rw [rawEq]; exact selected4) atOne (by decide) rfl rfl noneD rfl rfl
   rw [rawEq] at h
-  change click more (respond xd) = .work _ _ _ (runPart xd more.costs "d" (.incomplete .medium)) at h
+  change click more (respond xd) = .work _ _ _ (runPart xd more.costs "d" (.incomplete .medium ["judge"])) at h
   rw [firstSaved.2] at h
   exact h
 
@@ -976,16 +1012,16 @@ theorem counted :
     afterSecond.costs.counts.conc .high .attemptFill = LifecycleCostLearning.seed.conc .high .attemptFill + 1 ∧
     afterSecond.costs.counts.conc .medium .attemptFill = LifecycleCostLearning.seed.conc .medium .attemptFill ∧
     afterSecond.costs.partialCount = 1 ∧ afterSecond.costs.unknown = 0 := by
-  have h := twoMoves xd firstTable "d" (.incomplete .medium)
+  have h := twoMoves xd firstTable "d" (.incomplete .medium ["judge"])
   dsimp only at h
   have runD := secondClick
   change WholeClick.click (ready more) (respond xd) = _ at runD
   have endTable : afterSecond.costs =
       LifecycleCostLearning.carry firstTable
-        [⟨"d/fit",.fitRow,.whole .low⟩,⟨"d/type",.typeHole,.whole .low⟩,⟨"d/attempt",.attemptFill,.incomplete .medium⟩] := by
+        [⟨"d/fit",.fitRow,.whole .low⟩,⟨"d/type",.typeHole,.whole .low⟩,⟨"d/attempt",.attemptFill,.incomplete .medium ["judge"]⟩] := by
     unfold afterSecond WholeClick.carryTo WholeClick.machineAt
     rw [runD]
-    change LifecycleCostLearning.carry more.costs ((runPart xd firstTable "d" (.incomplete .medium)).receiptsAt 4) = _
+    change LifecycleCostLearning.carry more.costs ((runPart xd firstTable "d" (.incomplete .medium ["judge"])).receiptsAt 4) = _
     rw [firstSaved.2,WholeClick.finalCosts _ _ _ (by rw [h.1]; decide),WholeClick.TraceOn.costs,h.2.2.1]
     rfl
   rw [endTable]
@@ -993,7 +1029,7 @@ theorem counted :
     LifecycleCostLearning.add]
 
 theorem secondScores :
-    let t := runPart xd firstTable "d" (.incomplete .medium)
+    let t := runPart xd firstTable "d" (.incomplete .medium ["judge"])
     let s := WholeClick.afterReceipt (LifecycleClick.first xd q) (two firstTable "d")
     let m : Finset Action := {.attemptFill "initial",.stop}
     (t.moves[2]?).map (fun a => a.before.current) = some s.current ∧

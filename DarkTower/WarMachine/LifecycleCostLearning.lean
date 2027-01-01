@@ -19,8 +19,10 @@ def column : LifecycleClick.Action → Option Kind
   | .stop => some .stop
   | .done => none
 
+/-- A bare missing level supplies no job ids. A frame with job ids
+passes its mark directly to WholeClick.measure. -/
 def receiptFor (a : LifecycleClick.Action) (id : String) (level : Option CostBucket) :=
-  (column a).map fun kind => Receipt.mk id kind (level.elim .unknown .whole)
+  (column a).map fun kind => Receipt.mk id kind (level.elim (.unknown []) .whole)
 
 /-- LifecycleClick.channel selects the reading, not the column. On the
 return channel a split still uses its own cost. Done enacts no move. -/
@@ -62,7 +64,7 @@ def high (id : String) : Receipt := ⟨id, .attemptFill, .whole .high⟩
 def after (ids : List String) := carry initial (ids.map high)
 
 theorem mixed :
-    let t := carry initial [high "one", ⟨"two",.attemptFill,.incomplete .low⟩]
+    let t := carry initial [high "one", ⟨"two",.attemptFill,.incomplete .low ["judge"]⟩]
     t.counts.conc .high .attemptFill = seed.conc .high .attemptFill + 1 ∧
     t.counts.conc .low .attemptFill = seed.conc .low .attemptFill ∧ t.partialCount = 1 ∧ t.unknown = 0 := by
   dsimp only
