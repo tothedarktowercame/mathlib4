@@ -290,6 +290,7 @@ abbrev ReturnReasons := List (String × List Cause)
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
   | lengthReached (n : ℕ) (typed heldResult : Bool)
+  | operatorAnswer (index : ℕ) (words receipt : String) (canNow : Bool)
   | conditions (list : JudgedList V)
   | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
@@ -339,7 +340,8 @@ def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : Save
 
 /-- End-of-click bookkeeping is visible to selection, not to the plan or hole trial. -/
 def Passive (e : EntryOn V) : Prop :=
-  (∃ ds held, e = .returned ds held) ∨ ∃ n typed held, e = .lengthReached n typed held
+  (∃ ds held, e = .returned ds held) ∨
+  (∃ n typed held, e = .lengthReached n typed held) ∨ ∃ i w r b, e = .operatorAnswer i w r b
 
 def appendPassive (s : SavedOn V) (e : EntryOn V) : SavedOn V :=
   {s with trail := s.trail ++ [e]}
@@ -1520,7 +1522,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
-  | .returned _ _ | .lengthReached .. => []
+  | .returned _ _ | .lengthReached .. | .operatorAnswer .. => []
   | .conditions _ => []
   | .proposals id _ _ => [id]
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
@@ -2022,29 +2024,29 @@ include h
 
 theorem passiveJudgments :
     judgments (appendPassive s e).trail = judgments s.trail := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
 
 theorem passiveBelief (id : String) :
     typingBelief (appendPassive s e) id = typingBelief s id := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
 
 theorem passiveRefused (id hash : String) :
     refused id hash (appendPassive s e) = refused id hash s := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,refused]
 
 theorem passiveNarrow (r : Row) :
     narrow c (appendPassive s e) r = narrow c s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,narrow]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,narrow]
 
 theorem passiveNeeds (id hash : String) :
     needsWrite id hash (appendPassive s e).trail.reverse = needsWrite id hash s.trail.reverse := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
 
 theorem passiveFits (r : Row) :
     fitsInHand c (appendPassive s e) r = fitsInHand c s r := by
   unfold fitsInHand
   rw [passiveRefused _ _ h,passiveJudgments _ _ h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive]
 
 theorem passiveOffers (r : Row) :
     offer c (appendPassive s e) r = offer c s r := by
@@ -2058,7 +2060,7 @@ theorem passiveActions :
 
 theorem passiveHeld (id : String) (p : FittedPattern V) (q : String) :
     heldFit c (appendPassive s e) id p q ↔ heldFit c s id p q := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
 
 end PassiveReaders
 
@@ -2269,6 +2271,16 @@ theorem refuseRevision (s : SavedOn V) (i q : String) (o : HoleObservation) (ids
     apply c s (.attemptFill i) (.fill q o ids) =
       {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids)]} := by
   simp [apply,id,same]
+/-- The answer cites a trail position, never a row name supplied by the
+operator. Only rows named in that return receive the words. -/
+def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
+  | .operatorAnswer i _ _ true =>
+    match s.trail[i]? with
+    | some (.returned ds _) => ds.any fun item => item.1 == id &&
+        (item.2.contains .notBetter || item.2.contains .operator)
+    | _ => false
+  | _ => false
+
 /-- The worker sees the failed attempts on this statement since the last
 accepted typing of the row. The original entries distinguish the worker's
 words from a judge's evidence, including its receipt. -/
@@ -2281,8 +2293,8 @@ def workerHistory (s : SavedOn V) (r : Row) : List (EntryOn V) :=
     recent.reverse.filter fun
       | .notDone id statement .. => id == r.hole.id && statement == q
       | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
-      | _ => false
-  | _ => []
+      | e => answerFor s r.hole.id e
+  | _ => s.trail.filter (answerFor s r.hole.id)
 
 theorem unanswered (s : SavedOn V) (i : String) :
     apply c s (.attemptFill i) .nothing =
@@ -2297,8 +2309,8 @@ theorem historyWithoutReports (s : SavedOn V) (r : Row)
         | _ => true
       recent.reverse.filter fun
         | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
-        | _ => false
-    | _ => [] := by
+        | e => answerFor s r.hole.id e
+    | _ => s.trail.filter (answerFor s r.hole.id) := by
   unfold workerHistory
   split <;> try rfl
   dsimp only
@@ -2345,13 +2357,13 @@ theorem sameFailure (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason
 
 /-- Replacing a belief leaves the least closure alone. In particular a
 claim that depends on a filled row still has exactly the same witnesses. -/
-theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
+theorem creditMap (s t : SavedOn V) (f : Row → Row)
     (rows : t.mission.rows = s.mission.rows.map f)
     (want : t.mission.wantOf = s.mission.wantOf) (stated : t.mission.stated = s.mission.stated)
-    (same : ∀ r, (f r).hole = r.hole ∧ (f r).scope = r.scope ∧ (f r).needs = r.needs)
+    (same : ∀ r, (f r).hole.id = r.hole.id ∧ (f r).hole.typing = r.hole.typing ∧ (f r).scope = r.scope ∧ (f r).needs = r.needs)
     (r : Row) : credited t.mission (f r) ↔ credited s.mission r := by
   have filled (u : Row) : LifecycleHoleContext.Filled (f u) ↔ LifecycleHoleContext.Filled u := by
-    simp only [LifecycleHoleContext.Filled,(same u).1,(same u).2.1]
+    simp only [LifecycleHoleContext.Filled,(same u).2.1,(same u).2.2.1]
   constructor
   · intro h p step
     apply h (fun u => ∀ v, f v = u → p v) _ r rfl
@@ -2359,7 +2371,7 @@ theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
     subst u
     apply step v ((filled v).mp done)
     intro i hi
-    obtain ⟨a,ha,id,why⟩ := ready i (by rw [(same v).2.2]; exact hi)
+    obtain ⟨a,ha,id,why⟩ := ready i (by rw [(same v).2.2.2]; exact hi)
     rw [rows] at ha
     obtain ⟨b,hb,rfl⟩ := List.mem_map.mp ha
     rw [(same b).1] at id
@@ -2378,7 +2390,7 @@ theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
     intro u done ready
     apply step _ ((filled u).mpr done)
     intro i hi
-    rw [(same u).2.2] at hi
+    rw [(same u).2.2.2] at hi
     obtain ⟨a,ha,id,why⟩ := ready i hi
     rw [rows,want,stated]
     refine ⟨f a,List.mem_map_of_mem ha,by rw [(same a).1]; exact id,?_⟩
@@ -2388,6 +2400,220 @@ theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
       rcases all x hx with old|⟨w,hw,cc,held⟩
       · exact .inl old
       · exact .inr ⟨f w,List.mem_map_of_mem hw,cc,by rw [(same w).1]; exact held⟩
+
+theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
+    (rows : t.mission.rows = s.mission.rows.map f)
+    (want : t.mission.wantOf = s.mission.wantOf) (stated : t.mission.stated = s.mission.stated)
+    (same : ∀ r, (f r).hole = r.hole ∧ (f r).scope = r.scope ∧ (f r).needs = r.needs)
+    (r : Row) : credited t.mission (f r) ↔ credited s.mission r :=
+  creditMap s t f rows want stated (fun r => ⟨congrArg (·.id) (same r).1,
+    congrArg (·.typing) (same r).1,(same r).2⟩) r
+
+section Answer
+/-- Provisional RESET, not a fresh observation through the instrument.
+The saved answer says which ending it answers and whether the operator
+says the work can now be done. Replace this reset when the reliability
+of that answer is learned. Keep all old entries and their indices. -/
+def putsBack (ds : ReturnReasons) (id : String) : Bool :=
+  !(ds.any fun e => e.1 == id && e.2.contains .operator) &&
+    ds.any fun e => e.1 == id && e.2.contains .notBetter
+
+/-- Only an answer that restored this row ends its spell of failures.
+An answer to a length ending resets feasibility alone. The citation is
+an index into the whole trail, not into the reversed suffix. -/
+def closesFailures (trail : List (EntryOn V)) (id : String) : EntryOn V → Bool
+  | .operatorAnswer i _ _ true =>
+    match trail[i]? with
+    | some (.returned ds _) => putsBack ds id
+    | _ => false
+  | .fill _ o .. => o.holeId == id && o.value == .passingWitness
+  | _ => false
+
+def failurePrior (id : String) : EntryOn V → Option ℚ
+  | .fill _ o b .. => if o.holeId == id && o.value == .recordedMismatch then some b else none
+  | .notDone row _ _ _ _ b .. => if row == id then some b else none
+  | _ => none
+
+/-- Read the oldest failure since the last pass or restoration of this row. -/
+def beforeFailures (id : String) (trail : List (EntryOn V)) : Option ℚ :=
+  (trail.reverse.takeWhile fun e => !(closesFailures trail id e)).reverse.findSome? (failurePrior id)
+
+def resetRow (s : SavedOn V) (ds : ReturnReasons) (r : Row) : Row :=
+  if LifecycleHoleContext.Filled r then r
+  else if ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) then
+    {r with hole := {r.hole with resolver := .agent "agent"}}
+  else if putsBack ds r.hole.id then
+    {r with belief := (beforeFailures r.hole.id s.trail).orElse fun _ => r.belief}
+  else r
+
+def restore (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
+  {s with mission := {s.mission with rows := s.mission.rows.map (resetRow s ds)}}
+
+/-- An older ending is stale. A negative answer may be followed by a
+different answer on the same ending. A positive answer closes it. -/
+def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
+  | .operatorAnswer _ w r false => canNow || !(w == words && r == receipt)
+  | _ => false
+
+def answer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) : SavedOn V :=
+  if (s.trail.drop (i+1)).all (mayAnswer words receipt canNow) then
+    let entry := EntryOn.operatorAnswer i words receipt canNow
+    match s.trail[i]? with
+    | some (.returned ds _) => appendPassive (if canNow then restore s ds else s) entry
+    | some (.lengthReached ..) => appendPassive s entry
+    | _ => s
+  else s
+
+theorem answerTwice (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) :
+    answer (answer s i words receipt canNow) i words receipt canNow = answer s i words receipt canNow := by
+  have stop (t : SavedOn V) (len : t.trail.length = s.trail.length) (ok : i < s.trail.length) :
+      answer (appendPassive t (.operatorAnswer i words receipt canNow)) i words receipt canNow =
+        appendPassive t (.operatorAnswer i words receipt canNow) := by
+    have le : i+1 ≤ t.trail.length := by omega
+    simp [answer,appendPassive,List.drop_append_of_le_length le,mayAnswer]
+    cases canNow <;> simp
+  conv => lhs; arg 1; unfold answer
+  split
+  · rename_i ok
+    have go {e : EntryOn V} (h : s.trail[i]? = some e) : i < s.trail.length :=
+      (List.getElem?_eq_some_iff.mp h).choose
+    split
+    · rename_i h
+      rw [stop _ (by split <;> rfl) (go h)]
+      simp only [answer,if_pos ok,h]
+    · rename_i h
+      rw [stop _ rfl (go h)]
+      simp only [answer,if_pos ok,h]
+    · rfl
+  · rfl
+
+theorem resetFields (s : SavedOn V) (ds : ReturnReasons) (r : Row) :
+    (resetRow s ds r).hole.id = r.hole.id ∧ (resetRow s ds r).hole.typing = r.hole.typing ∧
+    (resetRow s ds r).scope = r.scope ∧ (resetRow s ds r).needs = r.needs ∧
+    (resetRow s ds r).hole.place = r.hole.place ∧ (LifecycleHoleContext.Filled r → resetRow s ds r = r) := by
+  unfold resetRow
+  split
+  · simp
+  · rename_i h
+    split
+    · exact ⟨rfl,rfl,rfl,rfl,rfl,fun x => (h x).elim⟩
+    · split <;> exact ⟨rfl,rfl,rfl,rfl,rfl,fun x => (h x).elim⟩
+
+theorem resetBelief (s : SavedOn V) (ds : ReturnReasons) (r : Row)
+    (openRow : ¬ LifecycleHoleContext.Filled r)
+    (noOp : ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = false)
+    (named : ds.any (fun e => e.1 == r.hole.id && e.2.contains .notBetter) = true)
+    (b : ℚ) (old : beforeFailures r.hole.id s.trail = some b) :
+    (resetRow s ds r).belief = some b := by
+  have put : putsBack ds r.hole.id = true := by simp only [putsBack,noOp,named]; rfl
+  rw [resetRow,if_neg openRow,if_neg (Bool.eq_false_iff.mp noOp),if_pos put,old]
+  rfl
+
+/-- A positive answer changes exactly the row at this position by the
+prior from the first failure in the current spell, if there was one. -/
+theorem answerReset (s : SavedOn V) (i : ℕ) (words receipt : String) (ds : ReturnReasons)
+    (held : Bool) (atReturn : s.trail[i]? = some (.returned ds held))
+    (ok : answer s i words receipt true ≠ s)
+    (j : ℕ) (r : Row) (atRow : s.mission.rows[j]? = some r)
+    (openRow : ¬ LifecycleHoleContext.Filled r) (named : putsBack ds r.hole.id = true) :
+    let recent := (s.trail.reverse.takeWhile fun e => !(closesFailures s.trail r.hole.id e)).reverse
+    let old := recent.findSome? (failurePrior r.hole.id)
+    (answer s i words receipt true).mission.rows[j]?.map Row.belief =
+      some (old.orElse fun _ => r.belief) := by
+  have allowed : (s.trail.drop (i+1)).all (mayAnswer words receipt true) = true := by
+    by_contra h
+    exact ok (by rw [answer,if_neg h])
+  have noOp := (Bool.and_eq_true_iff.mp named).1
+  have notOp : ¬ ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = true := by
+    exact fun h => by rw [h] at noOp; contradiction
+  dsimp only
+  rw [answer,if_pos allowed,atReturn]
+  change ((s.mission.rows.map (resetRow s ds))[j]?).map Row.belief = _
+  rw [List.getElem?_map,atRow]
+  simp only [Option.map_some,resetRow,if_neg openRow,if_neg notOp,if_pos named]
+  rfl
+
+theorem resetAgent (s : SavedOn V) (ds : ReturnReasons) (r : Row)
+    (openRow : ¬ LifecycleHoleContext.Filled r)
+    (named : ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = true) :
+    (resetRow s ds r).hole.resolver = .agent "agent" ∧ (resetRow s ds r).belief = r.belief := by
+  rw [resetRow,if_neg openRow,if_pos named]
+  exact ⟨rfl,rfl⟩
+
+theorem restoreFacts (s : SavedOn V) (ds : ReturnReasons) :
+    finish (restore s ds) = finish s ∧ delivered (restore s ds) = delivered s := by
+  let t := restore s ds
+  let f := resetRow s ds
+  have rows : t.mission.rows = s.mission.rows.map f := rfl
+  have fields (r : Row) := resetFields s ds r
+  have credit := creditMap s t f rows rfl rfl (fun r => ⟨(fields r).1,(fields r).2.1,
+      (fields r).2.2.1,(fields r).2.2.2.1⟩)
+  have facts : finish t = finish s := by
+    ext x
+    rw [finish,finish,factsHeld,factsHeld,rows]
+    refine or_congr Iff.rfl ⟨?_,?_⟩
+    · rintro ⟨a,ha,cc,w⟩
+      obtain ⟨u,hu,rfl⟩ := List.mem_map.mp ha
+      rw [(fields u).1] at w
+      exact ⟨u,hu,(credit u).mp cc,w⟩
+    · rintro ⟨u,hu,cc,w⟩
+      exact ⟨f u,List.mem_map_of_mem hu,(credit u).mpr cc,by rw [(fields u).1]; exact w⟩
+  refine ⟨facts,?_⟩
+  change delivered t = delivered s
+  apply Bool.eq_iff_iff.mpr
+  rw [delivered,delivered,List.all_eq_true,List.all_eq_true,rows]
+  have eq (u : Row) : (u.scope = .inScope → settled s u) ↔ ((f u).scope = .inScope → settled t (f u)) := by
+    simp only [settled,show (f u).hole.id = u.hole.id from (fields u).1,
+      show (f u).scope = u.scope from (fields u).2.2.1,credit u,show
+      (LifecycleFirstFit.facts t.mission).holds = (LifecycleFirstFit.facts s.mission).holds from facts]
+    rfl
+  constructor
+  · intro h u hu
+    exact decide_eq_true ((eq u).mpr (of_decide_eq_true (h _ (List.mem_map_of_mem hu))))
+  · intro h v hv
+    obtain ⟨u,hu,rfl⟩ := List.mem_map.mp hv
+    exact decide_eq_true ((eq u).mp (of_decide_eq_true (h u hu)))
+
+theorem staleAnswer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool)
+    (later : ∃ e ∈ s.trail.drop (i+1), mayAnswer words receipt canNow e = false) :
+    answer s i words receipt canNow = s := by
+  obtain ⟨e,he,bad⟩ := later
+  have stop : ¬ (s.trail.drop (i+1)).all (mayAnswer words receipt canNow) = true := by
+    intro ok
+    exact Bool.false_ne_true (bad.symm.trans (List.all_eq_true.mp ok e he))
+  simp [answer,stop]
+
+theorem answerNo (s : SavedOn V) (i : ℕ) (words receipt : String) :
+    answer s i words receipt false = s ∨
+    answer s i words receipt false = appendPassive s (.operatorAnswer i words receipt false) := by
+  unfold answer
+  split
+  · split <;> first | exact .inl rfl | exact .inr rfl
+  · exact .inl rfl
+
+theorem answerFields (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) :
+    let t := answer s i words receipt canNow
+    t.splits = s.splits ∧ t.mission.wantOf = s.mission.wantOf ∧ t.mission.stated = s.mission.stated ∧
+    s.trail <+: t.trail ∧ finish t = finish s ∧ delivered t = delivered s ∧
+    (t.mission.rows = s.mission.rows ∨ ∃ ds, t.mission.rows = s.mission.rows.map (resetRow s ds)) := by
+  have same : s.splits = s.splits ∧ s.mission.wantOf = s.mission.wantOf ∧
+      s.mission.stated = s.mission.stated ∧ s.trail <+: s.trail ∧ finish s = finish s ∧
+      delivered s = delivered s ∧ (s.mission.rows = s.mission.rows ∨
+        ∃ ds, s.mission.rows = s.mission.rows.map (resetRow s ds)) :=
+    ⟨rfl,rfl,rfl,List.prefix_rfl,rfl,rfl,.inl rfl⟩
+  dsimp only [answer]
+  split
+  · split
+    · rename_i ds _ _
+      cases canNow
+      · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,rfl,rfl,.inl rfl⟩
+      · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,(restoreFacts s ds).1,(restoreFacts s ds).2,
+          .inr ⟨ds,rfl⟩⟩
+    · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,rfl,rfl,.inl rfl⟩
+    · exact same
+  · exact same
+
+end Answer
 
 theorem beliefFacts (s : SavedOn V) (r : Row) (b : ℚ) (e : EntryOn V)
     (unique : ∀ u ∈ s.mission.rows, u.hole.id = r.hole.id → u = r) :

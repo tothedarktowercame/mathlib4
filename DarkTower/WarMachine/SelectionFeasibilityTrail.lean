@@ -34,12 +34,21 @@ def observation : EntryOn V → Option (Option Attempt × ObservationValue)
   | .returned _ false | .lengthReached _ false false => some (none,.recordedMismatch)
   | _ => none
 
+/-- A positive answer resets earlier failures, including failed returns and
+length endings. Keep passes and keep the original deduplication keys. -/
+def reset : EntryOn V → Bool
+  | .operatorAnswer _ _ _ true => true
+  | _ => false
+
+def keep (es : List (EntryOn V)) (v : ObservationValue) (rest : List ObservationValue) :=
+  if es.any reset && v == .recordedMismatch then rest else v :: rest
+
 def scan (seen : List Attempt) : List (EntryOn V) → List ObservationValue
   | [] => []
   | e :: es => match observation e with
     | none => scan seen es
-    | some (none,v) => v :: scan seen es
-    | some (some k,v) => if k ∈ seen then scan seen es else v :: scan (k :: seen) es
+    | some (none,v) => keep es v (scan seen es)
+    | some (some k,v) => if k ∈ seen then scan seen es else keep es v (scan (k :: seen) es)
 
 def readings (s : SavedOn V) := scan [] s.trail
 def read (s : SavedOn V) := belief (readings s)
@@ -64,14 +73,19 @@ theorem empty (s : SavedOn V) (h : ∀ e ∈ s.trail, observation e = none) :
   exact ⟨eq,by rw [read,readings,eq,initial]⟩
 
 theorem lengthScan (es : List (EntryOn V)) (seen : List Attempt) (n : ℕ) (typed held : Bool) :
-    scan seen (es ++ [.lengthReached n typed held]) =
+    scan seen (es ++ [EntryOn.lengthReached n typed held]) =
       scan seen es ++ if typed || held then [] else [.recordedMismatch] := by
   induction es generalizing seen with
   | nil => cases typed <;> cases held <;> rfl
   | cons e es ih =>
     rw [List.cons_append,scan,scan]
-    split <;> simp only [ih,List.cons_append]
-    split <;> simp only [List.cons_append]
+    have quiet : (es ++ [EntryOn.lengthReached n typed held]).any reset = es.any reset := by simp [reset]
+    split
+    · exact ih _
+    · simp only [keep,quiet,ih]; split <;> rfl
+    · split
+      · exact ih _
+      · simp only [keep,quiet,ih]; split <;> rfl
 
 theorem lengthReading (s : SavedOn V) (n : ℕ) (typed held : Bool) :
     readings (LifecycleClick.appendPassive s (.lengthReached n typed held)) =
@@ -79,14 +93,19 @@ theorem lengthReading (s : SavedOn V) (n : ℕ) (typed held : Bool) :
   lengthScan s.trail [] n typed held
 
 theorem returnScan (es : List (EntryOn V)) (seen : List Attempt) (ds : LifecycleClick.ReturnReasons)
-    (held : Bool) : scan seen (es ++ [.returned ds held]) =
+    (held : Bool) : scan seen (es ++ [EntryOn.returned ds held]) =
       scan seen es ++ if held then [] else [.recordedMismatch] := by
   induction es generalizing seen with
   | nil => cases held <;> rfl
   | cons e es ih =>
     rw [List.cons_append,scan,scan]
-    split <;> simp only [ih,List.cons_append]
-    split <;> simp only [List.cons_append]
+    have quiet : (es ++ [EntryOn.returned ds held]).any reset = es.any reset := by simp [reset]
+    split
+    · exact ih _
+    · simp only [keep,quiet,ih]; split <;> rfl
+    · split
+      · exact ih _
+      · simp only [keep,quiet,ih]; split <;> rfl
 
 theorem returned (s : SavedOn V) (ds : LifecycleClick.ReturnReasons) (held : Bool) :
     readings (LifecycleClick.appendReturn s ds held) =
@@ -96,22 +115,85 @@ theorem returned (s : SavedOn V) (ds : LifecycleClick.ReturnReasons) (held : Boo
 theorem repeatScan (es : List (EntryOn V)) (seen : List Attempt) (e : EntryOn V) (k : Attempt)
     (v : ObservationValue) (h : observation e = some (some k,v)) (old : k ∈ seen) :
     scan seen (es ++ [e]) = scan seen es := by
+  have quiet : reset e = false := by cases e <;> simp [observation,reset] at h ⊢
   induction es generalizing seen with
   | nil => simp [scan,h,old]
   | cons a es ih =>
     rw [List.cons_append,scan,scan]
     split
     · exact ih _ old
-    · rw [ih _ old]
+    · simp [keep,quiet,ih _ old]
     · split
       · exact ih _ old
-      · rw [ih _ (List.mem_cons_of_mem _ old)]
+      · simp [keep,quiet,ih _ (List.mem_cons_of_mem _ old)]
 
 theorem duplicate (s : SavedOn V) (e f : EntryOn V) (es : List (EntryOn V))
     (k : Attempt) (v w : ObservationValue)
     (a : observation e = some (some k,v)) (b : observation f = some (some k,w)) :
     readings {s with trail := e :: (es ++ [f])} = readings {s with trail := e :: es} := by
-  simp only [readings,scan,a,List.not_mem_nil,if_false,repeatScan es [k] f k w b (by simp)]
+  have quiet : reset f = false := by cases f <;> simp [observation,reset] at b ⊢
+  simp [readings,scan,a,keep,quiet,repeatScan es [k] f k w b (by simp)]
+
+theorem resetScan (es : List (EntryOn V)) (seen : List Attempt) (i : ℕ) (words receipt : String) :
+    scan seen (es ++ [EntryOn.operatorAnswer i words receipt true]) =
+      (scan seen es).filter (· == .passingWitness) := by
+  induction es generalizing seen with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.cons_append,scan,scan]
+    have yes : (es ++ [EntryOn.operatorAnswer i words receipt true]).any reset = true := by simp [reset]
+    have filter (v : ObservationValue) (xs : List ObservationValue) :
+        keep (es ++ [EntryOn.operatorAnswer i words receipt true]) v (xs.filter (· == .passingWitness)) =
+          (keep es v xs).filter (· == .passingWitness) := by
+      cases v <;> simp only [keep,yes] <;> simp
+      split <;> rfl
+    split
+    · exact ih _
+    · rw [ih,filter]
+    · split
+      · exact ih _
+      · rw [ih,filter]
+
+theorem resetReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
+    readings (LifecycleClick.appendPassive s (.operatorAnswer i words receipt true)) =
+      (readings s).filter (· == .passingWitness) :=
+  resetScan _ _ _ _ _
+
+theorem unchangedReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
+    readings (LifecycleClick.answer s i words receipt false) = readings s := by
+  rcases LifecycleClick.answerNo s i words receipt with eq|eq
+  · rw [eq]
+  rw [eq]
+  suffices ∀ (es : List (EntryOn V)) (seen : List Attempt),
+      scan seen (es ++ [EntryOn.operatorAnswer i words receipt false]) = scan seen es from this _ _
+  intro es seen
+  induction es generalizing seen with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.cons_append,scan,scan]
+    split <;> simp [keep,reset,ih]
+
+theorem answeredReadings (s : SavedOn V) (i : ℕ) (words receipt : String)
+    (h : LifecycleClick.answer s i words receipt true ≠ s) :
+    readings (LifecycleClick.answer s i words receipt true) =
+      (readings s).filter (· == .passingWitness) := by
+  unfold LifecycleClick.answer at h ⊢
+  split
+  · rename_i ok
+    rw [if_pos ok] at h
+    split
+    · simp only [if_true]
+      exact resetReadings s _ _ _
+    · exact resetReadings s _ _ _
+    · rename_i noReturn noLength
+      dsimp only at h
+      split at h
+      · rename_i endAt; exact (noReturn _ _ endAt).elim
+      · rename_i endAt; exact (noLength _ _ _ endAt).elim
+      · contradiction
+  · rename_i no
+    rw [if_neg no] at h
+    contradiction
 
 theorem change (os : List ObservationValue) (o : ObservationValue) :
     chance (belief (o :: os)) =

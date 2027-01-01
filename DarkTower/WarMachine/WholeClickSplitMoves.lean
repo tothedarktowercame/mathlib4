@@ -1,6 +1,7 @@
 import DarkTower.WarMachine.SituatedSplitOrder
 namespace DarkTower.WarMachine.LifecycleSplit.Example.Refusal
-open LifecycleClick LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
+open LifecycleClick hiding answer
+open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
 open scoped Classical
 noncomputable section
 
@@ -114,7 +115,8 @@ end DarkTower.WarMachine.LifecycleSplit.Example.Refusal
 namespace DarkTower.WarMachine.WholeClick.SplitExample
 open scoped Classical
 open DarkTower.AIF.CascadeBuild (factWeight factBase)
-open LifecycleClick LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
+open LifecycleClick hiding answer
+open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
 open LifecycleSplit
 open LifecycleSplit.Example (a b pattern reading)
 open LifecycleSplit.Example.Refusal (input view parent conditions listedStart narrowPattern words onList refusedOnList

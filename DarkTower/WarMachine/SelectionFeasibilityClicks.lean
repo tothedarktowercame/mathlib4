@@ -77,7 +77,7 @@ theorem once (c : LifecycleClick.View) (v : Reply)
     exact h.1
   have p : WholeClickDelivered.pending t.saved = false := by
     rw [TraceOn.saved,ends,WholeClickDelivered.pending,LifecycleClick.passiveJudgments _ _
-      (.inr ⟨_,_,_,rfl⟩)]
+      (.inr (.inl ⟨_,_,_,rfl⟩))]
     exact pending
   have fed : (inputFor c (Function.update i₁.saved "a" (some t.saved))).fed =
       {raw with feasible := failedChance} := by
@@ -623,7 +623,7 @@ theorem values :
     simp [readings,finish,step,pass,action,WholeClick.Example.TwoFacts.reply,SituatedMove.step,LifecycleClick.apply,
       LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,canFill,Available,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
-      LifecycleSplit.repeatedRevision,scan,observation,rejection,List.replicate_succ]
+      LifecycleSplit.repeatedRevision,scan,observation,rejection,List.replicate_succ,keep]
   have a : readings worked = [.passingWitness] := by rw [worked,returned,h]; rfl
   have b : readings immediate = [.passingWitness,.recordedMismatch] := by rw [immediate,returned,h]; rfl
   refine ⟨h,a,b,?_,?_,fun e => by rw [e,b] at a; cases a⟩
@@ -832,4 +832,662 @@ theorem again :
 
 end OpenRow
 end
+namespace Answer
+noncomputable section
+open LifecycleClick (answer appendPassive state seen workerHistory)
+open LifecycleStart (row)
+
+def words := "The checker can now be run."
+def receipt := "operator receipt"
+def afterFailure := LifecycleClick.appendReturn tried reason true
+def again := answer afterFailure 3 words receipt true
+def mark : LifecycleClick.Entry := .operatorAnswer 3 words receipt true
+
+theorem answerOnce :
+    let st := store' i₁ misses
+    let new := answerStore st "a" 3 words receipt true
+    new "a" = some again ∧
+    again.trail = afterFailure.trail ++ [mark] ∧
+    LifecycleClick.prior again (.attemptFill "initial") = 1/2 ∧ chance (read again) = 2/3 ∧
+    workerHistory again {row x with hole := {(row x).hole with typing := .typed q}} =
+      [.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10),mark] := by
+  have eq : store' i₁ misses "a" = some afterFailure := SelectionFeasibility.Example.failedOnce.1
+  dsimp only
+  rw [answerStore,Function.update_self,eq]
+  have change : tried = state x (.typed q) (1/10) [.fitted (LifecycleClick.note (LifecycleClick.pattern x) q) .fits,
+      .typing (LifecycleClick.judge x q .adequate),.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)] :=
+    (LifecycleClick.run_failed_fill x q).1
+  have h : again = state x (.typed q) (1/2) (afterFailure.trail ++ [mark]) := by
+    unfold again afterFailure
+    rw [change]
+    simp [answer,LifecycleClick.appendReturn,state,LifecycleClick.restore,LifecycleClick.resetRow,
+      LifecycleHoleContext.Filled,row,reason,LifecycleClick.beforeFailures,LifecycleClick.closesFailures,LifecycleClick.failurePrior,LifecycleClick.putsBack,LifecycleClick.evidence,mark]
+    rfl
+  refine ⟨rfl,by rw [h]; rfl,by rw [h]; rfl,?_,?_⟩
+  · have changed : again ≠ afterFailure := by
+      intro eq
+      have n := congrArg (fun s : Saved => s.trail.length) eq
+      rw [h] at n
+      simp [state] at n
+    rw [read,again,answeredReadings _ _ _ _ changed,show readings afterFailure = [.recordedMismatch]
+      from SelectionFeasibility.Example.failedOnce.2.1]
+    exact initial
+  · rw [h]
+    unfold afterFailure
+    rw [change]
+    simp [workerHistory,state,row,mark,LifecycleClick.answerFor,LifecycleClick.appendReturn,reason,
+      LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+      LifecycleClick.evidence]
+
+def ready (s : Saved) :=
+  LifecycleClick.delivered s = false ∧ WholeClickDelivered.pending s = true ∧
+  s.mission.entry.id = "a" ∧ LifecycleClick.refresh x s = s
+
+theorem nextWork (s : Saved) (openRow : ready s) (h : chance (read s) = 2/3) (v : Reply) :
+    click (atSave s) v = .work (run pendingRaw) "a" (plan s (seen x) [])
+      (drive v plannedLength s (seen x)) := by
+  have fed : (atSave s).fed = pendingRaw := by
+    simp [atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,i₁,
+      raw,pendingRaw,show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+      show SelectionMissionField.Example.e.id = "e" from rfl,openRow.1]
+    constructor
+    · funext id; by_cases eq : id = "a" <;> simp [eq,openRow.2.1,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+    · funext id; by_cases eq : id = "a" <;> simp [eq]
+      apply Subtype.ext
+      rw [noSave]; exact h
+  have d : decide (atSave s) = .work (run pendingRaw) 1 SelectionMissionField.Example.a x s (seen x)
+      (plan s (seen x) []) [] := by
+    have lookup' : lookup (atSave s) 1 = some SelectionMissionField.Example.a := by
+      rw [lookup,fed,show dispose pendingRaw = .ok account from disposed3]; rfl
+    unfold WholeClick.decide
+    dsimp only
+    rw [fed,typedSelected]
+    dsimp only
+    rw [lookup']
+    dsimp only
+    change (if (LifecycleClick.refresh x s).mission.entry.id ≠ "a" then _
+      else DecisionOn.work (run pendingRaw) 1 SelectionMissionField.Example.a x
+        (LifecycleClick.refresh x s) (seen x) (plan (LifecycleClick.refresh x s) (seen x) []) []) = _
+    rw [openRow.2.2.2,openRow.2.2.1]
+    simp
+  rw [click,d,WholeClick.complete]
+  rw [show startIssue (atSave s) SelectionMissionField.Example.a.id = some .noList from rfl,
+    ← driveIssue v plannedLength s (seen x)]
+  rfl
+
+theorem retryPlan (l : List LifecycleClick.Entry) :
+    plan (state x (.typed q) (1/2) l) (seen x) [] = .act (.attemptFill "initial") [] [] := by
+  apply fillPlan _ _ _ _ (by simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+    LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    Finset.subset_iff,state,row,LifecycleStart.start])
+  · exact SituatedMove.Example.typedMenu _ _ _ _
+  · rfl
+
+theorem againState :
+    again = state x (.typed q) (1/2) (afterFailure.trail ++ [mark]) := by
+  unfold again afterFailure tried bad
+  rw [(LifecycleClick.run_failed_fill x q).1]
+  simp [answer,LifecycleClick.appendReturn,state,LifecycleClick.restore,LifecycleClick.resetRow,
+    LifecycleHoleContext.Filled,row,reason,LifecycleClick.beforeFailures,LifecycleClick.evidence,mark]
+  rfl
+
+theorem againReady : ready again := by
+  rw [againState]
+  unfold afterFailure tried bad
+  rw [(LifecycleClick.run_failed_fill x q).1]
+  simp [ready,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+    LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    Finset.subset_iff,state,row,LifecycleStart.start,WholeClickDelivered.pending,LifecycleClick.judgments,
+    LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+    LifecycleClick.appendReturn,LifecycleClick.refresh,LifecycleClick.reanchor]
+  rfl
+
+def evidence₂ (v : LifecycleTurn.ObservationValue) :=
+  {LifecycleClick.evidence v with artifactRevision := "second revision"}
+def result (v : LifecycleTurn.ObservationValue) : Reply := fun _ _ _ => .fill q (evidence₂ v)
+def step₂ (v : LifecycleTurn.ObservationValue) :=
+  step again (seen x) (.attemptFill "initial") (result v again (seen x) (.attemptFill "initial"))
+
+theorem retryTrial (v : LifecycleTurn.ObservationValue) :
+    click (atSave again) (result v) = .work (run pendingRaw) "a" (.act (.attemptFill "initial") [] [])
+      (drive (result v) plannedLength again (seen x)) := by
+  rw [nextWork _ againReady answerOnce.2.2.2.1,show plan again (seen x) [] = .act (.attemptFill "initial") [] []
+    from by rw [againState]; exact retryPlan _]
+
+theorem success :
+    let i := input3 (answerStore (store' i₁ misses) "a" 3 words receipt true)
+    let t := drive (result .passingWitness) plannedLength again (seen x)
+    click i (result .passingWitness) =
+      .work (run pendingRaw) "a" (.act (.attemptFill "initial") [] []) t ∧
+    t.moves.map MoveOn.action = [.attemptFill "initial"] ∧ t.ending = .delivered ∧
+    (store' i (result .passingWitness) "a").any LifecycleClick.delivered = true := by
+  have saved : answerStore (store' i₁ misses) "a" 3 words receipt true = (atSave again).saved := by
+    funext id
+    by_cases h : id = "a"
+    · subst id; exact answerOnce.1
+    rw [otherAnswer _ _ _ _ _ _ _ h]
+    rw [show (atSave again).saved id = i₁.saved id from by simp [atSave,input3,h]]
+    apply others_untouched
+    intro a; rw [failedRun.1]; intro he; cases he; exact h rfl
+  have ok : LifecycleClick.delivered (step₂ .passingWitness).after = true := by
+    unfold step₂
+    rw [againState]
+    simp [result,step,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start,evidence₂,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleSplit.repeatedRevision,LifecycleSplit.restoreCompleted]
+  have endStep : plan (step₂ .passingWitness).after (seen x) [] = .heldAlready := by
+    simp [plan,SituatedMove.decideMove,ok]
+  dsimp only
+  rw [saved,show input3 (atSave again).saved = atSave again from rfl,retryTrial,store',retryTrial]
+  refine ⟨rfl,?_,?_,?_⟩ <;>
+    simp only [show plannedLength = 4 from rfl,drive,show plan again (seen x) [] =
+      .act (.attemptFill "initial") [] [] from by rw [againState]; exact retryPlan _,
+      show (SituatedMove.step (seen x) again (.attemptFill "initial")
+        (result .passingWitness again (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
+      show extend [] again (seen x) (.attemptFill "initial")
+        (result .passingWitness again (seen x) (.attemptFill "initial")) = [] from rfl,
+      show step again (seen x) (.attemptFill "initial")
+        (result .passingWitness again (seen x) (.attemptFill "initial")) = step₂ .passingWitness from rfl,
+      endStep] <;> first | rfl | exact ok
+
+def failed := (step₂ .recordedMismatch).after
+def secondFailure := LifecycleClick.appendReturn failed reason true
+def secondEntry : LifecycleClick.Entry := .fill q (evidence₂ .recordedMismatch) (1/2) (1/10)
+
+theorem failedState : failed = state x (.typed q) (1/10) (again.trail ++ [secondEntry]) := by
+  unfold failed step₂
+  rw [againState]
+  simp [result,step,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,LifecycleClick.canFill,
+    LifecycleHoleRows.Available,state,row,LifecycleStart.start,evidence₂,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
+    LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+    LifecycleSplit.repeatedRevision,LifecycleClick.update,LifecycleTurn.Examples.instrument,secondEntry]
+  norm_num
+
+theorem failedTwice :
+    store' (atSave again) (result .recordedMismatch) "a" = some secondFailure ∧
+    readings secondFailure = [.recordedMismatch] ∧ chance (read secondFailure) = 2/11 ∧
+    click (atSave secondFailure) (result .recordedMismatch) = .noMission (run (atSave secondFailure).fed) := by
+  have next : plan failed (seen x) [] = .returned reason := by
+    rw [failedState]
+    exact SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+  have re : readings secondFailure = [.recordedMismatch] := by
+    rw [secondFailure,returned,failedState,againState]
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    rfl
+  refine ⟨?_,re,by rw [read,re,mismatch],?_⟩
+  · rw [store',retryTrial]
+    have held : (step₂ .recordedMismatch).heldResult = true := by
+      unfold MoveOn.heldResult
+      rw [show (step₂ .recordedMismatch).after = failed from rfl,failedState]
+      simp [step₂,step,result,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,
+        LifecycleClick.canFill,LifecycleHoleRows.Available,againState,state,row,LifecycleStart.start,evidence₂,
+        LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleSplit.repeatedRevision,secondEntry]
+    simp only [show plannedLength = 4 from rfl,drive,show plan again (seen x) [] =
+      .act (.attemptFill "initial") [] [] from by rw [againState]; exact retryPlan _,
+      show (SituatedMove.step (seen x) again (.attemptFill "initial")
+        (result .recordedMismatch again (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
+      show extend [] again (seen x) (.attemptFill "initial")
+        (result .recordedMismatch again (seen x) (.attemptFill "initial")) = [] from rfl,
+      show step again (seen x) (.attemptFill "initial")
+        (result .recordedMismatch again (seen x) (.attemptFill "initial")) = step₂ .recordedMismatch from rfl,
+      show (step₂ .recordedMismatch).after = failed from rfl,next]
+    simp [storeAt,closeStore,TraceOn.saved,held,secondFailure,Ending.advance]
+  · refine (SelectionFeasibility.Example.failedNext _ re ?_ _).1
+    have openRow : LifecycleClick.delivered secondFailure = false := by
+      rw [secondFailure,failedState]
+      simp [LifecycleClick.appendReturn,LifecycleClick.delivered,LifecycleClick.settled,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+        LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start]
+    simp [atSave,ClickInputOn.fed,input3,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,i₁,
+      raw,pendingRaw,show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+      show SelectionMissionField.Example.e.id = "e" from rfl,openRow]
+    constructor
+    · funext id; by_cases eq : id = "a" <;> simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+      rw [secondFailure,failedState,againState]
+      unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      rfl
+    · funext id; by_cases eq : id = "a" <;> simp [eq]
+
+def twoFailures := LifecycleClick.appendReturn
+  (state x (.typed q) (LifecycleClick.update (1/10) .recordedMismatch)
+    (tried.trail ++ [.fill q (evidence₂ .recordedMismatch) (1/10) (LifecycleClick.update (1/10) .recordedMismatch)]))
+  reason true
+
+def twiceAnswered := answer twoFailures 4 words receipt true
+
+theorem twoOnRecord :
+    chance (read twoFailures) = 2/83 ∧ LifecycleClick.prior twoFailures (.attemptFill "initial") = 1/82 ∧
+    chance (read twiceAnswered) = 2/3 ∧ LifecycleClick.prior twiceAnswered (.attemptFill "initial") = 1/2 ∧
+    click (atSave twiceAnswered) (result .passingWitness) =
+      .work (run pendingRaw) "a" (.act (.attemptFill "initial") [] [])
+        (drive (result .passingWitness) plannedLength twiceAnswered (seen x)) := by
+  have two : readings twoFailures = [.recordedMismatch,.recordedMismatch] := by
+    unfold twoFailures tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    rfl
+  have adjusted : twiceAnswered = state x (.typed q) (1/2)
+      (twoFailures.trail ++ [.operatorAnswer 4 words receipt true]) := by
+    unfold twiceAnswered twoFailures tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [answer,LifecycleClick.appendReturn,state,LifecycleClick.restore,LifecycleClick.resetRow,
+      LifecycleHoleContext.Filled,row,reason,LifecycleClick.beforeFailures,LifecycleClick.evidence,evidence₂]
+    rfl
+  have p : chance (read twiceAnswered) = 2/3 := by
+    have ne : twiceAnswered ≠ twoFailures := by
+      intro eq
+      have n := congrArg (fun s : Saved => s.trail.length) eq
+      rw [adjusted] at n
+      simp [state] at n
+    rw [read,twiceAnswered,answeredReadings _ _ _ _ ne,two]
+    exact initial
+  refine ⟨by rw [read,two,twice],?_,p,by rw [adjusted]; rfl,?_⟩
+  · change LifecycleClick.update (1/10) .recordedMismatch = 1/82
+    norm_num [LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument,
+      show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide]
+  · have good : ready twiceAnswered := by
+      rw [adjusted]
+      unfold twoFailures tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      simp [ready,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+        LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+        Finset.subset_iff,state,row,LifecycleStart.start,WholeClickDelivered.pending,LifecycleClick.judgments,
+        LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+        LifecycleClick.appendReturn,LifecycleClick.refresh,LifecycleClick.reanchor]
+      rfl
+    rw [nextWork _ good p,show plan twiceAnswered (seen x) [] = .act (.attemptFill "initial") [] []
+      from by rw [adjusted]; exact retryPlan _]
+
+def heldByOperator := SituatedMove.Example.operator x
+def returnedRow := LifecycleClick.appendReturn heldByOperator [("initial",[.operator])] false
+def returnedStore := store' (atSave heldByOperator) replies
+def positive := answerStore returnedStore "a" 0 words receipt true
+def negative := answerStore returnedStore "a" 0 "Still blocked" receipt false
+
+theorem operatorAnswer :
+    let i := input3 positive
+    let j := input3 negative
+    positive "a" = some (state x .untyped (1/2) [ .returned [("initial",[.operator])] false,
+      .operatorAnswer 0 words receipt true]) ∧
+    negative "a" = some (appendPassive returnedRow (.operatorAnswer 0 "Still blocked" receipt false)) ∧
+    (positive "a").map (fun s => chance (read s)) = some (2/3) ∧
+    (negative "a").map (fun s => chance (read s)) = some (2/11) ∧
+    (decide i) = .work (run raw) 1 SelectionMissionField.Example.a x
+      (state x .untyped (1/2) [.returned [("initial",[.operator])] false,.operatorAnswer 0 words receipt true])
+      (seen x) (.act (.fitRow "initial") [] []) [] ∧
+    click j replies = .noMission (run j.fed) := by
+  have yes : positive "a" = some (state x .untyped (1/2) [.returned [("initial",[.operator])] false,
+      .operatorAnswer 0 words receipt true]) := by
+    rw [positive,answerStore,Function.update_self,returnedStore,show store' (atSave heldByOperator) replies "a" = some returnedRow from operatorReturn.2]
+    simp [answer,returnedRow,heldByOperator,SituatedMove.Example.operator,SituatedMove.Example.initial,
+      LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
+      LifecycleClick.appendReturn,state,LifecycleClick.restore,LifecycleClick.resetRow,
+      LifecycleHoleContext.Filled,row,LifecycleClick.appendPassive]
+    exact ⟨rfl,rfl⟩
+  have no : negative "a" = some (appendPassive returnedRow (.operatorAnswer 0 "Still blocked" receipt false)) := by
+    rw [negative,answerStore,Function.update_self,returnedStore,show store' (atSave heldByOperator) replies "a" = some returnedRow from operatorReturn.2]
+    rfl
+  have storeEq (s : Saved) (st : Store) (a : st "a" = some s)
+      (elsewhere : ∀ id, id ≠ "a" → st id = none) : st = Function.update i₁.saved "a" (some s) := by
+    funext id
+    by_cases h : id = "a"
+    · subst id; rw [Function.update_self]; exact a
+    · rw [Function.update_of_ne h,elsewhere id h]; rfl
+  have other (id : String) (h : id ≠ "a") : returnedStore id = none := by
+    unfold returnedStore
+    show store' (atSave heldByOperator) replies id = none
+    rw [others_untouched]
+    · simp [atSave,input3,h,i₁]
+    · intro a
+      rw [show click (atSave heldByOperator) replies = _ from operatorReturn.1]
+      intro he; cases he; exact h rfl
+  have pos := storeEq _ _ yes (fun id h => (otherAnswer _ _ _ _ _ _ _ h).trans (other id h))
+  have neg := storeEq _ _ no (fun id h => (otherAnswer _ _ _ _ _ _ _ h).trans (other id h))
+  dsimp only
+  refine ⟨yes,no,by rw [yes]; exact congrArg some initial,by rw [no]; exact congrArg some mismatch,?_,?_⟩
+  · have fed : (input3 positive).fed = raw := by
+      rw [pos]
+      simp [ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,raw,
+        show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+        show SelectionMissionField.Example.e.id = "e" from rfl,i₁,LifecycleClick.delivered,LifecycleClick.settled,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+        LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start]
+      constructor <;> funext id <;> by_cases eq : id = "a" <;>
+        simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
+          WholeClickDelivered.pending,LifecycleClick.judgments]
+      apply Subtype.ext
+      rw [noSave]
+      exact initial
+    rw [handoff _ fed _ (by rw [yes]) rfl]
+    have pick := askPlan (state x .untyped (1/2) [.returned [("initial",[.operator])] false,
+      .operatorAnswer 0 words receipt true]) (seen x) [] "initial"
+    change DecisionOn.work (run raw) 1 SelectionMissionField.Example.a x
+      (state x .untyped (1/2) [.returned [("initial",[.operator])] false,.operatorAnswer 0 words receipt true])
+      (seen x) (plan (state x .untyped (1/2) [.returned [("initial",[.operator])] false,
+        .operatorAnswer 0 words receipt true]) (seen x) []) [] = _
+    rw [pick]
+    · simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+        LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+        Finset.subset_iff,state,row,LifecycleStart.start]
+    · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+        LifecycleClick.needsWrite,LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,
+        LifecycleHoleWork.CanWork,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleStart.start,row,state,Finset.subset_iff]
+      exact Finset.pair_comm _ _
+    · apply SituatedNextMove.noTextList
+      simp [LifecycleSplit.parentStatement,state]
+  · refine (noMission _ _ ?_).1
+    have fed : (input3 negative).fed = {raw with feasible := WholeClick.Example.Changed.failedChance} := by
+      rw [neg]
+      simp [ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,raw,
+        show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+        show SelectionMissionField.Example.e.id = "e" from rfl,i₁,returnedRow,heldByOperator,LifecycleClick.appendPassive,
+        LifecycleClick.appendReturn,SituatedMove.Example.operator,SituatedMove.Example.initial,LifecycleClick.resume,
+        LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleStart.row,LifecycleStart.start,
+        LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+      constructor <;> funext id <;> by_cases eq : id = "a" <;>
+        simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
+          WholeClickDelivered.pending,LifecycleClick.judgments,WholeClick.Example.Changed.failedChance]
+      apply Subtype.ext
+      exact mismatch
+    rw [fed,WholeClick.Example.Changed.failedPick]
+
+theorem atLength :
+    let s := WholeClick.Example.Changed.oldSave
+    let t := answer s 4 words receipt true
+    t.mission = s.mission ∧ t.splits = s.splits ∧
+    chance (read s) = 2/11 ∧ chance (read t) = 2/3 := by
+  dsimp only
+  refine ⟨rfl,rfl,?_,?_⟩
+  · rw [read,show readings WholeClick.Example.Changed.oldSave = [.recordedMismatch] from rfl,mismatch]
+  · have ne : answer WholeClick.Example.Changed.oldSave 4 words receipt true ≠
+        WholeClick.Example.Changed.oldSave := by
+      intro h
+      have n := congrArg (fun s : Saved => s.trail.length) h
+      exact (by decide : 6 ≠ 5) n
+    rw [read,answeredReadings _ _ _ _ ne,show readings WholeClick.Example.Changed.oldSave =
+      [.recordedMismatch] from rfl]
+    exact initial
+
+namespace LastMove
+open LifecycleClick (alternative enlarged altReply altNote retry key)
+open WholeClick.Example.Changed (oldNote oldFit)
+
+def view := enlarged x
+def first := WithoutResult.inputFor view i₁.saved
+def tryFour : Reply := fun s _ a => match a with
+  | .fitRow _ => if s.trail.isEmpty then oldFit else altReply x q
+  | .typeHole .. => retry x q
+  | _ => bad
+
+def l : List LifecycleClick.Entry := [oldNote]
+def notes := l ++ [altNote x q]
+def judged := notes ++ [.typing (LifecycleFirstFit.breadcrumb (row x) (alternative x)
+  (fun _ => q) "adequacy-review" .adequate)]
+def triedNotes := judged ++ [.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)]
+def afterFit := state x .untyped (1/2) l
+def inHand := state x .untyped (1/2) notes
+def typed := state x (.typed q) (1/2) judged
+def low := state x (.typed q) (1/10) triedNotes
+def ended := appendPassive low (.lengthReached 4 true true)
+
+theorem fits :
+    plan afterFit view [LifecycleClick.pattern x] = .act (.fitRow "initial") [] [] ∧
+    (step afterFit view (.fitRow "initial") (altReply x q)).after = inHand := by
+  constructor
+  · apply askPlan _ _ _ _ (by simp [afterFit,LifecycleClick.delivered,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start])
+    · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
+        LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+        Finset.subset_iff,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
+        LifecycleHoleRows.Available,LifecycleClick.offer,LifecycleClick.needsWrite,LifecycleClick.fitsInHand,
+        afterFit,l,oldNote]
+      exact Finset.pair_comm _ _
+    · apply SituatedNextMove.noTextList
+      simp [LifecycleSplit.parentStatement,state,afterFit,l,oldNote]
+  · simp only [step,SituatedMove.step,altReply,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,
+      if_false,List.foldl_cons,List.foldl_nil]
+    rw [LifecycleClick.acceptedFit _ _ _ _ _ (by simp [LifecycleClick.askable,LifecycleClick.listedPattern,
+      view,enlarged,seen,LifecycleClick.keys,afterFit,state,LifecycleClick.answered,LifecycleClick.refused,
+      l,oldNote,LifecycleClick.note,LifecycleClick.citation,alternative,LifecycleClick.pattern,LifecycleClick.patternOn]) rfl]
+    rfl
+
+theorem typedStep :
+    plan inHand view [LifecycleClick.pattern x,alternative x] =
+      .act (.typeHole "initial" (key (alternative x))) [] [] ∧
+    (step inHand view (.typeHole "initial" (key (alternative x))) (retry x q)).after = typed := by
+  have named : LifecycleClick.heldFit view inHand "initial" (alternative x) q := by
+    simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,view,enlarged,seen,LifecycleClick.keys,
+      inHand,state,LifecycleClick.refused,notes,l,oldNote,altNote,alternative,LifecycleClick.pattern,
+      LifecycleClick.patternOn,LifecycleClick.note,LifecycleClick.citation]
+  have ok : LifecycleFirstFit.openQuestion (alternative x) (LifecycleClick.judgments notes) := by
+    simp [LifecycleClick.judgments,notes,l,oldNote,altNote,LifecycleFirstFit.openQuestion]
+  have eligible := LifecycleClick.alternate x notes ok
+  have one : LifecycleClick.fitsInHand view inHand (row x) = [key (alternative x)] :=
+    LifecycleClick.lastFit _ named eligible l rfl (by simp [l,oldNote])
+  constructor
+  · apply typePlan _ _ _ (alternative x) ?_ _ (by simp)
+      ⟨rfl,⟨q,named⟩,row x,eligible⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,inHand,state,notes,l,oldNote])
+    · exact LifecycleClick.freshOpen x ()
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,inHand,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,
+      LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.offer] at one ⊢
+    rw [one]
+    exact Finset.pair_comm _ _
+  · change LifecycleClick.apply view inHand (.typeHole (row x).hole.id (key (alternative x))) (retry x q) = _
+    rw [retry,LifecycleClick.applyTyping _ _ _ _ named eligible (LifecycleClick.oneComparison eligible)]
+    rfl
+
+theorem fourth :
+    plan typed view [LifecycleClick.pattern x,alternative x] = .act (.attemptFill "initial") [] [] ∧
+    (step typed view (.attemptFill "initial") bad).after = low ∧
+    LifecycleClick.delivered low = false := by
+  have openRow : LifecycleClick.delivered low = false := by
+    simp [low,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start]
+  refine ⟨?_,?_,openRow⟩
+  · apply fillPlan _ _ _ _ (by simp [typed,LifecycleClick.delivered,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start])
+    · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
+        LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+        Finset.subset_iff,typed,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,
+        LifecycleClick.canFill,LifecycleHoleRows.Available]
+      exact Finset.pair_comm _ _
+    · rfl
+  · simp [step,SituatedMove.step,typed,bad,LifecycleClick.apply,LifecycleClick.writeFill,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,state,row,LifecycleStart.start,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleSplit.repeatedRevision,
+      LifecycleClick.update,LifecycleTurn.Examples.instrument,low,triedNotes]
+    norm_num
+
+def t := drive tryFour plannedLength (LifecycleClick.resume x none) view
+def st₁ := store' first tryFour
+def st₂ := answerStore st₁ "a" 4 words receipt true
+def askedAgain := answer ended 4 words receipt true
+def st₃ := store' (input3 st₂) replies
+def turned := LifecycleClick.appendReturn askedAgain reason false
+def st₄ := answerStore st₃ "a" 6 "The test is now available." "second receipt" true
+def restored := answer turned 6 "The test is now available." "second receipt" true
+
+theorem firstRun :
+    click first tryFour = .work (run raw) "a" (.act (.fitRow "initial") [] []) t ∧
+    t.moves.map MoveOn.action = [.fitRow "initial",.fitRow "initial",
+      .typeHole "initial" (key (alternative x)),.attemptFill "initial"] ∧
+    t.ending = .lengthReached 4 ∧ t.saved = ended ∧ st₁ = (atSave ended).saved := by
+  have work : click first tryFour = .work (run raw) "a" (.act (.fitRow "initial") [] []) t :=
+    WithoutResult.first view tryFour
+  have a : (step (LifecycleClick.resume x none) view (.fitRow "initial") oldFit).after = afterFit := by
+    have named : LifecycleClick.askable view (LifecycleClick.resume x none) "initial" (LifecycleClick.pattern x) := by
+      exact ⟨⟨rfl,rfl,by simp [view,enlarged,seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.answered,
+        LifecycleClick.refused,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh]⟩
+    simp only [step,SituatedMove.step,oldFit,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,
+      if_false,List.foldl_cons,List.foldl_nil,LifecycleClick.recordFit,if_neg named.2,if_neg (not_not.mpr named.1)]
+    rfl
+  have eq : t =
+      ⟨[step (LifecycleClick.resume x none) view (.fitRow "initial") oldFit,
+        step afterFit view (.fitRow "initial") (altReply x q),
+        step inHand view (.typeHole "initial" (key (alternative x))) (retry x q),
+        step typed view (.attemptFill "initial") bad],
+        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x]⟩ := by
+    rw [t,show plannedLength = 4 from rfl,drive,show plan (LifecycleClick.resume x none) view [] =
+      .act (.fitRow "initial") [] [] from freshPlan x () view]
+    dsimp only
+    rw [show tryFour (LifecycleClick.resume x none) view (.fitRow "initial") = oldFit from rfl,a,
+      show (SituatedMove.step view (LifecycleClick.resume x none) (.fitRow "initial") oldFit).2 = view from rfl,
+      show extend [] (LifecycleClick.resume x none) view (.fitRow "initial") oldFit = [LifecycleClick.pattern x] from rfl,
+      drive,fits.1]
+    dsimp only
+    rw [show tryFour afterFit view (.fitRow "initial") = altReply x q from rfl,fits.2,
+      show (SituatedMove.step view afterFit (.fitRow "initial") (altReply x q)).2 = view from rfl,
+      show extend [LifecycleClick.pattern x] afterFit view (.fitRow "initial") (altReply x q) =
+        [LifecycleClick.pattern x,alternative x] from rfl,drive,typedStep.1]
+    dsimp only
+    rw [show tryFour inHand view (.typeHole "initial" (key (alternative x))) = retry x q from rfl,
+      typedStep.2,show (SituatedMove.step view inHand (.typeHole "initial" (key (alternative x)))
+        (retry x q)).2 = view from rfl,
+      show extend [LifecycleClick.pattern x,alternative x] inHand view (.typeHole "initial" (key (alternative x)))
+        (retry x q) = [LifecycleClick.pattern x,alternative x] from rfl,drive,fourth.1]
+    dsimp only
+    rw [show tryFour typed view (.attemptFill "initial") = bad from rfl,fourth.2.1,
+      show (SituatedMove.step view typed (.attemptFill "initial") bad).2 = view from rfl,
+      show extend [LifecycleClick.pattern x,alternative x] typed view (.attemptFill "initial") bad =
+        [LifecycleClick.pattern x,alternative x] from rfl,drive,fourth.2.2]
+    rfl
+  have last : t.saved = ended := by
+    rw [eq,TraceOn.saved]
+    have yes : (step inHand view (.typeHole "initial" (key (alternative x))) (retry x q)).typed = true := by
+      unfold MoveOn.typed
+      rw [typedStep.2]
+      rfl
+    have held : (step typed view (.attemptFill "initial") bad).heldResult = true := by
+      unfold MoveOn.heldResult
+      rw [fourth.2.1]
+      rfl
+    simp only [List.any_cons,yes,held]
+    rfl
+  refine ⟨work,by rw [eq]; rfl,by rw [eq],last,?_⟩
+  funext id
+  by_cases h : id = "a"
+  · subst id
+    rw [st₁,store',work]
+    have len : t.moves.length = 4 := by rw [eq]; rfl
+    simp only [storeAt,closeStore,len,show plannedLength = 4 from rfl,le_refl,if_true,
+      show t.ending = .lengthReached 4 from by rw [eq]]
+    rw [Function.update_self,last]
+    rfl
+  · rw [st₁,others_untouched _ _ _ (by intro a; rw [work]; intro he; cases he; exact h rfl)]
+    simp [first,WithoutResult.inputFor,atSave,input3,h]
+
+theorem afterLength :
+    chance (read ended) = 2/11 ∧ LifecycleClick.prior ended (.attemptFill "initial") = 1/10 ∧
+    st₂ = (atSave askedAgain).saved ∧ chance (read askedAgain) = 2/3 ∧
+    LifecycleClick.prior askedAgain (.attemptFill "initial") = 1/10 := by
+  have one : readings ended = [.recordedMismatch] := by rfl
+  have different : askedAgain ≠ ended := by
+    intro h
+    have e := congrArg (fun s : Saved => s.trail.length) h
+    exact (by decide : 6 ≠ 5) e
+  refine ⟨by rw [read,one,mismatch],rfl,?_,?_,rfl⟩
+  · rw [st₂,firstRun.2.2.2.2]
+    funext id
+    by_cases h : id = "a"
+    · subst id; simp [answerStore,atSave,input3,askedAgain]
+    · simp [answerStore,atSave,input3,h]
+  rw [read,askedAgain,answeredReadings _ _ _ _ different,one]
+  exact initial
+
+theorem returns :
+    click (input3 st₂) replies = .work (run pendingRaw) "a" (.returned reason)
+      ⟨[],askedAgain,seen x,.returned reason,some .noList,[]⟩ ∧
+    st₃ = (atSave turned).saved ∧ chance (read turned) = 2/11 ∧
+    LifecycleClick.prior turned (.attemptFill "initial") = 1/10 := by
+  have ready' : ready askedAgain := by
+    simp [ready,askedAgain,answer,ended,appendPassive,low,state,triedNotes,judged,notes,l,oldNote,altNote,
+      LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start,
+      WholeClickDelivered.pending,LifecycleClick.judgments,LifecycleFirstFit.breadcrumb,
+      LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,LifecycleClick.refresh,LifecycleClick.reanchor]
+    rfl
+  have p : plan askedAgain (seen x) [] = .returned reason :=
+    SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+  have work : click (input3 st₂) replies = .work (run pendingRaw) "a" (.returned reason)
+      ⟨[],askedAgain,seen x,.returned reason,some .noList,[]⟩ := by
+    rw [afterLength.2.2.1,show input3 (atSave askedAgain).saved = atSave askedAgain from rfl,
+      nextWork _ ready' afterLength.2.2.2.1,p]
+    simp only [show plannedLength = 4 from rfl,drive,p]
+  refine ⟨work,?_,?_,rfl⟩
+  · rw [st₃,store',work]
+    funext id
+    by_cases h : id = "a"
+    · subst id; rfl
+    · simp [storeAt,closeStore,saveMoves,atSave,input3,h,afterLength.2.2.1]
+  · rw [read,turned,returned,show readings askedAgain = [] from rfl]
+    exact mismatch
+
+theorem attemptAgain :
+    st₄ = (atSave restored).saved ∧ chance (read restored) = 2/3 ∧
+    LifecycleClick.prior restored (.attemptFill "initial") = 1/2 ∧
+    workerHistory restored {row x with hole := {(row x).hole with typing := .typed q}} =
+      [.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10),
+       .operatorAnswer 6 "The test is now available." "second receipt" true] ∧
+    click (input3 st₄) (result .passingWitness) =
+      .work (run pendingRaw) "a" (.act (.attemptFill "initial") [] [])
+        (drive (result .passingWitness) plannedLength restored (seen x)) := by
+  have fixed : restored = state x (.typed q) (1/2)
+      (turned.trail ++ [.operatorAnswer 6 "The test is now available." "second receipt" true]) := by
+    simp [restored,answer,turned,LifecycleClick.appendReturn,askedAgain,ended,appendPassive,low,state,
+      LifecycleClick.restore,LifecycleClick.resetRow,LifecycleHoleContext.Filled,row,reason,
+      LifecycleClick.beforeFailures,LifecycleClick.closesFailures,LifecycleClick.failurePrior,LifecycleClick.putsBack,
+      triedNotes,judged,notes,l,oldNote,altNote,LifecycleClick.evidence]
+  have prob : chance (read restored) = 2/3 := by
+    rw [read,show readings restored = [] from rfl,initial]
+  have final : st₄ = (atSave restored).saved := by
+    rw [st₄,returns.2.1]
+    funext id
+    by_cases h : id = "a"
+    · subst id; simp [answerStore,atSave,input3,restored]
+    · simp [answerStore,atSave,input3,h]
+  refine ⟨final,prob,by rw [fixed]; rfl,?_,?_⟩
+  · rw [fixed]
+    simp [workerHistory,state,row,turned,LifecycleClick.appendReturn,askedAgain,answer,ended,appendPassive,
+      low,triedNotes,judged,notes,l,oldNote,altNote,LifecycleClick.answerFor,reason,
+      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,LifecycleClick.evidence]
+  · have ready' : ready restored := by
+      rw [fixed]
+      simp [ready,turned,LifecycleClick.appendReturn,askedAgain,answer,ended,appendPassive,low,state,
+        triedNotes,judged,notes,l,oldNote,altNote,LifecycleClick.delivered,LifecycleClick.settled,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+        LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start,
+        WholeClickDelivered.pending,LifecycleClick.judgments,LifecycleFirstFit.breadcrumb,
+        LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,LifecycleClick.refresh,LifecycleClick.reanchor]
+      rfl
+    rw [final,show input3 (atSave restored).saved = atSave restored from rfl,
+      nextWork _ ready' prob,show plan restored (seen x) [] = .act (.attemptFill "initial") [] []
+        from by rw [fixed]; exact retryPlan _]
+
+theorem otherQuestion :
+    let f : LifecycleClick.Entry := .fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)
+    let reply : LifecycleClick.Entry := .operatorAnswer 1 words receipt true
+    LifecycleClick.beforeFailures "initial" [f,.returned [("other",[.notBetter])] true,reply] = some (1/2) ∧
+    LifecycleClick.beforeFailures "initial" [f,.returned [("initial",[.waiting "other"])] true,reply] =
+      some (1/2) ∧
+    LifecycleClick.beforeFailures "initial" [f,.returned [("initial",[.operator,.notBetter])] true,reply] =
+      some (1/2) ∧
+    LifecycleClick.beforeFailures "initial" [f,.returned [("initial",[.notBetter])] true,reply] = none :=
+  ⟨rfl,rfl,rfl,rfl⟩
+
+end LastMove
+
+end
+end Answer
+
 end DarkTower.WarMachine.SelectionFeasibility.Clicks

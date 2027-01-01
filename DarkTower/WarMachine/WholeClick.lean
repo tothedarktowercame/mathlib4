@@ -458,6 +458,33 @@ def storeAt (st : (StoreOn V)) (record : (ClickRecordOn V)) (k : ℕ) : (StoreOn
   | .work _ id _ t => closeStore (saveMoves st id (t.moves.take k)) id t k
   | _ => st
 
+/-- Between clicks. Only an existing save may be answered. The trail index
+refers to the saved ending, not to the click's position in a briefing. -/
+def answerStore (st : StoreOn V) (id : MissionId) (i : ℕ) (words receipt : String)
+    (canNow : Bool) : StoreOn V :=
+  Function.update st id ((st id).map fun s => LifecycleClick.answer s i words receipt canNow)
+
+theorem noSaveAnswer (st : StoreOn V) (id : MissionId) (i : ℕ) (words receipt : String)
+    (canNow : Bool) (h : st id = none) : answerStore st id i words receipt canNow = st := by
+  funext j
+  by_cases eq : j = id
+  · subst j; simp [answerStore,h]
+  · simp [answerStore,eq]
+
+theorem otherAnswer (st : StoreOn V) (id j : MissionId) (i : ℕ) (words receipt : String)
+    (canNow : Bool) (h : j ≠ id) : answerStore st id i words receipt canNow j = st j :=
+  Function.update_of_ne h _ _
+
+theorem repeatedAnswer (st : StoreOn V) (id : MissionId) (i : ℕ) (words receipt : String)
+    (canNow : Bool) :
+    answerStore (answerStore st id i words receipt canNow) id i words receipt canNow =
+      answerStore st id i words receipt canNow := by
+  funext j
+  by_cases h : j = id
+  · subst j
+    simp [answerStore,Option.map_map,Function.comp_def,LifecycleClick.answerTwice]
+  · exact otherAnswer _ _ _ _ _ _ _ h
+
 def store' (i : (ClickInputOn V)) (reply : (ReplyOn V)) : (StoreOn V) :=
   storeAt i.saved (click i reply) plannedLength
 
@@ -902,9 +929,9 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
   have pend (id : String) : LifecycleSplit.pending c (appendPassive s e) id = LifecycleSplit.pending c s id := by
     have eq : LifecycleSplit.reviewedName (appendPassive s e) id = LifecycleSplit.reviewedName s id := by
       funext name
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
-    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
+    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleSplit.passiveParent s e quiet]
     rfl
@@ -1108,7 +1135,7 @@ theorem lengthSplits (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
 
 theorem lengthPlan (s : SavedOn V) (c : ViewOn V) (n : ℕ) (typed held : Bool) (ps : Supply V) :
     plan (appendPassive s (.lengthReached n typed held)) c ps = plan s c ps :=
-  passivePlan s c _ (.inr ⟨_,_,_,rfl⟩) ps
+  passivePlan s c _ (.inr (.inl ⟨_,_,_,rfl⟩)) ps
 
 end Return
 
@@ -1597,7 +1624,7 @@ theorem resumed :
   refine ⟨(returnPlan attempt.after _ _ _ _).trans (nextPlan _),?_⟩
   unfold saved
   rw [LifecycleClick.appendReturn,report.1,(LifecycleClick.run_two x q).2.1]
-  simp [workerHistory,state,entry,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+  simp [workerHistory,LifecycleClick.answerFor,state,entry,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
     LifecycleFirstFit.proposal]
 
 theorem retryAtHalf :
