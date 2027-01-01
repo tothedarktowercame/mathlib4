@@ -1962,6 +1962,9 @@ the split's own citation check still reads each named source separately. -/
 def listedSplit (c : ViewOn V) (p : Proposal V) :=
   p.text = c.text ∧ ∃ q v, p.fit = some (q,v) ∧ listedPattern c p.parent.hole.id q ∧ listedWriter c q.patternHash q.judge = false
 
+/-- A final inference can keep the goal of the row it replaces if it
+needs an earlier part. The ancestor test still applies to every part:
+the same goal cannot be passed down twice in succession. -/
 structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   available : availableParent l.saved p.parent
   typed : p.parent.hole.fillClaim.isSome
@@ -1975,7 +1978,8 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   parts : ∀ a ∈ p.parts, a.id ≠ "" ∧ a.id ∉ used l ∧ a.statement ≠ "" ∧
     0 ≤ a.share ∧ a.share ≤ 1 ∧ a.goal.Nonempty ∧
     (p.parent.hole.resolver = .operator → a.resolver = .operator) ∧
-    (∀ r ∈ l.saved.mission.rows, a.goal ≠ l.saved.mission.wantOf r.hole.id) ∧
+    (∀ r ∈ l.saved.mission.rows, a.goal ≠ l.saved.mission.wantOf r.hole.id ∨
+      (r.hole.id = p.parent.hole.id ∧ p.parts.getLast? = some a ∧ a.needs ≠ [])) ∧
     ∀ e ∈ l.splits, ancestor l e.proposal.parent.hole.id p.parent.hole.id →
       a.goal ≠ e.original.mission.wantOf e.proposal.parent.hole.id
   covers : ∀ v ∈ l.saved.mission.wantOf p.parent.hole.id, ∃ a ∈ p.parts, v ∈ a.goal

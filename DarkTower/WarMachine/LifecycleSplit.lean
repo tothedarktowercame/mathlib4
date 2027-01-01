@@ -563,23 +563,26 @@ theorem splitKeepsGoal (ok : accepts l p) (i : String)
 theorem keepsGoals (ok : Valid l p) (old : DistinctGoals l.saved.mission) :
     DistinctGoals (install l.saved p).mission := by
   have casesFor (t : Row) (ht : t ∈ (install l.saved p).mission.rows) :
-      (∃ r ∈ l.saved.mission.rows, t = route p r) ∨ ∃ a ∈ p.parts, t = child p a := by
+      (∃ r ∈ l.saved.mission.rows, r.hole.id ≠ p.parent.hole.id ∧ t = route p r) ∨ ∃ a ∈ p.parts, t = child p a := by
     obtain ⟨r, hr, h⟩ := List.mem_flatMap.mp ht
     unfold replace at h
     split at h
     · obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h; exact .inr ⟨a,ha,rfl⟩
-    · exact .inl ⟨r,hr,List.mem_singleton.mp h⟩
-  have apart (a : Part V) (ha : a ∈ p.parts) := (ok.parts a ha).2.2.2.2.2.2.2.1
+    · rename_i other
+      exact .inl ⟨r,hr,other,List.mem_singleton.mp h⟩
+  have apart (a : Part V) (ha : a ∈ p.parts) (r : Row) (hr : r ∈ l.saved.mission.rows)
+      (other : r.hole.id ≠ p.parent.hole.id) :=
+    ((ok.parts a ha).2.2.2.2.2.2.2.1 r hr).resolve_right (fun h => other h.1)
   intro t ht st u hu su ne
   change goals p l.saved t.hole.id ≠ goals p l.saved u.hole.id
-  rcases casesFor t ht with ⟨t,h,rfl⟩|⟨a,ha,rfl⟩ <;> rcases casesFor u hu with ⟨u,k,rfl⟩|⟨b,hb,rfl⟩
+  rcases casesFor t ht with ⟨t,h,other,rfl⟩|⟨a,ha,rfl⟩ <;> rcases casesFor u hu with ⟨u,k,different,rfl⟩|⟨b,hb,rfl⟩
   all_goals simp only [route] at *
   · rw [unchanged ok _ h, unchanged ok _ k]
     exact old t h st u k su (fun e => ne (by rw [e]))
   · rw [unchanged ok _ h, show (child p b).hole.id = b.id from rfl, listed ok b hb]
-    exact (apart b hb t h).symm
+    exact (apart b hb t h other).symm
   · rw [unchanged ok _ k, show (child p a).hole.id = a.id from rfl, listed ok a ha]
-    exact apart a ha u k
+    exact apart a ha u k different
   · change goals p l.saved a.id ≠ goals p l.saved b.id
     rw [listed ok a ha, listed ok b hb]
     exact fun e => ne (congrArg (child p) (List.inj_on_of_nodup_map ok.distinct ha hb e))
@@ -1075,7 +1078,53 @@ theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved)
       · exact prev
   exact (aux s.splits (List.Subset.refl _)).1
 
+/-- The sole permitted collision is between a restored parent and the
+last part that needed an earlier part. Other rows keep the strict rule. -/
+def inferencePair (s : SavedOn V) (p : Proposal V) (r t : Row) :=
+  complete s p ∧ absent s p ∧ r = parentNow s p ∧
+  ∃ a, p.parts.getLast? = some a ∧ a.needs ≠ [] ∧ a.id = t.hole.id ∧
+    a.goal = s.mission.wantOf p.parent.hole.id
+
 theorem restoredDistinct (s : SavedOn V) (p : Proposal V) (old : DistinctGoals s.mission)
+    (diff : ∀ r ∈ s.mission.rows, r.scope = .inScope →
+      s.mission.wantOf p.parent.hole.id = s.mission.wantOf r.hole.id →
+      ∃ a, p.parts.getLast? = some a ∧ a.needs ≠ [] ∧ a.id = r.hole.id ∧
+        a.goal = s.mission.wantOf p.parent.hole.id) :
+    ∀ r ∈ (restored s p).mission.rows, r.scope = .inScope →
+    ∀ t ∈ (restored s p).mission.rows, t.scope = .inScope → r ≠ t →
+      (restored s p).mission.wantOf r.hole.id ≠ (restored s p).mission.wantOf t.hole.id ∨
+      inferencePair s p r t ∨ inferencePair s p t r := by
+  intro r hr sr t ht st ne
+  rw [(restoredFields s p).1]
+  by_cases h : complete s p ∧ absent s p
+  · rw [restored,if_pos h] at hr ht
+    rcases List.mem_cons.mp hr with rfl|hr <;> rcases List.mem_cons.mp ht with rfl|ht
+    · exact (ne rfl).elim
+    · obtain ⟨u,hu,rfl⟩ := List.mem_map.mp ht
+      rw [parentId,(joinedFields s p u).1]
+      by_cases eq : s.mission.wantOf p.parent.hole.id = s.mission.wantOf u.hole.id
+      · right; left
+        refine ⟨h.1,h.2,rfl,?_⟩
+        rw [(joinedFields s p u).1]
+        exact diff u hu (by simpa [(joinedFields s p u).2] using st) eq
+      · exact .inl eq
+    · obtain ⟨u,hu,rfl⟩ := List.mem_map.mp hr
+      rw [parentId,(joinedFields s p u).1]
+      by_cases eq : s.mission.wantOf p.parent.hole.id = s.mission.wantOf u.hole.id
+      · right; right
+        refine ⟨h.1,h.2,rfl,?_⟩
+        rw [(joinedFields s p u).1]
+        exact diff u hu (by simpa [(joinedFields s p u).2] using sr) eq
+      · exact .inl (Ne.symm eq)
+    · obtain ⟨u,hu,rfl⟩ := List.mem_map.mp hr
+      obtain ⟨v,hv,rfl⟩ := List.mem_map.mp ht
+      rw [(joinedFields s p u).1,(joinedFields s p v).1]
+      exact .inl (old u hu (by simpa [(joinedFields s p u).2] using sr) v hv
+        (by simpa [(joinedFields s p v).2] using st) (fun e => ne (congrArg (joined s p) e)))
+  · rw [restored,if_neg h] at hr ht
+    exact .inl (old r hr sr t ht st ne)
+
+theorem restoredStrict (s : SavedOn V) (p : Proposal V) (old : DistinctGoals s.mission)
     (diff : ∀ r ∈ s.mission.rows, r.scope = .inScope →
       s.mission.wantOf p.parent.hole.id ≠ s.mission.wantOf r.hole.id) :
     DistinctGoals (restored s p).mission := by
@@ -1094,6 +1143,16 @@ theorem restoredDistinct (s : SavedOn V) (p : Proposal V) (old : DistinctGoals s
       exact old t ht (by simpa [(joinedFields s p t).2] using sr) v hv
         (by simpa [(joinedFields s p v).2] using su) (fun e => ne (congrArg (joined s p) e))
   · exact old
+
+/-- The equality on a part is licensed by Valid itself, not by a
+general exception for completed rows. -/
+theorem finalCollision (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts)
+    (eq : a.goal = l.saved.mission.wantOf p.parent.hole.id) :
+    p.parts.getLast? = some a ∧ a.needs ≠ [] := by
+  obtain ⟨r,hr,id,_⟩ := ok.located
+  have allowed := (ok.parts a ha).2.2.2.2.2.2.2.1 r hr
+  rw [id] at allowed
+  exact (allowed.resolve_left (not_not.mpr eq)).2
 
 theorem restoredDelivered (s : SavedOn V) (p : Proposal V)
     (parent : complete s p → settled (restored s p) (parentNow s p))
@@ -1204,6 +1263,29 @@ theorem restoredAccepted (ok : Valid l p) (s : SavedOn V) (same : ∀ a ∈ p.pa
   ⟨restoredFinish s p names (fun h => parent.symm ▸ heldFacts ok s h same),
     restoredDelivered s p (restoredParent ok s same parent)⟩
 
+theorem restoredIdle (c : ViewOn V) (s : SavedOn V) (p : Proposal V)
+    (done : delivered s = true)
+    (parent : complete s p → settled (restored s p) (parentNow s p)) :
+    actions c (restored s p) = {.stop} := by
+  have deliveredNow := restoredDelivered s p parent done
+  rw [delivered,List.all_eq_true] at deliveredNow
+  have noWork : ∀ r ∈ (restored s p).mission.rows, r.scope = .inScope → settled (restored s p) r :=
+    fun r hr => of_decide_eq_true (deliveredNow r hr)
+  have idle : ∀ r ∈ (restored s p).mission.rows,
+      (if settled (restored s p) r then [] else
+        (if LifecycleHoleWork.CanWork (restored s p).mission.rows r (.typeHole r.hole.id "") then
+          offer c (restored s p) r else []) ++
+        (if canFill (restored s p) r r.hole.id then [Action.attemptFill r.hole.id] else [])) = [] := by
+    intro r hr
+    split
+    · rfl
+    · rename_i h
+      rw [if_neg (fun w => h (noWork r hr w.1.2)),if_neg (fun w => h (noWork r hr w.1.2))]
+      rfl
+  simp only [actions,menu]
+  rw [List.flatMap_eq_nil_iff.mpr idle]
+  simp
+
 theorem needsParts (ok : Valid l p) (a : Part V) (ha : a ∈ p.parts) (i : LifecycleHole.HoleId) (hi : i ∈ a.needs) :
     i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id :=
   ok.earlier a ha i hi
@@ -1263,45 +1345,73 @@ theorem childAncestors {l : Ledger V} {p : Proposal V} (ok : accepts l p)
         exact .tail ih ⟨x,by rw [ledger]; exact List.mem_append_left _ hx,rest⟩
     exact ⟨b,by rw [ledger]; exact List.mem_append_left _ hb,.tail (old path) edge,eq⟩
 
-/-- Each accepted split consumes one branch and leaves strictly less
-capacity in all its children together. The base is the maximum possible
-number of distinct part goals plus one, a bound and not a run setting.
-The current goal is fresh along this path: true at a root and for every
-installed part by the no-ancestor test. -/
-def branchBudget (l : Ledger V) (id : String) :=
-  (Fintype.card (Finset V) + 1) ^ (Fintype.card (Finset V) - (ancestralGoals l id).card)
+/-- A fresh goal can be repeated once by the final step. At a repeated
+goal the next part must be fresh. Charge two positions per still unused
+goal and one extra position for a current goal already in the ancestry. -/
+def positions (l : Ledger V) (id : String) :=
+  2 * (Fintype.card (Finset V) - (ancestralGoals l id).card) +
+    if l.saved.mission.wantOf id ∈ ancestralGoals l id then 1 else 0
 
-theorem splitSpends {l : Ledger V} {p : Proposal V} (ok : accepts l p)
-    (fresh : l.saved.mission.wantOf p.parent.hole.id ∉ ancestralGoals l p.parent.hole.id) :
+def branchBudget (l : Ledger V) (id : String) :=
+  (Fintype.card (Finset V) + 1) ^ positions l id
+
+theorem positionsDrop {l : Ledger V} {p : Proposal V} (ok : accepts l p)
+    (a : Part V) (ha : a ∈ p.parts) :
+    positions (split l p) a.id < positions l p.parent.hole.id := by
+  let g := l.saved.mission.wantOf p.parent.hole.id
+  let old := ancestralGoals l p.parent.hole.id
+  let next := ancestralGoals (split l p) a.id
+  have sub : insert g old ⊆ next := childAncestors ok a ha
+  have count := Finset.card_le_card sub
+  have max := Finset.card_le_univ next
+  have goal : (split l p).saved.mission.wantOf a.id = a.goal := by
+    rw [split,if_pos ok,restoreGoals]
+    exact listed ok.1 a ha
+  unfold positions
+  rw [goal]
+  change 2 * (_ - next.card) + (if a.goal ∈ next then 1 else 0) <
+    2 * (_ - old.card) + (if g ∈ old then 1 else 0)
+  by_cases repeatGoal : g ∈ old
+  · rw [if_pos repeatGoal]
+    rw [Finset.insert_eq_of_mem repeatGoal] at sub count
+    by_cases more : old.card < next.card
+    · split <;> omega
+    · have eq := Finset.eq_of_subset_of_card_le sub (not_lt.mp more)
+      rw [← eq,if_neg (noAncestorRepeat ok.1 a ha)]
+      omega
+  · rw [if_neg repeatGoal]
+    rw [Finset.card_insert_of_notMem repeatGoal] at count
+    split <;> omega
+
+/-- Each accepted split consumes one branch and leaves less capacity
+in all its children together. The base exceeds the largest number of
+distinct part goals. This is a proof bound, not a run setting. -/
+theorem splitSpends {l : Ledger V} {p : Proposal V} (ok : accepts l p) :
     (p.parts.map fun a => branchBudget (split l p) a.id).sum < branchBudget l p.parent.hole.id := by
   let k := Fintype.card (Finset V)
-  let d := (ancestralGoals l p.parent.hole.id).card
+  let d := positions l p.parent.hole.id
   have size : p.parts.length ≤ k := by
     have h := Finset.card_le_univ (p.parts.map Part.goal).toFinset
     rw [List.toFinset_card_of_nodup ok.1.distinct,List.length_map] at h
     exact h
-  have small : d+1 ≤ k := by
-    have h := Finset.card_le_univ (insert (l.saved.mission.wantOf p.parent.hole.id)
-      (ancestralGoals l p.parent.hole.id))
-    rw [Finset.card_insert_of_notMem fresh] at h
-    exact h
-  let w := (k+1) ^ (k-(d+1))
+  have positive : 0 < d := by
+    obtain ⟨a,ha⟩ := List.length_pos_iff_exists_mem.mp (show 0 < p.parts.length from by have := ok.1.size; omega)
+    exact (Nat.zero_le _).trans_lt (positionsDrop ok a ha)
+  let w := (k+1) ^ (d-1)
   have children : (p.parts.map fun a => branchBudget (split l p) a.id).sum ≤
       (p.parts.map fun _ => w).sum := by
     apply List.sum_le_sum
     intro a ha
     apply Nat.pow_le_pow_right (by omega)
-    have h := Finset.card_le_card (childAncestors ok a ha)
-    rw [Finset.card_insert_of_notMem fresh] at h
-    exact Nat.sub_le_sub_left h _
+    exact Nat.le_sub_one_of_lt (positionsDrop ok a ha)
   have amount : (p.parts.map fun _ => w).sum = p.parts.length * w := by
     induction p.parts with
     | nil => simp
     | cons a xs _ => simp [add_mul,add_comm]
   rw [amount] at children
   have pos : 0 < w := Nat.pow_pos (by omega)
-  change _ < (k+1) ^ (k-d)
-  rw [show k-d = (k-(d+1))+1 by omega,Nat.pow_succ,mul_comm]
+  change _ < (k+1) ^ d
+  rw [show d = (d-1)+1 by omega,Nat.pow_succ,mul_comm]
   exact children.trans_lt (Nat.mul_lt_mul_of_pos_right (by omega) pos)
 
 /-- A fresh row has one possible typing before its split capacity.
@@ -1315,7 +1425,6 @@ theorem spentBound (n : ℕ) (rows : ℕ → List ℕ)
       (rows (i+1)).sum ≤ other.sum + children.sum ∧
       (children.sum + 1 = parent ∨
         ∃ (l : Ledger V) (p : Proposal V), accepts l p ∧
-          l.saved.mission.wantOf p.parent.hole.id ∉ ancestralGoals l p.parent.hole.id ∧
           parent = branchBudget l p.parent.hole.id ∧
           children = p.parts.map fun a => branchBudget (split l p) a.id)) :
     n + (rows n).sum ≤ (rows 0).sum := by
@@ -1325,9 +1434,9 @@ theorem spentBound (n : ℕ) (rows : ℕ → List ℕ)
     have prev := ih (fun i hi => steps i (by omega))
     obtain ⟨other,children,parent,h,b,work⟩ := steps n (by omega)
     have lt : children.sum < parent := by
-      rcases work with eq | ⟨l,p,ok,fresh,rfl,rfl⟩
+      rcases work with eq | ⟨l,p,ok,rfl,rfl⟩
       · omega
-      · exact splitSpends ok fresh
+      · exact splitSpends ok
     omega
 
 namespace Example
@@ -2204,6 +2313,292 @@ theorem reservedStop :
     simpa [only] using (best library reservedEnd).property
   exact ⟨openRow,stop,by rw [click,stop]; rfl⟩
 
+namespace LemmaStep
+
+/-- A typed single fact. B establishes the lemma; A uses it to
+establish the original fact. The two votes do not hold either fact. -/
+def start : Ledger Bool := ⟨{base with mission := {base.mission with rows := [whole]}}⟩
+def final := {a with needs := ["B"]}
+def proposal : Proposal Bool :=
+  let text := "Use false to establish true"
+  ⟨whole,"author",text,some (reviewed whole true {true} text),[b,final],
+    "Both",some (pattern whole true {true},.fits),fun _ => .mission,"",[],""⟩
+
+theorem valid : accepts start proposal := by
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
+  · exact typedParent _ _ ⟨by simp [start,proposal],rfl⟩ (by simp [namesPresent,start,whole,LifecycleStart.row])
+  · norm_num [whole,before,proposal,final,a,b]
+  · simp [start]
+  · simp [proposal,final,a,b,used,start,whole,LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
+    norm_num
+    decide
+  · intro v hv
+    exact ⟨final,by simp [proposal],by simpa [start,base,fresh,whole,LifecycleStart.row,proposal,final,a] using hv⟩
+  · rw [show before proposal = (1/10:ℚ)^2 by norm_num [before,proposal,final,a,b],
+      show proposal.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
+    rfl
+  · refine exampleFit _ _ true {true} rfl rfl rfl rfl (by simp [proposal,whole,Filled]) ?_ ?_ rfl
+    · simp [start,proposal,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
+    · exact fun v h => ⟨final,by simp [proposal],h⟩
+  · simp [proposal,final,a,b,BuiltOK]
+  · simp [proposal,whole,LifecycleStart.row]
+  · simp [proposal,final,a,b]
+  · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,proposal,whole,LifecycleStart.row,
+      LifecycleStart.Example.single,final,a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,
+      LifecycleTurn.Examples.obs,provisional]
+  · norm_num [after,before,proposal,final,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+
+theorem requiresNeed : ¬ accepts start {proposal with parts := [b,a]} := by
+  intro h
+  have allowed := (h.1.parts a (by simp)).2.2.2.2.2.2.2.1 whole (by simp [start])
+  simp [a,start,base,fresh,whole,LifecycleStart.row] at allowed
+
+theorem requiresLast : ¬ accepts start {proposal with parts := [final,b]} := by
+  intro h
+  have allowed := (h.1.parts final (by simp)).2.2.2.2.2.2.2.1 whole (by simp [start])
+  simp [a,final,b,start,base,fresh,whole,LifecycleStart.row] at allowed
+
+theorem once : {true} ∈ ancestralGoals (split start proposal) final.id ∧
+    ∀ q : Proposal Bool, q.parent.hole.id = final.id → accepts (split start proposal) q →
+      ∀ part ∈ q.parts, part.goal ≠ {true} := by
+  have mem : {true} ∈ ancestralGoals (split start proposal) final.id :=
+    childAncestors valid final (by simp [proposal]) (Finset.mem_insert_self _ _)
+  refine ⟨mem,fun q same ok part hp eq => ?_⟩
+  exact noAncestorRepeat ok.1 part hp (by rw [same,eq]; exact mem)
+
+def parts := (split start proposal).saved
+def useLemma := VerdictOn.fill (V := Bool) final.statement
+  {evidence .passingWitness with holeId := final.id, artifactRevision := "fill"} ["B"]
+def early := apply library parts (.attemptFill final.id) useLemma
+def finished := apply library early (.attemptFill b.id) (pass b)
+
+theorem table : parts.mission.rows = [child proposal b,child proposal final] ∧
+    parts.mission.wantOf "B" = {false} ∧ parts.mission.wantOf "A" = {true} ∧
+    parts.mission.stated.holds = ∅ ∧ parts.splits =
+      [⟨start.saved,proposal,true,[b.posterior,final.posterior]⟩] := by
+  have openRow : ¬ complete (install start.saved proposal) proposal := by
+    intro done
+    obtain ⟨r,hr,id,_,ready⟩ := done b (by simp [proposal])
+    simp [install,replace,start,proposal,whole,LifecycleStart.row] at hr
+    rcases hr with rfl|rfl
+    · simp [settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
+        install,base,fresh,replace,start,proposal,whole,LifecycleStart.row,goals,child,final,a,b] at ready
+    · contradiction
+  have record := splitEntries start proposal
+  rw [decide_eq_true valid] at record
+  refine ⟨?_,?_,?_,?_,record⟩
+  all_goals rw [parts,splitOpen _ _ valid openRow (by simp [Ledger.splits,start,base,fresh])]
+  · simp [install,replace,start,proposal,whole,LifecycleStart.row]
+  · exact listed valid.1 b (by simp [proposal])
+  · exact listed valid.1 final (by simp [proposal])
+  · rfl
+
+theorem beforeLemma : finish parts = ∅ ∧ assumed parts (child proposal final) = ["B"] ∧
+    canFill parts (child proposal final) final.id := by
+  have no : finish parts = ∅ := by
+    apply Finset.eq_empty_iff_forall_notMem.mpr
+    intro v h
+    rcases LifecycleFirstFit.factsHeld.mp h with st|⟨r,hr,credit,_⟩
+    · rw [table.2.2.2.1] at st
+      exact Finset.notMem_empty _ st
+    · have filled := LifecyclePlanBoundary.creditFilled _ _ credit
+      rw [table.1] at hr
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+      rcases hr with rfl|rfl <;> simp [Filled,child,b,final,a] at filled
+  have win : beats parts "B" := by
+    simp [beats,prior,table.1,child,proposal,b,final,a,Part.posterior,reading,evidence,
+      update,provisional,LifecycleTurn.Examples.instrument]
+    norm_num
+  have assume : assumed parts (child proposal final) = ["B"] := by
+    have notYet : ¬met parts "B" := by
+      rintro ⟨r,hr,id,ready⟩
+      rw [table.1] at hr
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+      rcases hr with rfl|rfl
+      · rcases ready with credit|⟨_,sub⟩
+        · have f := LifecyclePlanBoundary.creditFilled _ _ credit
+          simp [Filled,child,b] at f
+        · change parts.mission.wantOf "B" ⊆ finish parts at sub
+          simp [table.2.1,no] at sub
+      · contradiction
+    simp [assumed,table.1,child,proposal,final,a,b,win,notYet]
+  refine ⟨no,assume,?_⟩
+  refine ⟨⟨by rw [table.1]; simp,rfl⟩,by simp [child,final,a],rfl,⟨_,rfl⟩,?_⟩
+  rw [waitingNeed,assume]
+  simp [child,proposal,final,a]
+
+def lemmaRow := child proposal b
+def stepRow := child proposal final
+def filledStep := {fill stepRow with belief := some (9/10)}
+def filledLemma := {fill lemmaRow with belief := some (9/10)}
+def written := writeFill parts filledStep (.fill final.statement
+  {evidence .passingWitness with holeId := final.id, artifactRevision := "fill"} (1/2) (9/10) ["B"])
+
+theorem wrote : early = restoreCompleted written := by
+  have row : parts.mission.rows.find? (fun r => r.hole.id == final.id) = some stepRow := by
+    rw [table.1]; rfl
+  have fresh : ¬ repeatedRevision parts final.id
+      {evidence .passingWitness with holeId := final.id, artifactRevision := "fill"} := by
+    simp [repeatedRevision,table.2.2.2.2,proposal,final,a,b,reading,evidence,LifecycleTurn.Examples.obs]
+  have ok : canFill parts stepRow final.id := beforeLemma.2.2
+  have usable : assumed parts stepRow = ["B"] := beforeLemma.2.1
+  simp only [early,apply,useLemma,ordinaryVerdict,ordinaryAudit,and_true]
+  have trail : parts.trail = [] := by
+    rw [parts,split,if_pos valid,restoreTrail]; rfl
+  rw [if_neg (fun h => fresh (h.2.resolve_right (by simp [trail]))),row]
+  dsimp only
+  rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,usable]; exact ⟨rfl,rfl⟩)]
+  simp [written,filledStep,stepRow,child,final,a,proposal,fill,Part.posterior,reading,evidence,
+    update,provisional,LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem pendingRows : written.mission.rows = [lemmaRow,filledStep] ∧
+    ¬ LifecyclePlanBoundary.credited written.mission filledStep := by
+  have rs : written.mission.rows = [lemmaRow,filledStep] := by
+    rw [written,writeFill,table.1]
+    rfl
+  refine ⟨rs,fun h => ?_⟩
+  apply h (fun t => t ∉ written.mission.rows) _ (by simp [rs])
+  intro t f need mem
+  rw [rs] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl|rfl
+  · simp [Filled,lemmaRow,child,b] at f
+  · have g : written.mission.wantOf "B" = {false} := table.2.1
+    have facts : written.mission.stated.holds = ∅ := table.2.2.2.1
+    simp [LifecyclePlanBoundary.supports,rs,filledStep,fill,stepRow,child,proposal,final,a,lemmaRow,b,g,facts] at need
+
+theorem waiting : early = written ∧ finish written = ∅ := by
+  have rs := pendingRows.1
+  have no : finish written = ∅ := by
+    apply Finset.eq_empty_iff_forall_notMem.mpr
+    intro v h
+    rcases LifecycleFirstFit.factsHeld.mp h with st|⟨t,ht,credited,_⟩
+    · rw [show written.mission.stated.holds = ∅ from table.2.2.2.1] at st
+      exact Finset.notMem_empty _ st
+    · rw [rs] at ht
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at ht
+      rcases ht with rfl|rfl
+      · have f := LifecyclePlanBoundary.creditFilled _ _ credited
+        simp [Filled,lemmaRow,child,b] at f
+      · exact pendingRows.2 credited
+  have unfilled : ¬ settled written lemmaRow := by
+    have g : written.mission.wantOf "B" = {false} := table.2.1
+    rintro (credit|⟨_,sub⟩)
+    · have f := LifecyclePlanBoundary.creditFilled _ _ credit
+      simp [Filled,lemmaRow,child,b] at f
+    · change written.mission.wantOf "B" ⊆ finish written at sub
+      simp [no,g] at sub
+  have incomplete : ¬ complete written proposal := by
+    intro h
+    obtain ⟨t,ht,id,_,ok⟩ := h b (by simp [proposal])
+    rw [rs] at ht
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at ht
+    rcases ht with rfl|rfl
+    · exact unfilled ok
+    · contradiction
+  have entries : written.splits = [⟨start.saved,proposal,true,[b.posterior,final.posterior]⟩] := table.2.2.2.2
+  refine ⟨?_,no⟩
+  rw [wrote]
+  simp [restoreCompleted,entries,restored,incomplete]
+
+theorem withAssumption :
+    early.trail = parts.trail ++ [.fill final.statement
+      {evidence .passingWitness with holeId := final.id, artifactRevision := "fill"} (1/2) (9/10) ["B"]] ∧
+    finish early = ∅ ∧ delivered early = false := by
+  rw [waiting.1]
+  refine ⟨rfl,waiting.2,?_⟩
+  have unfilled : ¬ settled written lemmaRow := by
+    have g : written.mission.wantOf "B" = {false} := table.2.1
+    rintro (credit|⟨_,sub⟩)
+    · have f := LifecyclePlanBoundary.creditFilled _ _ credit
+      simp [Filled,lemmaRow,child,b] at f
+    · change written.mission.wantOf "B" ⊆ finish written at sub
+      simp [waiting.2,g] at sub
+  rw [delivered,pendingRows.1]
+  simp [unfilled,show lemmaRow.scope = .inScope from rfl]
+
+def resolved := writeFill written filledLemma (.fill b.statement
+  {evidence .passingWitness with holeId := b.id, artifactRevision := "fill"} (1/2) (9/10) [])
+
+theorem released : finished = restored resolved proposal := by
+  have wait : early = written := waiting.1
+  have entries : written.splits = [⟨start.saved,proposal,true,[b.posterior,final.posterior]⟩] := table.2.2.2.2
+  have row : written.mission.rows.find? (fun r => r.hole.id == b.id) = some lemmaRow := by
+    rw [pendingRows.1]; rfl
+  have old : ¬ repeatedRevision written b.id
+      {evidence .passingWitness with holeId := b.id, artifactRevision := "fill"} := by
+    simp [repeatedRevision,entries,proposal,final,a,b,reading,evidence,LifecycleTurn.Examples.obs]
+  have ok : canFill written lemmaRow b.id := by
+    simp [canFill,Available,waitingNeed,pendingRows.1,lemmaRow,child,proposal,b]
+  have assume : assumed written lemmaRow = [] := assumedEmpty _ _ rfl
+  simp only [finished,wait,apply,pass,ordinaryVerdict,ordinaryAudit,and_true]
+  have unseen : seenFill written b.id b.statement "fill" = false := by
+    have trail : parts.trail = [] := by
+      rw [parts,split,if_pos valid,restoreTrail]; rfl
+    simp [written,writeFill,final,a,b,trail]
+  rw [if_neg (fun h => old (h.2.resolve_right (fun e => Bool.false_ne_true (unseen.symm.trans e)))),row]
+  dsimp only
+  rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,assume]; exact ⟨rfl,rfl⟩)]
+  have effect : restoreCompleted resolved = restored resolved proposal := by
+    have es : resolved.splits = [⟨start.saved,proposal,true,[b.posterior,final.posterior]⟩] := entries
+    simp [restoreCompleted,es]
+  rw [← effect]
+  simp [resolved,filledLemma,lemmaRow,child,b,proposal,fill,Part.posterior,reading,evidence,
+    update,provisional,LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem deliveredStep :
+    finish finished = Finset.univ ∧ delivered finished = true ∧
+    finished.mission.rows.map (·.hole.id) = ["initial","B","A"] ∧ actions library finished = {.stop} := by
+  have rows : resolved.mission.rows = [filledLemma,filledStep] := by
+    rw [resolved,writeFill,pendingRows.1]
+    rfl
+  have lemmaDone : settled resolved filledLemma := by
+    apply filledDone
+    · simp [Filled,filledLemma,fill,lemmaRow,child,b]
+    · simp [filledLemma,fill,lemmaRow,child,proposal,b]
+  have stepDone : settled resolved filledStep := by
+    apply filledDone
+    · simp [Filled,filledStep,fill,stepRow,child,final,a]
+    · intro i hi
+      have eq : i = "B" := by simpa [filledStep,fill,stepRow,child,proposal,final,a] using hi
+      exact ⟨filledLemma,by rw [rows]; simp,eq.symm,lemmaDone⟩
+  have done : delivered resolved = true := by
+    rw [delivered,rows]
+    simp [lemmaDone,stepDone]
+  have completeNow : complete resolved proposal := by
+    intro part hp
+    simp [proposal] at hp
+    rcases hp with rfl|rfl
+    · exact ⟨filledLemma,by rw [rows]; simp,rfl,rfl,lemmaDone⟩
+    · exact ⟨filledStep,by rw [rows]; simp,rfl,rfl,stepDone⟩
+  have gone : absent resolved proposal := by
+    simp [absent,rows,filledLemma,filledStep,fill,lemmaRow,stepRow,child,proposal,whole,LifecycleStart.row,final,a,b]
+  have parent : complete resolved proposal → settled (restored resolved proposal) (parentNow resolved proposal) :=
+    restoredParent valid.1 resolved (by
+      intro part hp
+      simp [proposal] at hp
+      rcases hp with rfl|rfl
+      · exact table.2.1
+      · exact table.2.2.1) (by
+      change parts.mission.wantOf _ = _
+      exact splitKeepsGoal valid _ (by simp [proposal,whole,LifecycleStart.row,a,b,final,start]))
+  rw [released]
+  refine ⟨?_,restoredDelivered _ _ parent done,?_,restoredIdle library _ _ done parent⟩
+  · have all : finish resolved = Finset.univ := by
+      apply Finset.eq_univ_of_forall
+      intro v
+      cases v
+      · exact LifecycleFirstFit.factsHeld.mpr (sources resolved filledLemma (by rw [rows]; simp) lemmaDone
+          (show false ∈ resolved.mission.wantOf "B" by rw [show resolved.mission.wantOf "B" = {false} from table.2.1];simp))
+      · exact LifecycleFirstFit.factsHeld.mpr (sources resolved filledStep (by rw [rows]; simp) stepDone
+          (show true ∈ resolved.mission.wantOf "A" by rw [show resolved.mission.wantOf "A" = {true} from table.2.2.1];simp))
+    exact Finset.eq_univ_of_forall fun v => keptFacts _ _ (by rw [all]; simp)
+  · rw [restored,if_pos ⟨completeNow,gone⟩,rows]
+    simp [parentId,joinedFields,proposal,whole,LifecycleStart.row,filledLemma,filledStep,fill,lemmaRow,stepRow,child,final,a,b]
+
+end LemmaStep
 end Example
 end
 end DarkTower.WarMachine.LifecycleSplit
