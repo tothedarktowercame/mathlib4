@@ -322,7 +322,7 @@ def named : Proposal Bool :=
               {b with share := 2/3, vote := none, feasibility := none}] }
 def other := { pattern r true Finset.univ with patternId := "whole", patternHash := "whole-v1" }
 def narrow := { pattern r true {true} with patternId := "narrow", patternHash := "narrow-v1" }
-def view : ViewOn Bool := ⟨"Both",r.hole.place.reading.contentHash,[LifecycleClick.key other]⟩
+def view : ViewOn Bool := ⟨"Both",r.hole.place.reading.contentHash,LifecycleClick.samples [LifecycleClick.key other]⟩
 def cat : Catalogue Bool := [(other,.fits)]
 def startSave : SavedOn Bool :=
   ⟨{ LifecycleSplit.Example.initial.saved.mission with rows := [r] },[.fitted (LifecycleClick.note other "Both") .fits],[]⟩

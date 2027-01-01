@@ -231,7 +231,6 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         · exact same
       · exact same
     · split <;> exact same
-  · split <;> exact same
   · split
     · exact same
     split
@@ -321,8 +320,16 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       have h := ih _ m
       simp only [LifecycleClick.recordFit,List.mem_append,List.mem_singleton] at h
       exact h.resolve_right (by split_ifs <;> simp)
+  have noTyping (row : String) (moves : List (LifecycleClick.MoveFor V)) :
+      EntryOn.typing b named said found covered words ∉ LifecycleClick.supplyTrail c s row moves := by
+    unfold LifecycleClick.supplyTrail
+    dsimp only
+    split_ifs <;> simp
   cases a <;> cases v <;> dsimp only [apply] at mem <;>
     try exact old _ _ _ _ _ _ mem id
+  all_goals try
+    rw [List.mem_append,or_iff_left (noTyping _ _)] at mem
+    exact old _ _ _ _ _ _ mem id
   all_goals try split at mem
   all_goals try split at mem
   all_goals try exact old _ _ _ _ _ _ (batch _ _ _ mem) id
@@ -418,7 +425,6 @@ theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     · rename_i ok
       exact (h.1 _ ok.choose_spec.1.listed ok.choose_spec.1.untyped).elim
     · split <;> exact h
-  · split <;> exact h
   · split
     · exact h
     split
@@ -670,7 +676,7 @@ def list : JudgedList (Fin 3) :=
     [⟨"Name required.",⟨0,14⟩,false,0⟩,⟨"Proof required.",⟨15,30⟩,false,1⟩,
       ⟨"[x] Date recorded.",⟨31,49⟩,true,2⟩]⟩
 def p := patternOn x (0 : Fin 3)
-def view : ViewOn (Fin 3) := ⟨"Name required. Proof required. [x] Date recorded.",x.text.contentHash,[key p]⟩
+def view : ViewOn (Fin 3) := ⟨"Name required. Proof required. [x] Date recorded.",x.text.contentHash,LifecycleClick.samples [key p]⟩
 def input := {distinct with conditions := fun id => if id = "a" then some list else none, view := fun _ => view}
 def plain := {input with conditions := fun _ => none}
 def start := resumeOn x 0 none (some list)

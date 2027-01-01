@@ -6,7 +6,7 @@ open scoped Classical
 noncomputable section
 
 def denied := apply view refusedOnList (.askSplit "initial") (.noneFits "no fit" "author" view.textHash)
-def sent := SituatedMove.step view denied (.writePattern "initial") (.supply [.newPattern q])
+def sent := SituatedMove.step view denied (.writePattern "initial") (.supply [.newPattern splitDraft])
 def drafted := apply sent.2 sent.1 (.askSplit "initial") (.proposals [offeredDraft])
 def answer := {offeredDraft with review := plan.review,parts := [{a with share := 3/4},{b with share := 2/3}]}
 def accepted := apply sent.2 drafted (.splitBy "initial" offeredDraft.name) (.review answer)
@@ -18,11 +18,12 @@ theorem noFit : denied = {refusedOnList with trail := refusedOnList.trail ++
 
 theorem wrote : sent.2 = writtenView ∧ sent.1 = {denied with trail := denied.trail ++
     [.written "initial" view.textHash [key q]]} := by
-  have ok : usable view denied "initial" q := by
-    simp [noFit,usable,q,pattern,parent,LifecycleStart.row,refusalOnList.1,refusalOnList.2.1,
+  have ok : usable view denied "initial" splitDraft := by
+    simp [noFit,usable,copied,splitDraft,samples,sampleParts,keys,q,pattern,parent,LifecycleStart.row,refusalOnList.1,refusalOnList.2.1,
       LifecycleStart.start,answered,refused,narrowPattern,patternOn,note,citation,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,view,oneView]
-  simp [sent,SituatedMove.step,proposed,additions,apply,ok,keys,writtenView]
+  have free := ok.2.2.2.2
+  simp [sent,SituatedMove.step,publish,drafts,additions,apply,supplyTrail,copies,free,ok,keys,writtenView]
   rfl
 
 theorem requestAgain : askNow sent.2 sent.1 parent := by
@@ -120,7 +121,7 @@ open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
 open LifecycleSplit
 open LifecycleSplit.Example (a b pattern reading)
 open LifecycleSplit.Example.Refusal (input view parent conditions listedStart narrowPattern words onList refusedOnList
-  offeredDraft writtenView q proposal refusalOnList askOnList draftFits answer denied sent drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
+  offeredDraft writtenView q splitDraft proposal refusalOnList askOnList draftFits answer denied sent drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
 open SelectionRunRecord (run selected dispose)
 noncomputable section
 
@@ -130,7 +131,7 @@ def fit := VerdictOn.fit [(narrowPattern,"One fact",.fits)]
 def typeIn := Action.typeHole "initial" (key narrowPattern)
 def decline := VerdictOn.typing narrowPattern "One fact" "receipt" .inadequate {false} words
 def findNone : VerdictOn Bool := .noneFits "no fit" "author" view.textHash
-def writeOne := VerdictOn.supply [.newPattern q]
+def writeOne := VerdictOn.supply [.newPattern splitDraft]
 def reply : ReplyOn Bool := fun s _ a => match a with
   | .fitRow _ => fit
   | .typeHole .. => decline
@@ -702,7 +703,7 @@ theorem onlySplit (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (item 
 namespace Worker
 open LifecycleSplit.Example.Refusal (listedStart parent view input q conditions)
 def both := {LifecycleSplit.Example.pattern parent true Finset.univ with patternId := "both", patternHash := "both-v1"}
-def catalog : ViewOn Bool := {view with library := [key both,key q]}
+def catalog : ViewOn Bool := {view with entries := samples [key both,key q]}
 def fitBoth := VerdictOn.fit [(both,"Both facts",.fits)]
 def typeBoth := VerdictOn.typing both "Both facts" "receipt" .adequate
 def typed := apply catalog (apply catalog listedStart (.fitRow "initial") fitBoth)

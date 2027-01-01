@@ -401,7 +401,7 @@ theorem returned (ds : List (String × List Cause)) (h : decideMove c s ps ht = 
 
 def step (a : Action) (v : VerdictOn V) : SavedOn V × ViewOn V :=
   (LifecycleClick.apply c s a v,
-    {c with library := LifecycleClick.keys (LifecycleClick.proposed c s a v) ++ c.library})
+    LifecycleClick.publish c s a v)
 
 theorem sameStep (a : Action) (v : VerdictOn V) (eq : a = LifecycleClick.choose c s) :
     step c s a v = (LifecycleClick.click c s v,LifecycleClick.next c s v) := by rw [eq]; rfl

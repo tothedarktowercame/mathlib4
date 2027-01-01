@@ -262,7 +262,7 @@ end Order
 namespace Example
 open LifecycleFirstFit.Example (input text two other alt)
 open LifecycleStart (row)
-def view : ViewOn (Fin 3) := ⟨text,input.text.contentHash,[LifecycleClick.key alt]⟩
+def view : ViewOn (Fin 3) := ⟨text,input.text.contentHash,LifecycleClick.samples [LifecycleClick.key alt]⟩
 def noneYet : Catalogue (Fin 3) := []
 def fresh := LifecycleClick.fresh input (2 : Fin 3)
 

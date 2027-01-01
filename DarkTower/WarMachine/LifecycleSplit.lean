@@ -405,7 +405,6 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
           simpa [LifecycleFirstFit.replaceRow,diff] using hc
       · exact same
     · split <;> exact same
-  · split <;> exact same
   · split
     · exact same
     split
@@ -888,7 +887,6 @@ theorem freeStep (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V
         · exact free
       · exact free
     · split <;> exact free
-  · split <;> exact free
   · split
     · exact free
     split
@@ -1408,8 +1406,10 @@ theorem missingList : maySplit view saved parent ∧ ¬ canAsk view saved parent
   rw [parentStatement,savedWords]
   rfl
 
+def splitDraft : Draft Bool := ⟨q,{sampleParts with thenText := "the two facts"}⟩
+
 theorem needsLibrary : ¬ listedSplit view proposal ∧
-    listedSplit {view with library := key q :: view.library} proposal := by
+    listedSplit {view with entries := splitDraft.listing :: view.entries} proposal := by
   refine ⟨unlisted rfl ?_,rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩
   simp [view,oneView,keys,key,q,pattern,patternOn]
 
@@ -1421,7 +1421,7 @@ def offeredDraft := {proposal with
             {b with share := 2/3, vote := none, feasibility := none}]
   source := fun _ => .words 2}
 
-def writtenView : ViewOn Bool := {view with library := key q :: view.library}
+def writtenView : ViewOn Bool := {view with entries := splitDraft.listing :: view.entries}
 
 theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] := by
   have noRecord : refusedOnList.splits = [] := by

@@ -105,14 +105,36 @@ inductive Action where
   | done
   deriving DecidableEq
 
+/-- The four literal parts of the library entry, before fitting them to
+a mission. The caller supplies the complete listing and each draft's own
+parts. The save keeps citations, not the library text. -/
+structure PatternParts where
+  ifText : String
+  howeverText : String
+  becauseText : String
+  thenText : String
+  deriving DecidableEq
+
+structure Listing where
+  key : String × String
+  parts : PatternParts
+
 structure ViewOn (V : Type) [Fintype V] [DecidableEq V] where
   text : String
   textHash : String
-  library : List (String × String)
+  entries : List Listing
+
+@[simp] def ViewOn.library {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V) :=
+  c.entries.map Listing.key
 
 abbrev View := ViewOn Unit
+
+structure Draft (V : Type) [Fintype V] [DecidableEq V] where
+  pattern : FittedPattern V
+  parts : PatternParts
+
 abbrev MoveFor (V : Type) [Fintype V] [DecidableEq V] :=
-  StructuralMove Unit Unit Unit Unit (FittedPattern V)
+  StructuralMove Unit Unit Unit Unit (Draft V)
 
 structure FitReply where
   tension : Bool
@@ -222,7 +244,7 @@ def key (p : FittedPattern V) :=
   (p.patternId,p.patternHash)
 
 inductive Rejection where
-  | wrongAction | outsideLibrary | noUsablePattern | wrongRow | invalidFill | reusedRevision
+  | wrongAction | outsideLibrary | copy | noUsablePattern | wrongRow | invalidFill | reusedRevision
   | invalidDrafts | sharedPartIds | wrongDraft | noDraft | invalidSplit | splitReview | noRise
   | refusedBefore | invalidReading | noFitInHand | emptyFit | invalidFitJudge | invalidOmission
 
@@ -2011,26 +2033,62 @@ def writeFill (s : SavedOn V) (r : Row) (e : EntryOn V) : SavedOn V :=
   ⟨{ s.mission with rows := s.mission.rows.map fun t => if t.hole.id = r.hole.id then r else t },
     s.trail ++ [e],s.splits⟩
 
-def usable (s : SavedOn V) (id : String) (p : FittedPattern V) :=
-  p.reading.contentHash = c.textHash ∧ p.rowId = id ∧ (∃ r ∈ s.mission.rows, r.hole.id = id ∧ r.hole.place.reading = p.reading) ∧
-    p.patternHash ∉ answered id p.reading.contentHash s
+def Draft.listing (d : Draft V) : Listing := ⟨key d.pattern,d.parts⟩
 
-def additions (s : SavedOn V) (id : String) (moves : List (MoveFor V)) : List (FittedPattern V) :=
+@[simp] theorem draftKey (d : Draft V) : d.listing.key = key d.pattern := rfl
+
+def copied (d : Draft V) := d.parts ∈ c.entries.map Listing.parts
+
+def usable (s : SavedOn V) (id : String) (d : Draft V) :=
+  let p := d.pattern
+  p.reading.contentHash = c.textHash ∧ p.rowId = id ∧
+    (∃ r ∈ s.mission.rows, r.hole.id = id ∧ r.hole.place.reading = p.reading) ∧
+    p.patternHash ∉ answered id p.reading.contentHash s ∧ ¬ copied c d
+
+def additions (s : SavedOn V) (id : String) (moves : List (MoveFor V)) : List (Draft V) :=
   moves.filterMap fun
-    | .newPattern p => if usable c s id p then some p else none
+    | .newPattern d => if usable c s id d then some d else none
     | _ => none
 
-def proposed (s : SavedOn V) (a : Action) (v : VerdictOn V) : List (FittedPattern V) :=
+def copies (moves : List (MoveFor V)) : List Citation :=
+  moves.filterMap fun
+    | .newPattern d => if copied c d then some (citation d.pattern) else none
+    | _ => none
+
+def drafts (s : SavedOn V) (a : Action) (v : VerdictOn V) : List (Draft V) :=
   match a, v with
   | .writePattern id, .supply moves => additions c s id moves
   | _, _ => []
+
+def proposed (s : SavedOn V) (a : Action) (v : VerdictOn V) : List (FittedPattern V) :=
+  (drafts c s a v).map Draft.pattern
+
+def publish (s : SavedOn V) (a : Action) (v : VerdictOn V) : ViewOn V :=
+  {c with entries := (drafts c s a v).map Draft.listing ++ c.entries}
+
+theorem noCopy (s : SavedOn V) (id : String) (moves : List (MoveFor V)) (d : Draft V)
+    (old : copied c d) : d ∉ additions c s id moves := by
+  intro h
+  obtain ⟨m,_,e⟩ := List.mem_filterMap.mp h
+  cases m <;> try contradiction
+  dsimp only at e
+  split at e
+  · rename_i ok
+    cases e
+    exact ok.2.2.2.2 old
+  · contradiction
+
+theorem different (d : Draft V) (h : ∀ l ∈ c.entries, d.parts ≠ l.parts) : ¬ copied c d := by
+  rintro old
+  obtain ⟨l,hl,e⟩ := List.mem_map.mp old
+  exact h l hl e.symm
 
 def rendered (p : FittedPattern V) (q receipt : String) (d : TypingVerdict)
     (omitted : Finset V := ∅) (words : String := "") : Answer V :=
   .typing (citation p) q p.fitter p.judge receipt d omitted words
 
 def supplied (moves : List (MoveFor V)) : Answer V :=
-  .supply (moves.filterMap fun m => match m with | .newPattern p => some (citation p) | _ => none)
+  .supply (moves.filterMap fun m => match m with | .newPattern d => some (citation d.pattern) | _ => none)
 
 def describe : VerdictOn V → Answer V
   | .typing p q receipt d omitted words => rendered p q receipt d omitted words
@@ -2044,6 +2102,16 @@ def describe : VerdictOn V → Answer V
   | .nothing => .nothing
 
 def keys (ps : List (FittedPattern V)) := ps.map fun p => (p.patternId,p.patternHash)
+
+/-- One rejection names all the copies in the answer. A mixed answer
+still writes its usable entries, with the write last in the trail. -/
+def supplyTrail (s : SavedOn V) (id : String) (moves : List (MoveFor V)) : List (EntryOn V) :=
+  let denied := copies c moves
+  let good := additions c s id moves
+  let bad := if denied = [] then [] else [.rejected (.writePattern id) .copy (.supply denied)]
+  if good = [] then
+    if denied = [] then [.rejected (.writePattern id) .noUsablePattern (supplied moves)] else bad
+  else bad ++ [.written id c.textHash (keys (good.map Draft.pattern))]
 
 def recordFit (id : String) (s : SavedOn V) (answer : FittedPattern V × String × FitReply) :=
   let (p,q,d) := answer
@@ -2178,8 +2246,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
       {s with trail := s.trail ++ [.noneFits id h f t]}
     else reject .invalidReading (describe v)
   | .writePattern id, .supply moves =>
-    if additions c s id moves = [] then reject .noUsablePattern (supplied moves)
-    else {s with trail := s.trail ++ [.written id c.textHash (keys (additions c s id moves))]}
+    {s with trail := s.trail ++ supplyTrail c s id moves}
   | .attemptFill i, .fill q o ids =>
     if o.holeId = i ∧ repeatedRevision s i o then reject .reusedRevision (.fill q o ids)
     else match find i with
@@ -2231,7 +2298,6 @@ theorem applySplits (s : SavedOn V) (a : Action) (v : VerdictOn V) (ordinary : �
   · split
     · split <;> rfl
     · split <;> rfl
-  · split <;> rfl
   · split
     · rfl
     · split
@@ -2281,7 +2347,6 @@ theorem applyPrefix (s : SavedOn V) (a : Action) (v : VerdictOn V) :
     · exact batch _ _ _
   · split <;> exact List.prefix_append _ _
   · split <;> split <;> exact List.prefix_append _ _
-  · split <;> exact List.prefix_append _ _
   · split
     · exact List.prefix_append _ _
     split
@@ -3199,7 +3264,6 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
         · simp [LifecycleFirstFit.write,yes]
       · rfl
     · split <;> rfl
-  · split <;> rfl
   · split
     · rfl
     · split
@@ -3230,15 +3294,37 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
 def click (s : SavedOn V) (v : VerdictOn V) : SavedOn V := apply c s (choose c s) v
 
 def next (s : SavedOn V) (v : VerdictOn V) : ViewOn V :=
-  {c with library := keys (proposed c s (choose c s) v) ++ c.library}
+  publish c s (choose c s) v
 
 theorem writes (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     (chosen : choose c s = .writePattern id) :
-    (next c s (.supply moves)).library = keys (additions c s id moves) ++ c.library ∧
-    click c s (.supply moves) = if additions c s id moves = [] then
-      {s with trail := s.trail ++ [.rejected (.writePattern id) .noUsablePattern (supplied moves)]}
-      else {s with trail := s.trail ++ [.written id c.textHash (keys (additions c s id moves))]} := by
-  simp [click,next,chosen,apply,proposed]
+    (next c s (.supply moves)).library = keys ((additions c s id moves).map Draft.pattern) ++ c.library ∧
+    click c s (.supply moves) = {s with trail := s.trail ++ supplyTrail c s id moves} := by
+  simp [click,next,chosen,apply,publish,drafts,keys,Draft.listing,Function.comp_def,key]
+
+theorem copyRefused (s : SavedOn V) (id : String) (moves : List (MoveFor V)) (d : Draft V)
+    (h : .newPattern d ∈ moves) (old : copied c d) :
+    d.listing ∉ (drafts c s (.writePattern id) (.supply moves)).map Draft.listing ∧
+    .rejected (.writePattern id) .copy (.supply (copies c moves)) ∈
+      (apply c s (.writePattern id) (.supply moves)).trail ∧
+    citation d.pattern ∈ copies c moves := by
+  have found : citation d.pattern ∈ copies c moves :=
+    List.mem_filterMap.mpr ⟨_,h,by simp [old]⟩
+  have nonempty : copies c moves ≠ [] := by intro e; rw [e] at found; contradiction
+  refine ⟨?_,?_,found⟩
+  · intro inList
+    obtain ⟨u,hu,eq⟩ := List.mem_map.mp inList
+    obtain ⟨m,_,e⟩ := List.mem_filterMap.mp hu
+    cases m <;> try contradiction
+    dsimp only at e
+    split at e
+    · rename_i ok
+      cases e
+      have same := congrArg Listing.parts eq
+      change u.parts = d.parts at same
+      exact ok.2.2.2.2 (by rw [copied,same]; exact old)
+    · contradiction
+  · by_cases ready : additions c s id moves = [] <;> simp [apply,supplyTrail,nonempty,ready]
 
 theorem noRestoredFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     (chosen : choose c s = .writePattern id) (r : Row)
@@ -3260,17 +3346,19 @@ theorem noRestoredFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
   rw [(writes c s id moves chosen).1] at name
   rcases List.mem_append.mp name with newly|old
   · obtain ⟨u,hu,same⟩ := List.mem_map.mp newly
-    obtain ⟨m,_,h⟩ := List.mem_filterMap.mp hu
+    obtain ⟨d,hd,eqp⟩ := List.mem_map.mp hu
+    obtain ⟨m,_,h⟩ := List.mem_filterMap.mp hd
     cases m <;> try contradiction
     dsimp only at h
     split at h
     · rename_i useful
       have ez := Option.some.inj h
+      subst d
       subst u
       have used : p.patternHash ∈ answered id c.textHash s := by
         apply List.mem_append_right
         exact List.mem_filterMap.mpr ⟨_,held,by rw [← eq] at good; simp [next,note,citation,listed.1,rowId,listed.2.1] at good ⊢; tauto⟩
-      exact useful.2.2.2 ((Prod.mk.inj same).2.symm ▸ (useful.1.symm ▸ used))
+      exact useful.2.2.2.1 ((Prod.mk.inj same).2.symm ▸ (useful.1.symm ▸ used))
     · contradiction
   · have prior : listedPattern c r.hole.id p := ⟨listed.1,listed.2.1,old⟩
     have yes : ∃ t : FittedPattern V, note t f.statement f.judge f.judgment = f ∧ listedPattern c r.hole.id t ∧
@@ -3285,9 +3373,11 @@ theorem nextFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     (rowId : r.hole.id = id) (empty : fitsInHand c s r = []) :
     offer (next c s (.supply moves)) (click c s (.supply moves)) r = [.fitRow id] := by
   have none := noRestoredFit c s id moves chosen r rowId empty
-  rw [(writes c s id moves chosen).2,if_neg made]
-  simp [offer,needsWrite,next,rowId,fitsInHand,refused,judgments] at none ⊢
-  exact none
+  rw [(writes c s id moves chosen).2]
+  by_cases old : copies c moves = []
+  all_goals
+    simp [offer,needsWrite,next,publish,rowId,fitsInHand,refused,judgments,supplyTrail,made,old] at none ⊢
+    exact none
 
 theorem clickTyping {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (q receipt : String) (d : TypingVerdict) (named : heldFit c s r.hole.id p q)
@@ -3370,7 +3460,6 @@ theorem clickKeeps (s : SavedOn V) (wf : LifecycleFirstFit.DistinctGoals s.missi
       · exact LifecycleFirstFit.keepsGoals h.choose_spec.1 _ _ wf _
       · exact wf
     · split <;> exact wf
-  · split <;> exact wf
   · split
     · exact wf
     · split
@@ -3534,7 +3623,6 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
         · simp only [LifecycleFirstFit.write,if_neg yes]; exact before
       · exact before
     · split <;> exact before
-  · split <;> exact before
   · split
     · exact before
     split
@@ -3855,7 +3943,12 @@ def patternOn (x : StartInput) (v : V) : FittedPattern V where
 def pattern (x : StartInput) := patternOn x ()
 
 def catalogue (x : StartInput) : Catalogue Unit := single (pattern x)
-def seen (x : StartInput) : View := ⟨passage,x.text.contentHash,keys [pattern x]⟩
+/-- The synthetic listings used by the examples. -/
+def sampleParts : PatternParts := ⟨"work is open","the name is missing","a name is needed","name it"⟩
+def samples (ks : List (String × String)) := ks.map fun k => Listing.mk k sampleParts
+@[simp] theorem sampleKeys (ks : List (String × String)) : (samples ks).map Listing.key = ks := by
+  simp [samples,Function.comp_def]
+def seen (x : StartInput) : View := ⟨passage,x.text.contentHash,samples (keys [pattern x])⟩
 def proposal (x : StartInput) (q : String) (v : TypingVerdict) : Verdict :=
   VerdictOn.typing (pattern x) q "adequacy-review" v
 
@@ -4165,12 +4258,40 @@ theorem run_two (x : StartInput) (q : String) :
   · simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
 
 def alternative (x : StartInput) := { pattern x with patternId := "name-alt", patternHash := "name-v2" }
+def draft (x : StartInput) : Draft Unit :=
+  ⟨alternative x,{sampleParts with thenText := "give the name in the record"}⟩
+@[simp] theorem draftPattern (x : StartInput) : (draft x).pattern = alternative x := rfl
 def enlarged (x : StartInput) : View :=
-  {seen x with library := keys [alternative x] ++ (seen x).library}
+  {seen x with entries := (draft x).listing :: (seen x).entries}
 def retry (x : StartInput) (q : String) : Verdict :=
   .typing (alternative x) q "adequacy-review" .adequate
 def noneAnswer (x : StartInput) : Verdict := .noneFits "no matching tension" "author" x.text.contentHash
-def supply (x : StartInput) : Verdict := .supply [.newPattern (alternative x)]
+def supply (x : StartInput) : Verdict := .supply [.newPattern (draft x)]
+
+theorem copyAndNew (x : StartInput) (s : Saved) (h : usable (seen x) s "initial" (draft x)) :
+    let copy : Draft Unit := ⟨{pattern x with patternId := "renamed", patternHash := "other"},sampleParts⟩
+    let answer : Verdict := .supply [.newPattern copy,.newPattern (draft x)]
+    publish (seen x) s (.writePattern "initial") answer = enlarged x ∧
+    (apply (seen x) s (.writePattern "initial") answer).trail = s.trail ++
+      [.rejected (.writePattern "initial") .copy (.supply [citation copy.pattern]),
+       .written "initial" x.text.contentHash [key (alternative x)]] := by
+  dsimp only
+  have diff : ¬ copied (seen x) (draft x) := h.2.2.2.2
+  have old : copied (seen x) (⟨{pattern x with patternId := "renamed", patternHash := "other"},sampleParts⟩ : Draft Unit) := by
+    simp [copied,seen,samples,keys]
+  have no : ¬ usable (seen x) s "initial" (⟨{pattern x with patternId := "renamed", patternHash := "other"},sampleParts⟩ : Draft Unit) :=
+    fun ok => ok.2.2.2.2 old
+  simp [publish,drafts,additions,apply,supplyTrail,copies,no,old,h,diff,enlarged,keys,key]
+  rfl
+
+theorem copyOnly (x : StartInput) (s : Saved) :
+    let copy : Draft Unit := ⟨{pattern x with patternId := "renamed", patternHash := "other"},sampleParts⟩
+    let answer : Verdict := .supply [.newPattern copy]
+    publish (seen x) s (.writePattern "initial") answer = seen x ∧
+    (apply (seen x) s (.writePattern "initial") answer).trail = s.trail ++
+      [.rejected (.writePattern "initial") .copy (.supply [citation copy.pattern])] := by
+  dsimp only
+  simp [publish,drafts,additions,apply,supplyTrail,copies,usable,copied,seen,samples,keys]
 
 def altReply (x : StartInput) (q : String) : Verdict := .fit [(alternative x,q,.fits)]
 def altNote (x : StartInput) (q : String) : Entry := .fitted (note (alternative x) q) .fits
@@ -4217,25 +4338,27 @@ theorem writtenFit (x : StartInput) (q : String) :
     simp [apply,noneAnswer,seen,a,l,state,resume,resumeOn,fresh,start,row]
   have choice : choose (seen x) a = .writePattern "initial" :=
     (askChoice (seen x) x l _ (by simp [offer,state,row,l,needsWrite,seen,fitsInHand]) rfl rfl).1
-  have added : additions (seen x) a "initial" [.newPattern (alternative x)] = [alternative x] := by
-    simp [additions,usable,answered,refused,a,l,state,alternative,pattern,patternOn,row,start,seen]
-  have step := writes (seen x) a "initial" [.newPattern (alternative x)] choice
-  rw [added,if_neg (show [alternative x] ≠ [] from List.cons_ne_nil _ _)] at step
+  have added : additions (seen x) a "initial" [.newPattern (draft x)] = [draft x] := by
+    simp [additions,usable,copied,draft,samples,sampleParts,answered,refused,a,l,state,alternative,pattern,patternOn,row,start,seen]
+  have step := writes (seen x) a "initial" [.newPattern (draft x)] choice
+  have freshDraft : ¬ copied (seen x) (draft x) := by
+    simp [copied,seen,samples,sampleParts,draft,keys]
+  simp [supplyTrail,added,copies,freshDraft] at step
   let m := l ++ [.written "initial" x.text.contentHash (keys [alternative x])]
   have b : click (seen x) a (supply x) = state x .untyped (1/2) m := step.2
   have cv : next (seen x) a (supply x) = enlarged x := by
-    simp [next,proposed,supply,choice,added,enlarged]
+    simp [next,publish,drafts,supply,choice,added,enlarged]
   have win : choose (enlarged x) (state x .untyped (1/2) m) = .fitRow "initial" :=
     (askChoice (enlarged x) x m _ (by simp [offer,state,row,m,l,needsWrite,enlarged,seen,fitsInHand]) rfl rfl).1
   let n := m ++ [altNote x q]
   have fit : click (enlarged x) (state x .untyped (1/2) m) (altReply x q) = state x .untyped (1/2) n := by
     rw [click,win]
     simp only [altReply,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit _ _ _ _ _ (by simp [askable,listedPattern,enlarged,seen,keys,state,answered,refused,m,l,alternative,pattern,patternOn]) rfl]
+    rw [acceptedFit _ _ _ _ _ (by simp [askable,listedPattern,enlarged,seen,keys,state,answered,refused,m,l,alternative,pattern,patternOn]; rfl) rfl]
     rfl
   have named : heldFit (enlarged x) (state x .untyped (1/2) n) "initial" (alternative x) q := by
-    simp [heldFit,listedPattern,enlarged,seen,keys,state,refused,n,m,l,altNote,alternative,pattern,patternOn]
-    exact ⟨_,_,rfl,by simp [note],rfl⟩
+    simp [heldFit,listedPattern,enlarged,seen,keys,state,refused,n,m,l,altNote,alternative,pattern,patternOn,key]
+    exact ⟨(alternative x).judge,.fits,rfl,by simp [note,alternative,pattern,patternOn],rfl⟩
   have ok : LifecycleFirstFit.openQuestion (alternative x) (judgments n) := by
     simp [judgments,n,m,l,altNote,LifecycleFirstFit.openQuestion]
   have one : fitsInHand (enlarged x) (state x .untyped (1/2) n) (row x) = [key (alternative x)] := by
@@ -4267,17 +4390,19 @@ theorem twoFits (x : StartInput) (q : String) :
     rw [click,(freshFitting _ _).1]
     simp only [both,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
     rw [acceptedFit c (resume x none) "initial" (pattern x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,resumeOn,fresh,pattern,patternOn]) rfl]
-    rw [acceptedFit c ({resume x none with trail := (resume x none).trail ++ [.fitted (note (pattern x) q) .fits]}) "initial" (alternative x) q (by simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,resumeOn,fresh,
-      alternative,pattern,patternOn,note,citation]) rfl]
+    rw [acceptedFit c ({resume x none with trail := (resume x none).trail ++ [.fitted (note (pattern x) q) .fits]}) "initial" (alternative x) q (by
+      simp [askable,listedPattern,c,enlarged,seen,keys,answered,refused,resume,resumeOn,fresh,
+        alternative,pattern,patternOn,note,citation]
+      rfl) rfl]
     rfl
   have ok := eligible x l (by simp [judgments,l,altNote,LifecycleFirstFit.openQuestion])
   have other := alternate x l (by simp [judgments,l,altNote,LifecycleFirstFit.openQuestion])
   have named : heldFit c a "initial" (pattern x) q := by
-    simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn]
+    simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn,key]
     exact ⟨_,_,.inl rfl,by simp [note],rfl⟩
   have second : heldFit c a "initial" (alternative x) q := by
-    simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn]
-    exact ⟨_,_,.inr rfl,by simp [note],rfl⟩
+    simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn,key]
+    exact ⟨(alternative x).judge,.fits,.inr rfl,by simp [note,alternative,pattern,patternOn],rfl⟩
   have showMenu (s : Saved) (h : s.mission = a.mission) :
       ∀ k, Action.typeHole "initial" k ∈ actions c s ↔ k ∈ fitsInHand c s (row x) := by
     refine (offers c s (row x) ?_ ?_ ?_).1
@@ -4299,9 +4424,9 @@ theorem twoFits (x : StartInput) (q : String) :
     rw [← reject,proposal,click,chosen]
     exact afterInadequate c (s := a) (p := pattern x) (r := row x) q "adequacy-review" named ok
   have remaining : heldFit c b "initial" (alternative x) q := by
-    simp [heldFit,listedPattern,c,enlarged,seen,keys,b,state,refused,m,l,altNote,alternative,pattern,patternOn,
+    simp [heldFit,listedPattern,c,enlarged,seen,keys,b,state,refused,m,l,altNote,alternative,pattern,patternOn,key,
       judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row]
-    exact ⟨_,_,.inr rfl,by simp [note],rfl⟩
+    exact ⟨(alternative x).judge,.fits,.inr rfl,by simp [note,alternative,pattern,patternOn],rfl⟩
   have fresh : LifecycleFirstFit.openQuestion (alternative x) (judgments m) := by
     simp [judgments,m,l,altNote,LifecycleFirstFit.openQuestion,LifecycleFirstFit.asked,LifecycleFirstFit.question,
       judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row,alternative,pattern,patternOn]
@@ -4399,17 +4524,17 @@ def twoRows : Saved :=
 theorem blockedSecond (text : String) (cat : Catalogue Unit) (i : Index cat)
     (reader : Finset Unit → HoleStatement) (receipt : String) (d : TypingVerdict) :
     let v := VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d
-    actions ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows = {.stop} ∧ choose ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows = .done ∧
+    actions ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows = {.stop} ∧ choose ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows = .done ∧
     (∀ r, ¬ EligibleIndex text twoRows.mission (judgments twoRows.trail) cat i r) ∧
-    click ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows v = twoRows ∧ delivered (click ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows v) = true := by
+    click ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows v = twoRows ∧ delivered (click ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows v) = true := by
   have done : delivered twoRows = true := by
     simp [delivered,settled,twoRows,row,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
   have blocked (r : Row) := sharedGoal twoRows _ (List.mem_cons_self (l := _))
     ⟨rfl,"checked",rfl⟩ rfl (by simp [twoRows]) text cat i r
   dsimp only
-  rw [(done_stays ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).2]
-  refine ⟨?_,(done_stays ⟨text,(cat.get i).1.reading.contentHash,keys (cat.map Prod.fst)⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).1,fun r => (blocked r).2,rfl,done⟩
+  rw [(done_stays ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).2]
+  refine ⟨?_,(done_stays ⟨text,(cat.get i).1.reading.contentHash,samples (keys (cat.map Prod.fst))⟩ twoRows done (VerdictOn.typing (cat.get i).1 (reader (cat.get i).1.square.thenYields) receipt d)).1,fun r => (blocked r).2,rfl,done⟩
   simp [actions,menu,twoRows,row,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff]
 
@@ -4419,7 +4544,7 @@ open SituatedTypingChoice.Forecast (cat a)
 
 def startRows : SavedOn (Fin 3) := ⟨LifecycleFirstFit.Example.two,[],[]⟩
 def read (_ : Finset (Fin 3)) := "Check both facts"
-def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,keys (cat.map Prod.fst)⟩
+def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,samples (keys (cat.map Prod.fst))⟩
 def fit := VerdictOn.fit [((cat.get a).1,read ∅,.fits)]
 def initial := click library startRows fit
 def offer := VerdictOn.typing (cat.get a).1 (read ∅) "review" .adequate
@@ -4429,7 +4554,8 @@ theorem available : EligibleIndex library.text startRows.mission (judgments star
 
 theorem named : askable library startRows (row input).hole.id (cat.get a).1 := by
   refine ⟨⟨available.fit.2.2.1.2.1.symm,congrArg (·.contentHash) available.fit.2.2.1.1.symm,?_⟩,?_⟩
-  · exact List.mem_map.mpr ⟨_,List.mem_map.mpr ⟨_,List.get_mem cat a,rfl⟩,rfl⟩
+  · simp only [library,ViewOn.library,sampleKeys,keys]
+    exact List.mem_map.mpr ⟨_,List.mem_map.mpr ⟨_,List.get_mem cat a,rfl⟩,rfl⟩
   · simp [answered,refused,startRows]
 
 theorem firstFit (h : choose library startRows = .fitRow "initial") :
@@ -4495,8 +4621,8 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
     rw [firstFit fitFirst]
     simp [LifecycleClick.offer,needsWrite,fitsInHand,listedPattern,other,note,citation,cat,a,
       SituatedTypingChoice.Forecast.whole,LifecycleFirstFit.Example.pattern]
-    intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _
-    exact (by decide : "initial" ≠ "other") (h₁.symm.trans h₂)
+    intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _ _
+    exact ((by decide : "initial" ≠ "other") (h₁.symm.trans h₂)).elim
   dsimp only
   rw [eq]
   constructor <;> constructor
@@ -4518,8 +4644,8 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
     simp [LifecycleClick.offer,needsWrite,fitsInHand,listedPattern,note,citation,LifecycleFirstFit.Example.pattern]
     split_ifs <;> try (ext x; simp; tauto)
     all_goals rename_i h
-    all_goals exfalso; apply h; intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _
-    all_goals exact (by decide : "initial" ≠ "other") (h₁.symm.trans h₂)
+    all_goals exfalso; apply h; intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _ _
+    all_goals exact ((by decide : "initial" ≠ "other") (h₁.symm.trans h₂)).elim
   · intro w u hw hu
     exact pair _ w u (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hu]; rfl) (by rw [hu]; rfl)
 
@@ -4555,7 +4681,7 @@ open LifecycleFirstFit.Example (input other text i2 readingThen judgmentReceipt)
 
 def done := { row input with hole := { (row input).hole with typing := .filled "checked" } }
 def before : SavedOn (Fin 3) := ⟨{LifecycleFirstFit.Example.two with rows := [done,other], wantOf := fun i => if i = "initial" then {0} else {2}},[],[]⟩
-def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,keys (LifecycleFirstFit.Example.catalogue.map Prod.fst)⟩
+def library : ViewOn (Fin 3) := ⟨text,input.text.contentHash,samples (keys (LifecycleFirstFit.Example.catalogue.map Prod.fst))⟩
 def typing := VerdictOn.typing LifecycleFirstFit.Example.second (readingThen LifecycleFirstFit.Example.second.square.thenYields) judgmentReceipt .adequate
 def givenFit := VerdictOn.fit [(LifecycleFirstFit.Example.second,
   readingThen LifecycleFirstFit.Example.second.square.thenYields,.fits)]
@@ -4724,7 +4850,7 @@ theorem goalChanged :
       rows := [x,other], wantOf := fun i => if i = "initial" then {2} else {1}}}
     let u := {patternOn input (0 : Fin 3) with
       square := {(patternOn input (0 : Fin 3)).square with thenYields := {0,2}}}
-    let c : ViewOn (Fin 3) := {library with library := key u :: library.library}
+    let c : ViewOn (Fin 3) := {library with entries := ⟨key u,sampleParts⟩ :: library.entries}
     let a := apply c s (.fitRow "other") givenFit
     let b := apply c a (.fitRow "initial") (.fit [(u,"new goal",.fits)])
     let d := apply c b (.typeHole "initial" (key u)) (.typing u "new goal" "review" .adequate)
@@ -4736,7 +4862,7 @@ theorem goalChanged :
     rows := [x,other], wantOf := fun i => if i = "initial" then {2} else {1}}}
   let u := {patternOn input (0 : Fin 3) with
       square := {(patternOn input (0 : Fin 3)).square with thenYields := {0,2}}}
-  let c : ViewOn (Fin 3) := {library with library := key u :: library.library}
+  let c : ViewOn (Fin 3) := {library with entries := ⟨key u,sampleParts⟩ :: library.entries}
   let a := apply c s (.fitRow "other") givenFit
   let b := apply c a (.fitRow "initial") (.fit [(u,"new goal",.fits)])
   let d := apply c b (.typeHole "initial" (key u)) (.typing u "new goal" "review" .adequate)
@@ -5134,7 +5260,7 @@ theorem omittedAgrees {s : SavedOn V} {p : FittedPattern V} {r : Row}
   simp [refused,LifecycleFirstFit.write,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
     LifecycleFirstFit.proposal,only,single,named.1.2.1]
 
-def oneView (x : StartInput) (v : V) : ViewOn V := ⟨passage,x.text.contentHash,keys [patternOn x v]⟩
+def oneView (x : StartInput) (v : V) : ViewOn V := ⟨passage,x.text.contentHash,samples (keys [patternOn x v])⟩
 def oneProposal (x : StartInput) (v : V) (q : String) : VerdictOn V :=
   .typing (patternOn x v) q "adequacy-review" .adequate
 
@@ -5245,7 +5371,7 @@ theorem changedGoal (x : StartInput) :
     let u := {p with
       patternId := "larger", patternHash := "larger-v1"
       square := {p.square with thenYields := {0,1,2}}}
-    let c : ViewOn (Fin 3) := ⟨passage,x.text.contentHash,keys [p,u]⟩
+    let c : ViewOn (Fin 3) := ⟨passage,x.text.contentHash,samples (keys [p,u])⟩
     let s : SavedOn (Fin 3) := ⟨{(fresh x 0).mission with wantOf := fun _ => {0,1}},[],[]⟩
     let a := apply c s (.fitRow "initial") (.fit [(p,"short",.fits)])
     let b := apply c a (.typeHole "initial" (key p)) (.typing p "short" "first" .inadequate {1})

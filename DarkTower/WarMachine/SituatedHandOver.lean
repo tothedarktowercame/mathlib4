@@ -380,7 +380,7 @@ def twoFailed : SavedOn (Fin 3) :=
       wantOf := fun i => if i = "another" then {0} else (mixed (1/10)).mission.wantOf i },
     [.fitted (LifecycleClick.note alt "Separate jobs") .fits],[]⟩
 
-def twoView : ViewOn (Fin 3) := { view with library := [LifecycleClick.key alt] }
+def twoView : ViewOn (Fin 3) := { view with entries := LifecycleClick.samples [LifecycleClick.key alt] }
 
 theorem twoRetries :
     (∀ i, Action.attemptFill i ∈ actions twoView twoFailed ↔ i = "other" ∨ i = "another") ∧

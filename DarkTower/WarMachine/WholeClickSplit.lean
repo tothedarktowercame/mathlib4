@@ -8,7 +8,7 @@ open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
 open LifecycleSplit
 open LifecycleSplit.Example (a b pattern reading)
 open LifecycleSplit.Example.Refusal (input view parent conditions listedStart narrowPattern words onList refusedOnList
-  offeredDraft writtenView q proposal refusalOnList askOnList draftFits answer denied sent drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
+  offeredDraft writtenView q splitDraft proposal refusalOnList askOnList draftFits answer denied sent drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
 open SelectionRunRecord (run selected dispose)
 noncomputable section
 
@@ -30,11 +30,12 @@ theorem firstFour : firstTrace.moves.map MoveOn.action = [.fitRow "initial",type
     exact (noOffer _ _ hasWritten.1 x y).2.1
   have v : reply refusedOnList view ask = findNone := by simp [reply,ask,refusalOnList.1,findNone]
   have supply : extend [narrowPattern] denied view (.writePattern "initial") writeOne = [narrowPattern,q] := by
-    have ok : usable view denied "initial" q := by
-      simp [LifecycleSplit.Example.Refusal.noFit,usable,q,LifecycleSplit.Example.pattern,parent,LifecycleStart.row,refusalOnList.1,
+    have ok : usable view denied "initial" splitDraft := by
+      simp [LifecycleSplit.Example.Refusal.noFit,usable,copied,splitDraft,samples,sampleParts,keys,q,LifecycleSplit.Example.pattern,parent,LifecycleStart.row,refusalOnList.1,
         refusalOnList.2.1,LifecycleStart.start,answered,refused,narrowPattern,patternOn,note,citation,
         LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,view,oneView]
-    simp [extend,writeOne,proposed,additions,ok]
+    simp [extend,writeOne,proposed,drafts,additions,ok]
+    rfl
   simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,

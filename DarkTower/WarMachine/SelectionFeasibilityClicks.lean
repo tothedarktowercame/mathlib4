@@ -149,8 +149,8 @@ theorem writing :
             Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start,
             LifecycleHoleWork.CanWork,LifecycleClick.canFill,LifecycleHoleRows.Available] at offer ⊢
           exact (congrArg (fun z => insert Action.stop z.toFinset) offer).trans (Finset.pair_comm _ _)
-        simp only [drive,choose,writer,emptyReply,step,SituatedMove.step,extend,LifecycleClick.apply,LifecycleClick.additions,
-          List.filterMap_nil,if_true,LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append,List.append_nil]
+        simp only [drive,choose,writer,emptyReply,step,SituatedMove.step,extend,LifecycleClick.apply,
+          LifecycleClick.proposed,List.nil_append]
         have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
           (by simpa [LifecycleClick.needsWrite] using h)
         let m := step (LifecycleClick.state x .untyped (1/2) l) emptyView (.writePattern "initial") (.supply [])
@@ -1265,9 +1265,11 @@ theorem fits :
       simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,afterFit,l,oldNote]
   · simp only [step,SituatedMove.step,altReply,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,
       if_false,List.foldl_cons,List.foldl_nil]
-    rw [LifecycleClick.acceptedFit _ _ _ _ _ (by simp [LifecycleClick.askable,LifecycleClick.listedPattern,
+    rw [LifecycleClick.acceptedFit _ _ _ _ _ (by
+      simp [LifecycleClick.askable,LifecycleClick.listedPattern,
       view,enlarged,seen,LifecycleClick.keys,afterFit,state,LifecycleClick.answered,LifecycleClick.refused,
-      l,oldNote,LifecycleClick.note,LifecycleClick.citation,alternative,LifecycleClick.pattern,LifecycleClick.patternOn]) rfl]
+      l,oldNote,LifecycleClick.note,LifecycleClick.citation,alternative,LifecycleClick.pattern,LifecycleClick.patternOn]
+      rfl) rfl]
     rfl
 
 theorem typedStep :
@@ -1277,7 +1279,7 @@ theorem typedStep :
   have named : LifecycleClick.heldFit view inHand "initial" (alternative x) q := by
     simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,view,enlarged,seen,LifecycleClick.keys,
       inHand,state,LifecycleClick.refused,notes,l,oldNote,altNote,alternative,LifecycleClick.pattern,
-      LifecycleClick.patternOn,LifecycleClick.note,LifecycleClick.citation]
+      LifecycleClick.patternOn,LifecycleClick.note,LifecycleClick.citation,key]
   have ok : LifecycleFirstFit.openQuestion (alternative x) (LifecycleClick.judgments notes) := by
     simp [LifecycleClick.judgments,notes,l,oldNote,altNote,LifecycleFirstFit.openQuestion]
   have eligible := LifecycleClick.alternate x notes ok
