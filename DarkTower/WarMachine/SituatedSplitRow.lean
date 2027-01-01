@@ -420,7 +420,7 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
   · intro i
     fin_cases i
     refine ⟨"Both",⟨rfl,rfl,by simp [view,LifecycleClick.key,cat]⟩,?_,?_⟩
-    · rcases hs with rfl|rfl <;> simp [cat,startSave,afterRefusal,LifecycleClick.note,other,pattern]
+    · rcases hs with rfl|rfl <;> simp [cat,startSave,afterRefusal,LifecycleClick.note,other,pattern,view,LifecycleClick.samples]
     · rcases hs with rfl|rfl <;> simp [LifecycleClick.refused,cat,startSave,afterRefusal,
         LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,other,narrow]
   · intro i j _

@@ -1380,7 +1380,7 @@ theorem typeFit : plan (LifecycleClick.fitted x q) (LifecycleClick.seen x) [Life
   rw [LifecycleClick.fittedOne]
   have ok := LifecycleClick.eligible x l (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,l])
   have named : LifecycleClick.heldFit (LifecycleClick.seen x) (LifecycleClick.state x .untyped (1/2) l) "initial" p q :=
-    ⟨⟨rfl,rfl,by simp [p,LifecycleClick.seen,LifecycleClick.keys]⟩,⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,
+    ⟨⟨rfl,rfl,by simp [p,LifecycleClick.seen,LifecycleClick.keys]⟩,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,
       by simp [LifecycleClick.refused,LifecycleClick.state,l]⟩
   apply typePlan _ _ _ p ?_ _ (by simp [p]) ⟨rfl,⟨q,named⟩,LifecycleStart.row x,ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,l])
   · exact LifecycleClick.freshOpen x ()
@@ -1743,7 +1743,7 @@ theorem emptySupply (n : ℕ) (l : List LifecycleClick.Entry)
         LifecycleHoleWork.CanWork,LifecycleClick.canFill,LifecycleHoleRows.Available] at offer ⊢
       exact (congrArg (fun z => insert Action.stop z.toFinset) offer).trans (Finset.pair_comm _ _)
     simp only [drive,choose,emptyReply,step,SituatedMove.step,extend,LifecycleClick.apply,LifecycleClick.additions,LifecycleClick.publish,LifecycleClick.drafts,LifecycleClick.supplyTrail,LifecycleClick.copies,
-      List.filterMap_nil,if_true,LifecycleClick.proposed,LifecycleClick.keys,List.map_nil,List.nil_append,List.append_nil]
+      List.filterMap_nil,if_true,LifecycleClick.proposed,List.map_nil,List.nil_append,List.append_nil]
     have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
       (by simpa [LifecycleClick.needsWrite] using asked)
     dsimp only at t
@@ -1804,10 +1804,12 @@ theorem declineStep (n : ℕ) (h : n < 4) (ps : Supply Unit := []) :
       refine List.mem_map.mpr ⟨offered n,?_,rfl⟩
       interval_cases n <;> simp [four]
     have len : (declinedState n).trail.length = n := by simp [declinedState,LifecycleClick.state]
+    have proper : LifecycleClick.mayJudge fourView (declinedState n) (offered n).patternHash (offered n).judge := by
+      simp [fourView,LifecycleClick.samples,declinedState,LifecycleClick.state,declined]
     rw [declines,len]
     simp only [
       decline,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil,
-      LifecycleClick.recordFit,if_neg old,if_neg (not_not.mpr listed)]
+      LifecycleClick.recordFit,if_neg old,if_neg (not_not.mpr listed),if_pos proper]
     simp only [declinedState,List.range_succ,List.map_append,List.map_singleton]
     rfl
 
@@ -1899,7 +1901,7 @@ theorem writtenThenDelivered :
       LifecycleClick.freshFor,LifecycleClick.noneAnswer,LifecycleClick.alternative,LifecycleClick.pattern,
       LifecycleClick.patternOn,LifecycleStart.row,LifecycleStart.start,LifecycleClick.seen]
   let l : List LifecycleClick.Entry := [.noneFits "initial" x.text.contentHash "author" "no matching tension"]
-  let m := l ++ [.written "initial" x.text.contentHash (LifecycleClick.keys [LifecycleClick.alternative x])]
+  let m := l ++ [.written "initial" x.text.contentHash (LifecycleClick.authors [LifecycleClick.draft x])]
   let n := m ++ [LifecycleClick.altNote x q]
   have aa : a = LifecycleClick.state x .untyped (1/2) l := by
     rw [show a = LifecycleClick.click c s _ from rfl,LifecycleClick.click,h.1]
@@ -1922,7 +1924,7 @@ theorem writtenThenDelivered :
       simp [LifecycleClick.askable,LifecycleClick.listedPattern,LifecycleClick.enlarged,LifecycleClick.seen,
         LifecycleClick.keys,LifecycleClick.state,LifecycleClick.answered,LifecycleClick.refused,m,l,
         LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn]
-      rfl) rfl]
+      rfl) ⟨rfl,rfl⟩]
     rfl
   have writeP : plan a c [] = .act (.writePattern "initial") [] [] := by
     apply writePlan _ _ _ _ openA
@@ -1952,8 +1954,7 @@ theorem writtenThenDelivered :
         "initial" (LifecycleClick.alternative x) q := by
       simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,LifecycleClick.enlarged,LifecycleClick.seen,
         LifecycleClick.keys,LifecycleClick.state,LifecycleClick.refused,n,m,l,LifecycleClick.altNote,
-        LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.key]
-      exact ⟨_,_,rfl,by simp [LifecycleClick.note],rfl⟩
+        LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.key,LifecycleClick.note,LifecycleClick.citation,LifecycleClick.draft,LifecycleClick.Draft.listing,LifecycleClick.authors,LifecycleClick.samples]
     have ok : LifecycleFirstFit.openQuestion (LifecycleClick.alternative x) (LifecycleClick.judgments n) := by
       simp [LifecycleClick.judgments,n,m,l,LifecycleClick.altNote,LifecycleFirstFit.openQuestion]
     have one : LifecycleClick.fitsInHand (LifecycleClick.enlarged x) (LifecycleClick.state x .untyped (1/2) n)
@@ -1974,8 +1975,7 @@ theorem writtenThenDelivered :
         "initial" (LifecycleClick.alternative x) q := by
       simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,LifecycleClick.enlarged,LifecycleClick.seen,
         LifecycleClick.keys,LifecycleClick.state,LifecycleClick.refused,n,m,l,LifecycleClick.altNote,
-        LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.key]
-      exact ⟨_,_,rfl,by simp [LifecycleClick.note],rfl⟩
+        LifecycleClick.alternative,LifecycleClick.pattern,LifecycleClick.patternOn,LifecycleClick.key,LifecycleClick.note,LifecycleClick.citation,LifecycleClick.draft,LifecycleClick.Draft.listing,LifecycleClick.authors,LifecycleClick.samples]
     have ok : LifecycleFirstFit.openQuestion (LifecycleClick.alternative x) (LifecycleClick.judgments n) := by
       simp [LifecycleClick.judgments,n,m,l,LifecycleClick.altNote,LifecycleFirstFit.openQuestion]
     have one := LifecycleClick.lastFit (LifecycleClick.enlarged x) (s := LifecycleClick.state x .untyped (1/2) n)
@@ -2545,7 +2545,7 @@ theorem revisedTyping :
     (step fitted₂ (seen y) (.typeHole "initial" (key (pattern y)))
       (LifecycleClick.proposal y q .adequate)).after = typed₂ := by
   have named : LifecycleClick.heldFit (seen y) fitted₂ "initial" (pattern y) q := by
-    refine ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,⟨(pattern y).judge,.fits,?_,rfl,rfl⟩,?_⟩
+    refine ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,⟨(pattern y).judge,.fits,?_,⟨rfl,rfl⟩,rfl⟩,?_⟩
     · exact List.mem_append_right _ (List.mem_singleton_self _)
     · simp [LifecycleClick.refused,fitted₂,state,history,oldNote,mismatch,LifecycleClick.note,
         LifecycleClick.citation,pattern,LifecycleClick.patternOn,x,y,input3,pin,pin₂,fromRow,a₂,seen]
@@ -2744,7 +2744,7 @@ theorem oldDecline :
   rw [LifecycleClick.fittedOne]
   have ok := LifecycleClick.eligible x l (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,l])
   have named : LifecycleClick.heldFit (seen x) (state x .untyped (1/2) l) "initial" (pattern x) q :=
-    ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,
+    ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,
       by simp [LifecycleClick.refused,state,l]⟩
   change LifecycleClick.apply (seen x) (state x .untyped (1/2) l)
     (.typeHole (row x).hole.id (key (pattern x))) (LifecycleClick.proposal x q .inadequate) = declined

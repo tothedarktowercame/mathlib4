@@ -211,7 +211,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
       intro p
       simp only [← trail]
       rw [eq,trail]
-    · rfl
+    · simp only [LifecycleClick.mayJudge,LifecycleClick.writtenBy,trail]; rfl
     · rfl
   have facts : (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds := held
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
@@ -412,7 +412,7 @@ theorem mixedFits : InHand view catalogue mixed := by
   · intro i
     fin_cases i
     exact ⟨"Separate jobs",⟨rfl,rfl,by simp [view,LifecycleClick.key,catalogue]⟩,
-      by simp [mixed,catalogue,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern],by simp [LifecycleClick.refused,mixed,catalogue]⟩
+      by simp [mixed,catalogue,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern,view,LifecycleClick.samples],by simp [LifecycleClick.refused,mixed,catalogue]⟩
   · intro i j _
     fin_cases i; fin_cases j; rfl
 

@@ -631,9 +631,9 @@ theorem singletonMismatch :
   have fit : LifecycleClick.click c (fresh x false) (.fit [(p,"Name",.fits)]) = s := by
     rw [LifecycleClick.click,selected]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    exact acceptedFit c _ _ _ _ named rfl
+    exact acceptedFit c _ _ _ _ named ⟨rfl,rfl⟩
   have held : heldFit c s "initial" p "Name" :=
-    ⟨named.1,⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,by simp [s,refused]⟩
+    ⟨named.1,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [s,refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) (row x) := by
     have e := oneEligible x true
     refine ⟨e.listed,e.unique,e.untyped,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
@@ -749,11 +749,11 @@ theorem steps :
   have eq : fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits]} := by
     rw [fitted]
     simp only [fit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit view _ _ _ _ named rfl,show start.trail = [.conditions list] from (readList x 0 list usable.1).2.2.2]
+    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩,show start.trail = [.conditions list] from (readList x 0 list usable.1).2.2.2]
     rfl
   have held : heldFit view fitted "initial" p "Name" := by
     rw [eq]
-    exact ⟨named.1,⟨p.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+    exact ⟨named.1,⟨p.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex view.text fitted.mission (judgments fitted.trail)
       (single p) (only p) (row x) := by
     rw [eq]
@@ -977,6 +977,10 @@ theorem counterexample :
             have js : judgments (u.trail ++ [t]) = judgments u.trail := by
               rcases tail with rfl|rfl <;> simp [judgments,List.filterMap_append]
             rw [js]
+            have author (hash judge : String) : LifecycleClick.mayJudge view {u with trail := u.trail ++ [t]} hash judge =
+                LifecycleClick.mayJudge view u hash judge := by
+              rcases tail with rfl|rfl <;> simp [LifecycleClick.mayJudge,LifecycleClick.writtenBy]
+            simp only [author]
             rcases tail with rfl|rfl <;> rw [blocked] <;> rfl
           · rcases tail with rfl|rfl <;> simp [LifecycleClick.needsWrite,clear]
           · simp only [refused,List.filterMap_append,List.mem_append]

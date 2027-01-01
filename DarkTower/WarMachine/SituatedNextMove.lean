@@ -513,7 +513,7 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
   let l : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits]
   have ok := LifecycleClick.eligible x l (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,l])
   have named : LifecycleClick.heldFit (seen x) (state x .untyped (1/2) l) "initial" (pattern x) q :=
-    ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [state,l],by simp [LifecycleClick.refused,state,l]⟩
+    ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [state,l,seen,LifecycleClick.samples],by simp [LifecycleClick.refused,state,l]⟩
   have menu : actions (seen x) (state x .untyped (1/2) l) = {.typeHole "initial" (key (pattern x)),.stop} := by
     have single : LifecycleClick.offer (seen x) (state x .untyped (1/2) l) (LifecycleStart.row x) =
         [.typeHole "initial" (key (pattern x))] := by

@@ -495,7 +495,7 @@ theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
     let t : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits]
     have ok := LifecycleClick.eligible x t (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,t])
     have held : heldFit (seen x) (LifecycleClick.state x .untyped (1/2) t) "initial" (pattern x) q :=
-      ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.state,t],by simp [LifecycleClick.refused,LifecycleClick.state,t]⟩
+      ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.state,t,seen,LifecycleClick.samples],by simp [LifecycleClick.refused,LifecycleClick.state,t]⟩
     have single : LifecycleClick.offer (seen x) (LifecycleClick.state x .untyped (1/2) t) (row x) =
         [.typeHole "initial" (key (pattern x))] := by
       rw [LifecycleClick.offer,LifecycleClick.lastFit (seen x) (s := LifecycleClick.state x .untyped (1/2) t)

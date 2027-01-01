@@ -104,7 +104,7 @@ theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
     {v : DarkTower.AIF.CascadeBuild.Verdict} (h : splitFit l p q v) :
     ∃ x hx, citedAt l p q v x hx := by
   obtain ⟨x,mem⟩ := h.1
-  exact ⟨x,by simp [mem],h.2 _ _⟩
+  exact ⟨x,by simp [mem],h.2.1 _ _⟩
 
 theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none)
     (no : ¬ workerReady c s r) : ¬ canAsk c s r := by
@@ -129,16 +129,28 @@ theorem askParent {c : ViewOn V} {s : SavedOn V} {r : Row} (h : canAsk c s r)
 
   · exact ⟨r,⟨⟨r,h.1.1,.inl rfl⟩,names⟩,rfl,rfl⟩
 
+theorem splitJudge {l : Ledger V} {c : ViewOn V} {p : Proposal V} {q : FittedPattern V} {v}
+    (h : Fitted l p) (listed : listedSplit c p) (fit : p.fit = some (q,v)) :
+    q.judge ≠ q.fitter ∧ mayJudge c l.saved q.patternHash q.judge := by
+  obtain ⟨u,w,eq,_,cited,_⟩ := h
+  obtain ⟨_,u',w',eq',_,no⟩ := listed
+  cases eq.symm.trans fit
+  cases eq'.symm.trans fit
+  obtain ⟨x,hx⟩ := cited.1
+  obtain ⟨_,_,proof⟩ := cited.2.1 x (by simp [hx])
+  have judge := LifecycleFirstFit.judge_differs proof
+  exact ⟨judge,by rw [mayJudge,no,cited.2.2]; rfl⟩
+
 theorem listedKey {c : ViewOn V} {p : Proposal V} (h : listedSplit c p) :
     ∃ k ∈ c.library, p.fit.map (fun x => key x.1) = some k := by
   obtain ⟨_,q,v,eq,listed⟩ := h
-  exact ⟨key q,listed.2.2,by rw [eq]; rfl⟩
+  exact ⟨key q,listed.1.2.2,by rw [eq]; rfl⟩
 
 theorem unlisted {c : ViewOn V} {p : Proposal V} {q : FittedPattern V} {v}
     (fit : p.fit = some (q,v)) (missing : key q ∉ c.library) : ¬ listedSplit c p := by
   rintro ⟨_,t,w,e,h⟩
   cases e.symm.trans fit
-  exact missing h.2.2
+  exact missing h.1.2.2
 
 theorem typedParent (s : SavedOn V) (r : Row) (ok : Available s.mission.rows r)
     (names : namesPresent s) : availableParent s r :=
@@ -770,7 +782,7 @@ theorem missingSource (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     ¬ Fitted l p := by
   rintro ⟨_,_,h,_,cited,_⟩
   cases fit.symm.trans h
-  obtain ⟨_,read,_⟩ := cited.2 x hx
+  obtain ⟨_,read,_⟩ := cited.2.1 x hx
   rw [bad] at read
   contradiction
 
@@ -780,7 +792,7 @@ theorem emptySource (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     ¬ Fitted l p := by
   rintro ⟨_,_,h,_,cited,_⟩
   cases fit.symm.trans h
-  obtain ⟨text,read,span⟩ := cited.2 x hx
+  obtain ⟨text,read,span⟩ := cited.2.1 x hx
   rw [bad] at read
   cases read
   have limits := span.2.2.1.2.2.1 x hx
@@ -794,7 +806,7 @@ theorem outsideText (q : FittedPattern V) (v) (fit : p.fit = some (q,v))
     intro ok
     obtain ⟨_,_,h,_,cited,_⟩ := ok.1.fitted
     cases fit.symm.trans h
-    obtain ⟨text,read,span⟩ := cited.2 x hx
+    obtain ⟨text,read,span⟩ := cited.2.1 x hx
     simp [source,sourceText] at read
     subst text
     exact bad.not_ge (span.2.2.1.2.2.1 x hx).2
@@ -1234,8 +1246,9 @@ theorem exampleFit (l : Ledger V) (p : Proposal V) (x : V) (goal : Finset V)
     (outstanding : ¬ l.saved.mission.wantOf p.parent.hole.id ⊆ (LifecycleFirstFit.facts l.saved.mission).holds)
     (covers : ∀ v ∈ goal, ∃ a ∈ p.parts, v ∈ a.goal)
     (want : l.saved.mission.wantOf p.parent.hole.id = goal)
-    (source : p.source = fun _ => .mission := by rfl) : Fitted l p := by
-  refine ⟨_,_,fit,author.symm,⟨by simp [pattern],?_⟩,covers,?_⟩
+    (source : p.source = fun _ => .mission := by rfl)
+    (ok : writtenBy (pattern p.parent x goal).patternHash (pattern p.parent x goal).judge l.saved.trail = false := by rfl) : Fitted l p := by
+  refine ⟨_,_,fit,author.symm,⟨by simp [pattern],?_,ok⟩,covers,?_⟩
   · intro i hi
     refine ⟨p.text,by simp [source,sourceText],scope,openRow,⟨rfl,rfl,?_,by simp [pattern],by simp [pattern],by simp [pattern]⟩,
       rfl,outstanding,⟨⟨x,by simp [pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
@@ -1286,7 +1299,7 @@ theorem savedWords : saved.trail = [.fitted (note narrowPattern "One fact") .fit
   (narrowTyping input "One fact" "receipt" words).1
 
 theorem onWords : Fitted log proposal := by
-  refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_⟩,?_,?_⟩
+  refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_,by simp [log,savedWords]⟩,?_,?_⟩
   · intro i hi
     refine ⟨words,?_,rfl,by simp [proposal,parent,LifecycleStart.row,Filled],
       ⟨rfl,rfl,?_,by simp [q,pattern],by simp [q,pattern],by simp [q,pattern]⟩,
@@ -1310,7 +1323,7 @@ theorem onWords : Fitted log proposal := by
 theorem onMission : ¬ Fitted log {proposal with source := fun _ => .mission} := by
   rintro ⟨f,v,h,_,cited,_⟩
   cases h.symm.trans (show proposal.fit = some (q,.fits) from rfl)
-  obtain ⟨text,read,fit⟩ := cited.2 true (by simp [q,pattern])
+  obtain ⟨text,read,fit⟩ := cited.2.1 true (by simp [q,pattern])
   simp [sourceText] at read
   subst text
   exact (by decide : view.text.utf8ByteSize < 21).not_ge (fit.2.2.1.2.2.1 true (by simp [q,pattern])).2
@@ -1366,11 +1379,11 @@ theorem refusalOnList :
   have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits]} := by
     rw [onList]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit view _ _ _ _ named rfl]
+    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
     simp [listedStart,resumeOn,ok]
   have held : heldFit view onList "initial" narrowPattern "One fact" := by
     rw [first]
-    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have fit : LifecycleFirstFit.EligibleIndex view.text onList.mission (judgments onList.trail)
       (single narrowPattern) (only narrowPattern) parent := by
     rw [first]
@@ -1406,11 +1419,11 @@ theorem missingList : maySplit view saved parent ∧ ¬ canAsk view saved parent
   rw [parentStatement,savedWords]
   rfl
 
-def splitDraft : Draft Bool := ⟨q,{sampleParts with thenText := "the two facts"}⟩
+def splitDraft : Draft Bool := ⟨q,{sampleParts with thenText := "the two facts"},"writer"⟩
 
 theorem needsLibrary : ¬ listedSplit view proposal ∧
     listedSplit {view with entries := splitDraft.listing :: view.entries} proposal := by
-  refine ⟨unlisted rfl ?_,rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩
+  refine ⟨unlisted rfl ?_,rfl,q,.fits,rfl,⟨rfl,rfl,List.mem_cons_self⟩,rfl⟩
   simp [view,oneView,keys,key,q,pattern,patternOn]
 
 def offeredDraft := {proposal with
@@ -1432,7 +1445,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
   intro p hp
   rw [List.mem_singleton.mp hp]
   refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft,proposal,plan],by simp [reviewedName,noRecord,refusalOnList.1],
-    ⟨rfl,q,.fits,rfl,rfl,rfl,List.mem_cons_self⟩,?_⟩
+    ⟨rfl,q,.fits,rfl,⟨rfl,rfl,List.mem_cons_self⟩,rfl⟩,?_⟩
   refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
   · have eq : refusedOnList.mission = listedStart.mission := by
       have ok : conditions.issue input.text.contentHash = none := by
@@ -1457,7 +1470,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
   · rw [show before offeredDraft = 1/2 by norm_num [before,offeredDraft,a,b],
       show offeredDraft.parts.length = 2 from rfl,halfShares]
     rfl
-  · refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_⟩,?_,?_⟩
+  · refine ⟨q,.fits,rfl,rfl,⟨by simp [q,pattern],?_,by simp [refusalOnList.1]⟩,?_,?_⟩
     · intro i hi
       refine ⟨words,?_,rfl,by simp [offeredDraft,fromList,Filled],
         ⟨rfl,rfl,?_,by simp [q,pattern],by simp [q,pattern],by simp [q,pattern]⟩,
@@ -1600,7 +1613,7 @@ theorem retry :
     rw [show before restated = 1/50 by norm_num [before,restated,lowPlan,plan,a,b],
       show restated.parts.length = 2 from rfl,shares,if_neg (by decide),dif_neg no,if_neg (by norm_num)]
     norm_num [restated,lowPlan,plan,a,b,ratios,cut]
-  · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [restated,lowPlan,lowParent,whole,Filled]) ?_ ?_ ?_
+  · refine exampleFit _ _ true Finset.univ rfl rfl rfl rfl (by simp [restated,lowPlan,lowParent,whole,Filled]) ?_ ?_ ?_ (ok := by rw [split,if_neg bad.1]; rfl)
     · rw [bad.2]
       simp [lowStart,initial,restated,lowPlan,lowParent,plan,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff,whole,Filled,base,fresh]
     · intro v _

@@ -1279,7 +1279,7 @@ theorem fits :
       simp [LifecycleClick.askable,LifecycleClick.listedPattern,
       view,enlarged,seen,LifecycleClick.keys,afterFit,state,LifecycleClick.answered,LifecycleClick.refused,
       l,oldNote,LifecycleClick.note,LifecycleClick.citation,alternative,LifecycleClick.pattern,LifecycleClick.patternOn]
-      rfl) rfl]
+      rfl) ⟨rfl,rfl⟩]
     rfl
 
 theorem typedStep :
@@ -1289,7 +1289,7 @@ theorem typedStep :
   have named : LifecycleClick.heldFit view inHand "initial" (alternative x) q := by
     simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,view,enlarged,seen,LifecycleClick.keys,
       inHand,state,LifecycleClick.refused,notes,l,oldNote,altNote,alternative,LifecycleClick.pattern,
-      LifecycleClick.patternOn,LifecycleClick.note,LifecycleClick.citation,key]
+      LifecycleClick.patternOn,LifecycleClick.note,LifecycleClick.citation,key,LifecycleClick.samples,LifecycleClick.draft,LifecycleClick.Draft.listing]
   have ok : LifecycleFirstFit.openQuestion (alternative x) (LifecycleClick.judgments notes) := by
     simp [LifecycleClick.judgments,notes,l,oldNote,altNote,LifecycleFirstFit.openQuestion]
   have eligible := LifecycleClick.alternate x notes ok
@@ -1501,7 +1501,7 @@ def start : SavedOn Bool :=
 def input := OpenRow.input start
 def good := {LifecycleClick.patternOn x false with rowId := "other"}
 def weak := {good with tension := fun _ _ _ => False}
-def draft : LifecycleClick.Draft Bool := ⟨weak,LifecycleClick.sampleParts⟩
+def draft : LifecycleClick.Draft Bool := ⟨weak,LifecycleClick.sampleParts,"writer"⟩
 def library : LifecycleClick.ViewOn Bool := {view with entries := [draft.listing]}
 def failed : VerdictOn Bool := .fill q (LifecycleClick.evidence .recordedMismatch)
 def write : VerdictOn Bool := .supply [.newPattern draft]
@@ -1515,7 +1515,7 @@ def miss : EntryOn Bool := .fill q (LifecycleClick.evidence .recordedMismatch) (
 def low : SavedOn Bool :=
   {start with mission := {start.mission with rows := [{a with belief := some (1/10)},b]}, trail := [request,miss]}
 def written : SavedOn Bool := {low with trail := low.trail ++
-  [.written "other" x.text.contentHash (LifecycleClick.keys [weak])]}
+  [.written "other" x.text.contentHash (LifecycleClick.authors [draft])]}
 def fitted : SavedOn Bool := {written with trail := written.trail ++ [.fitted (LifecycleClick.note weak q) .fits]}
 
 theorem firstActions :
@@ -1723,12 +1723,13 @@ theorem missing :
         simp [LifecycleClick.refused,fitted,written,low,start,request,miss,LifecycleClick.note,
           LifecycleClick.FitReply.fits,LifecycleClick.FitReply.read],eligible⟩
     unfold LifecycleClick.fitsInHand
-    rw [show fitted.trail = [request,miss,.written "other" x.text.contentHash (LifecycleClick.keys [weak]),
+    rw [show fitted.trail = [request,miss,.written "other" x.text.contentHash (LifecycleClick.authors [draft]),
       .fitted (LifecycleClick.note weak q) .fits] from rfl] at matchOne ⊢
     simp only [List.filterMap_cons,List.filterMap_nil,request,miss]
     simp only [request,miss] at matchOne
     rw [if_pos matchOne]
-    simp [LifecycleClick.note,weak,good,LifecycleClick.patternOn,LifecycleClick.FitReply.fits,
+    simp [library,draft,fitted,written,low,start,request,miss,LifecycleClick.authors,LifecycleClick.Draft.listing,
+      LifecycleClick.note,weak,good,LifecycleClick.patternOn,LifecycleClick.FitReply.fits,
       LifecycleClick.FitReply.read,LifecycleClick.citation,LifecycleClick.key]
   have menu : actions library fitted = {.attemptFill "initial",.typeHole "other" (LifecycleClick.key weak),.stop} := by
     have eq : LifecycleClick.offer library fitted b = [.typeHole "other" (LifecycleClick.key weak)] := by
@@ -1779,13 +1780,13 @@ theorem secondStep :
   have ok : LifecycleClick.usable view low "other" draft := by
     simp [LifecycleClick.usable,LifecycleClick.copied,draft,weak,good,LifecycleClick.patternOn,view,low,start,b,row,a,
       LifecycleClick.answered,LifecycleClick.refused,request,miss]
-  have no : ¬ LifecycleClick.copied view draft := ok.2.2.2.2
+  have no : ¬ LifecycleClick.copied view draft := ok.2.2.2.2.1
   refine ⟨?_,?_,?_,?_⟩
   · rw [hand _ openRows.2.1 rfl (.inr rfl) firstActions.2.1,if_neg
       (show ¬ LifecycleClick.beats low "initial" from LifecycleClick.losesRetry)]
   · simp [step,SituatedMove.step,write,LifecycleClick.apply,LifecycleClick.additions,
       LifecycleClick.supplyTrail,LifecycleClick.copies,ok,no,written]
-    exact ⟨rfl,rfl⟩
+    rfl
   · simp [SituatedMove.step,write,LifecycleClick.publish,LifecycleClick.drafts,LifecycleClick.additions,
       ok,library]
     rfl
@@ -1799,7 +1800,8 @@ theorem thirdStep :
       LifecycleClick.patternOn,view,written,low,start,request,miss,LifecycleClick.answered,LifecycleClick.refused]
   simp only [step,SituatedMove.step,fit,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,
     if_false,List.foldl_cons,List.foldl_nil]
-  rw [LifecycleClick.acceptedFit _ _ _ _ _ ok (by simp [LifecycleClick.note,weak,good,LifecycleClick.patternOn])]
+  rw [LifecycleClick.acceptedFit _ _ _ _ _ ok (by simp [library,draft,written,low,start,request,miss,LifecycleClick.authors,LifecycleClick.Draft.listing,
+      LifecycleClick.note,weak,good,LifecycleClick.patternOn,LifecycleClick.citation])]
   rfl
 
 def trace := drive reply plannedLength start view

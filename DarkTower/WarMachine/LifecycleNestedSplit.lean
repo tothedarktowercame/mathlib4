@@ -251,7 +251,7 @@ theorem second : accepts one inner := by
     · rw [show before inner = 1/2 by norm_num [before,inner,plan,x,y,part],
         show inner.parts.length = 2 from rfl,Example.halfShares]
       rfl
-    · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1
+    · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1 (ok := by rw [one,split,if_pos first]; simp only [restoreTrail]; rfl)
       · change ¬ one.saved.mission.wantOf "A" ⊆ _
         rw [oneRows.2.1]
         intro sub
@@ -673,7 +673,7 @@ theorem dependentOK : accepts priorRows dependentPlan := by
     change v ∈ one.saved.mission.wantOf "A" at hv
     rw [oneRows.2.1] at hv
     fin_cases v <;> simp_all [dependentPlan,dependentPart,inner,plan,x,y,part]
-  · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [dependentPlan,inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1
+  · refine Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl (by simp [dependentPlan,inner,plan,child,Filled,a,part]) ?_ ?_ oneRows.2.1 (ok := by unfold priorRows; rw [one,split,if_pos first]; simp only [restoreTrail]; rfl)
     · change ¬ one.saved.mission.wantOf "A" ⊆ _
       rw [oneRows.2.1]
       intro sub
@@ -960,7 +960,7 @@ theorem allowed4 : accepts start4 outer4 := by
   · rw [show before outer4 = (1/10:ℚ)^2 by norm_num [before,outer4,a4,b4],
       show outer4.parts.length = 2 from rfl,shares_equal (1/10) (by norm_num) 2 (by decide)]
     rfl
-  · refine ⟨_,_,rfl,rfl,⟨by simp [Example.pattern],?_⟩,?_,?_⟩
+  · refine ⟨_,_,rfl,rfl,⟨by simp [Example.pattern],?_,rfl⟩,?_,?_⟩
     · intro i hi
       refine ⟨"Both",rfl,rfl,by simp [outer4,root,Example.whole,Filled],
         ⟨rfl,rfl,?_,by simp [Example.pattern],by simp [Example.pattern],by simp [Example.pattern]⟩,

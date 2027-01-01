@@ -17,13 +17,13 @@ theorem noFit : denied = {refusedOnList with trail := refusedOnList.trail ++
     ⟨parent,rfl,askOnList, by simp [pending,refusalOnList.1],by simp [needsWrite,refusalOnList.1]⟩]
 
 theorem wrote : sent.2 = writtenView ∧ sent.1 = {denied with trail := denied.trail ++
-    [.written "initial" view.textHash [key q]]} := by
+    [.written "initial" view.textHash [(key q,"writer")]]} := by
   have ok : usable view denied "initial" splitDraft := by
     simp [noFit,usable,copied,splitDraft,samples,sampleParts,keys,q,pattern,parent,LifecycleStart.row,refusalOnList.1,refusalOnList.2.1,
       LifecycleStart.start,answered,refused,narrowPattern,patternOn,note,citation,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,view,oneView]
   have free := ok.2.2.2.2
-  simp [sent,SituatedMove.step,publish,drafts,additions,apply,supplyTrail,copies,free,ok,keys,writtenView]
+  simp [sent,SituatedMove.step,publish,drafts,additions,apply,supplyTrail,copies,free,ok,writtenView]
   rfl
 
 theorem requestAgain : askNow sent.2 sent.1 parent := by
@@ -53,7 +53,7 @@ theorem batch : draftBatch sent.2 sent.1 parent [offeredDraft] := by
       simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
     rcases (show part = _ ∨ part = _ from by simpa [offeredDraft] using hp) with rfl|rfl <;>
       simpa [empty,used,mentioned,a,b,Ledger.splits,refusalOnList.1,note,citation,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,LifecycleStart.row,narrowPattern,patternOn] using old
-  · simpa [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,show p = offeredDraft from List.mem_singleton.mp mem,offeredDraft] using valid.fitted
+  · simpa [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,show p = offeredDraft from List.mem_singleton.mp mem,offeredDraft,proposal,q,pattern] using valid.fitted
 
 theorem pendingDraft : pending sent.2 drafted "initial" = [offeredDraft] := by
   rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩]
@@ -93,7 +93,10 @@ theorem validAnswer : accepts ⟨drafted⟩ answer := by
         narrowPattern,patternOn] at h ⊢
       exact h
     · intro v hv; cases v <;> simp [answer,a,b]
-    · simpa [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,answer,offeredDraft,a,b] using valid.fitted
+    · have saved : drafted = {sent.1 with trail := sent.1.trail ++ [.proposals "initial" sent.2.textHash [offeredDraft]]} := by
+        rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩]
+      simpa [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,answer,offeredDraft,a,b,
+        saved,wrote.2,noFit,q,pattern] using valid.fitted
     · simp [answer,a,b,BuiltOK]
     · simp [answer,a,b]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,answer,offeredDraft,proposal,plan,whole,
@@ -209,11 +212,11 @@ theorem reasoned : WholeClick.plan onList view [narrowPattern] = .act typeIn [] 
   have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits]} := by
     rw [onList]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit view _ _ _ _ named rfl]
+    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
     simp [listedStart,resumeOn,ok]
   have held : heldFit view onList "initial" narrowPattern "One fact" := by
     rw [first]
-    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have eligible : LifecycleFirstFit.EligibleIndex view.text onList.mission (judgments onList.trail)
       (LifecycleClick.single narrowPattern) (only narrowPattern) parent := by
     rw [first]
@@ -299,9 +302,9 @@ theorem asks : WholeClick.plan refusedOnList view [narrowPattern] = .act ask [] 
 theorem continued (t : SavedOn Bool) (v : ViewOn Bool)
     (same : t.mission = refusedOnList.mission) (pin : v.textHash = view.textHash)
     (trail : t.trail = refusedOnList.trail ++
-      [.noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [key q]] ∨
+      [.noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key q,"writer")]] ∨
       t.trail = refusedOnList.trail ++ [.noneFits "initial" view.textHash "author" "no fit",
-        .written "initial" view.textHash [key q],.proposals "initial" view.textHash [offeredDraft]]) :
+        .written "initial" view.textHash [(key q,"writer")],.proposals "initial" view.textHash [offeredDraft]]) :
     fitsInHand v t parent = [] ∧ needsWrite "initial" v.textHash t.trail.reverse = false ∧
     typingBelief t "initial" = 1/10 := by
   have denied : narrowPattern.patternHash ∈ refused "initial" v.textHash t := by
@@ -320,7 +323,7 @@ theorem continued (t : SavedOn Bool) (v : ViewOn Bool)
 
 theorem hasWritten : sent.1.mission = refusedOnList.mission ∧
     sent.1.trail = refusedOnList.trail ++ [.noneFits "initial" view.textHash "author" "no fit",
-      .written "initial" view.textHash [key q]] := by
+      .written "initial" view.textHash [(key q,"writer")]] := by
   rw [wrote.2,noFit]; simp
 
 theorem questionAgain : WholeClick.plan sent.1 sent.2 [narrowPattern,q] = .act ask [] [] := by
@@ -355,7 +358,7 @@ theorem writePlan : WholeClick.plan denied view [narrowPattern] = .act (.writePa
 
 theorem afterDraft : drafted.mission = refusedOnList.mission ∧ drafted.trail =
     refusedOnList.trail ++ [.noneFits "initial" view.textHash "author" "no fit",
-      .written "initial" view.textHash [key q],.proposals "initial" view.textHash [offeredDraft]] := by
+      .written "initial" view.textHash [(key q,"writer")],.proposals "initial" view.textHash [offeredDraft]] := by
   rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,wrote.1]
   simp [hasWritten.1,hasWritten.2,writtenView]
 
@@ -718,7 +721,7 @@ theorem fitSaved : checked = {listedStart with trail := [.conditions conditions,
     simp [askable,listedPattern,catalog,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
       answered,refused,key,both,LifecycleSplit.Example.pattern,view,oneView,parent,LifecycleStart.row]
   simp only [checked,apply,fitBoth,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-  rw [acceptedFit catalog _ _ _ _ named rfl]
+  rw [acceptedFit catalog _ _ _ _ named ⟨rfl,rfl⟩]
   simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
 theorem typedSaved : typed =
     ⟨{listedStart.mission with
@@ -728,7 +731,7 @@ theorem typedSaved : typed =
       []⟩ := by
   have named : heldFit catalog checked "initial" both "Both facts" := by
     rw [fitSaved]
-    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex catalog.text checked.mission (judgments checked.trail)
       (LifecycleClick.single both) (only both) parent := by
     rw [fitSaved]
@@ -847,7 +850,7 @@ theorem batchOK : draftBatch catalog afterReport hole [draft] := by
   intro p hp
   rw [List.mem_singleton.mp hp]
   refine ⟨by decide,rfl,by simp [unreviewed,draft,Proposal.draft,divided,a,b],
-    by simp [reviewedName,entries,trail],⟨rfl,divide,.fits,rfl,rfl,rfl,by simp [catalog,divide,key,q,LifecycleSplit.Example.pattern]⟩,?_⟩
+    by simp [reviewedName,entries,trail],⟨rfl,divide,.fits,rfl,⟨rfl,rfl,by simp [catalog,divide,key,q,LifecycleSplit.Example.pattern]⟩,rfl⟩,?_⟩
   refine ⟨?_,rfl,?_,by decide,by decide,by simp [row],by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
   · exact typedParent _ _ ⟨by rw [row]; exact List.mem_singleton_self _,rfl⟩ (by simp [namesPresent,row,hole,parent,LifecycleStart.row])
   · norm_num [before,draft,Proposal.draft,divided,a,b,hole]
@@ -860,7 +863,7 @@ theorem batchOK : draftBatch catalog afterReport hole [draft] := by
   · rw [show before draft = 1/10 by norm_num [before,draft,Proposal.draft,divided,a,b],
       show draft.parts.length = 2 from rfl,shareValues]
     rfl
-  · refine ⟨divide,.fits,rfl,rfl,⟨by simp [divide],?_⟩,?_,?_⟩
+  · refine ⟨divide,.fits,rfl,rfl,⟨by simp [divide],?_,by rw [trail]; rfl⟩,?_,?_⟩
     · intro i hi
       refine ⟨if i then "One part at a time" else catalog.text,?_,rfl,by simp [draft,Proposal.draft,divided,hole,LifecycleHoleContext.Filled],
         ⟨rfl,rfl,?_,by simp [divide,LifecycleSplit.Example.pattern],by simp [divide,LifecycleSplit.Example.pattern],by simp [divide,LifecycleSplit.Example.pattern]⟩,rfl,?_,⟨⟨false,by simp [divide]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
@@ -899,12 +902,13 @@ theorem validReview : accepts ⟨asked⟩ divided := by
         show divided.parts.length = 2 from rfl,shareValues]
       rfl
     · have fit := v.fitted
-      obtain ⟨f,w,eq,author,⟨nonempty,cites⟩,cover,goal⟩ := fit
-      refine ⟨f,w,eq,author,⟨nonempty,?_⟩,?_,goal⟩
+      obtain ⟨f,w,eq,author,⟨nonempty,cites,okAuthor⟩,cover,goal⟩ := fit
+      refine ⟨f,w,eq,author,⟨nonempty,?_,?_⟩,?_,goal⟩
       · intro x hx
         obtain ⟨text,source,ok⟩ := cites x hx
         refine ⟨text,?_,ok⟩
         cases x <;> simp [draft,Proposal.draft,divided,sourceText,beforeAsk.1,hole,parent,LifecycleStart.row,catalog,view,oneView] at source ⊢ <;> exact source
+      · simpa [writtenBy] using okAuthor
       · intro x _
         cases x <;> simp [divided,a,b]
     · simp [divided,a,b,BuiltOK]
@@ -932,7 +936,7 @@ theorem firstChoice : WholeClick.plan listedStart catalog [] = .act (.fitRow "in
 theorem typeChoice : WholeClick.plan checked catalog [both] = .act (.typeHole "initial" (key both)) [] [] := by
   have named : heldFit catalog checked "initial" both "Both facts" := by
     rw [fitSaved]
-    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,rfl,rfl⟩,by simp [refused]⟩
+    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex catalog.text checked.mission (judgments checked.trail)
       (LifecycleClick.single both) (only both) parent := by
     rw [fitSaved]
