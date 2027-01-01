@@ -1,9 +1,9 @@
 import DarkTower.WarMachine.WholeClickDelivered
 
 /-!
-The cost on a fill observation is a label. Changing it, including on a
-rebuttal or a separate reading of a failed attempt, leaves the work,
-beliefs and next offers alone. The receipt is what the cost table reads.
+The cost on a fill or typing observation is a label. Changing it on the
+observation, a rebuttal or a failed attempt's separate reading leaves
+work, beliefs and next offers alone. The receipt is what the cost table reads.
 The comparison below forgets labels only. The actual entries stay intact.
 -/
 namespace DarkTower.WarMachine.LifecycleFillCostLabel
@@ -20,7 +20,12 @@ def reviewAt (r : Option FillReview) (k : CostBucket) :=
 def cleanAnswer : Answer V → Answer V
   | .fill q o ids r => .fill q (level o .low) ids (reviewAt r .low)
   | a => a
+def typingAt (b : TypingBreadcrumb) (k : CostBucket) :=
+  {b with observation := {b.observation with evidence := level b.observation.evidence k}}
+
 def clean : EntryOn V → EntryOn V
+  | .typing b omitted said found covered words =>
+    .typing (typingAt b .low) omitted said found covered words
   | .fill q o b n ids audit => .fill q (level o .low) b n ids
       (audit.map fun a => {a with first := level a.first .low, review := (reviewAt (some a.review) .low).getD a.review})
   | .rejected a why r => .rejected a why (cleanAnswer r)
@@ -114,9 +119,37 @@ theorem Same.read (h : Same s t) {A : Type} (f : EntryOn V → Option A)
   have eq (xs : List (EntryOn V)) : (xs.map clean).filterMap f = xs.filterMap f :=
     List.filterMap_map.trans (List.filterMap_congr fun e _ => ok e)
   rw [← eq s.trail,← eq t.trail,h.trail]
+theorem Same.typingPrior (h : Same s t) (i : String) :
+    typingBelief s i = typingBelief t i := by
+  have read (u : SavedOn V) :
+      typingBelief {u with trail := u.trail.map clean} i = typingBelief u i := by
+    simp only [LifecycleClick.typingBelief,← List.map_reverse,List.findSome?_map]
+    congr 2
+    funext e
+    cases e <;> try rfl
+    case fill _ _ _ _ _ audit => cases audit <;> rfl
+  rw [← read s,← read t]
+  simp only [LifecycleClick.typingBelief,h.trail,h.mission]
+theorem Same.question (h : Same s t) (p : LifecyclePatternInput.FittedPattern V) :
+    LifecycleFirstFit.openQuestion p (judgments s.trail) ↔ LifecycleFirstFit.openQuestion p (judgments t.trail) := by
+  let relabel := fun b => typingAt b .low
+  have j : (judgments s.trail).map relabel = (judgments t.trail).map relabel := by
+    simp only [judgments,List.map_filterMap]
+    exact h.read _ fun e => by cases e <;> rfl
+  have read (xs : List TypingBreadcrumb) :
+      LifecycleFirstFit.openQuestion p (xs.map relabel) ↔ LifecycleFirstFit.openQuestion p xs := by
+    simp only [LifecycleFirstFit.openQuestion,← List.map_reverse,List.find?_map]
+    let key := fun b => decide (LifecycleFirstFit.asked b = LifecycleFirstFit.question p)
+    rw [show key ∘ relabel = key from rfl]
+    cases xs.reverse.find? key <;> simp [relabel,typingAt]
+  rw [← read (judgments s.trail), j, read]
 theorem Same.fits (h : Same s t) (c : ViewOn V) (r : LifecycleHoleRows.Row) :
     fitsInHand c s r = fitsInHand c t r := by
-  have j : judgments s.trail = judgments t.trail := h.read _ fun e => by cases e <;> rfl
+  have j (p : LifecyclePatternInput.FittedPattern V) :
+      LifecycleFirstFit.EligibleIndex c.text t.mission (judgments s.trail) (single p) (only p) r ↔
+      LifecycleFirstFit.EligibleIndex c.text t.mission (judgments t.trail) (single p) (only p) r := by
+    exact ⟨fun a => {a with fresh := (h.question _).mp a.fresh},
+           fun a => {a with fresh := (h.question _).mpr a.fresh}⟩
   have no : refused r.hole.id c.textHash s = refused r.hole.id c.textHash t := h.read _ fun e => by cases e <;> rfl
   have byWriter (key who : String) : writtenBy key who s.trail = writtenBy key who t.trail := by
     have read (xs : List (EntryOn V)) : writtenBy key who (xs.map clean) = writtenBy key who xs := by
@@ -145,6 +178,23 @@ theorem Same.offers (h : Same s t) (c : ViewOn V) (r : LifecycleHoleRows.Row) :
     rw [← needs s.trail.reverse,← needs t.trail.reverse,List.map_reverse,List.map_reverse,h.trail]
   simp only [offer,typingKeys,fullInHand,coversKey,owed,finish,h.fits,fit,h.mission,shut,write]
   congr 1
+/-- Rewriting only the saved typing labels preserves the whole mission.
+The same comparison applies to one entry or to every typing in the trail. -/
+theorem typing (s : SavedOn V) (k : CostBucket) :
+    Same {s with trail := s.trail.map fun e => match e with
+      | .typing b omitted said found covered words =>
+        .typing (typingAt b k) omitted said found covered words
+      | e => e} s := by
+  refine ⟨rfl,rfl,rfl,?_⟩
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro e _
+  cases e <;> rfl
+theorem typingEntry (s : SavedOn V) (b : TypingBreadcrumb) (omitted : Finset V)
+    (said : TypingVerdict) (found covered : Finset V) (words : String) (k : CostBucket) :
+    Same {s with trail := s.trail ++ [.typing (typingAt b k) omitted said found covered words]}
+         {s with trail := s.trail ++ [.typing b omitted said found covered words]} :=
+  (Same.refl s).append rfl
 theorem Same.actions (h : Same s t) (c : ViewOn V) : actions c s = actions c t := by
   simp [LifecycleClick.actions,menu,h.offers,settled,canFill,waitingNeed,assumed,met,
     beats,h.prior,h.current,h.mission]
