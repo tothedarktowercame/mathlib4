@@ -1,5 +1,6 @@
 import DarkTower.WarMachine.WholeClickDelivered
 import DarkTower.WarMachine.WholeClickSplit
+import DarkTower.WarMachine.WholeClickSkim
 
 /-! A passing click followed by a previously failed mission. The second
 mission was waiting for the first one. The example uses its own earlier
@@ -571,3 +572,112 @@ theorem approved :
 
 end
 end DarkTower.WarMachine.WholeClickLearning.Audit
+
+namespace DarkTower.WarMachine.WholeClickLearning.Skim
+open SelectionRunRecord
+open SelectionFeasibility (forecast forecastOne forecastNonneg score nowhere scale)
+open CTauClassPreference (EndingClass)
+open DarkTower.AIF.Carriers CascadeEFE
+open scoped Classical
+noncomputable section
+
+/-- The comparison printed with the note uses the same present best as the bid. -/
+theorem offerNumbers {V : Type} [Fintype V] [DecidableEq V]
+    (i : WholeClick.ClickInputOn V) (a : Account) (ts : Finset R20Step.Target)
+    (t : R20Step.Target) (row : SelectionMissionField.Row String) (pin : LiveField.SourcePin)
+    (h : row.kind ≠ .set []) (read : WholeClickSkim.Reader V) :
+    let m := menu i.fed a
+    let ask := ((WholeClickSkim.offer i a ts t row pin h).take read).1
+    let n := ask.note
+    ask.best = SelectionSkim.best (SelectionSkim.cost m m.feasible) (SelectionSkim.stopAt m) ∧
+    n.price = SelectionSkim.r n.before * n.ifYes + (1 - SelectionSkim.r n.before) * n.ifNo ∧
+    (n.price < ask.best ↔ SelectionSkim.price m m.feasible t < ask.best) := by
+  have H := WholeClick.skimNumbers i a t row pin h (read (WholeClickSkim.request i row pin h))
+  exact ⟨rfl,H.2.2.2.2.1,H.2.2.2.2.2⟩
+
+/-- Keep the one failed mission and use the book after one focused delivery. -/
+def live := {WholeClickSkim.Example.start with preferences := following.preferences}
+abbrev current := menu live.fed WholeClickSkim.Example.field
+
+theorem liveMass :
+    (current.C 0).mass () .stopTheLine = 30/2453 ∧
+    (current.C 0).mass () .notYetEvaluated = 300/2453 := by
+  have act (x : EndingClass) : (current.C 0).mass () x =
+      (10 * SelectionFeasibility.mass x + if x = .focused then 1 else 0) / 11 := by
+    rw [show current.C = following.fed.C from rfl,classRead]
+    change LifecyclePreferenceLearning.mass
+      (LifecyclePreferenceLearning.add LifecyclePreferenceLearning.upper .focused) x = _
+    rw [LifecyclePreferenceLearning.mass,LifecyclePreferenceLearning.one,LifecyclePreferenceLearning.next,
+      LifecyclePreferenceLearning.upperStart.1]
+    norm_num [LifecyclePreferenceLearning.upper,LifecyclePreferenceLearning.start,LifecyclePreferenceLearning.strength]
+  rw [act,act]
+  norm_num [SelectionFeasibility.mass,nowhere,scale,SelectionBenefitScore.pref,
+    CascadeCoApplyG.classKernel,CTauClassPreference.classPreference,CTauClassPreference.terminalPreference]
+  constructor <;> simp <;> norm_num
+
+theorem stopShift : SelectionSkim.stopAt current = Real.log (2453/300) ∧
+    SelectionFeasibility.stop < SelectionSkim.stopAt current := by
+  unfold SelectionSkim.stopAt
+  rw [liveMass.2,← Real.log_inv,show (300/2453:ℝ)⁻¹ = 2453/300 by norm_num]
+  refine ⟨rfl,?_⟩
+  unfold SelectionFeasibility.stop
+  exact Real.log_lt_log (by norm_num [nowhere]) (by norm_num [nowhere])
+
+theorem twicePrice : SelectionSkim.stopAt current <
+    SelectionLumped.value (score current.C (2/83) (5/7) .focused true 1) := by
+  let P := forecast (2/83) (5/7) .focused true
+  let M := (current.C 0).mass ()
+  have pos (x) : 0 < M x := (WholeClick.currentPreference live).2 x
+  let z := (81/83:ℝ)
+  let d := z * Real.log (z / M .stopTheLine) - z + M .stopTheLine
+  have lower (x : EndingClass) : P x - M x + (if x = .stopTheLine then d else 0) ≤ klTerm (P x) (M x) := by
+    by_cases h : x = .stopTheLine
+    · subst x
+      have m : P .stopTheLine = z := by
+        norm_num [P,forecast,SelectionFeasibility.mix,SelectionLumped.predictMass,z]
+        simp
+      rw [m,if_pos rfl,klTerm,if_neg (by norm_num [z])]
+      unfold d
+      linarith
+    rw [if_neg h,add_zero]
+    exact klTerm_lower (forecastNonneg (by norm_num) (by norm_num) _ _ x) (pos x).le (fun _ => pos x)
+  have H := Finset.sum_le_sum (s := Finset.univ) (fun x _ => lower x)
+  simp only [Finset.sum_add_distrib,Finset.sum_sub_distrib,show ∑ x, P x = 1 from forecastOne _ _ _ _,
+    show ∑ x, M x = 1 from kernel_sum _ _,Finset.sum_ite_eq',Finset.mem_univ,if_true] at H
+  rw [SelectionSkim.admissibleFor current pos,stopShift.1]
+  simp only [SelectionLumped.value,Option.bind_some,Except.toOption,Option.getD_some,Nat.cast_one,one_mul]
+  change Real.log (2453/300) < (∑ x, klTerm (P x) (M x)) - 1/4
+  have lo := Real.log_lt_log (by norm_num : (0:ℝ) < 2^6)
+    (by norm_num : (2:ℝ)^6 < (81/83)/(30/2453))
+  have hi := Real.log_lt_log (by norm_num : (0:ℝ) < 2453/300)
+    (by norm_num : (2453:ℝ)/300 < 2^4)
+  rw [Real.log_pow] at lo hi
+  unfold d M at H
+  rw [liveMass.1] at H
+  norm_num [z] at H lo hi
+  linarith [Real.log_two_gt_d9]
+
+theorem priceNo :
+    SelectionSkim.best (SelectionSkim.cost current (SelectionSkim.step current.feasible 1 .no))
+      (SelectionSkim.stopAt current) = SelectionSkim.stopAt current := by
+  have prior : (current.feasible 1).val = 2/11 := WholeClickSkim.Example.prior
+  have no : (SelectionSkim.step current.feasible 1 .no 1).val = 2/83 := by
+    norm_num [SelectionSkim.step,SelectionSkim.move,SelectionSkim.after,prior]
+  rw [WholeClickSkim.Example.one current _ WholeClickSkim.Example.first 1
+    WholeClickSkim.Example.single WholeClickSkim.Example.point,
+    show SelectionLumped.label current WholeClickSkim.Example.first = some (5/7,.focused,true,1) from
+      WholeClickSkim.Example.key,no]
+  exact min_eq_left twicePrice.le
+
+theorem noteDiff :
+    let n := WholeClick.skimNote live WholeClickSkim.Example.field 1 SelectionMissionField.Example.a
+      SelectionMissionField.Example.pin (by decide) WholeClick.SkimExample.reply
+    n.before = 2/11 ∧ n.ifNo = SelectionSkim.stopAt current ∧ n.ifNo = Real.log (2453/300) ∧
+    SelectionFeasibility.stop < n.ifNo := by
+  have H := WholeClick.skimNumbers live WholeClickSkim.Example.field 1 SelectionMissionField.Example.a
+    SelectionMissionField.Example.pin (by decide) WholeClick.SkimExample.reply
+  have e := H.2.2.1.trans priceNo
+  exact ⟨H.1.trans WholeClickSkim.Example.prior,e,e.trans stopShift.1,stopShift.2.trans_eq e.symm⟩
+
+end
+end DarkTower.WarMachine.WholeClickLearning.Skim

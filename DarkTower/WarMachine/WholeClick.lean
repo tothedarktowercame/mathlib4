@@ -4819,11 +4819,46 @@ def skimNote (i : ClickInputOn V) (a : Account) (t : Target)
   let rank := rankKey (intake a)
   let tied := SelectionSkim.leaders m p (skimAvailable i a)
   skimChecked s ⟨k,lastFailure s,reply,skimRefusal s k (i.view row.id).text reply,(p t).val,
-    SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .yes)),
-    SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .no)),
+    SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .yes)) (SelectionSkim.stopAt m),
+    SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .no)) (SelectionSkim.stopAt m),
     SelectionSkim.price m p t,
     tied.toList.filterMap (fun u => (atTarget (intake a) u).map fun x => (x.id,rank u)),
     rank t,none⟩
+
+/-- The present best is the comparison for asking. The price itself is
+the expectation of the two conditional best scores, even on a refused reply. -/
+theorem skimNumbers (i : ClickInputOn V) (a : Account) (t : Target)
+    (row : SelectionMissionField.Row String) (pin : LiveField.SourcePin)
+    (h : row.kind ≠ .set []) (reply : SkimReply) :
+    let m := menu i.fed a
+    let p := m.feasible
+    let n := skimNote i a t row pin h reply
+    n.before = (p t).val ∧
+    n.ifYes = SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .yes)) (SelectionSkim.stopAt m) ∧
+    n.ifNo = SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .no)) (SelectionSkim.stopAt m) ∧
+    n.price = SelectionSkim.price m p t ∧
+    n.price = SelectionSkim.r n.before * n.ifYes + (1 - SelectionSkim.r n.before) * n.ifNo ∧
+    (n.price < SelectionSkim.best (SelectionSkim.cost m p) (SelectionSkim.stopAt m) ↔
+      SelectionSkim.price m p t < SelectionSkim.best (SelectionSkim.cost m p) (SelectionSkim.stopAt m)) := by
+  dsimp only [skimNote,skimChecked]
+  split_ifs <;> exact ⟨rfl,rfl,rfl,rfl,rfl,Iff.rfl⟩
+
+/-- At the starting preference even the old default gives the same whole note. -/
+theorem skimAtStart (i : ClickInputOn V) (a : Account) (t : Target)
+    (row : SelectionMissionField.Row String) (pin : LiveField.SourcePin)
+    (h : row.kind ≠ .set []) (reply : SkimReply) (start : i.preferences = LifecyclePreferenceTable.initial) :
+    let m := menu i.fed a
+    let p := m.feasible
+    let n := skimNote i a t row pin h reply
+    n = { n with
+      ifYes := SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .yes))
+      ifNo := SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .no)) } := by
+  have hc : (menu i.fed a).C = SelectionFeasibility.preference := by
+    change LifecyclePreferenceTable.selectionC i.preferences = _
+    rw [start,startingPreference]
+  dsimp only [skimNote,skimChecked]
+  rw [SelectionSkim.stopInitial _ hc]
+  split_ifs <;> rfl
 
 /-- Save one supplied answer between clicks. This is the write, not the
 decision to ask. The loop must first check admission and strict gain. -/
