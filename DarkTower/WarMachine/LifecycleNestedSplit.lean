@@ -185,7 +185,7 @@ theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p
 theorem first : accepts start outer := by
   apply ready
   · refine ⟨typedParent _ _ ⟨by simp [start,outer,plan],rfl⟩ (by simp [namesPresent,start,rootNeeds]),rfl,?_,by decide,by decide,by simp [start],
-      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [outer,plan,before,root,Example.whole,a,b,part]
     · simp [outer,plan,start,used,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
         fresh,a,b,part]
@@ -205,6 +205,9 @@ theorem first : accepts start outer := by
     · simp [outer,plan,a,b,part,BuiltOK]
     · simp [outer,plan,root,Example.whole,LifecycleStart.row]
     · simp [outer,plan,a,b,part]
+    · apply noSpare
+      · simp [reservedNames,start,fresh]
+      · simp [rowFacts,start,outer,plan,a,b,part,fresh]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,outer,plan,voteOK,observedBy,a,b,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,outer,plan,a,b,part,Example.reading,evidence]
@@ -233,7 +236,7 @@ theorem oneRows :
 theorem second : accepts one inner := by
   apply ready
   · refine ⟨typedParent _ _ ⟨by simp [oneRows.1,inner,plan],rfl⟩ (by simp [namesPresent,oneRows.1,child,outer,plan,a,b,part]),rfl,?_,by decide,by decide,?_,
-      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩
     · norm_num [inner,plan,child,before,a,x,y,part,Part.posterior,Example.reading,evidence,
         update,provisional,LifecycleTurn.Examples.instrument]
     · rw [oneRows.1]; decide
@@ -264,6 +267,11 @@ theorem second : accepts one inner := by
     · simp [inner,plan,x,y,part,BuiltOK]
     · simp [inner,plan,child,outer,root,Example.whole,LifecycleStart.row,a,part]
     · simp [inner,plan,x,y,part]
+    · apply noSpare
+      · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+          rw [one,show (split start outer).saved.splits = _ from splitEntries start outer,decide_eq_true first]; rfl
+        simp [reservedNames,es,start,rowFacts,fresh]
+      · simp [rowFacts,oneRows.1,child,outer,plan,inner,part,a,b,x,y,oneRows.2.1,oneRows.2.2]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,inner,plan,voteOK,observedBy,x,y,part,ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · simp [readings,inner,plan,x,y,part,Example.reading,evidence]
@@ -678,7 +686,7 @@ def priorRows : Ledger F :=
 
 theorem dependentOK : accepts priorRows dependentPlan := by
   have original := second.1
-  refine ⟨{original with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,second.2.2⟩
+  refine ⟨{original with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_, names := ?_},?_,second.2.2⟩
   · exact typedParent _ _ ⟨by simp [priorRows,dependentPlan,inner,plan],rfl⟩
       (by simp [namesPresent,priorRows,outside,child,outer,plan,a,b,part])
   · simp [priorRows,outside,child,part,a,b]
@@ -705,6 +713,11 @@ theorem dependentOK : accepts priorRows dependentPlan := by
       fin_cases v <;> simp_all [dependentPlan,dependentPart,inner,plan,x,y,part]
   · simp [dependentPlan,dependentPart,x,y,part,BuiltOK]
   · simp [dependentPlan,dependentPart,x,y,part]
+  · apply noSpare
+    · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+        rw [one,show (split start outer).saved.splits = _ from splitEntries start outer,decide_eq_true first]; rfl
+      simp [reservedNames,priorRows,es,start,rowFacts,fresh]
+    · simp [rowFacts,priorRows,outside,child,outer,plan,dependentPlan,dependentPart,inner,part,a,b,x,y,oneRows.2.1,oneRows.2.2]
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,dependentPlan,dependentPart,inner,plan,
       voteOK,observedBy,x,y,part,ballot,Example.reading,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
 
@@ -985,7 +998,7 @@ def filled4 (p : Proposal Four) (t : Part Four) (v : ℚ) : Row := {fill (child 
 
 theorem allowed4 : accepts start4 outer4 := by
   refine ⟨⟨typedParent _ _ ⟨by simp [start4,outer4],rfl⟩ (by simp [namesPresent,start4,c4,rootNeeds]),rfl,?_,by decide,by decide,by simp [start4,c4,root,Example.whole,LifecycleStart.row],
-      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
+      by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · norm_num [outer4,before,root,Example.whole,a4,b4]
   · simp [outer4,start4,used,c4,root,Example.whole,LifecycleStart.row,LifecycleStart.Example.single,
       fresh,a4,b4]
@@ -1012,6 +1025,10 @@ theorem allowed4 : accepts start4 outer4 := by
   · simp [outer4,a4,b4,BuiltOK]
   · simp [outer4,root,Example.whole,LifecycleStart.row]
   · simp [outer4,a4,b4]
+  · apply noSpare
+    · simp [reservedNames,start4,fresh]
+    · simp [rowFacts,outer4,start4,root,Example.whole,a4,b4,c4,LifecycleStart.row,fresh]
+      decide +kernel
   · simp [approved,Example.reviewed,Example.pattern,patternName,LifecycleFirstFit.proposal,outer4,voteOK,observedBy,a4,b4,Example.ballot,Example.reading,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional]
   · norm_num [after,before,outer4,a4,b4,Part.posterior,Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]

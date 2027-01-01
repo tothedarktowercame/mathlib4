@@ -365,7 +365,7 @@ theorem failed (n k : ℕ) :
   | succ k ih =>
     have step' : (step (again n) sent.2 ask (.proposals ds)).after = again (n+1) := by
       have h : askReply sent.2 (again n) "initial" ds = reject := by
-        simp [askReply,draftBatch,draftIds,ds,offeredDraft,a,b,reject,ask]
+        simp [askReply,draftBatch,batchReason,draftIds,ds,offeredDraft,a,b,reject,ask]
       change apply sent.2 (again n) (.askSplit "initial") (.proposals ds) = _
       rw [apply,h]
       simp [again,List.replicate_succ']
@@ -927,7 +927,7 @@ theorem noRecord : shut.splits = [] := by
 theorem reviewOK : accepts ⟨shut⟩ proofReply := by
   have valid := (readyBatch.2.2.2.2 proposed (by simp)).2.2.2.2.2
   refine ⟨?_,?_,?_⟩
-  · refine {valid with available := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_}
+  · refine {valid with available := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_, names := ?_}
     · simpa [availableParent,parentOn,parentStatement,same.1,trails.2,trails.1,proposedTrail,
         wrotePart.2,negative,firstNote,namesPresent,proofReply,answer,proposed] using valid.available
     · simp [proofReply,answer,offeredDraft,a,b,used,noRecord,mentioned,Ledger.splits,trails.2,trails.1,
@@ -939,6 +939,10 @@ theorem reviewOK : accepts ⟨shut⟩ proofReply := by
         wrotePart.2,negative,firstNote,trails.2,trails.1,proposedTrail,same.1,endMark] using valid.fitted
     · simp [proofReply,answer,a,b,BuiltOK]
     · simp [proofReply,answer,a,b]
+    · apply noSpare
+      · simp [reservedNames,noRecord]
+      · simp [rowFacts,same.1,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
+          proofReply,answer,a,b,LifecycleStart.start,LifecycleStart.row]
   · simp [approved,LifecycleSplit.Example.reviewed,patternName,LifecycleSplit.Example.pattern,LifecycleFirstFit.proposal,
       proofReply,answer,offeredDraft,LifecycleSplit.Example.Refusal.proposal,LifecycleSplit.Example.plan,
       LifecycleSplit.Example.whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,LifecycleSplit.Example.ballot,

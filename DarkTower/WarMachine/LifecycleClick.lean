@@ -292,6 +292,7 @@ def key (p : FittedPattern V) :=
 
 inductive Rejection where
   | wrongAction | outsideLibrary | copy | noUsablePattern | wrongRow | invalidFill | reusedRevision | reusedReceipt
+  | tooManyNames | usedName
   | invalidDrafts | sharedPartIds | wrongDraft | noDraft | invalidSplit | splitReview | noRise
   | refusedBefore | invalidReading | noFitInHand | emptyFit | invalidFitJudge | writerJudged | invalidOmission
 
@@ -2027,6 +2028,31 @@ the split's own citation check still reads each named source separately. -/
 def listedSplit (c : ViewOn V) (p : Proposal V) :=
   p.text = c.text ∧ ∃ q v, p.fit = some (q,v) ∧ listedPattern c p.parent.hole.id q ∧ listedWriter c q.patternHash q.judge = false
 
+/-- Provisional spare fact names per mission. The caller supplies the
+names in the fact type and the part states their meaning. A rejected
+draft spends nothing. Installed names stay spent, even after restoration. -/
+def spareNames : ℕ := 1
+
+def partFactsOf (p : Proposal V) : Finset V :=
+  p.parts.toFinset.biUnion Part.goal
+
+def rowFacts (s : SavedOn V) : Finset V :=
+  s.mission.stated.holds ∪ s.mission.rows.toFinset.biUnion (fun r => s.mission.wantOf r.hole.id)
+
+def reservedNames (s : SavedOn V) : Finset V :=
+  (s.splits.filter (·.accepted)).toFinset.biUnion fun e =>
+    partFactsOf e.proposal \ rowFacts e.original
+
+def newNames (s : SavedOn V) (p : Proposal V) : Finset V :=
+  partFactsOf p \ (rowFacts s ∪ (s.splits.filter (·.accepted)).toFinset.biUnion
+    (fun e => rowFacts e.original ∪ partFactsOf e.proposal))
+
+def namesOK (s : SavedOn V) (p : Proposal V) :=
+  (reservedNames s ∪ newNames s p).card ≤ spareNames ∧
+  Disjoint (partFactsOf p) (reservedNames s) ∧
+  ∀ a ∈ p.parts, ∀ b ∈ p.parts, a.id ≠ b.id →
+    Disjoint (a.goal ∩ newNames s p) b.goal
+
 /-- A final inference can keep the goal of the row it replaces if it
 needs an earlier part. The ancestor test still applies to every part:
 the same goal cannot be passed down twice in succession. -/
@@ -2054,6 +2080,7 @@ structure Valid (l : Ledger V) (p : Proposal V) : Prop where
   parentNotSelf : p.parent.hole.id ∉ p.parent.needs.getD []
   earlier : ∀ a ∈ p.parts, ∀ i ∈ a.needs,
     i ∈ p.parts.map Part.id ∧ (p.parts.map Part.id).idxOf i < (p.parts.map Part.id).idxOf a.id
+  names : namesOK l.saved p
 
 def observedBy (p : Proposal V) (id : String) (o : HoleObservation) :=
   o.holeId = id ∧ o.author = p.proposer ∧ o.judge ≠ "" ∧
@@ -2163,10 +2190,20 @@ def splitOffers (c : ViewOn V) (s : SavedOn V) (r : Row) : List Action :=
 
 def draftIds (ds : List (Proposal V)) := ds.flatMap fun p => p.parts.map Part.id
 
+def namesReason (s : SavedOn V) (p : Proposal V) (otherwise : LifecycleClick.Rejection) :=
+  if spareNames < (reservedNames s ∪ newNames s p).card then .tooManyNames
+  else if ¬ Disjoint (partFactsOf p) (reservedNames s) then .usedName else otherwise
+
+def batchReason (s : SavedOn V) (ds : List (Proposal V)) :=
+  if ¬ (draftIds ds).Nodup then LifecycleClick.Rejection.sharedPartIds
+  else if ∃ p ∈ ds, spareNames < (reservedNames s ∪ newNames s p).card then .tooManyNames
+  else if ∃ p ∈ ds, ¬ Disjoint (partFactsOf p) (reservedNames s) then .usedName
+  else .invalidDrafts
+
 def askReply (c : ViewOn V) (s : SavedOn V) (id : String) (ds : List (Proposal V)) :=
   if ∃ r, r.hole.id = id ∧ draftBatch c s r ds then
     EntryOn.proposals id c.textHash ds
-  else .rejected (.askSplit id) (if (draftIds ds).Nodup then .invalidDrafts else .sharedPartIds) (.proposals ds)
+  else .rejected (.askSplit id) (batchReason s ds) (.proposals ds)
 
 def reviewReply (c : ViewOn V) (s : SavedOn V) (id name : String) (p : Proposal V) : SavedOn V :=
   let refuse := fun (t : SavedOn V) why =>
@@ -2178,7 +2215,21 @@ def reviewReply (c : ViewOn V) (s : SavedOn V) (id name : String) (p : Proposal 
   else
     let t := (split ⟨s⟩ p).saved
     if accepts ⟨s⟩ p then t
-    else refuse t (if ¬ Valid ⟨s⟩ p then .invalidSplit else if ¬ approved p then .splitReview else .noRise)
+    else refuse t (if ¬ Valid ⟨s⟩ p then namesReason s p .invalidSplit else if ¬ approved p then .splitReview else .noRise)
+
+theorem overBudget (c : ViewOn V) (s : SavedOn V) (id : String) (ds : List (Proposal V))
+    (distinct : (draftIds ds).Nodup) (excess : ∃ p ∈ ds, spareNames < (reservedNames s ∪ newNames s p).card) :
+    askReply c s id ds = .rejected (.askSplit id) .tooManyNames (.proposals ds) := by
+  obtain ⟨p,hp,limit⟩ := excess
+  have bad : ¬ ∃ r, r.hole.id = id ∧ draftBatch c s r ds := by
+    rintro ⟨r,_,ok⟩
+    exact limit.not_ge (ok.2.2.2.2 p hp).2.2.2.2.2.names.1
+  simp [askReply,bad,batchReason,distinct,show ∃ p ∈ ds, spareNames < (reservedNames s ∪ newNames s p).card from
+    ⟨p,hp,limit⟩]
+
+theorem namesSpent (s : SavedOn V) (p : Proposal V) (x : V)
+    (old : x ∈ reservedNames s) (part : x ∈ partFactsOf p) : ¬ Valid ⟨s⟩ p :=
+  fun ok => Finset.disjoint_left.mp ok.names.2.1 part old
 
 theorem Valid.located {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     ∃ r ∈ l.saved.mission.rows, r.hole.id = p.parent.hole.id ∧ r.needs = p.parent.needs := by

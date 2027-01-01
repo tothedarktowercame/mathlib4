@@ -230,6 +230,16 @@ theorem splitEntries (l : Ledger V) (p : Proposal V) :
   · exact restoreSplits _
   · rfl
 
+theorem noSpare (s : SavedOn V) (p : Proposal V) (empty : reservedNames s = ∅)
+    (old : ∀ a ∈ p.parts, a.goal ⊆ rowFacts s) : namesOK s p := by
+  have none : newNames s p = ∅ := by
+    apply Finset.sdiff_eq_empty_iff_subset.mpr
+    apply Finset.Subset.trans _ Finset.subset_union_left
+    intro x hx
+    obtain ⟨a,ha,hx⟩ := Finset.mem_biUnion.mp hx
+    exact old a (List.mem_toFinset.mp ha) hx
+  simp [namesOK,empty,none]
+
 theorem sameDraft (p : Proposal V) : p.draft.parts.map Part.share = p.parts.map Part.share := by
   simp [Proposal.draft,List.map_map,Function.comp_def]
 
@@ -1728,7 +1738,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
   rw [List.mem_singleton.mp hp]
   refine ⟨by decide,rfl,by simp [unreviewed,offeredDraft,proposal,plan],by simp [reviewedName,noRecord,refusalOnList.1],
     ⟨rfl,q,.fits,rfl,⟨rfl,rfl,List.mem_cons_self⟩,rfl⟩,?_⟩
-  refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · have eq : refusedOnList.mission = listedStart.mission := by
       have ok : conditions.issue input.text.contentHash = none := by
         simp [conditions,JudgedList.issue,JudgedList.goals]
@@ -1770,6 +1780,9 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
   · simp [offeredDraft,BuiltOK,a,b]
   · simp [offeredDraft,fromList,parent,LifecycleStart.row]
   · simp [offeredDraft,a,b]
+  · apply noSpare
+    · simp [reservedNames,noRecord]
+    · simp [rowFacts,base,offeredDraft,a,b,LifecycleStart.start,parent,LifecycleStart.row,conditions,JudgedList.goals]
 
 def proposedOnList : SavedOn Bool := {refusedOnList with
   trail := refusedOnList.trail ++ [.proposals "initial" view.textHash [offeredDraft]]}
@@ -1795,7 +1808,7 @@ theorem staleDraft :
 end Refusal
 
 theorem acceptedPlan : accepts initial plan := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · exact typedParent _ _ ⟨by simp [initial,plan],rfl⟩ (by simp [namesPresent,initial,whole,LifecycleStart.row])
   · norm_num [whole,before,plan,a,b]
   · simp [initial]
@@ -1816,6 +1829,9 @@ theorem acceptedPlan : accepts initial plan := by
   · simp [plan,a,b,BuiltOK]
   · simp [plan,whole,LifecycleStart.row]
   · simp [plan,a,b]
+  · apply noSpare
+    · simp [reservedNames,initial,base,fresh]
+    · simp [rowFacts,initial,plan,a,b,base,fresh]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,plan,whole,LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,
       voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   · norm_num [after,before,plan,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
@@ -1863,7 +1879,7 @@ theorem retry :
     after restated = 4131/17018 ∧ accepts (split lowStart lowPlan) restated := by
   have bad : ¬ accepts lowStart lowPlan ∧ (split lowStart lowPlan).saved.mission = lowStart.saved.mission :=
     mismatch _ (List.mem_cons_self ..) _ rfl rfl
-  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
+  refine ⟨?_,?_,?_,bad.1,bad.2,?_,⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩⟩
   rotate_left 4
   · apply typedParent
     · rw [bad.2]; simp [Available,lowStart,restated,lowPlan,plan]; rfl
@@ -1904,6 +1920,12 @@ theorem retry :
   · simp [restated,lowPlan,plan,a,b,BuiltOK]
   · simp [restated,lowPlan,plan,lowParent,whole,LifecycleStart.row]
   · simp [restated,lowPlan,plan,a,b]
+  · apply noSpare
+    · have es : (split lowStart lowPlan).saved.splits = [⟨lowStart.saved,lowPlan,false,lowPlan.parts.map Part.posterior⟩] := by
+        rw [show (split lowStart lowPlan).saved.splits = _ from splitEntries lowStart lowPlan,decide_eq_false bad.1]
+        rfl
+      simp [reservedNames,es]
+    · unfold rowFacts; rw [bad.2]; simp [lowStart,initial,restated,lowPlan,plan,a,b]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,restated,lowPlan,lowParent,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,
       a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
   all_goals norm_num [after,before,restated,lowPlan,lowParent,plan,a,b,Part.posterior,reading,evidence,
@@ -2172,7 +2194,7 @@ def reservedPlan := {plan with parts := [a,operatorPart]}
 theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accepts initial reservedPlan := by
   constructor
   all_goals
-    refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,acceptedPlan.2.2⟩
+    refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_, names := ?_},?_,acceptedPlan.2.2⟩
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,used,initial,whole,
         LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
       norm_num
@@ -2186,6 +2208,9 @@ theorem acceptedCases : accepts initial (partialPlan .passingWitness) ∧ accept
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,
         LifecycleTurn.Examples.obs,provisional,reading]
     · simp [partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b]
+    · apply noSpare
+      · simp [reservedNames,initial,base,fresh]
+      · simp [rowFacts,initial,partialPlan,readyPart,reservedPlan,operatorPart,plan,a,b,base,fresh]
     · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,partialPlan,readyPart,
         reservedPlan,operatorPart,plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
         voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
@@ -2194,7 +2219,7 @@ def bothBuilt := {plan with parts := [readyPart .passingWitness,
   {b with built := some (b.statement,{evidence .passingWitness with holeId := b.id, author := "worker",artifactRevision := "other built"})}]}
 
 theorem builtAccepted : accepts initial bothBuilt := by
-  refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_},?_,acceptedPlan.2.2⟩
+  refine ⟨{acceptedPlan.1 with parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_, names := ?_},?_,acceptedPlan.2.2⟩
   · simp [bothBuilt,readyPart,plan,a,b,used,initial,whole,LifecycleStart.row,LifecycleStart.Example.single,base,fresh]
     norm_num
     decide
@@ -2206,6 +2231,9 @@ theorem builtAccepted : accepts initial bothBuilt := by
       cases v <;> simp [bothBuilt,readyPart,plan,a,b]
   · simp [bothBuilt,readyPart,plan,a,b,BuiltOK,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,reading]
   · simp [bothBuilt,readyPart,plan,a,b]
+  · apply noSpare
+    · simp [reservedNames,initial,base,fresh]
+    · simp [rowFacts,initial,bothBuilt,readyPart,plan,a,b,base,fresh]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,bothBuilt,readyPart,
       plan,whole,LifecycleStart.row,LifecycleStart.Example.single,a,b,ballot,reading,
       voteOK,observedBy,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
@@ -2366,7 +2394,7 @@ def proposal : Proposal Bool :=
     "Both",some (pattern whole true {true},.fits),fun _ => .mission,"",[],""⟩
 
 theorem valid : accepts start proposal := by
-  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩,?_,?_⟩
   · exact typedParent _ _ ⟨by simp [start,proposal],rfl⟩ (by simp [namesPresent,start,whole,LifecycleStart.row])
   · norm_num [whole,before,proposal,final,a,b]
   · simp [start]
@@ -2384,6 +2412,8 @@ theorem valid : accepts start proposal := by
   · simp [proposal,final,a,b,BuiltOK]
   · simp [proposal,whole,LifecycleStart.row]
   · simp [proposal,final,a,b]
+  · simp [namesOK,reservedNames,newNames,partFactsOf,rowFacts,proposal,final,a,b,start,whole,
+      LifecycleStart.row,base,fresh,LifecycleStart.start,spareNames]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,proposal,whole,LifecycleStart.row,
       LifecycleStart.Example.single,final,a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional]

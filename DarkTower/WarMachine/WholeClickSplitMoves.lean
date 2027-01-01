@@ -102,7 +102,7 @@ theorem validAnswer : accepts ⟨drafted⟩ answer := by
   have valid := (batch.2.2.2.2 offeredDraft (by simp)).2.2.2.2.2
   rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,rejoined,wrote.2,noFit] at *
   refine ⟨?_,?_,?_⟩
-  · refine {valid with available := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_}
+  · refine {valid with available := ?_, parts := ?_, covers := ?_, fitted := ?_, built := ?_, earlier := ?_, names := ?_}
     · simpa [availableParent,parentOn,parentStatement,refusalOnList.1,appendPassive,mark,namesPresent,answer] using valid.available
     · have h := valid.parts
       have empty : refusedOnList.splits = [] := by
@@ -119,6 +119,12 @@ theorem validAnswer : accepts ⟨drafted⟩ answer := by
         saved,rejoined,wrote.2,noFit,q,pattern] using valid.fitted
     · simp [answer,a,b,BuiltOK]
     · simp [answer,a,b]
+    · apply noSpare
+      · have empty : refusedOnList.splits = [] := by
+          rw [refusedOnList,applySplits _ _ _ _ (by simp [reviewMove]),onList,applySplits _ _ _ _ (by simp [reviewMove])]
+          simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
+        simp [reservedNames,appendPassive,empty]
+      · simp [rowFacts,refusalOnList.2.1,appendPassive,answer,a,b,LifecycleStart.start,LifecycleStart.row,conditions,JudgedList.goals]
   · simp [approved,reviewed,patternName,pattern,LifecycleFirstFit.proposal,answer,offeredDraft,proposal,plan,whole,
       LifecycleStart.row, LifecycleStart.Example.single,a,b,ballot,reading,voteOK,observedBy,JudgeIndependent,
       evidence,LifecycleTurn.Examples.obs,provisional,fromList,parent,q,input]
@@ -132,7 +138,7 @@ theorem installed : accepted = (split ⟨drafted⟩ answer).saved := by
 
 theorem shared : askReply sent.2 sent.1 "initial" [offeredDraft,{offeredDraft with name := "second"}] =
     .rejected (.askSplit "initial") .sharedPartIds (.proposals [offeredDraft,{offeredDraft with name := "second"}]) := by
-  simp [askReply,draftBatch,draftIds,offeredDraft,a,b]
+  simp [askReply,draftBatch,batchReason,draftIds,offeredDraft,a,b]
 
 end
 end DarkTower.WarMachine.LifecycleSplit.Example.Refusal
@@ -601,7 +607,7 @@ theorem readyBatch : draftBatch afterWriting.2 afterWriting.1 parent [proposed] 
   refine ⟨by decide,rfl,by simp [unreviewed,proposed,offeredDraft,LifecycleSplit.Example.Refusal.proposal,LifecycleSplit.Example.plan],
     by simp [reviewedName,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals],
     ⟨rfl,splitPattern,.fits,rfl,⟨rfl,rfl,List.mem_cons_self⟩,rfl⟩,?_⟩
-  refine {ok with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_}
+  refine {ok with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_, names := ?_}
   · refine ⟨⟨parent,⟨by rw [rowList.2.1]; simp,rfl⟩,.inr ⟨rfl,conditions,rfl,?_,?_,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
     · simp [conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
     · rw [show parent.hole.id = "initial" from rfl,rowList.2.2]; rfl
@@ -626,6 +632,10 @@ theorem readyBatch : draftBatch afterWriting.2 afterWriting.1 parent [proposed] 
       cases i <;> simp [proposed,offeredDraft,a,b]
     · intro i _ _
       simp [splitPattern,LifecycleSplit.Example.pattern]
+  · apply noSpare
+    · simp [reservedNames,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
+    · simp [rowFacts,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
+        proposed,offeredDraft,a,b,LifecycleStart.start,parent,LifecycleStart.row]
 
 theorem proposedTrail : afterDrafting.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false}),
     .noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key splitPattern,"writer")],
@@ -1027,7 +1037,7 @@ theorem onOffer :
 
 theorem valid : accepts ⟨resumed⟩ answer := by
   have old : drafted.mission.rows = [parent] := by rw [afterDraft.1,rowList.1,rowList.2.1]
-  refine ⟨{validAnswer.1 with available := ?_, unique := ?_,parts := ?_,fitted := ?_},
+  refine ⟨{validAnswer.1 with available := ?_, unique := ?_,parts := ?_,fitted := ?_,names := ?_},
     validAnswer.2.1,validAnswer.2.2⟩
   · have h := (onOffer.2.resolve_right (by simp [workerReady,canFill,row,LifecycleStart.row])).2.2
     have goals := h
@@ -1051,6 +1061,14 @@ theorem valid : accepts ⟨resumed⟩ answer := by
       rw [LifecycleFirstFit.facts,LifecycleFirstFit.facts,a,b,same.2.2]
       rfl
     simpa only [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,same.1,same.2.2,facts] using h
+  · apply noSpare
+    · have empty : drafted.splits = [] := by
+        rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,rejoined,wrote.2,noFit]
+        simp only [appendPassive]
+        rw [refusedOnList,applySplits _ _ _ _ (by simp [reviewMove]),onList,applySplits _ _ _ _ (by simp [reviewMove])]
+        simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
+      simp [reservedNames,same.2.1,empty]
+    · simp [rowFacts,rows,same.2.2,afterDraft.1,rowList.1,rowList.2.2,answer,a,b,row,LifecycleStart.row,moved]
 
 theorem reviewed :
     let t := apply sent.2 resumed (.splitBy "initial" offeredDraft.name) (.review answer)
@@ -1356,7 +1374,7 @@ theorem batchOK : draftBatch catalog afterReport hole [draft] := by
   rw [List.mem_singleton.mp hp]
   refine ⟨by decide,rfl,by simp [unreviewed,draft,Proposal.draft,divided,a,b],
     by simp [reviewedName,entries,trail],⟨rfl,divide,.fits,rfl,⟨rfl,rfl,by simp [catalog,divide,key,q,LifecycleSplit.Example.pattern]⟩,rfl⟩,?_⟩
-  refine ⟨?_,rfl,?_,by decide,by decide,by simp [row],by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,rfl,?_,by decide,by decide,by simp [row],by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · exact typedParent _ _ ⟨by rw [row]; exact List.mem_singleton_self _,rfl⟩ (by simp [namesPresent,row,hole,parent,LifecycleStart.row])
   · norm_num [before,draft,Proposal.draft,divided,a,b,hole]
   · simp [draft,Proposal.draft,divided,a,b,used,mentioned,row,entries,trail,Ledger.splits,
@@ -1382,6 +1400,9 @@ theorem batchOK : draftBatch catalog afterReport hole [draft] := by
   · simp [draft,Proposal.draft,divided,a,b,BuiltOK]
   · simp [draft,Proposal.draft,divided,hole,parent,LifecycleStart.row]
   · simp [draft,Proposal.draft,divided,a,b]
+  · apply noSpare
+    · simp [reservedNames,entries]
+    · simp [rowFacts,row,hole,parent,LifecycleStart.row,facts,draft,Proposal.draft,divided,a,b]
 theorem draftSaved : asked =
     {afterReport with trail := afterReport.trail ++ [.proposals "initial" catalog.textHash [draft]]} := by
   simp [asked,ask,apply,askReply,show ∃ r, r.hole.id = "initial" ∧ draftBatch catalog afterReport r [draft] from
@@ -1391,7 +1412,7 @@ theorem validReview : accepts ⟨asked⟩ divided := by
   have v := (batchOK.2.2.2.2 draft (by simp)).2.2.2.2.2
   have ok : Valid ⟨asked⟩ divided := by
     rw [draftSaved]
-    refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_⟩
+    refine ⟨?_,rfl,?_,by decide,by decide,?_,by decide,by decide,by decide,?_,?_,?_,?_,?_,?_,?_,?_⟩
     · exact typedParent _ _ ⟨by rw [reportOpens.1]; exact List.mem_singleton_self _,rfl⟩
         (by simp [namesPresent,reportOpens.1,hole,parent,LifecycleStart.row])
     · norm_num [divided,hole,a,b,before]
@@ -1419,6 +1440,9 @@ theorem validReview : accepts ⟨asked⟩ divided := by
     · simp [divided,a,b,BuiltOK]
     · simp [divided,hole,parent,LifecycleStart.row]
     · simp [divided,a,b]
+    · apply noSpare
+      · simp [reservedNames,beforeAsk.2.2.2]
+      · simp [rowFacts,reportOpens.1,hole,parent,LifecycleStart.row,beforeAsk.2.1,divided,a,b]
   refine ⟨ok,?_,?_⟩
   · simp [approved, LifecycleSplit.Example.reviewed,patternName,LifecycleSplit.Example.pattern,divide,
       LifecycleFirstFit.proposal,divided,LifecycleSplit.Example.plan,LifecycleSplit.Example.whole,LifecycleStart.row,
