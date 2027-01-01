@@ -341,7 +341,7 @@ theorem openW : ¬ complete installed third := by
 def B := parentNow installed second
 theorem routedB : B.needs = some ["Z","W"] := by
   rw [B,parentNow,if_pos release]
-  simp [returnNeeds,installedRows,show installed.splits = [firstEntry,secondEntry,thirdEntry] from rfl,
+  simp [returnNeeds,turnBack,installedRows,show installed.splits = [firstEntry,secondEntry,thirdEntry] from rfl,
     firstEntry,secondEntry,thirdEntry,absent,route,third,second,outer,plan,child,part,a,b,c,x,y,z,w,Z,W,XR,YR,X,Y,C,root,Example.whole,LifecycleStart.row,fill]
 
 theorem result : three.saved.mission.rows = [B,Z,W,XR,YR,C] ∧
@@ -418,15 +418,16 @@ theorem result : three.saved.mission.rows = [B,Z,W,XR,YR,C] ∧
     exact bad.2 rfl
 
 /-- A supplied old need names U, a departed part, rather than its parent.
-The ended entry is skipped. Forward substitution has no inverse for U. -/
+The ended entry sends U back to A before any forward substitution. -/
 def oldNeed : Row := {root with needs := some ["U"]}
 def retiredA : Entry F := ⟨two.saved,{third with parts := [{z with id := "T"},{w with id := "U"}]},true,[z.posterior,w.posterior],true⟩
 def missingU : SavedOn F := {two.saved with mission := {two.saved.mission with rows := [A]}, splits := [retiredA]}
 
 theorem missingName :
-    (returnNeeds missingU oldNeed).needs = some ["U"] ∧
+    (returnNeeds missingU oldNeed).needs = some ["A"] ∧
     ¬ ∃ t ∈ missingU.mission.rows, t.hole.id = "U" := by
-  simp [returnNeeds,missingU,oldNeed,retiredA,SplitEntry.active,A,child,a,part]
+  simp [returnNeeds,turnBack,redirectNames,missingU,oldNeed,retiredA,SplitEntry.active,A,child,a,part,third,plan,z,w,outer,root,Example.whole,LifecycleStart.row]
+  rfl
 
 end
 end DarkTower.WarMachine.LifecycleSplit.NameCase

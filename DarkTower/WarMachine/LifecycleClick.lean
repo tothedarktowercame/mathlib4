@@ -1838,6 +1838,23 @@ def route (p : Proposal V) (r : Row) : Row :=
 def absent (s : SavedOn V) (p : Proposal V) :=
   ∀ r ∈ s.mission.rows, r.hole.id ≠ p.parent.hole.id
 
+def redirectNames (parent : String) (parts : List String) (r : Row) : Row :=
+  if ∃ i ∈ r.needs.getD [], i ∈ parts then
+    {r with needs := r.needs.map fun ids =>
+      (ids.map fun i => if i ∈ parts then parent else i).eraseDups}
+  else r
+
+/-- The saved copy may still name a part that left. Read ended divisions
+latest first so a departed grandchild reaches the returning ancestor.
+A part keeps its name if it is on the table when the row returns.
+A part that stayed but has since been divided is off the table, so its
+name is turned back to the parent. -/
+def turnBack (s : SavedOn V) (e : SplitEntry V) (r : Row) :=
+  if e.accepted && e.ended then
+    redirectNames e.proposal.parent.hole.id
+      ((e.proposal.parts.map Part.id).filter fun i => !s.mission.rows.any (fun t => t.hole.id == i)) r
+  else r
+
 /-- At return, apply the same substitution as installation. Only a
 currently absent accepted parent is expanded. Earlier entries come
 first so that a nested part takes the names of its own parts in turn. -/
@@ -1846,7 +1863,24 @@ def returnNeeds (s : SavedOn V) (r : Row) :=
   if ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i then r else
   s.splits.foldl (fun u e => if e.active = true ∧ absent s e.proposal ∧
       (s.splits.reverse.find? fun a => a.active && a.proposal.parent.hole.id == e.proposal.parent.hole.id) = some e
-    then route e.proposal u else u) r
+    then route e.proposal u else u) (s.splits.foldr (turnBack s) r)
+
+theorem returnWithoutEnds (s : SavedOn V) (r : Row)
+    (old : ∀ e ∈ s.splits, e.ended = false) :
+    returnNeeds s r =
+      if r.needs.getD [] = [] then r else
+      if ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i then r else
+      s.splits.foldl (fun u e => if e.active = true ∧ absent s e.proposal ∧
+        (s.splits.reverse.find? fun a => a.active && a.proposal.parent.hole.id == e.proposal.parent.hole.id) = some e
+        then route e.proposal u else u) r := by
+  have same (es : List (SplitEntry V)) (h : ∀ e ∈ es, e.ended = false) :
+      es.foldr (turnBack s) r = r := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.foldr_cons,ih (fun _ m => h _ (List.mem_cons_of_mem _ m))]
+      simp [turnBack,h e List.mem_cons_self]
+  rw [returnNeeds,same _ old]
 
 theorem returnKnown (s : SavedOn V) (r : Row)
     (h : ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i) :
@@ -1874,7 +1908,18 @@ theorem returnFields (s : SavedOn V) (r : Row) :
       rw [List.foldl_cons]
       unfold step
       split <;> exact ih _
-  exact keep _ _
+  have earlier (es : List (SplitEntry V)) :
+      (es.foldr (turnBack s) r).hole = r.hole ∧ (es.foldr (turnBack s) r).scope = r.scope ∧
+        (es.foldr (turnBack s) r).belief = r.belief := by
+    induction es with
+    | nil => exact ⟨rfl,rfl,rfl⟩
+    | cons e es ih =>
+      rw [List.foldr_cons]
+      unfold turnBack redirectNames
+      split_ifs <;> exact ih
+  have f := keep s.splits (s.splits.foldr (turnBack s) r)
+  have g := earlier s.splits
+  exact ⟨f.1.trans g.1,f.2.1.trans g.2.1,f.2.2.trans g.2.2⟩
 
 @[simp] theorem returnHole (s : SavedOn V) (r : Row) : (returnNeeds s r).hole = r.hole :=
   (returnFields s r).1
@@ -2715,10 +2760,7 @@ def beforeSplit (s : SavedOn V) (p : Proposal V) (r : Row) :=
   ∃ b ids, lastPass s r = some (b,ids) ∧ p.parent.hole.id ∈ ids
 
 def redirect (s : SavedOn V) (p : Proposal V) (r : Row) : Row :=
-  if ∃ i ∈ r.needs.getD [], i ∈ division s p then
-    {r with needs := r.needs.map fun ids =>
-      (ids.map fun i => if i ∈ division s p then p.parent.hole.id else i).eraseDups}
-  else r
+  redirectNames p.parent.hole.id (division s p) r
 
 def current (s : SavedOn V) (p : Proposal V) (r : Row) :=
   if beforeSplit s p r then (redirect s p r).needs.getD [] else r.needs.getD []

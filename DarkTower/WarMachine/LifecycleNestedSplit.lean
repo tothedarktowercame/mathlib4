@@ -770,7 +770,7 @@ theorem liveNeeds : (returnNeeds installed outside).needs = some ["X","Y"] := by
     change one.splits ++ _ = _
     rw [one,splitEntries,decide_eq_true first]
     rfl
-  simp [returnNeeds,installedRows.1,log,absent,route,dependentPlan,dependentPart,inner,outer,plan,
+  simp [returnNeeds,turnBack,installedRows.1,log,absent,route,dependentPlan,dependentPart,inner,outer,plan,
     outside,xRow,yRow,bRow,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row]
 
 theorem reverseNames : (back dependentPlan bRow).needs = some ["A"] := by

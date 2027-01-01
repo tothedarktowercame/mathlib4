@@ -47,7 +47,8 @@ theorem Same.score (h : Same s t) (m : Finset Action) (a : ↥m) :
   simp only [holeScore,h.current,h.prior]
 theorem Same.needs (h : Same s t) (r : LifecycleHoleRows.Row) :
     LifecycleSplit.returnNeeds s r = LifecycleSplit.returnNeeds t r := by
-  simp only [LifecycleSplit.returnNeeds,h.mission,h.splits,absent]
+  have back : turnBack s = turnBack t := by funext e y; simp only [turnBack,h.mission]
+  simp only [LifecycleSplit.returnNeeds,back,h.mission,h.splits,absent]
   split_ifs
   · rfl
   · rfl
@@ -265,7 +266,6 @@ theorem Same.recorded (h : Same s t) (i : String) (index : ℕ) (o : HoleObserva
     funext j
     simp only [gone,leaves,lostNeed,depends,relied,missingFrom,credit,supports,supplies,
       Refuted.current,redirect,division,lowerEq,basis,beforeSplit,old,deps,h.mission,h.splits]
-    rfl
   have change (p : Proposal V) : revise s p = revise t p := by
     funext r
     simp only [revise,removedName,goneEq,redirect,division,lowerEq,basis,beforeSplit,old,h.splits]
@@ -294,7 +294,6 @@ theorem Same.recorded (h : Same s t) (i : String) (index : ℕ) (o : HoleObserva
     funext r
     simp only [causes,missingFrom,credit,supports,supplies,Refuted.current,redirect,relied,
       division,lowerEq,basis,beforeSplit,old,deps,goneEq,h.mission,h.splits]
-    rfl
   unfold LifecycleSplit.Refuted.recorded
   simp only [level,h.splits]
   split
@@ -448,7 +447,11 @@ theorem afterSplit (l : Ledger V) (p : Proposal V) (n : ℕ) (ok : accepts l p n
   have backEq (u v : SavedOn V) (m : u.mission = v.mission)
       (a : u.splits = l.splits ++ [new q]) (d : v.splits = l.splits ++ [new p]) (r : LifecycleHoleRows.Row) :
       LifecycleSplit.returnNeeds u r = LifecycleSplit.returnNeeds v r := by
-    simp only [LifecycleSplit.returnNeeds,m,a,d,absent,List.foldl_append,List.foldl_cons,List.foldl_nil,List.reverse_append,
+    have back : turnBack u = turnBack v := by funext e y; simp only [turnBack,m]
+    have skipNew (s : SavedOn V) (z : Proposal V) (y : LifecycleHoleRows.Row) :
+        turnBack s (new z) y = y := by simp [turnBack,new]
+    simp only [LifecycleSplit.returnNeeds,back,m,a,d,absent,List.foldr_append,List.foldr_cons,List.foldr_nil,skipNew,
+      List.foldl_append,List.foldl_cons,List.foldl_nil,List.reverse_append,
       List.reverse_singleton,List.singleton_append,List.find?_cons]
     have fold {F G : LifecycleHoleRows.Row → SplitEntry V → LifecycleHoleRows.Row}
         (xs : List (SplitEntry V)) (h : ∀ e ∈ xs, ∀ z, F z e = G z e) (z : LifecycleHoleRows.Row) :

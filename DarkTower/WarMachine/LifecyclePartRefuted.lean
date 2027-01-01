@@ -17,7 +17,7 @@ variable {V : Type} [Fintype V] [DecidableEq V]
 
 theorem sameId (s : SavedOn V) (p : Proposal V) (r : Row) :
     (revise s p r).hole.id = r.hole.id := by
-  unfold revise redirect
+  unfold revise redirect redirectNames
   split_ifs <;> rfl
 
 theorem unique (s : SavedOn V) (p : Proposal V) (old : UniqueIds s.mission.rows)
@@ -34,7 +34,7 @@ theorem unique (s : SavedOn V) (p : Proposal V) (old : UniqueIds s.mission.rows)
 
 theorem unchanged (s : SavedOn V) (p : Proposal V) (r : Row) (h : ¬ gone s p r.hole.id) :
     (revise s p r).hole.typing = r.hole.typing ∧ (revise s p r).belief = r.belief := by
-  unfold revise redirect
+  unfold revise redirect redirectNames
   split_ifs <;> exact ⟨rfl,rfl⟩
 
 theorem noPrevious (s : SavedOn V) (r : Row)
@@ -97,9 +97,9 @@ theorem stillFilled (s : SavedOn V) (p : Proposal V) (r : Row) :
   unfold revise
   split_ifs with h a b
   · simp [Filled,h]
-  · unfold redirect; split <;> simp [Filled,h]
+  · unfold redirect redirectNames; split <;> simp [Filled,h]
   · simp [Filled,h]
-  · unfold redirect; split <;> simp [Filled,h]
+  · unfold redirect redirectNames; split <;> simp [Filled,h]
 
 theorem stays (s : SavedOn V) (p : Proposal V) (r : Row)
     (hr : r ∈ s.mission.rows) (h : ¬gone s p r.hole.id) :
@@ -128,7 +128,7 @@ theorem needsAfter (s : SavedOn V) (p : Proposal V) (r : Row) (i : String)
     · exact .inr ⟨hj,no j hj (by assumption)⟩
   have red (a : i ∈ (redirect s p r).needs.getD []) :
       i = p.parent.hole.id ∨ i ∈ r.needs.getD [] ∧ ¬removedName s p i := by
-    unfold redirect at a
+    unfold redirect redirectNames at a
     split at a
     · cases e : r.needs <;> simp only [e,Option.map_some,Option.getD_some,Option.map_none,Option.getD_none,List.not_mem_nil] at a ⊢
       exact mapBack _ _ (fun _ _ no rem => no rem.1) a
@@ -406,7 +406,7 @@ theorem sourcesAfter (s : SavedOn V) (p : Proposal V) (v : V)
   · subst t; simp [parentBack,Filled] at f
   obtain ⟨r,hr,rfl⟩ := List.mem_map.mp m
   have stay := ((stillFilled s p r).mp f).2
-  have scope : (revise s p r).scope = r.scope := by unfold revise redirect; split_ifs <;> rfl
+  have scope : (revise s p r).scope = r.scope := by unfold revise redirect redirectNames; split_ifs <;> rfl
   exact .inr ⟨r,(List.mem_filter.mp hr).1,by simpa only [Filled,scope,(unchanged _ _ _ stay).1] using f,
     stay,by rw [sameId] at goal; exact goal⟩
 
@@ -495,7 +495,7 @@ def impossible (i : String) : HoleObservation :=
 theorem freeRevise (s : SavedOn V) (p : Proposal V) (r : Row)
     (stay : ¬gone s p r.hole.id) (free : r.needs = some []) : revise s p r = r := by
   rw [revise,if_neg stay]
-  have no : redirect s p r = r := by simp [redirect,free]
+  have no : redirect s p r = r := by simp [redirect,redirectNames,free]
   split_ifs
   · exact no
   · rw [free]
@@ -902,7 +902,7 @@ theorem withdrawn : let w := write afterC record (impossible "B")
     have revised : revise afterC outer4 keptC = c4 := by
         rw [revise,if_pos (show gone afterC outer4 keptC.hole.id from drop)]
         rw [source]
-        simp [redirect,division,keptC,routedC,route,c4,outer4,a4,b4,claim,root,Example.whole,LifecycleStart.row]; decide
+        simp [redirect,redirectNames,division,keptC,routedC,route,c4,outer4,a4,b4,claim,root,Example.whole,LifecycleStart.row]; decide
     simp [show (filled4 outer4 a4 (9/10)).hole.id = "A" from rfl,show (child outer4 b4).hole.id = "B" from rfl,
       show keptC.hole.id = "C" from rfl,bad,keep,drop,show outer4.parts.map Part.id = ["A","B"] from rfl,division,low,same,revised]
 
@@ -947,7 +947,7 @@ theorem nested : (write two.saved innerEntry (impossible "Y")).2.reason = none �
   have miss (i : String) : gone two.saved Nested.inner i ↔ leaves two.saved Nested.inner i := by
     apply leafOnly
     intro j
-    simp [twoHistory,depends,relied,previousNeeds,current,beforeSplit,redirect,root,Example.whole,LifecycleStart.row,rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
+    simp [twoHistory,depends,relied,previousNeeds,current,beforeSplit,redirect,redirectNames,root,Example.whole,LifecycleStart.row,rows,child,Nested.inner,outer,plan,x,y,a,b,part,Filled]
   have both : gone two.saved Nested.inner "X" ∧ gone two.saved Nested.inner "Y" ∧ ¬gone two.saved Nested.inner "B" := by
     rw [miss,miss,miss]
     simp only [leaves,division,low,List.flatMap_nil,List.append_nil]
@@ -1035,7 +1035,7 @@ theorem lemmaRefuted : let w := write Example.LemmaStep.parts entry (impossible 
   have leave (i : String) : gone Example.LemmaStep.parts Example.LemmaStep.proposal i ↔ leaves Example.LemmaStep.parts Example.LemmaStep.proposal i := by
     apply leafOnly
     intro j
-    simp [initialTable.1,depends,relied,previousNeeds,current,beforeSplit,redirect,Example.whole,LifecycleStart.row,table.1,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled]
+    simp [initialTable.1,depends,relied,previousNeeds,current,beforeSplit,redirect,redirectNames,Example.whole,LifecycleStart.row,table.1,child,Example.LemmaStep.proposal,final,Example.a,Example.b,Filled]
   have both : gone Example.LemmaStep.parts Example.LemmaStep.proposal "A" ∧ gone Example.LemmaStep.parts Example.LemmaStep.proposal "B" := by
     rw [leave,leave]
     simp [initialTable.1,leaves,lostNeed,previousNeeds,division,table.1,Example.LemmaStep.proposal,child,final,Example.a,Example.b,Filled]
@@ -1859,7 +1859,7 @@ theorem small : let w := write s outerEntry o
     decide_eq_true (show Filled B ∧ gone s outer B.hole.id from ⟨fB,bLost⟩),
     decide_eq_true (show Filled E ∧ gone s outer E.hole.id from ⟨fE,eLost⟩),decide_eq_false (not_and_of_not_left _ a)]
   simp [aLost,bLost,causes,eb,noneB,noneE,
-    redirect,show E.needs = some ["B"] from rfl,show outer.parent.hole.id = "initial" from rfl,
+    redirect,redirectNames,show E.needs = some ["B"] from rfl,show outer.parent.hole.id = "initial" from rfl,
     show outer.parts.map Part.id = ["A","B"] from rfl,division,show lower s outer = [] from low _,Filled]
   decide
 theorem outside : let w := write t outerEntry o
@@ -1923,7 +1923,7 @@ theorem waitsAfter : let w := write earlier outerEntry o
   have needs : relied earlier outer E = ["initial"] := by
     rw [relied,current,if_pos pre]
     simp [previousNeeds,basis,lastPass,earlier,pass,evidence,LifecycleTurn.Examples.obs,show E.hole.id = "E" from rfl,
-      show E.hole.typing = .filled "E" from rfl,redirect,show E.needs = some ["B"] from rfl,
+      show E.hole.typing = .filled "E" from rfl,redirect,redirectNames,show E.needs = some ["B"] from rfl,
       division,show outer.parts.map Part.id = ["A","B"] from rfl,show outer.parent.hole.id = "initial" from rfl]
     decide
   have stay : ¬gone earlier outer "E" := by
@@ -1947,7 +1947,7 @@ theorem waitsAfter : let w := write earlier outerEntry o
         exact (hi.1 (by simpa using mem)).elim
   have after : (revise earlier outer E).needs = some ["initial"] := by
     rw [revise,if_neg (show ¬gone earlier outer E.hole.id from stay),if_neg (not_not.mpr (show Filled E from ⟨rfl,"E",rfl⟩)),if_pos pre]
-    simp [redirect,show E.needs = some ["B"] from rfl,division,hd,show outer.parts.map Part.id = ["A","B"] from rfl,show outer.parent.hole.id = "initial" from rfl]
+    simp [redirect,redirectNames,show E.needs = some ["B"] from rfl,division,hd,show outer.parts.map Part.id = ["A","B"] from rfl,show outer.parent.hole.id = "initial" from rfl]
     decide
   rw [write,yes,show outerEntry.proposal = outer from rfl]
   refine ⟨rfl,creditE [],stays earlier outer E (by simp [earlier,t,table]) stay,?_,
@@ -2294,13 +2294,13 @@ theorem result : let w := write state e (impossible "B")
       rcases hv with rfl|rfl|rfl
       · simp [Filled,z,child,outer4,Nested.outer4,a4,Nested.a4] at filled
       · simp [Filled,r,child,outer4,Nested.outer4,b4,Nested.b4] at filled
-      · simp [relied,noPrevious state cR (by simp [shape.2.1,initial.2.1]),source,current,pre,redirect,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at mem
+      · simp [relied,noPrevious state cR (by simp [shape.2.1,initial.2.1]),source,current,pre,redirect,redirectNames,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at mem
         exact (hi.1 mem).elim
   rw [write,ok,show e.proposal = outer4 from rfl]
   refine ⟨rfl,source,rfl,?_,?_⟩
   · have c := stays state outer4 cR (by rw [shape.1,rows];simp) stay
     rw [revise,if_neg (show ¬gone state outer4 cR.hole.id from stay),if_neg (not_not.mpr (show Filled cR from ⟨rfl,"C",rfl⟩)),if_pos pre] at c
-    simp [redirect,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at c
+    simp [redirect,redirectNames,division,low,show cR.needs = some ["A","B"] from rfl,show outer4.parts.map Part.id = ["A","B"] from rfl,show outer4.parent.hole.id = "initial" from rfl] at c
     exact c
   · simp [shape.1,rows,show cR.hole.id = "C" from rfl,z,r,child,outer4,Nested.outer4,a4,b4,Nested.a4,Nested.b4,Filled]
     exact fun _ _ _ => stay
