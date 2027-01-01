@@ -11,8 +11,9 @@ has no effect here.
 
 A return without a saved attempt result counts once, even after fits or
 accepted or refused typings. A return after any fill or worker report
-adds nothing. Reaching length or missing a pattern writes no return, so
-repeating either without new results leaves the chance unchanged.
+adds nothing. A length ending contributes one mismatch unless the same
+click typed a row or saved an attempt result. A missing pattern contributes
+nothing.
 -/
 namespace DarkTower.WarMachine.SelectionFeasibility
 open LifecycleClick (SavedOn EntryOn)
@@ -30,7 +31,7 @@ inductive Attempt where
 def observation : EntryOn V → Option (Option Attempt × ObservationValue)
   | .fill _ o .. => some (some (.fill o.holeId o.artifactRevision),o.value)
   | .notDone id _ worker _ receipt .. => some (some (.report id worker receipt),.recordedMismatch)
-  | .returned _ false => some (none,.recordedMismatch)
+  | .returned _ false | .lengthReached _ false false => some (none,.recordedMismatch)
   | _ => none
 
 def scan (seen : List Attempt) : List (EntryOn V) → List ObservationValue
@@ -61,6 +62,21 @@ theorem empty (s : SavedOn V) (h : ∀ e ∈ s.trail, observation e = none) :
     readings s = [] ∧ chance (read s) = 2/3 := by
   have eq := silent s.trail h []
   exact ⟨eq,by rw [read,readings,eq,initial]⟩
+
+theorem lengthScan (es : List (EntryOn V)) (seen : List Attempt) (n : ℕ) (typed held : Bool) :
+    scan seen (es ++ [.lengthReached n typed held]) =
+      scan seen es ++ if typed || held then [] else [.recordedMismatch] := by
+  induction es generalizing seen with
+  | nil => cases typed <;> cases held <;> rfl
+  | cons e es ih =>
+    rw [List.cons_append,scan,scan]
+    split <;> simp only [ih,List.cons_append]
+    split <;> simp only [List.cons_append]
+
+theorem lengthReading (s : SavedOn V) (n : ℕ) (typed held : Bool) :
+    readings (LifecycleClick.appendPassive s (.lengthReached n typed held)) =
+      readings s ++ if typed || held then [] else [.recordedMismatch] :=
+  lengthScan s.trail [] n typed held
 
 theorem returnScan (es : List (EntryOn V)) (seen : List Attempt) (ds : LifecycleClick.ReturnReasons)
     (held : Bool) : scan seen (es ++ [.returned ds held]) =

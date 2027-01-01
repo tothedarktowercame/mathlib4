@@ -104,11 +104,17 @@ theorem firstClick : WholeClick.click startInput reply =
   rw [WholeClick.click,starts]
   rfl
 
-theorem savedFirst : store' startInput reply = Function.update startInput.saved "a" (some sent.1) := by
+def endedSave := appendPassive sent.1 (.lengthReached 4 false false)
+
+theorem savedFirst : store' startInput reply = Function.update startInput.saved "a" (some endedSave) := by
   rw [store',firstClick]
   have four : firstTrace.moves.length = 4 := by simpa using congrArg List.length firstFour.1
-  have save : saveMoves startInput.saved "a" firstTrace.moves =
-      Function.update startInput.saved "a" (some sent.1) := by
+  have ending : firstTrace.saved = endedSave := by
+    rw [TraceOn.saved,firstFour.2.2.2.2,firstFour.2.1]
+    have h : (step onList view typeIn decline).typed = false := by
+      unfold MoveOn.typed
+      rw [show (step onList view typeIn decline).after = refusedOnList from rfl,refusalOnList.1]
+      rfl
     simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
       show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
       show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
@@ -120,85 +126,73 @@ theorem savedFirst : store' startInput reply = Function.update startInput.saved 
       show (step refusedOnList view ask findNone).after = denied from rfl,
       show (SituatedMove.step view refusedOnList ask findNone).2 = view from rfl,
       show extend [narrowPattern] refusedOnList view ask findNone = [narrowPattern] from rfl,writePlan,
-      show reply denied view (.writePattern "initial") = writeOne from rfl,saveMoves,List.foldl_cons,
-      List.foldl_nil,Function.update_idem]
+      show reply denied view (.writePattern "initial") = writeOne from rfl]
+    simp only [List.any_cons,h]
     rfl
-  simp [storeAt,closeStore,plannedLength,four,firstFour.2.2.2.2]
-  rw [List.take_of_length_le four.le,save]
+  simp only [storeAt,closeStore,plannedLength,four,le_refl,if_true,List.take_of_length_le four.le]
+  have e : ({firstTrace with listIssue := none} : TraceOn Bool).saved = endedSave := by
+    rw [← ending,TraceOn.saved,TraceOn.saved]
+  dsimp only at e
+  rw [firstFour.2.2.2.2] at e ⊢
+  dsimp only
+  rw [e]
+  have w : saveMoves startInput.saved "a" firstTrace.moves =
+      if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some firstTrace.last) :=
+    savedLast reply 4 listedStart view startInput.saved "a" []
+  rw [w]
+  split <;> simp
 
-theorem continues : laterInput.fed = freshRaw := by
-  have st : laterInput.saved = Function.update startInput.saved "a" (some sent.1) := savedFirst
-  have empty : SelectionFeasibility.fromSave (some sent.1) = SelectionFeasibility.fromSave (V := Unit) none := by
+theorem continues : laterInput.fed = {freshRaw with feasible := WholeClick.Example.Changed.failedChance} := by
+  have st : laterInput.saved = Function.update startInput.saved "a" (some endedSave) := savedFirst
+  have empty : SelectionFeasibility.fromSave (some endedSave) = WholeClick.Example.Changed.failedChance "a" := by
     apply Subtype.ext
     have h := SelectionFeasibility.empty sent.1 (by
       simp [hasWritten.2,refusalOnList.1,SelectionFeasibility.observation])
-    exact h.2.trans SelectionFeasibility.noSave.symm
+    change SelectionFeasibility.chance (SelectionFeasibility.read endedSave) = 2/11
+    rw [SelectionFeasibility.read,endedSave,SelectionFeasibility.lengthReading,h.1]
+    exact SelectionFeasibility.mismatch
   have openRow : delivered sent.1 = false := by
     obtain ⟨x,y,_⟩ := continued sent.1 sent.2 hasWritten.1 (by rw [wrote.1]; rfl) (.inl hasWritten.2)
     exact (noOffer _ _ hasWritten.1 x y).2.1
-  have no : WholeClickDelivered.pending sent.1 = false := by
-    simp [WholeClickDelivered.pending,hasWritten.2,refusalOnList.1,judgments,LifecycleFirstFit.breadcrumb,
+  have no : WholeClickDelivered.pending endedSave = false := by
+    simp [WholeClickDelivered.pending,endedSave,appendPassive,hasWritten.2,refusalOnList.1,judgments,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
   unfold ClickInputOn.fed WholeClickDelivered.feedOn
   rw [st]
   congr 1
   · simp [laterInput,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
       SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
-      SelectionMissionField.Example.row,SelectionMissionField.Row.id,openRow]
+      SelectionMissionField.Example.row,SelectionMissionField.Row.id,show delivered endedSave = false from openRow]
   · funext i
     by_cases h : i = "a"
     · subst i; simp [no,laterInput,startInput,freshRaw,WholeClick.Example.raw]
     · simp [h,startInput,laterInput,freshRaw,WholeClick.Example.raw]
   · funext i
     by_cases h : i = "a"
-    · subst i; simp [empty,WholeClick.Example.raw]
-    · simp [h,startInput,freshRaw,WholeClick.Example.raw]
+    · subst i; exact empty
+    · simp [h,startInput,freshRaw,WholeClick.Example.raw,WholeClick.Example.Changed.failedChance]
       apply Subtype.ext
       rfl
 
-theorem nextClick : WholeClick.click laterInput reply =
-    .work (run freshRaw) "a" (.act ask [] []) {nextTrace with listIssue := some .alreadySaved} := by
-  have lookup : WholeClick.lookup laterInput 1 = some mission := by
-    simp [WholeClick.lookup,continues,disposed]
-    rfl
-  have same : laterInput.saved "a" = some sent.1 := by simp [laterInput,savedFirst]
-  have resumed : resumeOn input true (laterInput.saved "a") (some conditions) = sent.1 := by
-    rw [same]
-    have pin : ∀ r ∈ sent.1.mission.rows, r.hole.place.reading.contentHash = input.text.contentHash ∧
-        r.hole.place.reading.source.path = input.text.source.path := by
-      rw [hasWritten.1,rowList.1,rowList.2.1]
-      simp [parent,LifecycleStart.row]
-    exact refreshSame _ _ pin
-  have decision : WholeClick.decide laterInput =
-      .work (run freshRaw) 1 mission input sent.1 sent.2 (.act ask [] []) [narrowPattern,q] := by
-    unfold WholeClick.decide
-    dsimp only
-    simp only [continues,pickedFirst,lookup]
-    have id : sent.1.mission.entry.id = "a" := by rw [hasWritten.1,rowList.1]; rfl
-    rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
-    rw [if_neg (show ¬ ((laterInput.text mission.id).source ≠ input.text.source ∨
-      (laterInput.text mission.id).contentHash ≠ input.text.source.sha256) by
-        simp [laterInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-    change (if (resumeOn input true (laterInput.saved "a") (some conditions)).mission.entry.id ≠ "a" then
-        DecisionOn.error (run freshRaw) (.wrongSavedId "a")
-      else DecisionOn.work (run freshRaw) 1 mission input (resumeOn input true (laterInput.saved "a") (some conditions))
-        sent.2 (WholeClick.plan (resumeOn input true (laterInput.saved "a") (some conditions)) sent.2 [narrowPattern,q])
-        [narrowPattern,q]) = _
-    rw [resumed,id,questionAgain]
-    simp
-  rw [WholeClick.click,decision]
-  have issue : startIssue laterInput "a" = some .alreadySaved := by simp [startIssue,show laterInput.conditions "a" = some conditions from rfl,same]
-  simp only [WholeClick.complete,show mission.id = "a" from rfl,issue]
-  rfl
+/-- The refusal leaves the row open. The new length reading affects selection
+before the split question can be asked again. -/
+theorem nextClick : WholeClick.click laterInput reply = .noMission (run laterInput.fed) ∧
+    store' laterInput reply = laterInput.saved := by
+  apply WholeClick.noMission
+  rw [continues,pickedAfterFailure]
+
+theorem nextQuestion : WholeClick.plan endedSave sent.2 [narrowPattern,q] = .act ask [] [] :=
+  (lengthPlan _ _ _ _ _ _).trans questionAgain
 
 theorem twoClicks :
     (firstTrace.moves ++ nextTrace.moves).map MoveOn.action =
       [.fitRow "initial",typeIn,ask,.writePattern "initial",ask,review,tryA,tryB] ∧
     firstTrace.ending = .lengthReached 4 ∧ nextTrace.ending = .delivered ∧
-    laterInput.saved "a" = some firstTrace.last ∧ finish nextTrace.last = Finset.univ ∧
+    laterInput.saved "a" = some endedSave ∧ WholeClick.click laterInput reply = .noMission (run laterInput.fed) ∧
+    finish nextTrace.last = Finset.univ ∧
     nextTrace.last.mission.rows.map (·.hole.id) = ["initial","A","B"] := by
-  refine ⟨by rw [List.map_append,firstFour.1,nextFour.1]; rfl,firstFour.2.2.2.2,nextFour.2.2,?_,?_,?_⟩
-  · simp [laterInput,savedFirst,firstFour.2.1]
+  refine ⟨by rw [List.map_append,firstFour.1,nextFour.1]; rfl,firstFour.2.2.2.2,nextFour.2.2,?_,nextClick.1,?_,?_⟩
+  · simp [laterInput,savedFirst]
   · rw [nextFour.2.1]; exact lastFill.2.2
   · rw [nextFour.2.1]; exact lastFill.2.1
 

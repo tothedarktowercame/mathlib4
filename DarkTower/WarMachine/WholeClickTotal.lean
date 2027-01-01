@@ -256,11 +256,12 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
     unfold WholeClick.closeStore
     split
     · cases run.ending <;> try exact intermediate
-      dsimp only
-      by_cases e : id = row.id
-      · subst id
-        exact (by rw [Function.update_self]; rintro h; cases h; exact saved)
-      · exact (by rw [Function.update_of_ne e]; exact intermediate)
+      all_goals
+        dsimp only
+        by_cases e : id = row.id
+        · subst id
+          exact (by rw [Function.update_self]; rintro h; cases h; exact saved)
+        · exact (by rw [Function.update_of_ne e]; exact intermediate)
     · exact intermediate
 
 inductive Record where

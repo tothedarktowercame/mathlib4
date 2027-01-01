@@ -289,6 +289,7 @@ abbrev ReturnReasons := List (String × List Cause)
 
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
+  | lengthReached (n : ℕ) (typed heldResult : Bool)
   | conditions (list : JudgedList V)
   | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
@@ -335,6 +336,13 @@ end
 an attempt result. A rejected reply is not a result. -/
 def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : SavedOn V :=
   {s with trail := s.trail ++ [.returned ds heldResult]}
+
+/-- End-of-click bookkeeping is visible to selection, not to the plan or hole trial. -/
+def Passive (e : EntryOn V) : Prop :=
+  (∃ ds held, e = .returned ds held) ∨ ∃ n typed held, e = .lengthReached n typed held
+
+def appendPassive (s : SavedOn V) (e : EntryOn V) : SavedOn V :=
+  {s with trail := s.trail ++ [e]}
 
 abbrev Verdict := VerdictOn Unit
 abbrev Entry := EntryOn Unit
@@ -1512,7 +1520,7 @@ structure Ledger (V : Type) [Fintype V] [DecidableEq V] where
 abbrev Ledger.splits (l : Ledger V) := l.saved.splits
 
 def mentioned : EntryOn V → List LifecycleHole.HoleId
-  | .returned _ _ => []
+  | .returned _ _ | .lengthReached .. => []
   | .conditions _ => []
   | .proposals id _ _ => [id]
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
@@ -2008,48 +2016,90 @@ def heldFit (s : SavedOn V) (id : String) (p : FittedPattern V) (q : String) :=
   listedPattern c id p ∧ (∃ j d, EntryOn.fitted (note p q j d) .fits ∈ s.trail ∧ (note p q j d).positive) ∧
     p.patternHash ∉ refused id c.textHash s
 
+section PassiveReaders
+variable (s : SavedOn V) (e : EntryOn V) (h : Passive e)
+include h
+
+theorem passiveJudgments :
+    judgments (appendPassive s e).trail = judgments s.trail := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
+
+theorem passiveBelief (id : String) :
+    typingBelief (appendPassive s e) id = typingBelief s id := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
+
+theorem passiveRefused (id hash : String) :
+    refused id hash (appendPassive s e) = refused id hash s := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,refused]
+
+theorem passiveNarrow (r : Row) :
+    narrow c (appendPassive s e) r = narrow c s r := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,narrow]
+
+theorem passiveNeeds (id hash : String) :
+    needsWrite id hash (appendPassive s e).trail.reverse = needsWrite id hash s.trail.reverse := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
+
+theorem passiveFits (r : Row) :
+    fitsInHand c (appendPassive s e) r = fitsInHand c s r := by
+  unfold fitsInHand
+  rw [passiveRefused _ _ h,passiveJudgments _ _ h]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [appendPassive]
+
+theorem passiveOffers (r : Row) :
+    offer c (appendPassive s e) r = offer c s r := by
+  simp only [offer,passiveFits c s e h,passiveNeeds s e h]
+
+theorem passiveActions :
+    actions c (appendPassive s e) = actions c s := by
+  unfold actions
+  rw [show offer c (appendPassive s e) = offer c s from funext (passiveOffers c s e h)]
+  rfl
+
+theorem passiveHeld (id : String) (p : FittedPattern V) (q : String) :
+    heldFit c (appendPassive s e) id p q ↔ heldFit c s id p q := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
+
+end PassiveReaders
+
 section ReturnReaders
 variable (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool)
 
 @[simp] theorem returnJudgments :
     judgments (appendReturn s ds heldResult).trail = judgments s.trail := by
-  simp [appendReturn,judgments]
+  exact passiveJudgments s _ (.inl ⟨_,_,rfl⟩)
 
 @[simp] theorem returnBelief (id : String) :
     typingBelief (appendReturn s ds heldResult) id = typingBelief s id := by
-  simp [appendReturn,typingBelief]
+  exact passiveBelief s _ (.inl ⟨_,_,rfl⟩) id
 
 @[simp] theorem returnRefused (id hash : String) :
     refused id hash (appendReturn s ds heldResult) = refused id hash s := by
-  simp [appendReturn,refused]
+  exact passiveRefused s _ (.inl ⟨_,_,rfl⟩) id hash
 
 @[simp] theorem returnNarrow (r : Row) :
     narrow c (appendReturn s ds heldResult) r = narrow c s r := by
-  simp [appendReturn,narrow]
+  exact passiveNarrow c s _ (.inl ⟨_,_,rfl⟩) r
 
 @[simp] theorem returnNeeds (id hash : String) :
     needsWrite id hash (appendReturn s ds heldResult).trail.reverse = needsWrite id hash s.trail.reverse := by
-  simp [appendReturn,needsWrite]
+  exact passiveNeeds s _ (.inl ⟨_,_,rfl⟩) id hash
 
 @[simp] theorem returnFits (r : Row) :
     fitsInHand c (appendReturn s ds heldResult) r = fitsInHand c s r := by
-  unfold fitsInHand
-  rw [returnRefused,returnJudgments]
-  simp [appendReturn]
+  exact passiveFits c s _ (.inl ⟨_,_,rfl⟩) r
 
 @[simp] theorem returnOffers (r : Row) :
     offer c (appendReturn s ds heldResult) r = offer c s r := by
-  simp only [offer,returnFits,returnNeeds]
+  exact passiveOffers c s _ (.inl ⟨_,_,rfl⟩) r
 
 @[simp] theorem returnActions :
     actions c (appendReturn s ds heldResult) = actions c s := by
-  unfold actions
-  rw [show offer c (appendReturn s ds heldResult) = offer c s from funext (returnOffers c s ds heldResult)]
-  rfl
+  exact passiveActions c s _ (.inl ⟨_,_,rfl⟩)
 
 @[simp] theorem returnHeld (id : String) (p : FittedPattern V) (q : String) :
     heldFit c (appendReturn s ds heldResult) id p q ↔ heldFit c s id p q := by
-  simp [heldFit,appendReturn,refused]
+  exact passiveHeld c s _ (.inl ⟨_,_,rfl⟩) id p q
 
 end ReturnReaders
 

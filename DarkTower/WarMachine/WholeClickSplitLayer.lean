@@ -27,7 +27,14 @@ theorem disposed : dispose freshRaw = .ok account := by
     List.orderedInsert,String.le_iff_toList_le]
   rfl
 set_option maxHeartbeats 1000000 in
-theorem pickedFirst : selected (run freshRaw) = some 1 := by
+theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
+    (score : ∀ i : Fin (N WholeClick.Example.m), SelectionCascadeTrial.score
+      (expand (menu {WholeClick.Example.raw with feasible := p} WholeClick.Example.account)) i =
+        some (.ok g)) :
+    selected (run {freshRaw with feasible := p}) =
+      if g < SelectionFeasibility.stop then some 1 else none := by
+  let freshRaw := {freshRaw with feasible := p}
+  let source := {WholeClick.Example.raw with feasible := p}
   have codes : code account = code WholeClick.Example.account := by
     unfold code
     have facts : SelectionMissionField.facts (SelectionBenefitUnrealised.intake account) =
@@ -51,7 +58,7 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
     cases t with
     | zero => rfl
     | succ t => cases t <;> rfl
-  have same : menu freshRaw account ≍ WholeClick.Example.m := by
+  have same : menu freshRaw account ≍ menu source WholeClick.Example.account := by
     let mk := fun (l : List R20Step.Candidate) (g : R20Step.Target → SelectionFacts)
         (k : SelectionStepLists.StepCode SelectionFieldReading.Example.lib)
         (data : SelectionRunRecord.Account) (r : SelectionRunRecord.Raw) =>
@@ -63,7 +70,7 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
         ps r.focus (numbered r data) r.C (numberedChance r data)
     change mk (SelectionMissionField.field _) (SelectionMissionField.facts _) (code account) account freshRaw ≍
       mk (SelectionMissionField.field _) (SelectionMissionField.facts _) (code WholeClick.Example.account)
-        WholeClick.Example.account WholeClick.Example.raw
+        WholeClick.Example.account source
     rw [codes,facts,fields]
     have o : obs freshRaw = obs WholeClick.Example.raw := by
       funext i
@@ -73,7 +80,7 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
       · subst i; rfl
       by_cases e : i = "e"
       · subst i; rfl
-      simp [obs,freshRaw,WholeClick.Example.raw,mission,SelectionMissionField.Example.a,
+      simp [obs,freshRaw,SplitExample.freshRaw,WholeClick.Example.raw,mission,SelectionMissionField.Example.a,
         SelectionMissionField.Example.b,SelectionMissionField.Example.e,SelectionMissionField.Example.row,
         SelectionMissionField.Row.id,show ("a" == i) = false by simp [Ne.symm a],
         show ("b" == i) = false by simp [Ne.symm b],show ("e" == i) = false by simp [Ne.symm e]]
@@ -90,7 +97,7 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
       cases t with
       | zero => rfl
       | succ t => cases t <;> rfl
-    have chance : numberedChance freshRaw account = numberedChance WholeClick.Example.raw WholeClick.Example.account := by
+    have chance : numberedChance freshRaw account = numberedChance source WholeClick.Example.account := by
       funext t
       cases t with
       | zero => rfl
@@ -108,23 +115,23 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
         (b : SelectionCascadeTrial.Menu k (SelectionMissionEvidence.Lookup String)), n = k → a ≍ b →
       ((pairs a).map (fun z => (z.1.val,z.2)) = (pairs b).map (fun z => (z.1.val,z.2)) ∧
       (∀ i, SelectionCascadeTrial.score (expand a) i =
-        some (.ok (SelectionFeasibility.focusScore (3/5)))) ↔
+        some (.ok g)) ↔
       (pairs b).map (fun z => (z.1.val,z.2)) = (pairs b).map (fun z => (z.1.val,z.2)) ∧
-      (∀ i, SelectionCascadeTrial.score (expand b) i = some (.ok (SelectionFeasibility.focusScore (3/5))))) := by
+      (∀ i, SelectionCascadeTrial.score (expand b) i = some (.ok g))) := by
     intros n k a b e h
     subst k
     cases eq_of_heq h
     rfl
-  have prop := (sameMenu _ _ count same).mpr ⟨rfl,WholeClick.Example.score3⟩
+  have prop := (sameMenu _ _ count same).mpr ⟨rfl,score⟩
   have pair := prop.1.trans WholeClick.Example.pairs3
   have n : N (menu freshRaw account) = 1 := by
     simpa using congrArg List.length pair
   have scores : ∀ i, SelectionCascadeTrial.score (expand (menu freshRaw account)) i =
-      some (.ok (SelectionFeasibility.focusScore (3/5))) := by
+      some (.ok g) := by
     exact prop.2
   have ev := SelectionRunRecord.FeasibilityExample.outcome freshRaw account disposed
     (by simp [SelectionRunRecord.failure,SelectionMissionField.candidates,SelectionBenefitUnrealised.intake,account,
-      SelectionRunRecord.relevant,SelectionRunRecord.own,freshRaw,WholeClick.Example.raw,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
+      SelectionRunRecord.relevant,SelectionRunRecord.own,freshRaw,SplitExample.freshRaw,WholeClick.Example.raw,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
       SelectionBenefitObservations.table,SelectionBenefitObservations.bad])
     rfl (by
       have workSame : ∀ {n k : ℕ} (a : SelectionCascadeTrial.Menu n (SelectionMissionEvidence.Lookup String))
@@ -134,17 +141,44 @@ theorem pickedFirst : selected (run freshRaw) = some 1 := by
         subst k
         cases eq_of_heq h
         rfl
-      rw [workSame _ _ count same,codes,WholeClick.Example.cost3]; exact le_rfl)
+      rw [workSame _ _ count same,codes]; exact WholeClick.Example.cost3.le)
     (by exact List.cons_ne_nil _ _) (by omega)
-    (fun _ => SelectionFeasibility.focusScore (3/5)) scores
-  rcases ev with ⟨lo,_⟩ | ⟨i,_,_,_,eq⟩ | ⟨i,k,ne,_⟩
-  · exact (not_lt_of_ge (lo ⟨0,by omega⟩) (SelectionFeasibility.focusWins _ le_rfl (by norm_num))).elim
-  · rw [eq,SelectionRunRecord.FeasibilityExample.atPair]
+    (fun _ => g) scores
+  rcases ev with ⟨lo,eq⟩ | ⟨i,lt,_,_,eq⟩ | ⟨i,k,ne,_⟩
+  · rw [if_neg (lo ⟨0,by omega⟩).not_gt]; exact eq
+  · rw [if_pos lt,eq,SelectionRunRecord.FeasibilityExample.atPair]
     have h := List.mem_map_of_mem (f := fun z : Fin (cs account).length × R20Step.Target =>
       (z.1.val,z.2)) (List.get_mem (pairs (menu freshRaw account)) i)
     rw [pair,List.mem_singleton] at h
     exact congrArg some (Prod.mk.inj h).2
   · exact (ne (Fin.ext (by have a := i.isLt; have b := k.isLt; omega))).elim
+theorem pickedFirst : selected (run freshRaw) = some 1 := by
+  have pick := pickedWith freshRaw.feasible _ WholeClick.Example.score3
+  rw [if_pos (SelectionFeasibility.focusWins _ le_rfl (by norm_num))] at pick
+  exact pick
+
+theorem pickedAfterFailure :
+    selected (run {freshRaw with feasible := WholeClick.Example.Changed.failedChance}) = none := by
+  obtain ⟨g,eq,hi⟩ := SelectionFeasibility.failedAny (3/5) (by norm_num) .focused (by decide)
+  rw [SelectionFeasibility.mismatch] at eq
+  refine (pickedWith _ g ?_).trans (if_neg hi.not_gt)
+  intro j
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
+  let m := WholeClick.Example.m
+  let a := WholeClick.Example.account
+  let u := menu {WholeClick.Example.raw with feasible := WholeClick.Example.Changed.failedChance} a
+  have h := List.mem_map_of_mem (f := fun z : Fin (cs a).length × R20Step.Target => (z.1.val,z.2))
+    (List.get_mem (pairs m) j)
+  rw [WholeClick.Example.pairs3,List.mem_singleton] at h
+  have p := congrFun (SelectionRunRecord.Example.polEq a WholeClick.Example.shape) ((pairs m).get j).1
+  dsimp only
+  rw [show u.policies ((pairs u).get j).1 = SelectionBenefitScore.policy from p,
+    show ((pairs u).get j).2 = 1 from (Prod.mk.inj h).2]
+  change SelectionFeasibility.score SelectionFeasibility.preference (2/11)
+    (SelectionR1.belowMass R1ThreeAxesWitness.uniform) .focused true 1 = _
+  rw [SelectionMissionReading.priorQ]
+  exact eq
+
 end Layer
 end
 end DarkTower.WarMachine.WholeClick.SplitExample
