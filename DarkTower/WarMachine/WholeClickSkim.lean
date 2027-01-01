@@ -5,7 +5,10 @@ import DarkTower.WarMachine.SelectionFeasibilityClicks
 The question is SelectionSkim.question. Reprice the scored menu on each
 new store. A remaining tie is a finding, then ordinary choice, so this
 does not call SelectionSkim.handoff. A tie in work at that point has no
-draw. Rank only orders questions. No question has a cost here.
+draw. Rank orders questions. Ordinary choice also uses rank in
+SelectionRunRecord.code through SelectionStepLists.findOut.
+No question has a cost here. Call dispatch with saved names, or apply
+WholeClickNaming.ready before calling skim, click or store' directly.
 -/
 namespace DarkTower.WarMachine.WholeClickSkim
 open WholeClick (ClickInputOn StoreOn ReplyOn ClickRecordOn MissionId)
@@ -430,7 +433,7 @@ theorem nobody (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
 The naming caller uses the existing WholeClickNaming decision on the
 store after reading, and keeps the separate naming answer. -/
 def naming (i : WholeClick.ClickInput) (read : Reader Unit) (answer : WholeClickNaming.Answer) :=
-  WholeClickNaming.naming (handoff (skim i read)) answer
+  WholeClickNaming.naming (handoff (skim (WholeClickNaming.ready i) read)) answer
 
 /-- Keep the naming turn ahead of work on the widened field. A naming
 turn returns its own store and answer. Ordinary work, if reached, uses
@@ -438,17 +441,255 @@ the existing click. This dispatcher is for the Unit caller of naming. -/
 def dispatch (i : WholeClick.ClickInput) (read : Reader Unit)
     (name : WholeClickNaming.Answer) (reply : WholeClick.Reply) :
     Search Unit × Sum (WholeClick.Store × WholeClickNaming.Answer) (Record Unit) :=
-  let s := skim i read
+  let j := WholeClickNaming.ready i
+  let s := skim j read
   match WholeClickNaming.naming (handoff s) name with
   | some t => (s,.inl t)
-  | none => (s,.inr (click i read reply))
+  | none => (s,.inr (click j read reply))
 
 theorem nameFirst (i : WholeClick.ClickInput) (read : Reader Unit)
     (name : WholeClickNaming.Answer) (reply : WholeClick.Reply) (t : WholeClick.Store × WholeClickNaming.Answer)
-    (h : naming i read name = some t) : dispatch i read name reply = (skim i read,.inl t) := by
+    (h : naming i read name = some t) : dispatch i read name reply = (skim (WholeClickNaming.ready i) read,.inl t) := by
   unfold naming at h
   simp only [dispatch,h]
 
+
+theorem unchangedDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Answer) (reply : WholeClick.Reply)
+    (h : ∀ r ∈ i.raw.roster, WholeClickNaming.readRow r (i.saved r.id) = r) :
+    dispatch i read name reply =
+      match WholeClickNaming.naming (handoff (skim i read)) name with
+      | some t => (skim i read,.inl t)
+      | none => (skim i read,.inr (click i read reply)) := by
+  simp only [dispatch,(WholeClickNaming.noChange i h).1]
+
+theorem keepsEntry (s : SavedOn V) (n : SkimNote) :
+    (WholeClick.saveReading s n).mission.entry = s.mission.entry := by
+  unfold WholeClick.saveReading
+  cases n.raised with
+  | none => rfl
+  | some t => obtain ⟨_,_,_⟩ := t; rfl
+
+theorem readAgain (i : WholeClick.ClickInput) :
+    WholeClickNaming.ready (WholeClickNaming.ready i) = WholeClickNaming.ready i := by
+  apply (WholeClickNaming.noChange _ ?_).1
+  intro r hr
+  obtain ⟨x,_,rfl⟩ := List.mem_map.mp hr
+  change WholeClickNaming.readRow (WholeClickNaming.readRow x (i.saved x.id))
+    (i.saved (WholeClickNaming.readRow x (i.saved x.id)).id) = _
+  cases e : i.saved x.id with
+  | none => simp [WholeClickNaming.readRow,e]
+  | some s =>
+    by_cases h : x.kind = .none ∧ s.mission.entry.id = x.id
+    · cases l : s.mission.entry.link with
+      | none => simp [WholeClickNaming.readRow,e,h,l]
+      | some b =>
+        cases b with
+        | inl b =>
+          rw [WholeClickNaming.readRow, if_pos h, l]
+          exact WholeClickNaming.fileName _ _ (by simp)
+        | inr b => simp [WholeClickNaming.readRow,e,h,l]
+    · simp [WholeClickNaming.readRow,e,h]
+
+private theorem namedLookup (i : WholeClick.ClickInput) (t : Target) (r : Row String)
+    (h : WholeClick.lookup i t = some r) :
+    r.kind ≠ .none ∧ ∀ x ∈ i.raw.roster, x.id = r.id → x.kind ≠ .none := by
+  have mem := (WholeClickDelivered.candidate i.fed t r h).1
+  unfold WholeClick.lookup at h
+  cases e : dispose i.fed with
+  | error => rw [e] at h; contradiction
+  | ok a =>
+    rw [e] at h
+    change atTarget (intake a) t = some r at h
+    have hc : (r,.candidate) ∈ intake a := by
+      unfold atTarget at h
+      split at h
+      · contradiction
+      simpa [SelectionMissionField.candidates] using List.mem_of_getElem? h
+    obtain ⟨z,hz,he⟩ := List.mem_filterMap.mp hc
+    have eq : z.row = r ∧ z.status = .old (.old .candidate) := by
+      cases hs : z.status <;> simp [hs] at he
+      next d => cases d <;> simp_all
+    unfold dispose SelectionBenefitUnrealised.dispose at e
+    cases d : SelectionBenefitRequired.dispose i.fed.pub i.fed.roster i.fed.stated with
+    | error => rw [d] at e; contradiction
+    | ok xs =>
+      rw [d] at e
+      cases e
+      obtain ⟨u,_,rfl⟩ := List.mem_map.mp hz
+      have hw := (SelectionBenefitUnrealised.worthDoing _ _ _).mp eq.2
+      have named : r.kind ≠ .none := by
+        intro bad
+        have nonempty := hw.2.2.2.1
+        rw [show u.1 = r from eq.1,bad] at nonempty
+        simp [SelectionBenefitUnrealised.names] at nonempty
+      refine ⟨named,fun x hx id => ?_⟩
+      unfold SelectionBenefitRequired.dispose at d
+      cases f : SelectionMissionField.dispose i.fed.pub i.fed.roster i.fed.stated <;> rw [f] at d <;> cases d
+      unfold SelectionMissionField.dispose at f
+      split at f <;> try contradiction
+      rename_i check
+      have nd := (List.perm_insertionSort (· ≤ ·) (i.fed.roster.map Row.id)).nodup_iff.mp
+        (SelectionMissionField.checked _ _ check).2.1
+      have same := List.inj_on_of_nodup_map nd (List.mem_map_of_mem
+        (f := WholeClickDelivered.markOn i.saved) hx) mem id
+      exact fun he => named ((congrArg Row.kind same).symm.trans he)
+
+private theorem afterRead (i : WholeClick.ClickInput) (t : Target) (answer : SkimReply)
+    (h : WholeClickNaming.ready i = i) :
+    let j := {i with saved := WholeClick.skimStore i t answer}
+    WholeClickNaming.ready j = j := by
+  apply (WholeClickNaming.noChange _ ?_).1
+  intro r hr
+  by_cases k : r.kind = .none
+  · have other := WholeClick.otherSkim i t answer r.id fun x hx id =>
+      (namedLookup i t x hx).2 r hr id k
+    change WholeClickNaming.readRow r (WholeClick.skimStore i t answer r.id) = r
+    rw [other]
+    have rows := congrArg (fun z => z.raw.roster) h
+    change i.raw.roster.map (fun x => WholeClickNaming.readRow x (i.saved x.id)) = i.raw.roster at rows
+    have fix : ∀ xs : List (Row String), xs.map (fun x => WholeClickNaming.readRow x (i.saved x.id)) = xs →
+        ∀ x ∈ xs, WholeClickNaming.readRow x (i.saved x.id) = x := by
+      intro xs
+      induction xs with
+      | nil => simp
+      | cons x xs ih =>
+        simp only [List.map_cons,List.cons.injEq,List.mem_cons]
+        rintro ⟨first,tail⟩ y (rfl|mem)
+        · exact first
+        · exact ih tail y mem
+    exact fix _ rows r hr
+  · exact WholeClickNaming.fileName _ _ k
+
+private theorem afterOffer (i : WholeClick.ClickInput) (left : Finset String) (o : Offer Unit)
+    (h : (next i left).1 = some o) (read : Reader Unit) (fixed : WholeClickNaming.ready i = i) :
+    let j := {i with saved := (o.take read).2}
+    WholeClickNaming.ready j = j := by
+  unfold next at h
+  cases a : account i with
+  | none => rw [a] at h; contradiction
+  | some field =>
+    rw [a] at h
+    dsimp only at h
+    split at h
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · cases h; exact afterRead i _ _ fixed
+    · contradiction
+
+private theorem afterDrive (i : WholeClick.ClickInput) (left : Finset String)
+    (read : Reader Unit) (h : WholeClickNaming.ready i = i) :
+    WholeClickNaming.ready (drive read i left).last = (drive read i left).last := by
+  rw [drive]
+  cases e : next i left with
+  | mk candidate tie =>
+    cases candidate with
+    | none => exact h
+    | some o =>
+      have pick : (next i left).1 = some o := congrArg Prod.fst e
+      exact afterDrive _ _ read (afterOffer _ _ _ pick read h)
+termination_by left.card
+decreasing_by exact Finset.card_erase_lt_of_mem (member i left o pick)
+
+theorem afterSkim (i : WholeClick.ClickInput) (read : Reader Unit) :
+    let s := skim (WholeClickNaming.ready i) read
+    WholeClickNaming.ready s.last = s.last ∧ WholeClickNaming.ready (handoff s) = handoff s := by
+  have fixed := afterDrive _ (initial (WholeClickNaming.ready i)) read (readAgain i)
+  refine ⟨fixed,?_⟩
+  unfold handoff
+  split
+  · exact fixed
+  · exact congrArg (fun z : WholeClick.ClickInput => {z with raw := {z.raw with draw := none}}) fixed
+
+/-- On a wholly named reading the two decisions agree, including error
+and abstention. Delivery is already idempotent on this store. -/
+theorem namedAgreement (i : WholeClick.ClickInput) (h : ∀ r ∈ i.raw.roster, r.kind ≠ .none) :
+    WholeClickNaming.decide i = WholeClick.decide i := by
+  rw [WholeClickNaming.namedField i h,WholeClickUnnamed.decide]
+  dsimp only
+  rw [if_pos h]
+  simp only [WholeClick.decide,WholeClick.lookup,WholeClickDelivered.readyFed]
+  rfl
+
+/-- On any reading, the exact condition for work on the given mission.
+The target number can change. Check the ordinary pick by id and the two
+handoff checks, including the actual resume with conditions. -/
+theorem worksOn (i : WholeClick.ClickInput) (reply : WholeClick.Reply) (id : String) :
+    (∃ r act trace, WholeClick.click i reply = .work r id act trace) ↔
+      ∃ t row pin, selected (SelectionRunRecord.run i.fed) = some t ∧
+        WholeClick.lookup i t = some row ∧ row.id = id ∧ row.pin = some pin ∧
+        (i.text id).source = pin ∧ (i.text id).contentHash = pin.sha256 ∧
+        ∃ h : row.kind ≠ .set [], (LifecycleClick.resumeOn (LifecycleStart.fromRow row (i.text id) h)
+          (i.fact id) (i.saved id) (i.conditions id)).mission.entry.id = id := by
+  constructor
+  · rintro ⟨r,act,trace,work⟩
+    unfold WholeClick.click WholeClick.decide at work
+    dsimp only at work
+    split at work
+    · contradiction
+    · rename_i t pick
+      split at work
+      · contradiction
+      · rename_i row found
+        split at work
+        · contradiction
+        · rename_i h
+          split at work
+          · contradiction
+          · rename_i pin has
+            split at work
+            · contradiction
+            · rename_i text
+              split at work
+              · contradiction
+              · rename_i key
+                cases work
+                exact ⟨t,row,pin,pick,found,rfl,has,not_ne_iff.mp (not_or.mp text).1,
+                  not_ne_iff.mp (not_or.mp text).2,h,not_ne_iff.mp key⟩
+  · rintro ⟨t,row,pin,pick,found,rfl,has,src,hash,h,key⟩
+    unfold WholeClick.click WholeClick.decide
+    dsimp only
+    rw [pick]
+    dsimp only
+    rw [found]
+    simp only [dif_neg h,has,src,hash,ne_eq,not_true_eq_false,or_self,if_false,key]
+    exact ⟨_,_,_,rfl⟩
+
+namespace BudgetExample
+open WholeClick.Example (i₁ raw replies)
+open WholeClickUnnamed.Example (both accounts originalBudget stopG)
+
+/-- The wider run exceeds the budget. The ordinary run still works A. -/
+theorem widerStops :
+    WholeClickNaming.decide i₁ = .noMission (WholeClickUnnamed.run raw) ∧
+      ∃ r act trace, WholeClick.click i₁ replies = .work r "a" act trace := by
+  refine ⟨?_,_,_,_,WholeClick.Example.fixture_click1.1⟩
+  have empty : WholeClickNaming.ready i₁ = i₁ :=
+    (WholeClickNaming.noChange i₁ fun _ _ => rfl).1
+  have mixed : ¬ ∀ x ∈ i₁.raw.roster, x.kind ≠ .none :=
+    fun h => h SelectionMissionField.Example.b (by simp [i₁,WholeClick.Example.input3,raw]) rfl
+  rw [WholeClickNaming.decide,empty,WholeClickUnnamed.decide]
+  dsimp only
+  rw [if_neg mixed,WholeClickDelivered.Example.ready1]
+  have no : selected (WholeClickUnnamed.run raw) = none := by
+    have d : WholeClickUnnamed.dispose raw = .ok both := accounts.1
+    simp only [WholeClickUnnamed.run,d,show SelectionRunRecord.failure raw both = none by decide +kernel,
+      show SelectionRunRecord.stop raw both = .ok stopG from (SelectionFeasibility.stops _).1]
+    change SelectionExpandedExplanation.chosen (WholeClickUnnamed.outcome raw both stopG) = none
+    rw [originalBudget]
+    rfl
+  change (match selected (WholeClickUnnamed.run raw) with
+    | none => WholeClick.DecisionOn.noMission (WholeClickUnnamed.run raw)
+    | some t => match WholeClickUnnamed.lookup raw t with
+      | none => WholeClick.DecisionOn.error (WholeClickUnnamed.run raw) (.missingTarget t)
+      | some row => WholeClickUnnamed.hand i₁ (WholeClickUnnamed.run raw) t row) = _
+  rw [no]
+
+end BudgetExample
 
 theorem beforeStart (x : LifecycleStart.StartInput) (v : V) (n : SkimNote) (h : n.raised = none) :
     let s := WholeClick.saveReading (LifecycleClick.fresh x v) n
@@ -1883,5 +2124,704 @@ theorem noWorks :
 end Three
 
 end Example
+
+namespace NamedExample
+open WholeClickNaming.Example (namedB savedB field answer namedClick)
+open SelectionMissionField.Example (pin)
+open SelectionRunRecord (run code)
+open SelectionSurvivors (pairs N expand work)
+open SelectionSkim (price best cost target)
+open SelectionFeasibility (stop preference)
+open WholeClickUnnamed.Example (blockedValue blockedWin)
+
+abbrev input := WholeClickNaming.ready WholeClickNaming.Example.next
+abbrev rows := WholeClickNaming.Example.account
+abbrev m := menu input.fed rows
+def reader : Reader Unit := fun _ => {WholeClick.SkimExample.reply with answer := .cannotTell}
+def reply : WholeClick.Reply := fun _ _ _ => .nothing
+
+private theorem fed : input.fed = field := WholeClickNaming.Example.secondField
+private theorem disposed : dispose input.fed = .ok rows := by
+  rw [fed]
+  simp only [dispose,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+      SelectionMissionField.dispose, SelectionMissionField.ids, SelectionMissionField.sorted,
+      field,WholeClickUnnamed.Example.after,WholeClickDelivered.Example.emptyRaw,WholeClickDelivered.Example.typedRaw,
+      WholeClick.Example.raw,SelectionMissionField.Example.pub,namedB,WholeClickDelivered.Example.finishedA,
+      SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
+      SelectionMissionField.Example.row,Row.id,List.map_cons,List.map_nil,List.insertionSort,
+      List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
+  rfl
+
+private theorem pair : (pairs m).map (fun z => (z.1.val,z.2)) = [(0,1)] :=
+  WholeClickUnnamed.Example.onePair input.fed rows rfl rfl (by decide +kernel)
+
+private theorem size : N m = 1 := by simpa using congrArg List.length pair
+private def first : Fin (N m) := ⟨0,by rw [size]; decide⟩
+private theorem only (j : Fin (N m)) : j = first :=
+  Fin.ext (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (j.isLt.trans_eq size)))
+private theorem point : target m first = 1 := by
+  have pos := List.mem_map_of_mem (f := fun z => (z.1.val,z.2)) (List.get_mem (pairs m) first)
+  rw [pair,List.mem_singleton] at pos
+  exact (Prod.mk.inj pos).2
+
+open SelectionGOverCascades SelectionGOverCascades.SelectionToken
+private theorem label : SelectionLumped.label m first = some (3/5,.focused,false,1) := by
+  let p := m.policies ((pairs m).get first).1
+  have pat : p.patterns = [.findOutBeforeBuilding] := by
+    have e := List.mem_map_of_mem (f := fun c => c.units.image (·.pattern))
+      (List.get_mem (SelectionRunRecord.cs rows) ((pairs m).get first).1)
+    have shape : (SelectionRunRecord.cs rows).map (fun c => c.units.image (·.pattern)) = [{3}] := by
+      decide +kernel
+    rw [shape,List.mem_singleton] at e
+    change SelectionPolicyConstruction.patterns (SelectionStepLists.base (code rows)) _ = _
+    rw [SelectionPolicyConstruction.patterns,e]
+    rfl
+  rw [SelectionLumped.label]
+  dsimp only
+  rw [show ((pairs m).get first).2 = 1 from point,show m.link 1 = some ("b",.inl answer.benefit) from rfl]
+  dsimp only
+  rw [show m.reading ("b",.inl answer.benefit) = some R1ThreeAxesWitness.uniform by unfold m; rw [fed]; rfl,
+    show initialTokens (m.facts 1) = {undetermined} from rfl,
+    show pickEnding m.focus m.rel (some ⟨1,0⟩) = .focused from rfl]
+  have fire : SelectionLumped.firing p {undetermined} = Finset.univ := by
+    ext i
+    simp [SelectionLumped.firing,SelectionBenefitScore.pat,pat,interpret,mkPattern,CascadeTransition.guard]
+  have form : SelectionLumped.shape p {undetermined} .focused (SelectionR1.belowMass R1ThreeAxesWitness.uniform) =
+      some (3/5,.focused,false,1) := by
+    simp [SelectionLumped.shape,fire,pat,SelectionBenefitScore.pat,interpret,mkPattern,SelectionMissionReading.priorQ]
+  rw [Option.bind_some]
+  exact form
+
+private theorem prior : (m.feasible 1).val = 2/3 := by
+  change (input.fed.feasible "b").val = _
+  rw [fed]
+  exact SelectionFeasibility.noSave
+
+private theorem priced : price m m.feasible 1 < best (cost m m.feasible) := by
+  have curve (p : SelectionSkim.Chances) : best (cost m p) =
+      min stop (SelectionLumped.value (SelectionFeasibility.score preference (p 1).val (3/5) .focused false 1)) := by
+    rw [Example.one m p first 1 only point,label]
+    rfl
+  have yes : (SelectionSkim.step m.feasible 1 .yes 1).val = 18/19 := by
+    simp [SelectionSkim.step,SelectionSkim.move,prior,SelectionSkim.readings.2.1]
+  have hi : best (cost m (SelectionSkim.step m.feasible 1 .yes)) ≤ stop - 1/4 := by
+    rw [curve,yes,SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    apply min_le_of_right_le
+    simp only [SelectionLumped.value,Option.bind_some,Except.toOption,Option.getD_some]
+    have a := Real.log_nonpos (by norm_num : (0:ℝ) ≤ 18/19) (by norm_num)
+    have b := Real.log_nonpos (by norm_num : (0:ℝ) ≤ 10/19) (by norm_num)
+    norm_num
+    linarith
+  have lo : stop - 19/120 < blockedValue := by
+    have a := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 3/4)
+    have b := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < 6/5)
+    rw [show (3:ℝ)/4 = (2/3)⁻¹ / 2 by norm_num,Real.log_div (by norm_num) (by norm_num),Real.log_inv] at a
+    rw [show (6:ℝ)/5 = 2^2 / (10/3) by norm_num,Real.log_div (by norm_num) (by norm_num),Real.log_pow] at b
+    unfold blockedValue
+    norm_num at a b ⊢
+    linarith
+  rw [price,curve m.feasible,prior,SelectionSkim.readings.1,
+    SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+  simp only [SelectionLumped.value,Option.bind_some,Except.toOption,Option.getD_some]
+  rw [Nat.cast_one,one_mul]
+  change _ < min stop blockedValue
+  rw [min_eq_right blockedWin.le]
+  have low : best (cost m (SelectionSkim.step m.feasible 1 .no)) ≤ stop :=
+    SelectionSkim.bestLe _ none
+  linarith
+
+private theorem picked : selected (run input.fed) = some 1 := by
+  have budget : work m (code rows) ≤ input.fed.budget := by
+    rw [SelectionRunRecord.Example.workEq,work,show (pairs m).length = 1 by simpa using congrArg List.length pair]
+    decide +kernel
+  have scores (j : Fin (N m)) : SelectionCascadeTrial.score (expand m) j = some (.ok blockedValue) := by
+    rw [only j,SelectionLumped.scoredBy,label,SelectionLumped.chanceAt,show ((pairs m).get first).2 = 1 from point,prior]
+    change SelectionFeasibility.score preference (2/3) (3/5) .focused false 1 = _
+    rw [SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    simp [blockedValue]
+  have result := SelectionRunRecord.FeasibilityExample.outcome _ _ disposed (by decide +kernel)
+    rfl budget (List.cons_ne_nil _ _) (by rw [size]; decide) (fun _ => blockedValue) scores
+  rcases result with ⟨low,_⟩ | ⟨j,_,_,_,eq⟩ | ⟨j,k,ne,_⟩
+  · exact (blockedWin.not_ge (low first)).elim
+  · rw [eq,only j]; exact congrArg some point
+  · exact (ne ((only j).trans (only k).symm)).elim
+
+private theorem admittedB : account input = some rows := by
+  have good : SelectionCascadeTrial.Admitted (expand m) := by
+    intro j
+    rw [only j,SelectionLumped.scoredBy,label]
+    exact ⟨_,SelectionFeasibility.admissible _ _ _ _ _⟩
+  have ok := selectedAdmitted _ input.fed.draw.isNone _ picked
+  simp only [account,disposed,if_pos (And.intro ok good),WholeClick.decide,picked,WholeClick.lookup,disposed]
+  simp only [Except.toOption,Option.bind_some,show atTarget (intake rows) 1 = some namedB from rfl,
+    show namedB.id = "b" from rfl,show input.saved "b" = some savedB from namedClick.2.2.1,
+    dif_neg (show namedB.kind ≠ .set [] by decide),show namedB.pin = some pin from rfl,
+    show (input.text "b").source = pin from rfl,show (input.text "b").contentHash = pin.sha256 from rfl,
+    show input.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
+  have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+  simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,show savedB.mission.entry.id = "b" from id,
+    not_true_eq_false,if_false]
+
+private theorem offered : available input rows = {1} := by
+  have can : WholeClick.canRead (WholeClick.readBase input namedB (by decide)) (SelectionSkim.key namedB pin) := by
+    change WholeClick.canRead (input.saved "b" |>.getD _) _
+    rw [show input.saved "b" = some savedB from namedClick.2.2.1]
+    have empty : savedB.trail = [] :=
+      (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.2.2.2.2.1
+    simp [WholeClick.canRead,WholeClick.consumed,empty]
+  ext t
+  constructor
+  · intro mem
+    have e := (Finset.mem_filter.mp (Finset.mem_filter.mp mem).1).1
+    obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp (Finset.mem_filter.mp e).1
+    rw [only j,point]
+    simp
+  · intro h
+    rw [Finset.mem_singleton.mp h]
+    refine Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr
+      ⟨Finset.mem_image.mpr ⟨first,Finset.mem_univ _,point⟩,?_⟩,?_⟩,?_⟩
+    · exact ⟨namedB,pin,rfl,rfl,by simp⟩
+    · exact ⟨namedB,pin,by decide,rfl,rfl,can⟩
+    · exact ⟨namedB,pin,rfl,rfl,rfl,rfl,rfl⟩
+
+private def offerB := offer input rows (pool input rows (initial input)) 1 namedB pin (by decide)
+private def note := (offerB.take reader).1.note
+private def state := {input with saved := (offerB.take reader).2}
+
+private theorem asked : skim input reader = ⟨state,[(offerB.take reader).1],[]⟩ := by
+  have ids : initial input = {"b"} := by
+    rw [initial,admittedB]
+    simp [names,offered,show atTarget (intake rows) 1 = some namedB from rfl,show namedB.id = "b" from rfl]
+  have poolB : pool input rows (initial input) = {1} := by
+    rw [ids]
+    simp [pool,offered,show atTarget (intake rows) 1 = some namedB from rfl,show namedB.id = "b" from rfl]
+  have pick : (next input (initial input)).1 = some offerB := by
+    apply singleton _ _ _ admittedB 1 _ _ rfl rfl
+    rw [poolB]
+    exact oneLeader _ _ _ _ _ (by simp) priced (by simp)
+  have last : next state ∅ = (none,[]) := by
+    cases e : account state <;> simp [next,e,pool,SelectionSkim.ranked,SelectionSkim.leaders,
+      SelectionSkim.lowest,SelectionSkim.bids,bids]
+  rw [skim,drive]
+  cases h : next input (initial input) with
+  | mk x y =>
+    rw [h] at pick
+    cases pick
+    dsimp only
+    rw [show (initial input).erase offerB.id = ∅ by rw [ids,show offerB.id = "b" from rfl]; simp]
+    have done : drive reader state ∅ = ⟨state,[],[]⟩ := by rw [drive,last]
+    unfold state at done ⊢
+    rw [done]
+
+private theorem noteSaved :
+    state.saved "b" = some (LifecycleClick.appendPassive savedB (.skim note)) ∧
+    note.refusal = none ∧ note.reply.answer = .cannotTell := by
+  have st := written input rows disposed 1 namedB pin rfl rfl ⟨rfl,rfl,rfl⟩ (by decide)
+    (reader (request input namedB pin (by decide)))
+  have base : WholeClick.readBase input namedB (by decide) = savedB := by
+    unfold WholeClick.readBase
+    rw [show input.saved namedB.id = some savedB from namedClick.2.2.1]
+    rfl
+  have clear : note.raised = none := by
+    simp [note,offerB,offer,WholeClick.skimNote,WholeClick.skimChecked,reader,WholeClick.advanceRow]
+  refine ⟨?_,?_,?_⟩
+  · rw [base] at st
+    change state.saved "b" = some (WholeClick.saveReading savedB note) at st
+    rw [WholeClick.saveReading,clear] at st
+    exact st
+  · have empty : savedB.trail = [] :=
+      (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.2.2.2.2.1
+    have can : WholeClick.canRead savedB (SelectionSkim.key namedB pin) := by
+      simp [WholeClick.canRead,WholeClick.consumed,empty]
+    simp [note,offerB,offer,WholeClick.skimNote,WholeClick.skimChecked,WholeClick.skimRefusal,base,
+      reader,WholeClick.SkimExample.reply,show input.view namedB.id = WholeClickNaming.Example.view from rfl,
+      WholeClickNaming.Example.view,WholeClickUnnamed.Example.name,SelectionSkim.key,SelectionMissionField.Example.pin]
+    rw [if_neg (by decide : ¬ "The benefit is a reproducible check".utf8ByteSize < 4)]
+    exact if_pos can
+  · unfold note offerB offer WholeClick.skimNote WholeClick.skimChecked
+    dsimp only
+    split_ifs <;> rfl
+
+private theorem still : state.fed = input.fed := by
+  have same (id : String) (h : id ≠ "b") : state.saved id = input.saved id :=
+    WholeClick.otherSkim input 1 _ id (by
+      intro r hr
+      rw [WholeClick.lookup,disposed] at hr
+      change some namedB = some r at hr
+      cases hr; exact h)
+  have beforeB : input.saved "b" = some savedB := namedClick.2.2.1
+  have q : ∀ id, (state.saved id).any LifecycleClick.delivered = (input.saved id).any LifecycleClick.delivered ∧
+      (state.saved id).any WholeClickDelivered.pending = (input.saved id).any WholeClickDelivered.pending ∧
+      SelectionFeasibility.fromSave (state.saved id) = SelectionFeasibility.fromSave (input.saved id) := by
+    intro id
+    by_cases h : id = "b"
+    · subst id
+      rw [noteSaved.1,beforeB]
+      refine ⟨rfl,?_,?_⟩
+      · have passive : LifecycleClick.Passive (.skim note : EntryOn Unit) := .inr (.inr (.inr ⟨_,rfl⟩))
+        simp only [Option.any_some,WholeClickDelivered.pending,LifecycleClick.passiveJudgments savedB _ passive]
+      · simp only [SelectionFeasibility.fromSave,Option.elim_some,SelectionFeasibility.skimReadings,
+          LifecycleClick.SkimNote.observed,noteSaved.2.1,noteSaved.2.2,SelectionSkim.observe,
+          Option.isNone_none,if_true,List.append_nil]
+    · rw [same _ h]; exact ⟨rfl,rfl,rfl⟩
+  unfold WholeClick.ClickInputOn.fed WholeClickDelivered.feedOn
+  have r : state.raw = input.raw := rfl
+  rw [r]
+  have mark : WholeClickDelivered.markOn state.saved = WholeClickDelivered.markOn input.saved := by
+    funext x
+    simp only [WholeClickDelivered.markOn,(q x.id).1]
+  rw [mark,show (fun id => SelectionFeasibility.fromSave (state.saved id)) =
+    (fun id => SelectionFeasibility.fromSave (input.saved id)) from funext fun id => (q id).2.2]
+  simp only [(show ∀ id, (state.saved id).any WholeClickDelivered.pending =
+    (input.saved id).any WholeClickDelivered.pending from fun id => (q id).2.1)]
+
+private theorem finalChoice : WholeClickNaming.naming state answer = none := by
+  have fixed : WholeClickNaming.ready state = state := by
+    have h := (afterSkim WholeClickNaming.Example.next reader).1
+    rw [asked] at h
+    exact h
+  have notAll : ¬ ∀ x ∈ state.raw.roster, x.kind ≠ .none := by
+    intro h
+    let e := SelectionMissionField.Example.e
+    have savedE : WholeClickNaming.Example.next.saved e.id = none := by
+      change Function.update WholeClickNaming.Example.before.saved "b" (some savedB) "e" = _
+      simp [WholeClickNaming.Example.absent "e" (by decide)]
+    apply h e _ rfl
+    change e ∈ WholeClickUnnamed.Example.mixed.roster.map (fun r =>
+      WholeClickNaming.readRow r (WholeClickNaming.Example.next.saved r.id))
+    exact List.mem_map.mpr ⟨e,by simp [e,WholeClickUnnamed.Example.mixed,WholeClick.Example.raw],
+      by rw [savedE]; rfl⟩
+  have d := WholeClickNaming.Example.disposed
+  rw [WholeClickNaming.dispose,WholeClickNaming.Example.secondField] at d
+  have find : WholeClickUnnamed.lookup field 1 = some namedB := by
+    rw [WholeClickUnnamed.lookup,d]; rfl
+  have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+  let start := LifecycleStart.fromRow namedB (state.text "b") (by decide)
+  let s := LifecycleClick.resume start (some (LifecycleClick.appendPassive savedB (.skim note)))
+  rw [WholeClickNaming.naming,WholeClickNaming.decide,fixed,
+    WholeClickUnnamed.Example.step state field 1 namedB start s notAll (still.trans fed)
+      WholeClickNaming.Example.picked find (by decide) rfl rfl rfl (by rw [show namedB.id = "b" from rfl,noteSaved.1])
+      (show savedB.mission.entry.id = "b" from id)]
+  rfl
+
+private theorem kept (n : ℕ) (s : SavedOn Unit) (v : LifecycleClick.View) (ps : WholeClick.Supply Unit) :
+    (WholeClick.drive reply n s v ps).last.mission.entry = s.mission.entry := by
+  induction n generalizing s v ps with
+  | zero => rfl
+  | succ n ih =>
+    rw [WholeClick.drive]
+    split <;> try rfl
+    rename_i a p b _
+    dsimp only
+    rw [ih]
+    cases a <;> rfl
+
+private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
+    s.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ s.trail := by
+  let start := LifecycleStart.fromRow namedB (state.text "b") (by decide)
+  let s := LifecycleClick.resume start (some (LifecycleClick.appendPassive savedB (.skim note)))
+  let v := state.view "b"
+  let ps := state.patterns "b"
+  let trace := WholeClick.drive reply WholeClick.plannedLength s v ps
+  have chosen : WholeClick.decide state = .work (run state.fed) 1 namedB start s v (WholeClick.plan s v ps) ps := by
+    unfold WholeClick.decide
+    dsimp only
+    rw [still,picked]
+    dsimp only
+    rw [WholeClick.lookup,still,disposed]
+    simp only [Except.toOption,Option.bind_some,show atTarget (intake rows) 1 = some namedB from rfl]
+    simp only [show namedB.id = "b" from rfl, noteSaved.1,
+      dif_neg (show namedB.kind ≠ .set [] by decide), show namedB.pin = some pin from rfl,
+      show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
+      show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
+    have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+    simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+      show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
+    rfl
+  have link : trace.last.mission.entry.link = some (.inl answer.benefit) := by
+    rw [show trace.last.mission.entry = s.mission.entry from kept _ _ _ _]
+    exact namedClick.2.2.2
+  have seen : EntryOn.skim note ∈ s.trail := by
+    change EntryOn.skim note ∈ savedB.trail ++ [.skim note]
+    simp
+  have saved : ∃ z, (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last)) "b" = some z ∧
+      z.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ z.trail := by
+    split
+    · exact ⟨_,noteSaved.1,namedClick.2.2.2,seen⟩
+    · exact ⟨_,Function.update_self _ _ _,link,(WholeClick.drivePrefix reply _ s v ps).subset seen⟩
+  have final : trace.saved.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ trace.saved.trail := by
+    refine ⟨?_,(WholeClick.savedPrefix reply _ s v ps).subset seen⟩
+    unfold WholeClick.TraceOn.saved
+    split <;> exact link
+  rw [store',click,asked]
+  simp only [handoff,List.isEmpty_nil,if_true,WholeClick.click,chosen,WholeClick.complete,WholeClick.storeAt,
+    show state.frame = none from rfl]
+  rw [List.take_of_length_le (WholeClick.bounded reply _ s v ps).1,
+    WholeClick.savedLast reply WholeClick.plannedLength s v state.saved namedB.id ps]
+  simp only [WholeClick.closeStore,if_pos (WholeClick.bounded reply _ s v ps).1,show namedB.id = "b" from rfl]
+  have changeIssue (t : WholeClick.TraceOn Unit) :
+      ({t with listIssue := WholeClick.startIssue state "b"} : WholeClick.TraceOn Unit).saved = t.saved := by
+    unfold WholeClick.TraceOn.saved
+    dsimp only
+    split <;> rfl
+  change ∃ z, (match trace.ending with
+    | .returned _ | .lengthReached _ => Function.update
+        (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last))
+        "b" (some ({trace with listIssue := WholeClick.startIssue state "b"} : WholeClick.TraceOn Unit).saved)
+    | _ => if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last)) "b" =
+    some z ∧ z.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ z.trail
+  rw [changeIssue]
+  cases trace.ending <;> first
+    | exact ⟨_,Function.update_self _ _ _,final⟩
+    | exact saved
+
+/-- B's saved name reaches the ordinary click. The reader cannot tell, so
+the note changes no score. The supplied work reply is silence. -/
+theorem namedWork :
+    (dispatch WholeClickNaming.Example.next reader answer reply).1.ids = ["b"] ∧
+    ∃ r runRecord act trace, (dispatch WholeClickNaming.Example.next reader answer reply).2 = .inr r ∧
+      r.work = .work runRecord "b" act trace ∧
+      trace.last.mission.entry.link = some (.inl answer.benefit) ∧
+      ∃ s, WholeClick.storeAt r.search.last.saved r.work WholeClick.plannedLength "b" = some s ∧
+        s.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ s.trail := by
+  have hand : handoff (skim input reader) = state := by rw [asked]; rfl
+  simp only [dispatch,show WholeClickNaming.ready WholeClickNaming.Example.next = input from rfl,
+    hand,finalChoice]
+  let start := LifecycleStart.fromRow namedB (state.text "b") (by decide)
+  let s := LifecycleClick.resume start (some (LifecycleClick.appendPassive savedB (.skim note)))
+  let v := state.view "b"
+  let ps := state.patterns "b"
+  let trace := WholeClick.drive reply WholeClick.plannedLength s v ps
+  refine ⟨by rw [asked]; rfl,click input reader reply,run input.fed,WholeClick.plan s v ps,
+    {trace with listIssue := WholeClick.startIssue state "b"},rfl,?_,?_,stored⟩
+  · simp only [click,hand,WholeClick.click,WholeClick.decide,still,picked,WholeClick.lookup,disposed,
+      Except.toOption,Option.bind_some,show atTarget (intake rows) 1 = some namedB from rfl,
+      show namedB.id = "b" from rfl,noteSaved.1,
+      dif_neg (show namedB.kind ≠ .set [] by decide), show namedB.pin = some pin from rfl,
+      show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
+      show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
+    have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
+    simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+      show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
+    rfl
+  · change trace.last.mission.entry.link = _
+    rw [show trace.last.mission.entry = s.mission.entry from kept _ _ _ _]
+    exact namedClick.2.2.2
+
+end NamedExample
+
+namespace RankExample
+open SelectionMissionField.Example (pin row pub)
+open SelectionRunRecord (code run cs failure)
+open SelectionSurvivors (N pairs work expand forced keys)
+open WholeClickUnnamed.Example (blockedValue blockedWin stopG)
+open SelectionGOverCascades SelectionGOverCascades.SelectionToken
+open SelectionCascadeTrial (mass score Admitted)
+open DarkTower.AIF (Habit)
+
+private def a := {row "a" none (.single "x") with
+  facts := some ⟨.notReady,0,1⟩, extra := (false,false,true,false)}
+private def b := {row "b" (some 1) (.single "y") with facts := none}
+private def c := {row "c" (some 0) .none with facts := none}
+private def ordinary : Account :=
+  [⟨a,.old (.old .candidate),["x"]⟩,⟨b,.old (.old .candidate),["y"]⟩,⟨c,.old .noBenefitStated,[]⟩]
+private def wide : Account :=
+  [⟨a,.old (.old .candidate),["x"]⟩,⟨b,.old (.old .candidate),["y"]⟩,⟨c,.old (.old .candidate),[]⟩]
+private def input : WholeClick.ClickInput := {WholeClick.Example.i₁ with raw := {WholeClick.Example.raw with
+  pub := {pub with candidates := ["a","b","c"], sources := [("a",pin),("b",pin),("c",pin)]}
+  roster := [a,b,c], budget := work (menu WholeClick.Example.raw wide) (code wide)}}
+private abbrev m := menu input.fed ordinary
+private abbrev w := WholeClickUnnamed.menu input.fed wide
+
+private theorem field :
+    dispose input.fed = .ok ordinary ∧ WholeClickUnnamed.dispose input.fed = .ok wide := by
+  simp only [dispose,WholeClickUnnamed.dispose,SelectionBenefitUnrealised.dispose,SelectionBenefitRequired.dispose,
+    SelectionMissionField.dispose, SelectionMissionField.ids, SelectionMissionField.sorted,
+    input,WholeClick.ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
+    WholeClick.Example.i₁,WholeClick.Example.input3,WholeClick.Example.raw,pub,a,b,c,row,Row.id,
+    List.map_cons,List.map_nil,List.insertionSort,List.foldr_cons,List.foldr_nil,List.orderedInsert,String.le_iff_toList_le]
+  exact ⟨rfl,rfl⟩
+
+open CascadeSpec
+private theorem shape (acc : Account) (h : SelectionCandidateReading.profiles (code acc)
+    (SelectionMissionField.facts (intake acc)) (SelectionMissionField.field (intake acc)) = [[1],[3]]) :
+    (cs acc).map (fun c => c.units.image (·.pattern)) = [{1},{3}] := by
+  unfold cs SelectionCandidateReading.rows SelectionCandidateReading.raw
+  rw [h]
+  simp +decide [SelectionCandidateReading.readingOf,SelectionCandidateReading.pieces,SelectionRunRecord.code,
+      SelectionFieldReading.label,SelectionFieldReading.cite,allReadingCascades,
+      readingCascades, readingFactsB, rawReadingCascades, supportedUnits, fragmentUnitsAux,
+      unitsAt, unitsAtAux, alternatives, cascadeOfUnits?, directedEdges, adjacentFragments,
+      overlapPairs, readingFragment]
+  have pair (x y z u : Cascade SelectionFieldReading.Example.lib) (hx : x = y) (hz : z = u)
+      (a : x.units.image (·.pattern) = {1}) (b : z.units.image (·.pattern) = {3}) :
+      (structuralDedup [x,y,z,u]).map (fun c => c.units.image (·.pattern)) = [{1},{3}] := by
+    have ne : x.structuralIdentity ≠ z.structuralIdentity := by
+      intro h
+      have hh := congrArg (fun t : StructuralIdentity => t.units.image Prod.snd) h
+      simp [Cascade.structuralIdentity,Finset.image_image] at hh
+      change x.units.image (·.pattern) = z.units.image (·.pattern) at hh
+      rw [a,b] at hh; contradiction
+    subst y u
+    rw [structuralDedup]
+    simp [structurallyDifferent,ne,SelectionFieldReading.Example.twice _ _ rfl,a,b]
+  exact pair _ _ _ _ rfl rfl (by simp) (by simp)
+
+private theorem profiles (acc : Account) (h : acc = ordinary ∨ acc = wide) :
+    SelectionCandidateReading.profiles (code acc) (SelectionMissionField.facts (intake acc))
+      (SelectionMissionField.field (intake acc)) = [[1],[3]] := by
+  rw [SelectionCandidateReading.profiles]
+  have e : (SelectionMissionField.field (intake acc)).map
+      (SelectionCandidateReading.profile (code acc) (SelectionMissionField.facts (intake acc))) =
+      if acc = ordinary then [[1],[3]] else [[1],[3],[3]] := by
+    rcases h with rfl | rfl
+    · rw [if_pos rfl]; decide +kernel
+    · rw [if_neg (by intro eq; cases eq)]; decide +kernel
+  rw [e]
+  apply List.Perm.eq_of_pairwise' (Finset.pairwise_sort _ _) (by decide)
+  apply (List.perm_ext_iff_of_nodup (Finset.sort_nodup _ _) (by decide)).mpr
+  split <;> simp [or_comm]
+
+private theorem patterns (acc : Account) (h : acc = ordinary ∨ acc = wide) (i : Fin (cs acc).length) :
+    ((menu input.fed acc).policies i).patterns =
+      if i.val = 0 then [.prepareTheGround] else [.findOutBeforeBuilding] := by
+  have sh := shape acc (profiles acc h)
+  have e := congrArg (fun xs => xs[i.val]?) sh
+  rw [List.getElem?_map,List.getElem?_eq_getElem i.isLt] at e
+  have n : (cs acc).length = 2 := by simpa using congrArg List.length sh
+  have v : i.val = 0 ∨ i.val = 1 := by have hi := i.isLt; omega
+  change SelectionPolicyConstruction.patterns (SelectionStepLists.base (code acc)) ((cs acc).get i) = _
+  have hh : ((cs acc).get i).units.image (·.pattern) = if i.val = 0 then {1} else {3} := by
+    rcases v with v | v <;> simp [v] at e ⊢ <;> exact e
+  rw [SelectionPolicyConstruction.patterns,hh]
+  rcases v with v|v <;> rw [v] <;> rfl
+
+private theorem targets (acc : Account) (h : acc = ordinary ∨ acc = wide) :
+    (pairs (menu input.fed acc)).map (fun z => (z.1.val,z.2)) =
+      [(0,1),(1,if acc = ordinary then 2 else 3)] := by
+  let z := menu input.fed acc
+  have n : (cs acc).length = 2 := by simpa using congrArg List.length (shape acc (profiles acc h))
+  have p (i : Fin (cs acc).length) : SelectionSurvivors.bestTied z i =
+      [if i.val = 0 then 1 else if acc = ordinary then 2 else 3] := by
+    have v : i.val = 0 ∨ i.val = 1 := by have hi := i.isLt; omega
+    have st : (z.policies i).steps = (z.policies i).patterns.flatMap (code acc).steps := rfl
+    unfold SelectionSurvivors.bestTied SelectionSurvivors.survivors SelectionSurvivors.lastKey
+    rw [st,show (z.policies i).patterns = _ from patterns acc h i]
+    rcases h with rfl|rfl
+    · have fld : z.field = [⟨1,1⟩,⟨2,1⟩] := rfl
+      rcases v with v|v <;> rw [v] <;> simp [code,SelectionFieldReading.Example.steps,
+        SelectionStepLists.findOut,SelectionStepLists.gate,SelectionRankEvidence.rankStep,SelectionSurvivors.next,
+        R20Step.applySelectionCascade,R20Step.applySelectionStep,fld,
+        show (SelectionSurvivors.facts z 1).cone = 1 from rfl,show (SelectionSurvivors.facts z 2).cone = 0 from rfl,
+        show (SelectionMissionField.facts (intake ordinary) 1).giraffe.status = .notReady from rfl,
+        show (SelectionMissionField.facts (intake ordinary) 2).giraffe.status = .undetermined from rfl,
+        Finset.sort_singleton,List.insertionSort]
+    · have fld : z.field = [⟨1,1⟩,⟨2,1⟩,⟨3,1⟩] := rfl
+      rcases v with v|v <;> rw [v] <;> simp [code,SelectionFieldReading.Example.steps,
+        SelectionStepLists.findOut,SelectionStepLists.gate,SelectionRankEvidence.rankStep,SelectionSurvivors.next,
+        R20Step.applySelectionCascade,R20Step.applySelectionStep,fld,
+        show (SelectionSurvivors.facts z 1).cone = 1 from rfl,show (SelectionSurvivors.facts z 2).cone = 0 from rfl,
+        show (SelectionSurvivors.facts z 3).cone = 0 from rfl,
+        show (SelectionMissionField.facts (intake wide) 1).giraffe.status = .notReady from rfl,
+        show (SelectionMissionField.facts (intake wide) 2).giraffe.status = .undetermined from rfl,
+        show (SelectionMissionField.facts (intake wide) 3).giraffe.status = .undetermined from rfl,
+        show rankKey (intake wide) 2 = 1 from rfl,show rankKey (intake wide) 3 = 0 from rfl,
+        Finset.sort_singleton,List.insertionSort]
+      exact fun he => by cases he
+  change (pairs z).map (fun u => (u.1.val,u.2)) = _
+  simp only [pairs,p,List.map_flatMap,List.map_cons,List.map_nil]
+  change (List.finRange (cs acc).length).flatMap (fun i => [(i.val,if i.val = 0 then 1 else if acc = ordinary then 2 else 3)]) = _
+  rw [n]
+  rfl
+
+private theorem scores (acc : Account) (z : SelectionCascadeTrial.Menu (cs acc).length (SelectionMissionEvidence.Lookup String))
+    (h : (acc = ordinary ∧ z = menu input.fed acc) ∨ (acc = wide ∧ z = WholeClickUnnamed.menu input.fed acc))
+    (j : Fin (N z)) : score (expand z) j = some (.ok blockedValue) := by
+  have ha : acc = ordinary ∨ acc = wide := h.imp And.left And.left
+  have pair : (pairs z).map (fun v => (v.1.val,v.2)) = [(0,1),(1,if acc = ordinary then 2 else 3)] := by
+    rcases h with ⟨_,rfl⟩|⟨_,rfl⟩ <;> exact targets acc ha
+  have pos := List.mem_map_of_mem (f := fun v => (v.1.val,v.2)) (List.get_mem (pairs z) j)
+  rw [pair,List.mem_cons,List.mem_singleton] at pos
+  let p := z.policies ((pairs z).get j).1
+  have pat : p.patterns = if ((pairs z).get j).1.val = 0 then [.prepareTheGround] else [.findOutBeforeBuilding] := by
+    rcases h with ⟨_,rfl⟩|⟨_,rfl⟩ <;> exact patterns acc ha _
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
+  dsimp only
+  have read : ∀ t, t = 1 ∨ t = (if acc = ordinary then 2 else 3) →
+      (z.link t).bind z.reading = some R1ThreeAxesWitness.uniform ∧
+      (z.feasible t).val = 2/3 ∧ pickEnding z.focus z.rel (some ⟨t,0⟩) = .focused := by
+    rcases h with ⟨rfl,rfl⟩|⟨rfl,rfl⟩ <;> intro t ht
+    · rw [if_pos rfl] at ht
+      rcases ht with rfl|rfl <;> exact ⟨rfl,SelectionFeasibility.noSave,rfl⟩
+    rw [if_neg (show wide ≠ ordinary by intro e; cases e)] at ht
+    all_goals rcases ht with rfl|rfl <;> exact ⟨rfl,SelectionFeasibility.noSave,rfl⟩
+  have g : z.C = SelectionFeasibility.preference := by rcases h with ⟨_,rfl⟩|⟨_,rfl⟩ <;> rfl
+  rw [g]
+  have key : SelectionLumped.shape p (initialTokens (z.facts ((pairs z).get j).2))
+      (pickEnding z.focus z.rel (some ⟨((pairs z).get j).2,0⟩))
+      (SelectionR1.belowMass R1ThreeAxesWitness.uniform) = some (3/5,.focused,false,1) := by
+    have e := read ((pairs z).get j).2 (pos.imp (fun q => (Prod.mk.inj q).2) (fun q => (Prod.mk.inj q).2))
+    rw [e.2.2]
+    rcases pos with q|q
+    · rw [ (Prod.mk.inj q).2]
+      rw [if_pos (Prod.mk.inj q).1] at pat
+      have f : initialTokens (z.facts 1) = {cone,namedLaterItem} := by
+        rcases h with ⟨rfl,rfl⟩|⟨rfl,rfl⟩ <;> decide +kernel
+      rw [f]
+      obtain ⟨ps,steps⟩ := p
+      change ps = _ at pat
+      subst ps
+      simp [SelectionLumped.shape,SelectionLumped.firing,SelectionBenefitScore.pat,interpret,mkPattern,
+        CascadeTransition.guard,SelectionMissionReading.priorQ]
+    · rw [(Prod.mk.inj q).2]
+      rw [if_neg (by rw [(Prod.mk.inj q).1]; decide)] at pat
+      have f : initialTokens (z.facts (if acc = ordinary then 2 else 3)) = {undetermined} := by
+        rcases h with ⟨rfl,rfl⟩|⟨rfl,rfl⟩
+        · rw [if_pos rfl]; rfl
+        · rw [if_neg (by intro eq; cases eq)]; rfl
+      rw [f]
+      obtain ⟨ps,steps⟩ := p
+      change ps = _ at pat
+      subst ps
+      simp [SelectionLumped.shape,SelectionLumped.firing,SelectionBenefitScore.pat,interpret,mkPattern,
+        CascadeTransition.guard,SelectionMissionReading.priorQ]
+  have e := read ((pairs z).get j).2 (pos.imp (fun q => (Prod.mk.inj q).2) (fun q => (Prod.mk.inj q).2))
+  rw [e.2.1]
+  cases l : z.link ((pairs z).get j).2 with
+  | none => rw [l] at e; cases e.1
+  | some k =>
+    rw [l] at e
+    have hk : z.reading k = some R1ThreeAxesWitness.uniform := e.1
+    dsimp only
+    rw [hk,Option.bind_some,key]
+    change SelectionFeasibility.score SelectionFeasibility.preference (2/3) (3/5) .focused false 1 = _
+    rw [SelectionFeasibility.blockedScore (by norm_num) (by norm_num)]
+    simp [blockedValue]
+
+private theorem expense (acc : Account) (h : acc = ordinary ∨ acc = wide)
+    (z : SelectionCascadeTrial.Menu (cs acc).length (SelectionMissionEvidence.Lookup String))
+    (same : z.field = SelectionMissionField.field (intake acc) ∧ z.facts = SelectionMissionField.facts (intake acc))
+    (size : N z = 2) : work z (code acc) ≤ input.fed.budget := by
+  rw [SelectionRunRecord.Example.workEq,work,show (pairs z).length = 2 from size]
+  unfold SelectionBoundedChoice.work SelectionCandidateReading.work
+  have hp : SelectionCandidateReading.profiles SelectionFieldReading.Example.code z.facts z.field = [[1],[3]] := by
+    rw [same.1,same.2]
+    exact profiles acc h
+  rw [SelectionCandidateReading.constructionWork,hp,SelectionCandidateReading.rows,SelectionCandidateReading.raw,hp,
+    show SelectionBudget.longest SelectionFieldReading.Example.code = 2 by decide +kernel]
+  rw [same.1]
+  change _ ≤ work (menu WholeClick.Example.raw wide) (code wide)
+  have pair : (pairs (menu WholeClick.Example.raw wide)).length = 2 := by
+    have e := targets wide (.inr rfl)
+    change (pairs (menu input.fed wide)).length = 2
+    simpa using congrArg List.length e
+  rw [SelectionRunRecord.Example.workEq,work,pair]
+  unfold SelectionBoundedChoice.work SelectionCandidateReading.work
+  rw [SelectionCandidateReading.constructionWork,
+    show SelectionCandidateReading.profiles SelectionFieldReading.Example.code
+      (menu WholeClick.Example.raw wide).facts (menu WholeClick.Example.raw wide).field = [[1],[3]] from
+        profiles wide (.inr rfl),SelectionCandidateReading.rows,SelectionCandidateReading.raw,
+    show SelectionCandidateReading.profiles SelectionFieldReading.Example.code
+      (menu WholeClick.Example.raw wide).facts (menu WholeClick.Example.raw wide).field = [[1],[3]] from
+        profiles wide (.inr rfl),show SelectionBudget.longest SelectionFieldReading.Example.code = 2 by decide +kernel]
+  rcases h with rfl|rfl <;> decide +kernel
+
+private theorem ordinaryStops : selected (run input.fed) = none := by
+  have pair : (pairs m).map (fun z => (z.1.val,z.2)) = [(0,1),(1,2)] := by
+    have t := targets ordinary (.inl rfl)
+    rw [if_pos rfl] at t
+    exact t
+  have size : N m = 2 := by simpa using congrArg List.length pair
+  have cost : work m (code ordinary) ≤ input.fed.budget := by
+    exact expense ordinary (.inl rfl) m ⟨rfl,rfl⟩ size
+  have ok : Admitted (expand m) := fun j => ⟨blockedValue, scores ordinary m (.inl ⟨rfl,rfl⟩) j⟩
+  letI : NeZero (N m) := ⟨by omega⟩
+  let E := Habit.uniform (DarkTower.AIF.Policy (Fin (N m)) 1)
+  have eq (i j) : mass (expand m) ok E input.fed.β i = mass (expand m) ok E input.fed.β j := by
+    have s (k) : score (expand m) k = some (.ok blockedValue) := scores ordinary m (.inl ⟨rfl,rfl⟩) k
+    rw [SelectionCascadeTrial.taskMass _ _ _ _ _ s,SelectionCascadeTrial.taskMass _ _ _ _ _ s]
+    simp [DarkTower.AIF.extendedPolicyPosterior,DarkTower.AIF.extendedPolicyWeight,E,Habit.uniform]
+  have each (i) : SelectionDecision.eligible (expand m) stopG i :=
+    ⟨by rw [forced]; rfl,_,scores ordinary m (.inl ⟨rfl,rfl⟩) i,blockedWin⟩
+  let j : Fin (N m) := ⟨0,by omega⟩
+  let k : Fin (N m) := ⟨1,by omega⟩
+  have two : 1 < (SelectionDecision.tied (expand m) (keys m) ok E input.fed.β stopG).card := by
+    have mem (i) : SelectionDecision.key (expand m) (keys m) i ∈
+        SelectionDecision.tied (expand m) (keys m) ok E input.fed.β stopG :=
+      Finset.mem_image.mpr ⟨i,Finset.mem_filter.mpr ⟨Finset.mem_univ _,each i,fun u _ => (eq _ _).le⟩,rfl⟩
+    have diff : SelectionDecision.key (expand m) (keys m) j ≠ SelectionDecision.key (expand m) (keys m) k := by
+      intro h
+      have e := (SelectionDecision.members (expand m) (keys m) j k).mp
+        (Finset.mem_filter.mpr ⟨Finset.mem_univ _,h.symm⟩)
+      have e := e.1
+      rw [forced,forced,Option.some.injEq] at e
+      have id := congrArg (fun xs => xs[0]?) pair
+      have id' := congrArg (fun xs => xs[1]?) pair
+      rw [List.getElem?_map,List.getElem?_eq_getElem j.isLt] at id
+      rw [List.getElem?_map,List.getElem?_eq_getElem k.isLt] at id'
+      exact (by decide : (1:ℕ) ≠ 2) ((Prod.mk.inj (Option.some.inj id)).2.symm.trans
+        (e.symm.trans (Prod.mk.inj (Option.some.inj id')).2))
+    exact Finset.one_lt_card.mpr ⟨_,mem j,_,mem k,diff⟩
+  have stop : SelectionRunRecord.stop input.fed ordinary = .ok stopG := (SelectionFeasibility.stops _).1
+  rw [(SelectionRunRecord.finishValid _ _ field.1 (by decide +kernel) stop).1]
+  change SelectionExpandedExplanation.chosen (SelectionSurvivors.liveRun m (code ordinary) input.fed.β input.fed.draw input.fed.budget) = _
+  rw [SelectionSurvivors.sameWithin _ _ _ _ _ cost stop,SelectionDecision.run,dif_neg (show N m ≠ 0 by omega),dif_pos ok,
+    SelectionDecision.decide,if_neg (show (expand m).field ≠ [] from List.cons_ne_nil _ _),
+    if_neg (not_not.mpr (show ∃ i, SelectionDecision.eligible (expand m) stopG i from ⟨j,each j⟩)),
+    show input.fed.draw = none from rfl,SelectionDecision.drawAt,if_neg (show _ ≠ 1 from two.ne')]
+  rfl
+
+private theorem widerPicks : selected (WholeClickUnnamed.run input.fed) = some 1 := by
+  have pair : (pairs w).map (fun z => (z.1.val,z.2)) = [(0,1),(1,3)] := by
+    have t := targets wide (.inr rfl)
+    rw [if_neg (show wide ≠ ordinary by intro e; cases e)] at t
+    exact t
+  have size : N w = 2 := by simpa using congrArg List.length pair
+  have cost : work w (code wide) ≤ input.fed.budget := by
+    exact expense wide (.inr rfl) w ⟨rfl,rfl⟩ size
+  letI : NeZero (N w) := ⟨by omega⟩
+  have ok : Admitted (expand w) := fun j => ⟨blockedValue, scores wide w (.inr ⟨rfl,rfl⟩) j⟩
+  let j : Fin (N w) := ⟨0,by omega⟩
+  have atId (i : Fin (N w)) : ((pairs w).get i).2 = if i.val = 0 then 1 else 3 := by
+    have e := congrArg (fun xs => xs[i.val]?) pair
+    rw [List.getElem?_map,List.getElem?_eq_getElem i.isLt] at e
+    have v : i.val = 0 ∨ i.val = 1 := by have hi := i.isLt; omega
+    rcases v with v|v <;> simp [v] at e ⊢ <;> exact e.2
+  have unique (i) : WholeClickUnnamed.named input.fed wide i ↔ i = j := by
+    unfold WholeClickUnnamed.named
+    rw [atId]
+    by_cases h : i.val = 0
+    · rw [if_pos h,show i = j from Fin.ext h]; exact iff_of_true (by decide +kernel) rfl
+    · rw [if_neg h]; exact iff_of_false (by decide +kernel) (fun e => h (congrArg Fin.val e))
+  have win : SelectionDecision.eligible (expand w) stopG j :=
+    ⟨by rw [forced]; rfl,_,scores wide w (.inr ⟨rfl,rfl⟩) j,blockedWin⟩
+  have priority : WholeClickUnnamed.priority (expand w) (WholeClickUnnamed.named input.fed wide) stopG :=
+    ⟨j,(unique j).mpr rfl,win⟩
+  have result := WholeClickUnnamed.Example.selects _ _ field.2 (by decide +kernel) rfl cost
+    (List.cons_ne_nil _ _) ok j ⟨win,fun i _ => by
+      by_cases h : i = j
+      · rw [h]
+      · exact (WholeClickUnnamed.unnamed_scores_lower _ _ _ ok _ priority ((unique j).mpr rfl)
+          (mt (unique i).mp h)).le⟩
+    (fun i ne h => ne ((unique i).mp (WholeClickUnnamed.namedWins _ _ _ ok _ priority h)))
+  rw [atId j] at result
+  exact result.1
+
+/-- A prepares the ground. B and unnamed C compete for find-out.
+C takes the rank slot in the wider menu. Without C the two named
+alternatives tie and there is no draw. -/
+theorem different :
+    (∃ r t x s v act ps, WholeClickNaming.decide input = .work r t a x s v act ps) ∧
+    WholeClick.click input NamedExample.reply = .noMission (run input.fed) := by
+  refine ⟨?_,(WholeClick.noMission _ _ ordinaryStops).1⟩
+  have fixed : WholeClickNaming.ready input = input := (WholeClickNaming.noChange input fun _ _ => rfl).1
+  have mixed : ¬ ∀ x ∈ input.raw.roster, x.kind ≠ .none := fun h => h c (by simp [input]) rfl
+  have found : WholeClickUnnamed.lookup input.fed 1 = some a := by rw [WholeClickUnnamed.lookup,field.2]; rfl
+  let start := LifecycleStart.fromRow a (input.text "a") (by decide)
+  rw [WholeClickNaming.decide,fixed,WholeClickUnnamed.Example.step input input.fed 1 a start
+    (LifecycleClick.resume start none) mixed rfl widerPicks found (by decide) rfl rfl rfl rfl rfl]
+  exact ⟨_,_,_,_,_,_,_,rfl⟩
+
+end RankExample
 end
 end DarkTower.WarMachine.WholeClickSkim
