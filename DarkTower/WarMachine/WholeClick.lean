@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.LifecycleCostLearning
+import DarkTower.WarMachine.LifecyclePreferenceTable
 import DarkTower.WarMachine.SelectionFeasibilityTrail
 import DarkTower.WarMachine.SelectionRunRecord
 import DarkTower.WarMachine.SituatedMove
@@ -78,6 +79,8 @@ structure ClickInputOn (V : Type) [Fintype V] [DecidableEq V] where
   patterns : MissionId → Supply V := fun _ => []
   costs : Table := initial
   frame : Option (Frame V) := none
+  preferences : LifecyclePreferenceTable.Book := LifecyclePreferenceTable.initial
+  clickId : Option String := none
 
 end
 end DarkTower.WarMachine.WholeClick
@@ -766,8 +769,159 @@ def costAt (start : Table) (record : ClickRecordOn V) (k : ℕ) : Table :=
   | .work _ _ _ t => carry start (t.receiptsAt k)
   | _ => start
 
+open LifecyclePreferenceTable (Book)
+open CTauClassPreference (EndingClass)
+open LifecycleTurn (ObservationValue)
+
+/-- Only the accepted entry contains the verdict after review. The
+proposal, failure of the worker to finish and refusal of a reply have
+no such observation. The old label on the fill is not its cost. -/
+def MoveOn.outcome (m : MoveOn V) : Option ObservationValue :=
+  match m.action, m.after.trail.getLast? with
+  | .attemptFill _, some (.fill _ o ..) => some o.value
+  | _, _ => none
+
+def MoveOn.learn (b : Book) (m : MoveOn V) :=
+  let attempt := match m.action with | .attemptFill _ => true | _ => false
+  let value := do
+    let x ← m.outcome
+    let k ← m.receipt.bind Receipt.level
+    return (some x,k)
+  LifecyclePreferenceTable.observe b m.receipt attempt false value
+
+def TraceOn.learnWait (t : TraceOn V) (b : Book) :=
+  match t.ending with
+  | .returned _ =>
+    let value := (t.wait.bind Receipt.level).map fun k => (none,k)
+    LifecyclePreferenceTable.observe b t.wait false true value
+  | _ => b
+
+def TraceOn.learnAt (t : TraceOn V) (b : Book) (k : ℕ) :=
+  let after := (t.moves.take k).foldl MoveOn.learn b
+  if t.moves.length ≤ k then t.learnWait after else after
+
+/-- Use the target class of SelectionRunRecord.ending on delivery.
+The acceptance token here is the mission's own delivery. A return or
+length without a result has the negative reading of observation. A
+failed attempt gives that reading too, unless there was progress.
+No class is supplied for partial work, a missing pattern or no pick. -/
+def TraceOn.endingClass (t : TraceOn V) (rel : R20Step.TargetRelation) : Option EndingClass :=
+  let target := CTauClassPreference.scorerClass rel
+  if LifecycleClick.delivered t.last then
+    some (target.getD .notYetEvaluated)
+  else
+    let good := t.moves.any fun m => m.outcome == some .passingWitness
+    let failed := t.moves.any fun m =>
+      m.heldResult && m.outcome != some .passingWitness
+    let empty := match t.ending with
+      | .returned _ => !(t.moves.any MoveOn.heldResult)
+      | .lengthReached _ => !(t.moves.any MoveOn.heldResult) &&
+          !(t.moves.any MoveOn.typed) && !(LifecycleClick.oneLengthGrace t.left (previousBare t.last.trail.reverse))
+      | _ => false
+    if !good && (failed || empty) then some .stopTheLine else none
+
+def ClickRecordOn.endingClass (r : ClickRecordOn V) (raw : Raw) : Option EndingClass :=
+  match r with
+  | .work _ id _ t => t.endingClass (raw.rel id)
+  | _ => none
+
+def ClickRecordOn.closedAt (r : ClickRecordOn V) (k : ℕ) :=
+  match r with
+  | .work _ _ _ t => Decidable.decide (t.moves.length ≤ k)
+  | _ => true
+
+/-- The caller supplies one click receipt, distinct from the step IDs.
+No class or missing receipt leaves the upper counts alone. -/
+def preferenceAt (i : ClickInputOn V) (r : ClickRecordOn V) (k : ℕ) :=
+  let after := match r with
+    | .work _ _ _ t => t.learnAt i.preferences k
+    | _ => i.preferences
+  if r.closedAt k then
+    LifecyclePreferenceTable.closeClick after i.clickId (r.endingClass i.raw)
+  else after
+
+theorem replayPreferences (i : ClickInputOn V) (r : ClickRecordOn V) (k : ℕ) :
+    preferenceAt i r k =
+      let moves := match r with
+        | .work _ _ _ t => (t.moves.take k).foldl MoveOn.learn i.preferences
+        | _ => i.preferences
+      let wait := match r with
+        | .work _ _ _ t => if t.moves.length ≤ k then t.learnWait moves else moves
+        | _ => moves
+      if r.closedAt k then LifecyclePreferenceTable.closeClick wait i.clickId (r.endingClass i.raw)
+      else wait := by
+  cases r <;> rfl
+
+theorem finalPreferences (i : ClickInputOn V) (r : ClickRecordOn V) (k : ℕ)
+    (last : r.closedAt k = true) :
+    preferenceAt i r k = LifecyclePreferenceTable.closeClick
+      (match r with
+       | .work _ _ _ t => t.learnWait (t.moves.foldl MoveOn.learn i.preferences)
+       | _ => i.preferences) i.clickId (r.endingClass i.raw) := by
+  cases r with
+  | noMission | error => rfl
+  | work _ _ _ t =>
+    have h : t.moves.length ≤ k := of_decide_eq_true last
+    simp [preferenceAt,ClickRecordOn.closedAt,TraceOn.learnAt,h,List.take_of_length_le h]
+
+section
+open LifecycleGuardedPreference Provisional
+local instance : Nonempty EndingClass := ⟨.focused⟩
+local instance : Nonempty LifecycleTurnModel.SliceObservation := ⟨(none,.low)⟩
+
+/-- The preference term only. Each lower reading leaves the upper counts
+alone. Closing the click leaves the lower counts alone. -/
+theorem neverHigher (i : ClickInputOn V) (r : ClickRecordOn V) (k : ℕ)
+    (x : ↥selection.guarded) (u : Learned selection) (y : ↥B.guarded) (v : Learned B) :
+    let b := preferenceAt i r k
+    pref selection b.upper.counts x.val / pref selection b.upper.counts u.val ≤
+      pref selection i.preferences.upper.counts x.val / pref selection i.preferences.upper.counts u.val ∧
+    pref B b.lower.counts y.val / pref B b.lower.counts v.val ≤
+      pref B i.preferences.lower.counts y.val / pref B i.preferences.lower.counts v.val := by
+  let bound (b c : Book) :=
+    pref selection b.upper.counts x.val / pref selection b.upper.counts u.val ≤
+      pref selection c.upper.counts x.val / pref selection c.upper.counts u.val ∧
+    pref B b.lower.counts y.val / pref B b.lower.counts v.val ≤
+      pref B c.lower.counts y.val / pref B c.lower.counts v.val
+  have move (b : Book) (m : MoveOn V) : bound (m.learn b) b := by
+    refine ⟨le_of_eq ?_,LifecyclePreferenceTable.moveBound _ _ _ _ _ y v⟩
+    unfold MoveOn.learn
+    rw [LifecyclePreferenceTable.moveKeepsUpper]
+  have steps (ms : List (MoveOn V)) (b : Book) : bound (ms.foldl MoveOn.learn b) b := by
+    induction ms generalizing b with
+    | nil => exact ⟨le_rfl,le_rfl⟩
+    | cons m ms ih =>
+      have h := ih (m.learn b)
+      exact ⟨h.1.trans (move b m).1,h.2.trans (move b m).2⟩
+  have wait (t : TraceOn V) (b : Book) : bound (t.learnWait b) b := by
+    unfold TraceOn.learnWait
+    split
+    · refine ⟨le_of_eq ?_,LifecyclePreferenceTable.moveBound _ _ _ _ _ y v⟩
+      rw [LifecyclePreferenceTable.moveKeepsUpper]
+    · exact ⟨le_rfl,le_rfl⟩
+  have finish (b : Book) : bound (LifecyclePreferenceTable.closeClick b i.clickId (r.endingClass i.raw)) b := by
+    refine ⟨LifecyclePreferenceTable.closeBound _ _ _ x u,le_of_eq ?_⟩
+    rw [LifecyclePreferenceTable.closeKeepsLower]
+  let after := match r with
+    | .work _ _ _ t => t.learnAt i.preferences k
+    | _ => i.preferences
+  have h : bound after i.preferences := by
+    cases r with
+    | noMission | error => exact ⟨le_rfl,le_rfl⟩
+    | work _ _ _ t =>
+      simp only [after,TraceOn.learnAt]
+      split
+      · have d := wait t ((t.moves.take k).foldl MoveOn.learn i.preferences)
+        exact ⟨d.1.trans (steps _ _).1,d.2.trans (steps _ _).2⟩
+      · exact steps _ _
+  change bound (if r.closedAt k then LifecyclePreferenceTable.closeClick after i.clickId (r.endingClass i.raw) else after) _
+  split
+  · exact ⟨(finish after).1.trans h.1,(finish after).2.trans h.2⟩
+  · exact h
+end
+
 def machineAt (i : ClickInputOn V) (record : ClickRecordOn V) (k : ℕ) :=
-  (storeAt i.saved record k, costAt i.costs record k)
+  (storeAt i.saved record k, costAt i.costs record k, preferenceAt i record k)
 
 theorem finalCosts (t : TraceOn V) (start : Table) (k : ℕ) (h : t.moves.length ≤ k) :
     carry start (t.receiptsAt k) = t.costs start := by
@@ -842,9 +996,10 @@ def store' (i : (ClickInputOn V)) (reply : (ReplyOn V)) : (StoreOn V) :=
   storeAt i.saved (click i reply) plannedLength
 
 /-- Carry the two stores together. The next frame is supplied anew. -/
-def carryTo (i : ClickInputOn V) (v : ReplyOn V) (frame : Option (Frame V)) :=
+def carryTo (i : ClickInputOn V) (v : ReplyOn V) (frame : Option (Frame V))
+    (clickId : Option String := none) :=
   let after := machineAt i (click i v) plannedLength
-  {i with saved := after.1, costs := after.2, frame := frame}
+  {i with saved := after.1, costs := after.2.1, preferences := after.2.2, frame := frame, clickId := clickId}
 
 theorem nextClickCosts (i : ClickInputOn V) (v : ReplyOn V) (f : Option (Frame V))
     (s : SavedOn V)
@@ -853,6 +1008,11 @@ theorem nextClickCosts (i : ClickInputOn V) (v : ReplyOn V) (f : Option (Frame V
       some (costAt i.costs (click i v) plannedLength).counts := by
   rw [working,if_neg seen]
   rfl
+
+theorem carriedPreferences (i : ClickInputOn V) (v : ReplyOn V) (f : Option (Frame V))
+    (id : Option String) :
+    (carryTo i v f id).preferences = preferenceAt i (click i v) plannedLength ∧
+    (carryTo i v f id).clickId = id := ⟨rfl,rfl⟩
 
 theorem carried (i : ClickInputOn V) (v : ReplyOn V) (f : Option (Frame V)) :
     (carryTo i v f).saved = store' i v ∧
@@ -2138,7 +2298,7 @@ theorem result3 : (selected (run raw) = some 1 ∧ used (run raw) = none) ∧
 
 def fixtureView (id : String) : LifecycleClick.View :=
   LifecycleClick.seen ⟨id,⟨pin,pin.sha256,"receipt"⟩,.none,by decide⟩
-def input3 (st : Store) : ClickInput := ⟨raw, fun _ => ⟨pin,pin.sha256,"receipt"⟩, st,fixtureView,fun _ => (),fun _ => none,fun _ => [],LifecycleCostLearning.initial,none⟩
+def input3 (st : Store) : ClickInput := ⟨raw, fun _ => ⟨pin,pin.sha256,"receipt"⟩, st,fixtureView,fun _ => (),fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 def x := fromRow a ((input3 (fun _ => none)).text "a") (by decide)
 def q := "The checker rejects empty names and accepts x"
 def v₀ := LifecycleClick.fitReply x q
@@ -3240,7 +3400,7 @@ def other := {row x with hole := {(row x).hole with id := "other", typing := .ty
 def initial : SavedOn Bool :=
   ⟨{(LifecycleClick.fresh x true).mission with rows := [first,other], wantOf := fun i => if i = "initial" then {true} else {false}},[],[],none⟩
 def input : ClickInputOn Bool :=
-  ⟨raw,i₁.text,fun id => if id = "a" then some initial else none,fun _ => view,fun id => id == "a",fun _ => none,fun _ => [],LifecycleCostLearning.initial,none⟩
+  ⟨raw,i₁.text,fun id => if id = "a" then some initial else none,fun _ => view,fun id => id == "a",fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 def reply : ReplyOn Bool := fun _ _ act => match act with
   | .attemptFill "other" => .fill "Show the other fact"
       {LifecycleClick.evidence .passingWitness with holeId := "other"}

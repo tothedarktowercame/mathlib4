@@ -624,7 +624,7 @@ def other := LifecycleClick.fresh (LifecycleStart.fromRow b (i₁.text "b") (by 
 
 def distinct : ClickInputOn (Fin 3) :=
   ⟨raw, i₁.text, fun id => if id = "b" then some other else none,
-    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none⟩
+    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 
 def common := {distinct with fact := fun _ => 0}
 

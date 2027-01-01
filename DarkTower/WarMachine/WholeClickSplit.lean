@@ -16,7 +16,7 @@ noncomputable section
 
 
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 def laterInput : ClickInputOn Bool :=
   {startInput with saved := store' startInput reply, view := fun _ => afterWriting.2, patterns := fun _ => [narrowPattern,splitPattern]}
 

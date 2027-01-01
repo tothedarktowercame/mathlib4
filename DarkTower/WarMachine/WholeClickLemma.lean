@@ -52,7 +52,7 @@ def proofLast : VerdictOn Bool := .fill last.statement
 def proved := apply view installed fillLemma proofLemma
 def finished := apply view proved fillLast proofLast
 def startCase : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 def reply : ReplyOn Bool := fun s _ m => match m with
   | .fitRow _ => fit
   | .typeHole .. => typing

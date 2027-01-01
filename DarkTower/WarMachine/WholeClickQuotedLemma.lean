@@ -37,7 +37,7 @@ def duplicateFit : EntryOn Bool := .rejected (.fitRow "initial") .refusedBefore
 def retry := apply view asked (.fitRow "initial") fit
 def again := apply view retry (.fitRow "initial") fit
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
 def reply : ReplyOn Bool := fun _ _ m => match m with
   | .fitRow _ => fit
   | .askSplit _ => .proposals [draft]
