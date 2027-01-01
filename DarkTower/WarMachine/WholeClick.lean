@@ -960,7 +960,9 @@ theorem onlySplit (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (item : Situate
         SituatedSplitRow.project,a]
     · simp [d,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
         SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,noneLeft,a,
-        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
+        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
+        SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
+      split <;> simp
   have pos (p : B (SituatedSplitRow.Entry [] ∅ ps')) (y z : Finset V)
       (hp : 0 < d.mass p y z) : y ⊆ z := by
     simp only [d,SituatedSplitRow.prediction] at hp
@@ -1178,7 +1180,7 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
       mix (rate s live) (LifecycleClick.finish s) (s.mission.wantOf live) z := by
     simp [d,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,work,
-      SituatedHandOver.units,DarkTower.AIF.CascadeBuild.step,start,SituatedHandOver.one]
+      SituatedHandOver.units,DarkTower.AIF.CascadeBuild.step,start,SituatedHandOver.one,SituatedHandOver.contextFree _ _ free]
   have add (z : Finset V) : d.mass (DarkTower.AIF.CascadeBuild.step .handOver (DarkTower.AIF.CascadeBuild.step (.addSquare i) start))
       (LifecycleClick.finish s) z = (if row = live then mix (1/4) (LifecycleClick.finish s) (s.mission.wantOf row) else
         fun z => (3/4) * mix (rate s live) (LifecycleClick.finish s) (s.mission.wantOf live) z +
@@ -1207,7 +1209,7 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
       have phase : (SituatedSplitRow.project [] ∅ ps' b).phase = .justHanded := rfl
       unfold m SituatedSplitRow.ordinary SituatedHandOver.predict
       dsimp only
-      rw [if_pos phase,SituatedHandOver.units,clear,none]
+      rw [if_pos phase,SituatedHandOver.contextFree _ _ free,SituatedHandOver.units,clear,none]
       by_cases h : row = live
       · simp [SituatedHandOver.mass,SituatedHandOver.weight,h]
       · rw [show ({live} : Finset String) \ {row} = {live} by ext; simp; grind]
@@ -1468,7 +1470,7 @@ theorem passiveWinners (l : LifecycleFirstFit.Catalogue V)
     revert b r
     simp only [atts,chance]
     intros
-    rfl
+    exact SituatedHandOver.contextEq (s := appendPassive s e) (t := s) ⟨List.Perm.refl _,rfl,rfl⟩ _ _ _ _ _ _ _
   have held : LifecycleClick.finish (appendPassive s e) = LifecycleClick.finish s := rfl
   have allowed (rs : Finset String) : SituatedFitRow.allowed c l (appendPassive s e) rs =
       SituatedFitRow.allowed c l s rs := by
@@ -1491,7 +1493,7 @@ theorem passiveWinners (l : LifecycleFirstFit.Catalogue V)
     revert b d
     simp only [atts,SituatedHandOver.requestChance,LifecycleClick.passiveBelief s e quiet]
     intros
-    rfl
+    exact SituatedHandOver.contextEq (s := appendPassive s e) (t := s) ⟨List.Perm.refl _,rfl,rfl⟩ _ _ _ _ _ _ _
   have extraEq (rs : Finset String) (ps : Finset (SituatedSplitRow.Candidate V)) :
       SituatedFitRow.buildTrial (appendPassive s e)
         (SituatedSplitRow.prediction c (appendPassive s e) l rs ps)
@@ -1520,7 +1522,7 @@ theorem passiveWinners (l : LifecycleFirstFit.Catalogue V)
         SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.passiveBelief s e quiet,tab.resultEq ts]
       rfl
     simp only [SituatedFitRow.buildTrial,held,good,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,sameJoint,
-      SituatedSplitRow.remaining,dist,atts,SituatedSplitRow.q,SituatedSplitRow.typingChance,
+      SituatedSplitRow.remaining,dist,atts,SituatedSplitRow.q,SituatedSplitRow.typingChance,SituatedHandOver.contextEq tab,
       SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.passiveBelief s e quiet]
     rfl
   let ht : 2 ≤ plannedLength := by decide

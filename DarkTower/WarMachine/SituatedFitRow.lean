@@ -130,6 +130,7 @@ theorem chanceBounds (i : Entry fits rs) : 0 ≤ chanceOf fits s rs i ∧ chance
 
 def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
   (yields fits s rs) (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
+  (SituatedHandOver.context s (owner fits rs))
 
 theorem freshPrediction
     (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
@@ -140,7 +141,8 @@ theorem freshPrediction
     LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
     prediction c fits s rs = SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
       (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
-      (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num) := by
+      (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num)
+      (SituatedHandOver.context s (owner fits rs)) := by
   have eq : chanceOf fits s rs = fun _ => added := by
     funext i
     cases i with
@@ -176,7 +178,8 @@ theorem fullTrial (all : ∀ i : I fits, LifecycleClick.missing s (fits.get i).1
     expanded c fits s rs ht =
     buildTrial s (SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
       (Sum.elim (fun i => (fits.get i).1.square.thenYields) (fun i => s.mission.wantOf i.val))
-      (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs))
+      (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
+      (SituatedHandOver.context s (owner fits rs)))
       (fun sq _ => (∀ i, Sum.inl i ∈ sq → ∃ r, eligible c fits s i r) ∧
         ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs i = owner fits rs j ∨
           Sum.elim (fun k => (fits.get k).1.square.thenYields) (fun k => s.mission.wantOf k.val) i =
@@ -263,7 +266,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
   grind
 
 include perm same held trail in
-theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+theorem order (given : s.mission.stated.holds = t.mission.stated.holds) (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
     (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
@@ -288,19 +291,21 @@ theorem order (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ 
     funext i
     simp only [SituatedHandOver.yields,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]
     rfl
+  have tab : SituatedHandOver.SameTable s t := ⟨perm,same,given⟩
   have both (r : Finset String) : trialFor c fits s r ht = trialFor c fits t r ht := by
     unfold trialFor
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,y,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+        SituatedHandOver.forecast,y,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
         simp only [yields,y,same]
-      simp only [expanded,buildTrial,prediction,h,yields,y,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,same,rates,beliefs]
+      simp only [expanded,buildTrial,prediction,h,yields,y,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
+      simp only [same]
   unfold trial
   rw [ids,both]
 end Order

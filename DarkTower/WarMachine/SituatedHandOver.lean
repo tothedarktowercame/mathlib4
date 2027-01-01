@@ -9,6 +9,10 @@ later moves and in later clicks, not in one attempt. Nothing yet charges
 the plan for the moves this takes. An added square's chance averages over
 the judge's verdict instead of waiting for it. Independence is provisional.
 
+Item 78(a) models passes as independent given that needs are done.
+A common cause of two passes is counted twice. The saved credit rule
+checks all the passes together and can release an earlier fill.
+
 An offered fill counts only if its hole trial G is strictly below stop's.
 The filter uses the hole level's own comparison and follows any change to
 its preference or instrument. An omitted row stays open for entry 6.
@@ -185,26 +189,175 @@ theorem idleResult (s : SavedOn V) (x : Finset V) :
     simp [written,mark]
   simp [result,eq]
 
+/-- A list of actual fill writes, with the pass set read from the resulting
+typing. The belief and the breadcrumb fields are irrelevant to credit. -/
+def writes (s : SavedOn V) (xs : List (Row × LifecycleClick.EntryOn V)) :=
+  xs.foldl (fun t w => LifecycleClick.writeFill t w.1 w.2) s
+
+def writesRow (xs : List (Row × LifecycleClick.EntryOn V)) (r : Row) :=
+  xs.foldl (fun t w => if t.hole.id = w.1.hole.id then w.1 else t) r
+
+theorem writesFields (s : SavedOn V) (xs : List (Row × LifecycleClick.EntryOn V)) :
+    (writes s xs).mission.rows = s.mission.rows.map (writesRow xs) ∧
+    (writes s xs).mission.wantOf = s.mission.wantOf ∧
+    (writes s xs).mission.stated = s.mission.stated := by
+  induction xs generalizing s with
+  | nil => simp [writes,show writesRow ([] : List (Row × LifecycleClick.EntryOn V)) = id from rfl]
+  | cons w xs ih =>
+    rw [show writes s (w::xs) = writes (LifecycleClick.writeFill s w.1 w.2) xs from rfl]
+    obtain ⟨rows,goals,stated⟩ := ih (LifecycleClick.writeFill s w.1 w.2)
+    exact ⟨by rw [rows]; simp [LifecycleClick.writeFill,List.map_map,writesRow,Function.comp_def],goals,stated⟩
+
+theorem agreesWrite (s : SavedOn V) (u : Finset String) (xs : List (Row × LifecycleClick.EntryOn V))
+    (h : ∀ r ∈ s.mission.rows, writesRow xs r =
+      {mark (V := V) r u (fun _ => none) with belief := (writesRow xs r).belief}) :
+    finish (writes s xs) = finish (written s u (fun _ => none)) := by
+  let t := written s u (fun _ => none)
+  let f := fun r : Row => {r with belief := (writesRow xs r).belief}
+  have fields := writesFields s xs
+  have id (r : Row) : (mark (V := V) r u (fun _ => none)).hole.id = r.hole.id := by
+    simp [mark]; split; · unfold fill; split <;> rfl
+    · rfl
+  have belief (r r' : Row) (eq : r.hole.id = r'.hole.id) : (writesRow xs r).belief = (writesRow xs r').belief ∨
+      writesRow xs r = r ∧ writesRow xs r' = r' := by
+    clear h fields
+    induction xs generalizing r r' with
+    | nil => exact .inr ⟨rfl,rfl⟩
+    | cons w xs ih =>
+      simp only [writesRow,List.foldl_cons,eq]
+      split
+      · exact .inl rfl
+      · exact ih r r' eq
+  have rows : (writes s xs).mission.rows = t.mission.rows.map f := by
+    rw [fields.1,show t.mission.rows = s.mission.rows.map (fun r => mark (V := V) r u (fun _ => none)) from rfl,List.map_map]
+    apply List.map_congr_left
+    intro r hr
+    have good := h r hr
+    have same := belief (mark (V := V) r u (fun _ => none)) r (id r)
+    have bel : (writesRow xs (mark (V := V) r u (fun _ => none))).belief = (writesRow xs r).belief := by
+      rcases same with a|⟨a,b⟩
+      · exact a
+      rw [a,b]
+      simp [mark]; split; · unfold fill; split <;> rfl
+      · rfl
+    simp only [Function.comp_def,f,bel]
+    exact good
+  have credit := LifecycleClick.creditMap t (writes s xs) f rows fields.2.1 fields.2.2
+    (fun _ => ⟨rfl,rfl,rfl,rfl⟩)
+  ext a
+  rw [finish,finish,LifecycleFirstFit.factsHeld,LifecycleFirstFit.factsHeld,rows,fields.2.1,fields.2.2]
+  apply or_congr Iff.rfl
+  constructor
+  · rintro ⟨r,hr,c,hv⟩
+    obtain ⟨b,hb,rfl⟩ := List.mem_map.mp hr
+    exact ⟨b,hb,(credit b).mp c,hv⟩
+  · rintro ⟨r,hr,c,hv⟩
+    exact ⟨f r,List.mem_map_of_mem hr,(credit r).mpr c,hv⟩
+
+theorem heldAfter (s : SavedOn V) (u : Finset String) :
+    finish s ⊆ finish (written s u (fun _ => none)) := by
+  let t := written s u (fun _ => none)
+  let f := fun r : Row => mark (V := V) r u (fun _ => none)
+  have same (r : Row) : (f r).hole.id = r.hole.id ∧ (f r).needs = r.needs ∧
+      (LifecycleHoleContext.Filled r → LifecycleHoleContext.Filled (f r)) := by
+    simp [f,mark]
+    split
+    · unfold fill
+      split
+      · simp [LifecycleHoleContext.Filled]; grind
+      · simp
+    · simp
+  have move (r : Row) (h : LifecyclePlanBoundary.credited s.mission r) :
+      LifecyclePlanBoundary.credited t.mission (f r) := by
+    apply h (fun a => LifecyclePlanBoundary.credited t.mission (f a))
+    intro a done needs
+    apply LifecyclePlanBoundary.creditRule _ _ ((same a).2.2 done)
+    intro i hi
+    rw [(same a).2.1] at hi
+    obtain ⟨b,hb,id,q⟩ := needs i hi
+    refine ⟨f b,List.mem_map_of_mem hb,(same b).1.trans id,?_⟩
+    rcases q with hit | ⟨ne,all⟩
+    · exact .inl hit
+    · refine .inr ⟨ne,fun v hv => ?_⟩
+      rcases all v hv with old | ⟨j,hj,c,a⟩
+      · exact .inl old
+      · exact .inr ⟨f j,List.mem_map_of_mem hj,c,by rw [(same j).1];exact a⟩
+  intro v hv
+  apply LifecycleFirstFit.factsHeld.mpr
+  rcases LifecycleFirstFit.factsHeld.mp hv with old | ⟨r,hr,c,a⟩
+  · exact .inl old
+  · exact .inr ⟨f r,List.mem_map_of_mem hr,move _ c,by rw [(same r).1];exact a⟩
+
+theorem passes (s : SavedOn V) (u : Finset String) (xs : List (Row × LifecycleClick.EntryOn V))
+    (h : ∀ r ∈ s.mission.rows, writesRow xs r =
+      {mark (V := V) r u (fun _ => none) with belief := (writesRow xs r).belief}) :
+    result s s u (fun _ => none) (finish s) = finish (writes s xs) := by
+  rw [agreesWrite _ _ _ h,result]
+  exact Finset.union_sdiff_of_subset (heldAfter s u)
+
 def units (rows : Finset String) (p : Partial A Empty) : Finset (String ⊕ A) :=
   rows.image Sum.inl ∪ p.squares.image Sum.inr
+/-- For a successful future typing, use its owner's offered yield. A
+failed typing adds nothing. The caller supplies the same owner map as
+the plan's one-entry-per-row check. -/
+def endpoint (s : SavedOn V) (owner : A → String) (y : A → Finset V)
+    (x : Finset V) (u : Finset (String ⊕ A)) :=
+  let slots := u.biUnion (Sum.elim (fun _ => ∅) (fun i => {i}))
+  result s s (u.biUnion (Sum.elim (fun i => {i}) (fun _ => ∅)))
+    (fun i => (slots.toList.find? fun j => owner j == i).map y) x
+
+theorem emptyEndpoint (s : SavedOn V) (owner : A → String) (y : A → Finset V) (x : Finset V) :
+    endpoint s owner y x ∅ = x := by simp [endpoint,idleResult]
+
 def predict (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)
     (y : A → Finset V) (q : A → ℝ) (hr : ∀ i, 0 ≤ rate i ∧ rate i ≤ 1)
-    (hq : ∀ i, 0 ≤ q i ∧ q i ≤ 1) : EndPrediction V A Empty where
+    (hq : ∀ i, 0 ≤ q i ∧ q i ≤ 1)
+    (table : Option (SavedOn V × (A → String)) := none) : EndPrediction V A Empty where
   mass p s z := if p.phase = .justHanded then
-    mass (Sum.elim goal y) (Sum.elim rate q) (units rows p) s z else if z = s then 1 else 0
+    match table with
+    | none => mass (Sum.elim goal y) (Sum.elim rate q) (units rows p) s z
+    | some (t,owner) => massBy (Sum.elim rate q) (units rows p) (endpoint t owner y s) z
+    else if z = s then 1 else 0
   nonneg p s z := by
     split
-    · refine Finset.sum_nonneg fun u _ => ?_
-      split
-      · exact nonnegative _ _ (by rintro (i|i); exact hr i; exact hq i) u
-      · exact le_rfl
+    · have h : ∀ i, 0 ≤ Sum.elim rate q i ∧ Sum.elim rate q i ≤ 1 := by
+        rintro (i|i); exact hr i; exact hq i
+      cases table with
+      | none => exact massByPositive _ _ (fun u => s ∪ u.biUnion (Sum.elim goal y)) h z
+      | some t => exact massByPositive _ _ _ h z
     · split <;> norm_num
   rowsum p s := by
     by_cases h : p.phase = .justHanded
-    · simp only [if_pos h,mass]
-      rw [Finset.sum_comm]
-      simp [total]
+    · simp only [if_pos h]
+      cases table with
+      | none => exact massByTotal _ _ (fun u => s ∪ u.biUnion (Sum.elim goal y))
+      | some t => exact massByTotal _ _ _
     · simp [h]
+
+def context (s : SavedOn V) (owner : A → String) :=
+  if free s then none else some (s,owner)
+
+omit [DecidableEq A] in
+theorem contextFree (s : SavedOn V) (owner : A → String) (h : free s) :
+    context s owner = none := if_pos h
+
+theorem contextEq {s t : SavedOn V} (h : SameTable s t) (owner : A → String)
+    (y : A → Finset V) (q : A → ℝ) (rows : Finset String) (r : String → ℝ)
+    (hr : ∀ i, 0 ≤ r i ∧ r i ≤ 1) (hq : ∀ i, 0 ≤ q i ∧ q i ≤ 1) :
+    predict rows s.mission.wantOf r y q hr hq (context s owner) =
+    predict rows t.mission.wantOf r y q hr hq (context t owner) := by
+  unfold predict
+  congr 1
+  funext p x z
+  simp only [context,h.freeEq,h.2.1]
+  split
+  · by_cases hf : free t
+    · simp [hf]
+    · have eq : endpoint s owner y x = endpoint t owner y x := by
+        funext u
+        exact h.resultEq h _ _ _
+      simp [hf,eq]
+  · rfl
 
 section Pair
 variable (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)
@@ -311,13 +464,14 @@ def added := chance 1 provisional.adequacy (1/2)
 def yields (i : SituatedMissionTrial.I fits) := SituatedMissionTrial.credit s (fits.get i).1
 def forecast := predict (attempts c s) s.mission.wantOf (rate s) (yields fits s)
   (fun i => requestChance s (fits.get i).1.rowId) (rateBounds s) (fun _ => requestBounds s _)
+  (context s (fun i => (fits.get i).1.rowId))
 
 variable (p : Partial (SituatedMissionTrial.I fits) Empty) (x z : Finset V)
 theorem unchanged (h : p.phase ≠ .justHanded ∨ attempts c s = ∅ ∧ p.squares = ∅) :
     (forecast c fits s).mass p x z = if z = x then 1 else 0 := by
   rcases h with h|⟨a,b⟩
   · simp [forecast,predict,h]
-  · simp [forecast,predict,a,b,units,mass,weight]
+  · simp [forecast,predict,a,b,units,context]; split <;> simp [mass,massBy,weight,emptyEndpoint]
 theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
     prior s (.attemptFill i) = 1/10) (none : p.squares = ∅) :
     (forecast c fits s).mass p x z = if z = x then 1 else 0 := by
@@ -326,21 +480,36 @@ theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
     retryOut c s i (h i ((offered c s i).mp hi).1) hi, none⟩
 
 theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
-    (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) :
+    (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) (freeRows : free s) :
     (forecast c fits s).mass p x z = mix (requestChance s (fits.get i).1.rowId) x (yields fits s i) z := by
-  simp only [forecast,predict,if_pos h,units,none,oneSquare,Finset.image_empty,
+  simp only [forecast,predict,contextFree _ _ freeRows,if_pos h,units,none,oneSquare,Finset.image_empty,
     Finset.image_singleton,Finset.empty_union,one,Sum.elim_inr]
 theorem typed (h : p.phase = .justHanded) (none : p.squares = ∅)
-    (i : String) (oneRow : attempts c s = {i}) :
+    (i : String) (oneRow : attempts c s = {i}) (freeRows : free s) :
     (forecast c fits s).mass p x z = mix (rate s i) x (s.mission.wantOf i) z := by
-  simp only [forecast,predict,if_pos h,units,none,oneRow,Finset.image_empty,
+  simp only [forecast,predict,contextFree _ _ freeRows,if_pos h,units,none,oneRow,Finset.image_empty,
     Finset.image_singleton,Finset.union_empty,one,Sum.elim_inl]
-theorem rowCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c s) :
+/-- The marginal is now the weight of the draws that credit the goal.
+An attempted row can fail to count even when its own pass is present. -/
+theorem rowCover (h : p.phase = .justHanded) (i : String) :
+    let goal := s.mission.wantOf i
+    let d := units (attempts c s) p
+    let y := yields fits s
+    let q := Sum.elim (rate s) (fun j => requestChance s (fits.get j).1.rowId)
+    let out := if free s then fun u => x ∪ u.biUnion (Sum.elim s.mission.wantOf y)
+      else endpoint s (fun j => (fits.get j).1.rowId) y x
+    ∑ z ∈ Finset.univ.filter (fun z => goal ⊆ z), (forecast c fits s).mass p x z =
+      ∑ u ∈ d.powerset, if goal ⊆ out u then weight q d u else 0 := by
+  dsimp only
+  simp only [forecast,predict,if_pos h,context]
+  by_cases hf : free s <;> simp [hf,mass,massBy] <;> rw [Finset.sum_comm] <;> simp
+
+theorem freeCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c s) (freeRows : free s) :
     let goal := s.mission.wantOf i
     let chance := ∑ z ∈ Finset.univ.filter (fun z => goal ⊆ z), (forecast c fits s).mass p x z
     rate s i ≤ chance ∧ (¬ goal ⊆ x ∪ ((units (attempts c s) p).erase (.inl i)).biUnion
       (Sum.elim s.mission.wantOf (yields fits s)) → rate s i = chance) := by
-  simp only [forecast,predict,if_pos h]
+  simp only [forecast,predict,contextFree _ _ freeRows,if_pos h]
   have prob (j : String ⊕ SituatedMissionTrial.I fits) :
       0 ≤ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ∧ Sum.elim (rate s) (fun i => requestChance s (fits.get i).1.rowId) j ≤ 1 := by
     cases j with
@@ -351,9 +520,10 @@ theorem rowCover (h : p.phase = .justHanded) (i : String) (hi : i ∈ attempts c
 theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
     (none : p.squares = ∅) (a : attempts c s = {i}) (b : attempts c t = {i})
     (same : s.mission.wantOf i = t.mission.wantOf i) (missing : ¬ s.mission.wantOf i ⊆ x)
-    (diff : bound (prior s (.attemptFill i)) ≠ bound (prior t (.attemptFill i))) :
+    (diff : bound (prior s (.attemptFill i)) ≠ bound (prior t (.attemptFill i)))
+    (freeS : free s) (freeT : free t) :
     (forecast c fits s).mass p x x ≠ (forecast c fits t).mass p x x := by
-  rw [typed c fits s p x x h none i a,typed c fits t p x x h none i b,← same]
+  rw [typed c fits s p x x h none i a freeS,typed c fits t p x x h none i b freeT,← same]
   have ne : x ≠ x ∪ s.mission.wantOf i :=
     fun e => missing (e.symm ▸ Finset.subset_union_right)
   simp [mix,ne,rate,passing,diff]
@@ -381,6 +551,7 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (given : s.mission.stated.holds = t.mission.stated.holds)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) :
@@ -400,7 +571,8 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     funext i
     simp only [yields,SituatedMissionTrial.credit,LifecycleClick.missing,same,held]
     rfl
-  simp only [forecast,predict,ids,same,rates,eq,requestChance,LifecycleClick.typingOrder s t perm trail]
+  have tab : SameTable s t := ⟨perm,same,given⟩
+  simp only [forecast,ids,rates,eq,requestChance,LifecycleClick.typingOrder s t perm trail,contextEq tab]
 
 namespace Example
 open SituatedMissionTrial.Example (view saved)
@@ -414,6 +586,8 @@ theorem noTyped : attempts view saved = ∅ := by
   simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
     saved,two,other,row]
   grind
+theorem freeSaved : free saved := by simp [free,saved,two,other,row]
+
 theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card ≤ 1)
     (full : ∀ i ∈ p.squares, LifecycleClick.missing saved (cat.get i).1.rowId (cat.get i).1 = ∅)
     (x z : Finset (Fin 3)) :
@@ -423,7 +597,7 @@ theorem agrees (h : 0 ≤ added ∧ added ≤ 1) (p : P) (small : p.squares.card
     rcases Finset.card_le_one_iff_subset_singleton.mp small with ⟨i,sub⟩
     by_cases has : i ∈ p.squares
     · have eq := Finset.Subset.antisymm sub (Finset.singleton_subset_iff.mpr has)
-      rw [single _ _ _ _ _ _ phase noTyped i eq,Q,SituatedTypingChoice.Forecast.slot _ _ _ _ _ phase eq]
+      rw [single _ _ _ _ _ _ phase noTyped i eq freeSaved,Q,SituatedTypingChoice.Forecast.slot _ _ _ _ _ phase eq]
       rw [yields,SituatedMissionTrial.full _ _ (full i has)]
       norm_num [requestChance,LifecycleClick.typingBelief,saved,added,bound,provisional]
       rfl
@@ -527,10 +701,12 @@ theorem highIn (i : String) (h : Action.attemptFill i ∈ actions c s)
   rw [beats,LifecycleClick.beats,b]
   exact win
 
+theorem mixedFree (b : ℚ) : free (mixed b) := by simp [free,mixed,typedRow,other,row]
+
 theorem handMass (z : Finset (Fin 3)) :
     (forecast view oneFit (mixed (9/10))).mass (step .handOver start) ∅ z =
       (if z = ∅ then 9/50 else 0) + (if z = {1} then 41/50 else 0) := by
-  rw [typed _ _ _ _ _ _ rfl rfl "other" (offeredRow _ high)]
+  rw [typed _ _ _ _ _ _ rfl rfl "other" (offeredRow _ high) (mixedFree _)]
   rw [show (mixed (9/10)).mission.wantOf "other" = {1} from rfl,rate,passing,scalar]
   norm_num [mix,bound]
 theorem beliefMatters :
@@ -543,7 +719,7 @@ theorem jointMass (z : Finset (Fin 3)) :
     (forecast view oneFit (mixed (9/10))).mass (step .handOver (step (.addSquare k) start)) ∅ z =
       (if z = ∅ then 27/200 else 0) + (if z = {1} then 123/200 else 0) +
       (if z = {2} then 9/200 else 0) + (if z = {1,2} then 41/200 else 0) := by
-  simp only [forecast,predict,if_pos (show (step .handOver (step (.addSquare k) start)).phase =
+  simp only [forecast,predict,contextFree _ _ (mixedFree _),if_pos (show (step .handOver (step (.addSquare k) start)).phase =
     .justHanded from rfl),units,offeredRow _ high,show (step .handOver (step (.addSquare k) start)).squares =
     {k} from rfl,Finset.image_singleton,Finset.singleton_union,pairMass _ _ _ _ (Sum.inl "other") (Sum.inr k) (by simp)]
   simp only [Sum.elim_inl,Sum.elim_inr]
@@ -557,4 +733,42 @@ theorem jointMass (z : Finset (Fin 3)) :
   norm_num [bound]
 end Example
 end
+namespace DependencyCases
+open LifecycleClick.NeedsExample LifecycleHoleRows.Apparatus
+open LifecycleClick (finish)
+open LifecycleHoleRows (Row)
+open LifecycleHoleContext (fill)
+open LifecycleHoleContext.Example
+
+theorem pendingGain (v : ViewOn (Fin 3)) (k : String) :
+    result (pendingA9 v k) (pendingA9 v k) {"A1"} (fun _ => none) ∅ = {0,1} := by
+  let s := pendingA9 v k
+  have before : finish s = ∅ := (overlapOpen v k).2.2.2.1
+  have rows : s.mission.rows = [a1 k,a5 k,passed k] := (rowsAfter v k).2.1
+  have goals : s.mission.wantOf = (LifecycleClick.NeedsExample.overlap k).mission.wantOf := (sameGoals v k).2.1
+  have given : s.mission.stated = statedFacts := (sameGoals v k).2.2.2.1
+  have gain : finish (written s {"A1"} (fun _ => none)) = finish (fixedA1 v k) := by
+    let t := written s {"A1"} (fun _ => none)
+    let f := fun r : Row => if r.hole.id = "A1" then {r with belief := some (9/10)} else r
+    have same : (fixedA1 v k).mission.rows = t.mission.rows.map f := by
+      rw [(rowsAfter v k).2.2,show t.mission.rows = s.mission.rows.map (fun r => mark (V := Fin 3) r {"A1"} (fun _ => none)) from rfl,rows]
+      simp [f,mark,a1,a5,passed,a9,repaired,fill]
+    have sameGoals' : (fixedA1 v k).mission.wantOf = t.mission.wantOf := (sameGoals v k).2.2.1.trans goals.symm
+    have stated : (fixedA1 v k).mission.stated = t.mission.stated := (sameGoals v k).2.2.2.2.trans given.symm
+    have credit := LifecycleClick.creditMap t (fixedA1 v k) f same sameGoals' stated
+      (fun r => by unfold f; split <;> exact ⟨rfl,rfl,rfl,rfl⟩)
+    ext i
+    rw [finish,finish,LifecycleFirstFit.factsHeld,LifecycleFirstFit.factsHeld,same,sameGoals',stated]
+    apply or_congr Iff.rfl
+    constructor
+    · rintro ⟨r,hr,c,hv⟩
+      exact ⟨f r,List.mem_map_of_mem hr,(credit r).mpr c,by unfold f; split <;> exact hv⟩
+    · rintro ⟨r,hr,c,hv⟩
+      obtain ⟨b,hb,rfl⟩ := List.mem_map.mp hr
+      exact ⟨b,hb,(credit b).mp c,by unfold f at hv; split at hv <;> exact hv⟩
+  rw [result,show finish (pendingA9 v k) = ∅ from before,gain]
+  simp [(overlapDone v k).2]
+
+end DependencyCases
+
 end DarkTower.WarMachine.SituatedHandOver

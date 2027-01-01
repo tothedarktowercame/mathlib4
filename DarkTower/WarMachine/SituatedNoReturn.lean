@@ -872,17 +872,21 @@ theorem comparison (g : Finset A → Finset Empty → Prop)
 omit [Fintype A] in
 theorem preserves (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)
     (yields : A → Finset V) (r : A → ℝ) (hr : ∀ i, 0 ≤ rate i ∧ rate i ≤ 1)
-    (hq : ∀ i, 0 ≤ r i ∧ r i ≤ 1) (p : Partial A Empty) (y z : Finset V)
-    (mass : 0 < (SituatedHandOver.predict rows goal rate yields r hr hq).mass p y z) : y ⊆ z := by
+    (hq : ∀ i, 0 ≤ r i ∧ r i ≤ 1) {table : Option (LifecycleClick.SavedOn V × (A → String))} (p : Partial A Empty) (y z : Finset V)
+    (mass : 0 < (SituatedHandOver.predict rows goal rate yields r hr hq table).mass p y z) : y ⊆ z := by
   by_contra bad
   simp only [SituatedHandOver.predict] at mass
   split at mass
-  · rw [SituatedHandOver.mass,Finset.sum_eq_zero] at mass
-    · exact lt_irrefl _ mass
-    · intro u _
-      split
-      · rename_i eq; subst z; exact (bad Finset.subset_union_left).elim
-      · rfl
+  · cases table with
+    | some t =>
+      exact bad (SituatedHandOver.massByPreserves _ _ _ _ _ (fun _ => Finset.subset_union_left) mass)
+    | none =>
+      rw [SituatedHandOver.mass,Finset.sum_eq_zero] at mass
+      · exact lt_irrefl _ mass
+      · intro u _
+        split
+        · rename_i eq; subst z; exact (bad Finset.subset_union_left).elim
+        · rfl
   · split at mass
     · subst z; exact bad (Finset.Subset.refl _)
     · exact lt_irrefl _ mass
@@ -923,7 +927,9 @@ theorem expandedNoHand (h : SituatedFitRow.InHand c fits s)
         SituatedSplitRow.project,a]
     · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
         SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,noneLeft,a,
-        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
+        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
+        SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
+      split <;> simp
   have pos (d : Partial (SituatedSplitRow.Entry fits rs ps) Empty) (y z : Finset V)
       (hp : 0 < q.mass d y z) : y ⊆ z := by
     simp only [q,SituatedSplitRow.prediction] at hp
@@ -992,7 +998,9 @@ theorem noHand (h : SituatedFitRow.InHand c fits s)
         rcases hp with a|a
         · simp [q,SituatedFitRow.prediction,SituatedHandOver.predict,a]
         · simp [q,SituatedFitRow.prediction,SituatedHandOver.predict,noneLeft,a,
-            SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]) (preserves _ _ _ _ _ _ _) i)
+            SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
+        SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
+          split <;> simp) (preserves _ _ _ _ _ _ _) i)
     intro mem
     obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
     cases u with

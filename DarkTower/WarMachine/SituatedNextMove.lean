@@ -279,7 +279,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     winners c fits s ht first = winners c fits t ht second := by
   have ids : requests c s = requests c t := by
     simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting credit]
-  have eq := SituatedFitRow.order c fits s ht t perm same held trail waiting credit first second unique
+  have eq := SituatedFitRow.order c fits s ht t perm same held trail given waiting credit first second unique
   unfold winners
   rw [extraEq]
   by_cases empty : extra c t = []

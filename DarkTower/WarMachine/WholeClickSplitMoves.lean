@@ -708,7 +708,7 @@ theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPatte
   apply pickedBy _ _ item _ cat firstOpen none extra ordinary rfl planOK m.2.2
     (request item) (choice item) (fun k => (entries item k).symm)
   rw [wanted]
-  apply lowerRequest _ _ (requestFull _ _ _ none q (by rw [same,rowList.2.2]))
+  apply lowerRequest _ _ (requestFull _ _ _ none (by simp [SituatedHandOver.free,rows,parent,LifecycleStart.row]) q (by rw [same,rowList.2.2]))
   intro z
   have free : SituatedSplitRow.simple afterDrafting (items item) := by
     simp [SituatedSplitRow.simple,SituatedHandOver.free,rows,items,item,proposed,offeredDraft,Example.Refusal.proposal,

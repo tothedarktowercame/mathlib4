@@ -82,6 +82,45 @@ theorem forecastTotal : ∑ z, forecast c s p z = 1 := by
     · exact SituatedHandOver.massByTotal _ _ _
   simp only [forecast, Finset.sum_add_distrib, ← Finset.mul_sum, good, back]
   ring
+open DarkTower.AIF.CascadeBuild
+open SituatedSplitRow (Candidate Entry)
+
+theorem unchangedMass (fits : LifecycleFirstFit.Catalogue V) (rs : Finset String)
+    (ps : Finset (Candidate V)) (d : Partial (Entry fits rs ps) Empty) (x z : Finset V)
+    (freeRows : ∀ r ∈ s.mission.rows, r.needs.getD [] = [])
+    (plans : ∀ k ∈ ps, match k with | .inl _ => True | .inr p => SituatedSplitRow.flatPart p) :
+    (SituatedSplitRow.prediction c s fits rs ps).mass d x z =
+    let a := SituatedSplitRow.active fits rs ps d
+    let m := SituatedHandOver.predict (SituatedSplitRow.remaining c s fits rs ps d)
+      s.mission.wantOf (SituatedHandOver.rate s) (SituatedFitRow.yields fits s rs)
+      (SituatedSplitRow.q s fits rs) (SituatedHandOver.rateBounds s) (SituatedSplitRow.qBounds s fits rs)
+    let b := SituatedSplitRow.project fits rs ps d
+    if a = ∅ ∨ d.phase ≠ .justHanded then m.mass b x z else
+      ∑ y : ↥a → Finset V, (∏ i, SituatedSplitRow.chanceFor c s i.val.val (y i)) *
+        m.mass b (x ∪ Finset.univ.biUnion y) z := by
+  have free := SituatedHandOver.noNeeds s freeRows
+  have simple : SituatedSplitRow.simple s (SituatedSplitRow.choices fits rs ps d) := by
+    refine ⟨free,?_⟩
+    intro k hk
+    obtain ⟨i,_,rfl⟩ := Finset.mem_image.mp hk
+    exact plans _ i.property
+  simp only [SituatedSplitRow.prediction,if_neg (not_not.mpr simple),SituatedSplitRow.ordinary,
+    SituatedHandOver.contextFree _ _ free]
+
+theorem unchangedTrial (fits : LifecycleFirstFit.Catalogue V) (rs : Finset String)
+    (ps : Finset (Candidate V)) (old : EndPrediction V (Entry fits rs ps) Empty)
+    (same : ∀ d x z, (SituatedSplitRow.prediction c s fits rs ps).mass d x z = old.mass d x z)
+    {T : ℕ} (ht : 2 ≤ T) :
+    SituatedFitRow.buildTrial s (SituatedSplitRow.prediction c s fits rs ps)
+      (SituatedSplitRow.allowed c s fits rs ps) ht =
+    SituatedFitRow.buildTrial s old (SituatedSplitRow.allowed c s fits rs ps) ht := by
+  have eq : SituatedSplitRow.prediction c s fits rs ps = old := by
+    cases old
+    unfold SituatedSplitRow.prediction
+    congr 1
+    exact funext fun d => funext fun x => funext (same d x)
+  rw [eq]
+
 end Proposal
 
 /-- A pair of parts cannot each demand the other. The reason is the

@@ -231,7 +231,9 @@ theorem pickIdle (none : SituatedHandOver.attempts v s = ∅)
       SituatedSplitRow.project,a]
   · simp [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,none,a,
-      SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
+      SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
+      SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
+    split <;> simp
 
 theorem pickPos (d : B (picks p)) (y z : Finset V)
     (hp : 0 < (pickDist v s p).mass d y z) : y ⊆ z := by
@@ -256,7 +258,7 @@ theorem pickPos (d : B (picks p)) (y z : Finset V)
       exact bad (Finset.subset_union_left.trans (preserves _ _ _ _ _ _ _ _ _ _ hit))
     rw [zero,mul_zero]
 
-theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅)
+theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (k : SituatedFitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId}) (z : Finset V) :
     predictionAfter (pickDist v s p) (.inl k) z =
     SituatedTypingChoice.Forecast.mix
@@ -264,7 +266,7 @@ theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅)
       (SituatedFitRow.yields (([] : LifecycleFirstFit.Catalogue V)) s {p.rowId} k) z := by
   simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
-    SituatedHandOver.predict,SituatedHandOver.units,CascadeBuild.step,start,none]
+    SituatedHandOver.predict,SituatedHandOver.units,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
   rw [show ({x : SituatedFitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} | x = k} : Finset _) = {k} by ext; simp]
   rw [Finset.image_singleton,SituatedHandOver.one]
   rfl
@@ -275,7 +277,7 @@ theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedH
   simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
-    divideOne,CascadeBuild.step,start,none,SituatedSplitRow.simple,free,SituatedSplitRow.choices,SituatedSplitRow.active]
+    divideOne,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free,SituatedSplitRow.simple,free,SituatedSplitRow.choices,SituatedSplitRow.active]
   have eq : (default : ↥({Sum.inl p.rowId} : Finset (Candidate V))) =
       ⟨.inl p.rowId,by simp⟩ := Subsingleton.elim _ _
   rw [if_pos eq]
@@ -317,7 +319,7 @@ theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅) (free : Situat
   have a : predictionAfter (pickDist v s p) (askOne p) =
       SituatedTypingChoice.Forecast.mix (1/4) ∅ goal := by
     funext z
-    rw [askOne,ordinaryDist v s p none]
+    rw [askOne,ordinaryDist v s p none free]
     simp only [SituatedSplitRow.q,SituatedFitRow.yields,Sum.elim_inr,fresh,SituatedHandOver.added,
       SituatedTypingChoice.Forecast.fresh,goal]
   have d : predictionAfter (pickDist v s p) (divideOne p) =
@@ -526,7 +528,9 @@ theorem idleDist (none : SituatedHandOver.attempts v s = ∅)
       SituatedSplitRow.project,a]
   · simp [planDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,none,a,
-      SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
+      SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
+      SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
+    split <;> simp
 
 theorem posDist (p : B (options item)) (y z : Fct)
     (hp : 0 < (planDist v s item).mass p y z) : y ⊆ z := by
@@ -549,7 +553,7 @@ theorem posDist (p : B (options item)) (y z : Fct)
       exact bad (Finset.subset_union_left.trans (preserves _ _ _ _ _ _ _ _ _ _ hit))
     rw [zero,mul_zero]
 
-theorem requestDist (none : SituatedHandOver.attempts v s = ∅)
+theorem requestDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (q : SituatedSplitRow.typingChance s "initial" = 9/100)
     (facts : s.mission.wantOf "initial" = {true,false}) (z : Fct) :
     predictionAfter (planDist v s item) (request item) z =
@@ -559,14 +563,14 @@ theorem requestDist (none : SituatedHandOver.attempts v s = ∅)
   simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
-    SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none]
+    SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
   rw [show ({x : SituatedSplitRow.Base [] oneSet | x = Sum.inr ⟨"initial",by simp⟩} : Finset _) = {Sum.inr ⟨"initial",by simp⟩} by ext; simp]
   rw [Finset.image_singleton,show ({Sum.inr (Sum.inr ⟨"initial",by simp⟩)} : Finset (String ⊕ SituatedSplitRow.Base [] oneSet)) =
     insert (Sum.inr (Sum.inr ⟨"initial",by simp⟩)) ∅ by simp,Finset.sum_powerset_insert (by simp)]
   simp [q,facts]
   split_ifs <;> ring
 
-theorem requestFull (none : SituatedHandOver.attempts v s = ∅)
+theorem requestFull (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (q : SituatedSplitRow.typingChance s "initial" = 1/4)
     (facts : s.mission.wantOf "initial" = {true,false}) (z : Fct) :
     predictionAfter (planDist v s item) (request item) z =
@@ -576,7 +580,7 @@ theorem requestFull (none : SituatedHandOver.attempts v s = ∅)
   simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
-    SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none]
+    SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
   rw [show ({x : SituatedSplitRow.Base [] oneSet | x = Sum.inr ⟨"initial",by simp⟩} : Finset _) = {Sum.inr ⟨"initial",by simp⟩} by ext; simp]
   rw [Finset.image_singleton,show ({Sum.inr (Sum.inr ⟨"initial",by simp⟩)} : Finset (String ⊕ SituatedSplitRow.Base [] oneSet)) =
     insert (Sum.inr (Sum.inr ⟨"initial",by simp⟩)) ∅ by simp,Finset.sum_powerset_insert (by simp)]
@@ -589,7 +593,7 @@ theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (free : Situated
   simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
-    choice,CascadeBuild.step,start,none,items]
+    choice,CascadeBuild.step,start,none,items,SituatedHandOver.contextFree _ _ free.1]
   have eq : (default : ↥(items item)) = ⟨item,by simp [items]⟩ := Subsingleton.elim _ _
   rw [if_pos eq]
   rw [if_pos (show SituatedSplitRow.simple s _ from by
@@ -706,7 +710,7 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
   have cmp : endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (choice item)) <
       endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (request item)) := by
     rw [wants,show predictionAfter (planDist v s item) (choice item) = _ from funext (choiceDist _ _ _ none free)]
-    exact cost.trans (requestCost _ (requestDist v s item none q facts))
+    exact cost.trans (requestCost _ (requestDist v s item none free.1 q facts))
   exact pickedBy v s item ps cat openRow none entriesNow ordinary rowName ready fixed
     (choice item) (request item) (entries item) cmp
 

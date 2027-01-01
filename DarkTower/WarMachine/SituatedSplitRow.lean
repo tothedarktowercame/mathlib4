@@ -228,6 +228,7 @@ theorem qBounds (i : Base fits rs) : 0 ≤ q s fits rs i ∧ q s fits rs i ≤ 1
 def ordinary (rows : Finset String) :=
   SituatedHandOver.predict rows s.mission.wantOf (rate s)
     (SituatedFitRow.yields fits s rs) (q s fits rs) (SituatedHandOver.rateBounds s) (qBounds s fits rs)
+    (SituatedHandOver.context s (SituatedFitRow.owner fits rs))
 
 def project (d : Partial (Entry fits rs ps) Empty) : Partial (Base fits rs) Empty :=
   ⟨Finset.univ.filter (fun i => .inl i ∈ d.squares),d.joinings,d.phase,d.last.bind (Sum.elim some (fun _ => none))⟩
@@ -406,9 +407,9 @@ theorem unchanged :
     | inl i => rfl
   have changeQ (f g : Base fits rs → ℝ) (hf : ∀ i, 0 ≤ f i ∧ f i ≤ 1) (hg : ∀ i, 0 ≤ g i ∧ g i ≤ 1)
       (e : f = g) : SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
-        (SituatedFitRow.yields fits s rs) f (SituatedHandOver.rateBounds s) hf =
+        (SituatedFitRow.yields fits s rs) f (SituatedHandOver.rateBounds s) hf (SituatedHandOver.context s (SituatedFitRow.owner fits rs)) =
         SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
-        (SituatedFitRow.yields fits s rs) g (SituatedHandOver.rateBounds s) hg := by subst g; rfl
+        (SituatedFitRow.yields fits s rs) g (SituatedHandOver.rateBounds s) hg (SituatedHandOver.context s (SituatedFitRow.owner fits rs)) := by subst g; rfl
   exact changeQ _ _ _ _ eq
 
 def owner : Entry fits rs ps → String :=
@@ -495,7 +496,9 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       apply propext
       simp only [allowed,elig,allowedEq,yields,SituatedFitRow.yields,y,same]
     simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,dist,simple,tables.freeEq,together,
-      attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields,y]
+      attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,q,chanceEq,SituatedFitRow.yields,y,
+      SituatedHandOver.contextEq tables]
+    simp only [same]
   unfold trial
   rw [ids,both]
 
