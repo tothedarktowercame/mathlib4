@@ -190,9 +190,46 @@ def naming (i : ClickInput) (a : Answer) : Option (Store × Answer) :=
   | .work _ _ r x s v _ _ =>
     if r.kind = .none then
       let result := act x s v a
-      some (Function.update i.saved r.id (some result.1), result.2)
+      some (Function.update i.saved r.id (some (WholeClick.persisted result.1)), result.2)
     else none
   | _ => none
+/-- Both verdicts use the same write. Only the selected row's save can
+change, and its working counts never enter the store. -/
+theorem namingSaved (i : ClickInput) (a : Answer) {st : Store} {reply : Answer}
+    (h : naming i a = some (st,reply)) :
+    ∃ id, (∃ s, st id = some s ∧ s.current = none) ∧
+      ∀ j, j ≠ id → st j = i.saved j := by
+  unfold naming at h
+  cases d : decide i with
+  | noMission | error => simp [d] at h
+  | work _ _ r x s v _ _ =>
+    simp only [d] at h
+    split at h
+    · cases h
+      exact ⟨r.id,⟨_,Function.update_self _ _ _,rfl⟩,fun j ne => Function.update_of_ne ne _ _⟩
+    · contradiction
+
+theorem namingClean (i : ClickInput) (a : Answer) {st : Store} {reply : Answer}
+    (h : naming i a = some (st,reply))
+    (clean : ∀ id s, i.saved id = some s → s.current = none) :
+    ∀ id s, st id = some s → s.current = none := by
+  obtain ⟨id,⟨t,here,empty⟩,other⟩ := namingSaved i a h
+  intro j s saved
+  by_cases eq : j = id
+  · subst j
+    rw [here] at saved
+    cases saved
+    exact empty
+  · exact clean j s ((other j eq).symm.trans saved)
+
+/-- With no working counts the old result already has the stored form. -/
+theorem unchanged (x : StartInput) (s : SavedOn V) (v : ViewOn V) (a : Answer)
+    (h : s.current = none) :
+    WholeClick.persisted (act x s v a).1 = (act x s v a).1 := by
+  apply WholeClick.persistedEq
+  unfold act
+  split <;> exact h
+
 namespace Example
 open SelectionRunRecord (Raw Account selected code)
 open SelectionMissionField.Example (a b e)
@@ -221,26 +258,34 @@ theorem absent (id : String) (h : id ≠ "a") : before.saved id = none := by
   rw [savedA,WholeClickDelivered.Example.saved2,WholeClickDelivered.Example.saved1]
   simp [WholeClick.Example.i₁,WholeClick.Example.input3,h]
 
-theorem first :
-    decide before = .work (run after) 1 b xb (LifecycleClick.resume xb none) view
-      (WholeClick.plan (LifecycleClick.resume xb none) view (before.patterns "b")) (before.patterns "b") := by
-  have same : ready before = before := (noChange before (by
+/-- Costs affect the working copy, not this selection. -/
+theorem firstWith (costs : LifecycleCostLearning.Table) :
+    let i := {before with costs}
+    let s := WholeClick.working i (LifecycleClick.resume xb none)
+    decide i = .work (run after) 1 b xb s view (WholeClick.plan s view (i.patterns "b")) (i.patterns "b") := by
+  intro i s
+  have same : ready i = i := (noChange i (by
     intro r hr
-    simp [before,i3,WholeClickUnnamed.Example.i1,mixed,WholeClick.Example.raw] at hr
+    simp [i,before,i3,WholeClickUnnamed.Example.i1,mixed,WholeClick.Example.raw] at hr
     rcases hr with rfl | rfl | rfl
     · rw [show e.id = "e" from rfl, absent "e" (by decide)]; rfl
     · exact fileName _ _ (by decide)
     · rw [show b.id = "b" from rfl,absent "b" (by decide)]; rfl)).1
-  have fed : (WholeClickDelivered.ready before).raw = after := by
+  have fed : (WholeClickDelivered.ready i).raw = after := by
     change WholeClickDelivered.feed before.saved mixed = _
     rw [savedA]
     exact congrArg (fun r : Raw => {r with budget := 120}) WholeClickDelivered.Example.feed3
-  rw [decide,same, WholeClickUnnamed.Example.step before after 1 b xb (LifecycleClick.resume xb none)
-    (by intro h; exact h b (by simp [before,i3,WholeClickUnnamed.Example.i1,mixed,WholeClick.Example.raw]) rfl)
+  rw [decide,same, WholeClickUnnamed.Example.step i after 1 b xb s
+    (by intro h; exact h b (by simp [i,before,i3,WholeClickUnnamed.Example.i1,mixed,WholeClick.Example.raw]) rfl)
     fed WholeClickUnnamed.Example.resultLast.1
     (by simp [WholeClickUnnamed.lookup,WholeClickUnnamed.Example.accounts.2.2]; rfl)
-    (by decide) rfl rfl rfl (by rw [show b.id = "b" from rfl,absent "b" (by decide)]; rfl) rfl]
-  simp [show b.id = "b" from rfl,before]
+    (by decide) rfl rfl rfl (by rw [show b.id = "b" from rfl,absent "b" (by decide)]) (by unfold s WholeClick.working; split <;> rfl)]
+  simp [show b.id = "b" from rfl,i,before]
+
+theorem first :
+    decide before = .work (run after) 1 b xb (LifecycleClick.resume xb none) view
+      (WholeClick.plan (LifecycleClick.resume xb none) view (before.patterns "b")) (before.patterns "b") := by
+  exact firstWith before.costs
 
 def savedB := (act xb (LifecycleClick.resume xb none) view answer).1
 def next : ClickInput := {before with saved := Function.update before.saved "b" (some savedB)}
@@ -252,7 +297,40 @@ theorem namedClick :
     naming before answer = some (next.saved,answer) ∧ next.saved "a" = before.saved "a" ∧
     next.saved "b" = some savedB ∧ savedB.mission.entry.link = some (.inl answer.benefit) := by
   rw [naming,first]
+  dsimp only
+  rw [if_pos (show b.kind = .none from rfl), unchanged _ _ _ _ rfl]
   refine ⟨rfl,by simp [next],by simp [next],(accepted _ _ _ _ positive).1⟩
+
+def charged := LifecycleCostLearning.update LifecycleCostLearning.initial
+  (LifecycleCostLearning.Example.high "old")
+
+/-- The selected mission uses the high attempt receipt while deciding.
+The same storage rule applies to a positive and a negative naming. -/
+theorem chargedNaming :
+    let i := {before with costs := charged}
+    let s := WholeClick.working i (LifecycleClick.resume xb none)
+    s.current = some charged.counts ∧
+    naming i answer = some (next.saved,answer) ∧
+    naming i {answer with verdict := .notStated} =
+      some (Function.update before.saved "b" (some (LifecycleClick.resume xb none)),
+        {answer with verdict := .notStated}) ∧
+    next.saved "b" = some savedB ∧ savedB.current = none := by
+  dsimp only
+  rw [naming,firstWith,naming,firstWith]
+  dsimp only
+  refine ⟨rfl,?_,?_,namedClick.2.2.1,?_⟩
+  · rw [if_pos (show b.kind = .none from rfl)]
+    unfold next savedB act
+    rw [if_pos positive, if_pos (show accepts xb (WholeClick.working {before with costs := charged}
+      (LifecycleClick.resume xb none)) view answer from positive)]
+    rfl
+  · rw [if_pos (show b.kind = .none from rfl)]
+    unfold act
+    rw [if_neg (show ¬ accepts xb _ view {answer with verdict := .notStated} from fun h => by cases h.2.2.2.2.2.2.2.2)]
+    rfl
+  · unfold savedB act
+    rw [if_pos positive]
+    rfl
 
 def namedB : Row String :=
   {b with kind := .single answer.benefit, mission := {b.mission with link := some answer.benefit}}
