@@ -4,7 +4,8 @@ import DarkTower.WarMachine.WholeClickDelivered
 The cost on a fill or typing observation is a label. Changing it on the
 observation, a rebuttal or a failed attempt's separate reading leaves
 work, beliefs and next offers alone. The receipt is what the cost table reads.
-The comparison below forgets labels only. The actual entries stay intact.
+Split acceptance also ignores feasibility and built costs. A built cost
+must still match the draft. The actual entries stay intact.
 -/
 namespace DarkTower.WarMachine.LifecycleFillCostLabel
 open LifecycleClick LifecycleTurn LifecycleSplit LifecycleHole
@@ -12,9 +13,7 @@ open scoped Classical
 noncomputable section
 
 variable {V : Type} [Fintype V] [DecidableEq V]
-
 def level (o : HoleObservation) (k : CostBucket) := {o with cost := k}
-
 def reviewAt (r : Option FillReview) (k : CostBucket) :=
   r.map fun v => {v with rebuttal := v.rebuttal.map fun (x : String × Option HoleObservation) => (x.1,x.2.map (level · k))}
 def cleanAnswer : Answer V → Answer V
@@ -22,7 +21,6 @@ def cleanAnswer : Answer V → Answer V
   | a => a
 def typingAt (b : TypingBreadcrumb) (k : CostBucket) :=
   {b with observation := {b.observation with evidence := level b.observation.evidence k}}
-
 def clean : EntryOn V → EntryOn V
   | .typing b omitted said found covered words =>
     .typing (typingAt b .low) omitted said found covered words
@@ -31,13 +29,11 @@ def clean : EntryOn V → EntryOn V
   | .rejected a why r => .rejected a why (cleanAnswer r)
   | .partRefuted n => .partRefuted {n with reading := level n.reading .low}
   | e => e
-
 structure Same (s t : SavedOn V) : Prop where
   mission : s.mission = t.mission
   splits : s.splits = t.splits
   current : s.current = t.current
   trail : s.trail.map clean = t.trail.map clean
-
 variable {s t : SavedOn V}
 theorem Same.refl (s : SavedOn V) : Same s s := ⟨rfl,rfl,rfl,rfl⟩
 theorem Same.append (h : Same s t) {a b : EntryOn V} (e : clean a = clean b) :
@@ -72,13 +68,11 @@ theorem Same.restore (h : Same s t) : Same (restoreCompleted s) (restoreComplete
     split
     · exact ih.restored _
     · exact ih
-
 theorem reviewFacts (o : HoleObservation) (r : Option FillReview) (k l : CostBucket) :
     (validReview (level o k) (reviewAt r l) ↔ validReview o r) ∧
     level (finalVerdict (level o k) (reviewAt r l)) .low = level (finalVerdict o r) .low ∧
     reviewAt (reviewAt r l) .low = reviewAt r .low := by
   rcases r with _|⟨_|⟨w,_|u⟩,d⟩ <;> exact ⟨Iff.rfl,rfl,rfl⟩
-
 theorem fill (c : ViewOn V) (s : SavedOn V) (i q : String) (o : HoleObservation)
     (ids : List String) (r : Option FillReview) (k l : CostBucket) :
     Same (apply c s (.attemptFill i) (.fill q (level o k) ids (reviewAt r l)))
@@ -210,7 +204,6 @@ theorem Same.choose (h : Same s t) (c : ViewOn V) : choose c s = choose c t := b
     subst n
     simp only [d,score]
   exact same _ _ (h.actions c) _ _
-
 open LifecycleSplit.Refuted
 theorem Same.failed (h : Same s t) (i : String) : failedAttempt s i = failedAttempt t i := by
   have eq (xs : List (EntryOn V)) : failedAttempt {s with trail := xs.map clean} i = failedAttempt {s with trail := xs} i := by
@@ -255,7 +248,6 @@ theorem Same.history (h : Same s t) (r : LifecycleHoleRows.Row) :
   have a := read s
   rw [h.trail] at a
   exact ⟨a.1.symm.trans (read t).1,a.2.symm.trans (read t).2⟩
-
 set_option maxHeartbeats 1600000 in
 theorem Same.recorded (h : Same s t) (i : String) (index : ℕ) (o : HoleObservation) (k : CostBucket) :
     Same (recorded s i index (level o k)) (recorded t i index o) := by
@@ -313,7 +305,6 @@ theorem Same.recorded (h : Same s t) (i : String) (index : ℕ) (o : HoleObserva
     cases hr : refusal t e o <;> simp only [retire,write,show refusal s e {o with cost := k} = refusal t e o from check e,hr]
     all_goals simp only [mark,returned,change,parentEq,keep,drop,rem,div,before,lowerEq,goneEq,h.mission,h.splits]
     all_goals constructor <;> simp [clean,level,h.current,h.trail]
-
 theorem withReading (c : ViewOn V) (s : SavedOn V) (i q : String) (o reading : HoleObservation)
     (ids : List String) (r : Option FillReview) (index : ℕ) (k l m : CostBucket) :
     Same (apply c s (.attemptFill i) (.withReading (.fill q (level o k) ids (reviewAt r l)) index (level reading m)))
@@ -332,15 +323,184 @@ theorem reportReading (c : ViewOn V) (s : SavedOn V) (i row q w why receipt : St
   split
   · exact (Same.refl _).recorded i index o k
   · exact Same.refl _
-
 theorem splitLabels (p : Proposal V) (a : LifecycleSplit.Part V) (i q : String) (o : HoleObservation) (k : CostBucket) :
     (observedBy p i (level o k) ↔ observedBy p i o) ∧
     ({a with feasibility := some (level o k)} : LifecycleSplit.Part V).posterior = ({a with feasibility := some o} : LifecycleSplit.Part V).posterior ∧
     child p {a with built := some (q,level o k)} = child p {a with built := some (q,o)} :=
   ⟨Iff.rfl,rfl,rfl⟩
 
-open WholeClick LifecycleCostLearning
+section SplitCosts
+variable (f b : LifecycleSplit.Part V → CostBucket)
+def labelPart (a : LifecycleSplit.Part V) :=
+  {a with
+    feasibility := a.feasibility.map (level · (f a))
+    built := a.built.map fun (x : HoleStatement × HoleObservation) => (x.1,level x.2 (b a))}
+def labels (p : Proposal V) := {p with parts := p.parts.map (labelPart f b)}
+omit [Fintype V] [DecidableEq V] in
+theorem builtOK (a : LifecycleSplit.Part V) : BuiltOK (labelPart f b a) ↔ BuiltOK a := by
+  obtain ⟨i,q,r,g,h,v,feas,built,ns⟩ := a
+  cases feas <;> cases built <;> simp [BuiltOK,labelPart,level,JudgeIndependent] <;> grind
+theorem products (p : Proposal V) :
+    before (labels f b p) = before p ∧ after (labels f b p) = after p := by
+  have post : LifecycleSplit.Part.posterior ∘ labelPart f b = LifecycleSplit.Part.posterior := by
+    funext a
+    cases h : a.feasibility <;> simp [labelPart,LifecycleSplit.Part.posterior,h,level]
+  simp only [before,after,labels,List.map_map,post]
+  exact ⟨rfl,rfl⟩
+theorem approval (p : Proposal V) : approved (labels f b p) ↔ approved p := by
+  simp [approved,labels,voteOK,observedBy,patternName,labelPart,Option.map_eq_some_iff,level,JudgeIndependent]
+theorem valid (l : Ledger V) (p : Proposal V) (rule : Prop) :
+    Valid l (labels f b p) rule ↔ Valid l p rule := by
+  have fit : Fitted l (labels f b p) ↔ Fitted l p := by simp [Fitted,labels]; rfl
+  have last (nodup : (p.parts.map LifecycleSplit.Part.id).Nodup) (a : LifecycleSplit.Part V)
+      (h : a ∈ p.parts) :
+      (p.parts.map (labelPart f b)).getLast? = some (labelPart f b a) ↔ p.parts.getLast? = some a := by
+    simp only [List.getLast?_map,Option.map_eq_some_iff]
+    constructor
+    · rintro ⟨x,hx,e⟩
+      have mem : x ∈ p.parts := by obtain ⟨ys,hy⟩ := List.getLast?_eq_some_iff.mp hx; simp [hy]
+      have eq := congrArg LifecycleSplit.Part.id e
+      exact (List.inj_on_of_nodup_map nodup mem h (show x.id = a.id from eq)) ▸ hx
+    · exact fun e => ⟨a,e,rfl⟩
+  constructor <;> intro h <;>
+    refine ⟨h.available,h.typed,?_,h.assembly,h.proposer,h.unique,?_,?_,?_,?_,?_,?_,?_,?_,h.parentNotSelf,?_,h.names⟩
+  all_goals first
+    | exact h.prior.trans (congrArg some (products f b p).1)
+    | exact h.prior.trans (congrArg some (products f b p).1.symm)
+    | exact fit.mp h.fitted
+    | exact fit.mpr h.fitted
+    | simpa [labels] using! h.size
+    | simpa [labels,List.map_map] using! h.ids
+    | simpa [labels,List.map_map] using! h.distinct
+    | simpa [labels] using! h.covers
+    | simpa [labels,before,List.map_map] using! h.allocation
+    | simpa [labels,List.map_map,labelPart] using! h.earlier
+    | exact fun a ha => (builtOK f b a).mp (h.built _ (List.mem_map_of_mem ha))
+    | simp only [labels,List.forall_mem_map]
+      exact fun a ha => (builtOK f b a).mpr (h.built a ha)
+    | intro a ha
+      have ids : (p.parts.map LifecycleSplit.Part.id).Nodup := by simpa [labels,List.map_map] using! h.ids
+      simpa only [labels,last ids a ha] using! h.parts _ (List.mem_map_of_mem (f := labelPart f b) ha)
+    | simp only [labels,List.forall_mem_map]
+      intro a ha
+      simpa only [last h.ids a ha] using! h.parts a ha
+theorem acceptance (l : Ledger V) (p : Proposal V) (n : ℕ) :
+    accepts l (labels f b p) n ↔ accepts l p n := by
+  have facts : partFactsOf (labels f b p) = partFactsOf p := by
+    ext x; simp [partFactsOf,labels,Finset.mem_biUnion,labelPart]
+  have names : namesOK l.saved (labels f b p) n ↔ namesOK l.saved p n := by
+    simp only [namesOK,inheritedNames,newNames,facts]
+    simp only [labels,List.forall_mem_map]; rfl
+  simp only [accepts,valid f b,approval f b,(products f b p).1,(products f b p).2]
+  exact and_congr (⟨fun h => {h with names := names.mp h.names},fun h => {h with names := names.mpr h.names}⟩) Iff.rfl
+/-- A matching draft stays matched exactly when the two copies of each
+built observation carry the same level. Feasibility is erased by draft. -/
+theorem draftTest (p : Proposal V) (k : LifecycleSplit.Part V → CostBucket) :
+    (labels f b p).draft = labels f k p.draft ↔
+      ∀ a ∈ p.parts, a.built.isSome → b a = k {a with vote := none, feasibility := none} := by
+  simp only [Proposal.draft,labels,List.map_map]
+  simp only [Proposal.mk.injEq, true_and, and_true, List.map_inj_left]
+  refine forall_congr' fun a => imp_congr_right fun _ => ?_
+  cases h : a.built <;> simp [labelPart,h,level]
+theorem wrongDraft (c : ViewOn V) (s : SavedOn V) (id name : String) (p : Proposal V)
+    (ready : ∃ r, r.hole.id = id ∧ canAsk c s r)
+    (only : ∀ d ∈ pending c s id, d.name = name → d = p.draft)
+    (found : p.draft ∈ pending c s id) (named : p.name = name)
+    (diff : ∃ a ∈ p.parts, ∃ q o, a.built = some (q,o) ∧ b a ≠ o.cost) :
+    reviewReply c s id name (labels f b p) =
+      {s with trail := s.trail ++ [.rejected (.splitBy id name) .wrongDraft (.review (labels f b p))]} := by
+  have no : ¬ ∃ d ∈ pending c s id, d.name = name ∧ (labels f b p).draft = d := by
+    rintro ⟨d,hd,hn,h⟩
+    obtain ⟨a,ha,q,o,hb,ne⟩ := diff
+    have parts := congrArg Proposal.parts (h.trans (only d hd hn))
+    simp only [Proposal.draft,labels,List.map_map,List.map_inj_left] at parts
+    have obs : level o (b a) = o := by simpa [labelPart,hb,level] using parts a ha
+    exact ne (congrArg HoleObservation.cost obs)
+  rw [reviewReply,if_neg (not_or.mpr ⟨not_not.mpr ready,not_not.mpr ⟨_,found,named⟩⟩),if_pos no]
+theorem afterSplit (l : Ledger V) (p : Proposal V) (n : ℕ) (ok : accepts l p n) :
+    let x := (split l (labels f b p) n).saved
+    let y := (split l p n).saved
+    x.mission = y.mission ∧ prior x = prior y ∧
+      (∀ c, actions c x = actions c y) ∧ ∀ m a, holeScore x m a = holeScore y m a := by
+  let q := labels f b p
+  let new (d : Proposal V) : SplitEntry V := ⟨{l.saved with current := none},d,true,
+    if d.review.isSome then d.parts.map LifecycleSplit.Part.posterior else d.parts.map LifecycleSplit.Part.share,false⟩
+  have fresh (e : SplitEntry V) (he : e ∈ l.splits) (d : Proposal V)
+      (ids : d.parts.map LifecycleSplit.Part.id = p.parts.map LifecycleSplit.Part.id) : new d ≠ e := by
+    intro eq
+    obtain ⟨a,ha⟩ := List.exists_mem_of_length_pos (show 0 < p.parts.length from by have := ok.1.size; omega)
+    apply (ok.1.parts a ha).2.1
+    have mem : a.id ∈ d.parts.map LifecycleSplit.Part.id := ids.symm ▸ List.mem_map_of_mem ha
+    rw [← eq] at he
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,he,List.mem_cons_of_mem _ mem⟩)
+  have routeEq : route q = route p := by funext r; simp only [route,q,labels,List.map_map]; rfl
+  have start : (install l.saved q).mission = (install l.saved p).mission := by
+    have repl : replace q = replace p := by
+      funext r
+      simp only [replace,routeEq]; simp only [q,labels,List.map_map]
+      split
+      · congr 1; funext a; cases h : a.built <;> cases g : a.feasibility <;>
+          simp [child,labelPart,h,g,LifecycleSplit.Part.posterior,level]
+      · rfl
+    have gs : goals q l.saved = goals p l.saved := by
+      funext i; simp only [goals,q,labels,List.find?_map,Option.map_map]; rfl
+    simp only [install,repl,gs]
+  have backEq (u v : SavedOn V) (m : u.mission = v.mission)
+      (a : u.splits = l.splits ++ [new q]) (d : v.splits = l.splits ++ [new p]) (r : LifecycleHoleRows.Row) :
+      LifecycleSplit.returnNeeds u r = LifecycleSplit.returnNeeds v r := by
+    simp only [LifecycleSplit.returnNeeds,m,a,d,absent,List.foldl_append,List.foldl_cons,List.foldl_nil,List.reverse_append,
+      List.reverse_singleton,List.singleton_append,List.find?_cons]
+    have fold {F G : LifecycleHoleRows.Row → SplitEntry V → LifecycleHoleRows.Row}
+        (xs : List (SplitEntry V)) (h : ∀ e ∈ xs, ∀ z, F z e = G z e) (z : LifecycleHoleRows.Row) :
+        xs.foldl F z = xs.foldl G z := by
+      induction xs generalizing z with
+      | nil => rfl
+      | cons e xs ih => rw [List.foldl_cons,List.foldl_cons,h e (by simp)]; exact ih (fun i hi => h i (by simp [hi])) _
+    have live (z : Proposal V) : (new z).active = true := rfl
+    simp only [live,show ∀ z, (new z).proposal = z from fun _ => rfl,routeEq,beq_self_eq_true,Bool.true_and]
+    simp only [show q.parent = p.parent from rfl]
+    split_ifs <;> try rfl
+    all_goals first | apply congrArg (route p) | skip
+    all_goals apply fold; intro e he z; split <;> simp [fresh e he p rfl,fresh e he q List.map_map]
+  let run (d : Proposal V) (es : List (SplitEntry V)) :=
+    es.foldr (fun e t => if e.active then restoreRows t e.proposal else t)
+      {install l.saved d with splits := l.splits ++ [new d]}
+  have step (u v : SavedOn V) (m : u.mission = v.mission)
+      (a : u.splits = l.splits ++ [new q]) (d : v.splits = l.splits ++ [new p]) (z : Proposal V) :
+      (restoreRows u z).mission = (restoreRows v z).mission := by
+    have j : joined u z = joined v z := by funext r; simp [joined,canRejoin,m]
+    simp only [restoreRows,complete,absent,settled,m,parentNow,belief,prior,backEq u v m a d,j]
+    split <;> first | exact m | rfl
+  have equal (es : List (SplitEntry V)) :
+      let x := run q (es ++ [new q]); let y := run p (es ++ [new p])
+      x.splits = l.splits ++ [new q] ∧ y.splits = l.splits ++ [new p] ∧ Same {x with splits := y.splits} y := by
+    induction es with
+    | nil =>
+      simp only [run,List.nil_append,List.foldr_cons,List.foldr_nil,show ∀ z, (new z).active = true from fun _ => rfl,if_true]
+      let u := {install l.saved q with splits := l.splits ++ [new q]}
+      let v := {install l.saved p with splits := l.splits ++ [new p]}
+      have same := step u v start rfl rfl p
+      have m : (restoreRows u q).mission = (restoreRows u p).mission := by
+        have j : joined u q = joined u p := by
+          funext r; simp only [joined,canRejoin,back,q,labels,List.map_map]; rfl
+        simp only [restoreRows,complete,absent,parentNow,belief,j]
+        simp only [q,labels,List.map_map,List.forall_mem_map]
+        rfl
+      refine ⟨?_,?_,m.trans same,rfl,?_,?_⟩
+      all_goals unfold restoreRows; split_ifs <;> rfl
+    | cons e es ih =>
+      simp only [run,List.cons_append,List.foldr_cons]
+      split
+      · refine ⟨?_,?_,step (run q (es ++ [new q])) _ ih.2.2.mission ih.1 ih.2.1 _,rfl,?_,?_⟩
+        all_goals unfold restoreRows; split_ifs <;> first | exact ih.1 | exact ih.2.1 | exact ih.2.2.current | exact ih.2.2.trail
+      · exact ih
+  dsimp only
+  rw [split,split,if_pos ((acceptance f b l p n).mpr ok),if_pos ok,decide_eq_true ((acceptance f b l p n).mpr ok),decide_eq_true ok]
+  have h := (equal l.splits).2.2
+  exact ⟨h.mission,h.prior,h.actions,h.score⟩
+end SplitCosts
 
+open WholeClick LifecycleCostLearning
 /-- At the same step the frame sees the starting state, view and action.
 Carry that receipt once, including a cut or an absent frame. -/
 theorem stepCost (c : ViewOn V) (s : SavedOn V) (i : String) (v w : ReplyOn V)
@@ -356,20 +516,16 @@ theorem stepCost (c : ViewOn V) (s : SavedOn V) (i : String) (v w : ReplyOn V)
   | some frame =>
     simp only [TraceOn.costs]
     split <;> exact ⟨rfl,rfl⟩
-
 namespace Example
 open WholeClick.Example (x q v₀ v₁ freshFit typeFitAtFor attemptFitAtFor)
 open WholeClickDelivered.Example (first4 raw4 preChoice waiting freshAt)
 open WholeClickDelivered.Example.Measured (label two)
-
 def answerAt (k : CostBucket) : Reply := fun _ _ a => match a with
   | .fitRow _ => v₀
   | .typeHole .. => v₁
   | _ => .fill q (level (evidence .passingWitness) k)
-
 def trace (k : CostBucket) (m : Measurement) :=
   drive (answerAt k) 4 (resume x none) (seen x) [] (some (label "a" m)) initial
-
 theorem realClick (k : CostBucket) (m : Measurement) :
     WholeClickDelivered.click {first4 with frame := some (label "a" m)} (answerAt k) =
       .work (SelectionRunRecord.run raw4) "a" (.act (.fitRow "initial") [] []) (trace k m) := by
@@ -384,7 +540,6 @@ theorem realClick (k : CostBucket) (m : Measurement) :
   have h := freshAt i _ (answerAt k) (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
   rw [rawEq] at h
   exact h
-
 set_option maxHeartbeats 800000 in
 theorem sample (m : Measurement) :
     let a := trace .low m
