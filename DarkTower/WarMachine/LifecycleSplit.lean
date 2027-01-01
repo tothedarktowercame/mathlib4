@@ -1526,7 +1526,7 @@ def q := {pattern parent true Finset.univ with cite := fun _ _ => ⟨15,21⟩}
 def proposal : Proposal Bool :=
   {plan with parent := parent, text := view.text, fit := some (q,.fits), source := fun _ => .words 1}
 
-theorem savedWords : saved.trail = [.fitted (note narrowPattern "One fact") .fits,
+theorem savedWords : saved.trail = [.fitted (note narrowPattern "One fact") .fits (some {false}),
     .typing (LifecycleFirstFit.breadcrumb parent narrowPattern (fun _ => "One fact") "receipt" .inadequate)
       {false} .inadequate {false} {true} words] :=
   (narrowTyping input "One fact" "receipt" words).1
@@ -1578,6 +1578,14 @@ def conditions : JudgedList Bool :=
   ⟨input.text.contentHash,"lister","reviewer","list receipt",
     [⟨"Name",⟨0,4⟩,false,true⟩,⟨"required.",⟨5,14⟩,false,false⟩]⟩
 def listedStart := resumeOn input true none (some conditions)
+theorem narrowComparison : missing listedStart "initial" narrowPattern = {false} := by
+  have empty : finish listedStart = ∅ := by
+    ext z
+    simp [finish,LifecycleFirstFit.factsHeld,listedStart,resumeOn,conditions,JudgedList.issue,
+      JudgedList.goals,LifecycleStart.start,LifecycleStart.row,LifecycleHoleContext.Filled]
+  rw [missing,empty]
+  exact (show (SDiff.sdiff (SDiff.sdiff ({true,false} : Finset Bool) ∅) {true}) = {false} from by decide)
+
 theorem listedParent : availableParent listedStart (fromList parent conditions) ∧
     (fromList parent conditions).belief = some (prior listedStart (.attemptFill parent.hole.id)) := by
   have ok : conditions.issue input.text.contentHash = none := by
@@ -1597,7 +1605,7 @@ def refusedOnList := apply view onList (.typeHole parent.hole.id (key narrowPatt
   (.typing narrowPattern "One fact" "receipt" .inadequate {false} words)
 
 theorem refusalOnList :
-    refusedOnList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+    refusedOnList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false}),
       .typing (LifecycleFirstFit.breadcrumb parent narrowPattern (fun _ => "One fact") "receipt" .inadequate)
         {false} .inadequate {false} {true} words] ∧
     refusedOnList.mission = (freshFor input conditions.goals).mission ∧
@@ -1609,14 +1617,14 @@ theorem refusalOnList :
   have named : askable view listedStart "initial" narrowPattern := by
     simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,listedStart,resumeOn,ok,
       answered,refused]
-  have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits]} := by
+  have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false})]} := by
     rw [onList]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
+    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩,narrowComparison]
     simp [listedStart,resumeOn,ok]
   have held : heldFit view onList "initial" narrowPattern "One fact" := by
     rw [first]
-    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
+    exact ⟨named.1,⟨narrowPattern.judge,.fits,some {false},by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have fit : LifecycleFirstFit.EligibleIndex view.text onList.mission (judgments onList.trail)
       (single narrowPattern) (only narrowPattern) parent := by
     rw [first]

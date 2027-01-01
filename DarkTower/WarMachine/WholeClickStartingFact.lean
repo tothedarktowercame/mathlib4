@@ -630,7 +630,7 @@ theorem singletonMismatch :
       narrow c t (row x) = [] := by
   let c := oneView x true
   let p := patternOn x true
-  let s : SavedOn Bool := {fresh x false with trail := [.fitted (note p "Name") .fits]}
+  let s : SavedOn Bool := {fresh x false with trail := [.fitted (note p "Name") .fits (some {false})]}
   have selected := (two c _ (.fitRow "initial") (LifecycleClick.freshOpen x false)
     ((LifecycleClick.freshMenu _ _ _).trans (Finset.pair_comm _ _)) rfl rfl).1
   have named : askable c (fresh x false) "initial" p := by
@@ -639,9 +639,15 @@ theorem singletonMismatch :
   have fit : LifecycleClick.click c (fresh x false) (.fit [(p,"Name",.fits)]) = s := by
     rw [LifecycleClick.click,selected]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    exact acceptedFit c _ _ _ _ named ⟨rfl,rfl⟩
+    rw [acceptedFit c _ _ _ _ named ⟨rfl,rfl⟩]
+    have empty : LifecycleClick.finish (fresh x false) = ∅ := by
+      ext z
+      simp [LifecycleClick.finish,LifecycleFirstFit.factsHeld,fresh,LifecycleStart.start,row,LifecycleHoleContext.Filled]
+    rw [LifecycleClick.missing,empty,show SDiff.sdiff (SDiff.sdiff ((fresh x false).mission.wantOf "initial") ∅) p.square.thenYields =
+      {false} from (show (SDiff.sdiff (SDiff.sdiff ({false} : Finset Bool) ∅) {true}) = {false} from by decide)]
+    rfl
   have held : heldFit c s "initial" p "Name" :=
-    ⟨named.1,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [s,refused]⟩
+    ⟨named.1,⟨_,_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [s,refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) (row x) := by
     have e := oneEligible x true
     refine ⟨e.listed,e.unique,e.untyped,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
@@ -654,8 +660,8 @@ theorem singletonMismatch :
       exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim
   have ask : LifecycleClick.offer c s (row x) = [.fitRow "initial"] := by
     have no : ¬LifecycleClick.fullInHand c s (row x) := by
-      rintro ⟨f,mem,_,_,_,_,full⟩
-      change EntryOn.fitted f .fits ∈ [EntryOn.fitted (note p "Name") .fits] at mem
+      rintro ⟨f,comparison,mem,_,_,_,_,full⟩
+      change EntryOn.fitted f .fits comparison ∈ [EntryOn.fitted (note p "Name") .fits (some {false})] at mem
       cases List.mem_singleton.mp mem
       have empty : finish s = ∅ := by
         ext z
@@ -751,7 +757,7 @@ theorem withoutList (reply : ReplyOn (Fin 3)) (n : ℕ) :
 
 set_option maxHeartbeats 600000 in
 theorem steps :
-    fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits]} ∧
+    fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits (some {1})]} ∧
     plan fitted view [p] = .act (.askSplit "initial") [some (.askSplit "initial"),some (.fitRow "initial")] [] ∧
     heldFit view fitted "initial" p "Name" ∧
     LifecycleFirstFit.EligibleIndex view.text fitted.mission (judgments fitted.trail)
@@ -759,14 +765,19 @@ theorem steps :
   have named : askable view start "initial" p := by
     simp [askable,LifecycleClick.listedPattern,view,key,start,resumeOn,usable.1,
       LifecycleClick.answered,refused,p,patternOn]
-  have eq : fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits]} := by
+  have eq : fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits (some {1})]} := by
     rw [fitted]
     simp only [fit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
     rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩,show start.trail = [.conditions list] from (readList x 0 list usable.1).2.2.2]
+    rw [LifecycleClick.missing,show start.mission.wantOf "initial" = {0,1} from
+      (readList x 0 list usable.1).1.trans usable.2,show LifecycleClick.finish start = ∅ from
+      (readList x 0 list usable.1).2.1]
+    rw [show (({0,1} : Finset (Fin 3)) \ ∅) \ p.square.thenYields = {1} from
+      (show (SDiff.sdiff (SDiff.sdiff ({0,1} : Finset (Fin 3)) ∅) {0}) = {1} from by decide)]
     rfl
   have held : heldFit view fitted "initial" p "Name" := by
     rw [eq]
-    exact ⟨named.1,⟨p.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
+    exact ⟨named.1,⟨p.judge,.fits,some {1},by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex view.text fitted.mission (judgments fitted.trail)
       (single p) (only p) (row x) := by
     rw [eq]
@@ -793,7 +804,7 @@ theorem steps :
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
   have eqFit := lastFit view held ok [.conditions list] (congrArg SavedOn.trail eq) (by simp)
   have no : ¬LifecycleClick.fullInHand view fitted (row x) := by
-    rintro ⟨f,mem,_,_,_,_,full⟩
+    rintro ⟨f,comparison,mem,_,_,_,_,full⟩
     rw [eq] at mem
     simp only [List.mem_cons,List.not_mem_nil,or_false,reduceCtorEq,false_or] at mem
     cases mem
@@ -929,7 +940,7 @@ theorem splitReady :
     let u : SavedOn (Fin 3) := {fitted with trail := fitted.trail ++ [.rejected (.askSplit "initial") .wrongAction (LifecycleClick.describe pass)]}
     have present : key p ∈ LifecycleClick.fitsInHand view u (row x) := by
       apply LifecycleClick.inHand _ (q := "Name")
-      · refine ⟨held.1,⟨p.judge,.fits,?_,⟨rfl,rfl⟩,by simp [u,view,steps.1,LifecycleClick.samples,p,patternOn]⟩,?_⟩
+      · refine ⟨held.1,⟨p.judge,.fits,some {1},?_,⟨rfl,rfl⟩,by simp [u,view,steps.1,LifecycleClick.samples,p,patternOn]⟩,?_⟩
         · simp [u,steps.1]
         · simp [u,steps.1,refused,note,p,patternOn,view,LifecycleClick.citation]
       · simpa [u,judgments] using good
@@ -940,7 +951,7 @@ theorem splitReady :
     change LifecycleClick.inHandParts view u (row x) ≠ []
     have part : (note p "Name",{0}) ∈ LifecycleClick.inHandParts view u (row x) := by
       apply List.mem_filterMap.mpr
-      refine ⟨.fitted (note p "Name") .fits,by simp [u,steps.1],?_⟩
+      refine ⟨.fitted (note p "Name") .fits (some {1}),by simp [u,steps.1],?_⟩
       dsimp only
       have owe : LifecycleClick.owed u (row x) = {0,1} := by rw [LifecycleClick.owed,blank,goal,Finset.sdiff_empty]
       rw [owe,if_pos ⟨present,rfl,rfl,⟨rfl,rfl⟩,by decide,by decide⟩]

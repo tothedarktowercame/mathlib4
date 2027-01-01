@@ -523,7 +523,7 @@ theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
   have hand := SituatedNextMove.Example.oneInHand x q
   have menu : actions (v x) (fitted x q) = {.typeHole "initial" (key (pattern x)),.stop} := by
     rw [LifecycleClick.fittedOne]
-    let t : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits]
+    let t : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits (some ∅)]
     have ok := LifecycleClick.eligible x t (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,t])
     have held : heldFit (seen x) (LifecycleClick.state x .untyped (1/2) t) "initial" (pattern x) q :=
       ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.state,t,seen,LifecycleClick.samples],by simp [LifecycleClick.refused,LifecycleClick.state,t]⟩

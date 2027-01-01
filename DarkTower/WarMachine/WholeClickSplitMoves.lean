@@ -228,7 +228,7 @@ theorem initialMove : WholeClick.plan listedStart view [] = .act (.fitRow "initi
     simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,canAsk,listedAsk,workerReady,canFill,maySplit,narrow,inHandParts,LifecycleStart.start,LifecycleStart.row]
 
 theorem firstNote : onList = {listedStart with trail := [.conditions conditions,
-    .fitted (note narrowPattern "One fact") .fits]} := by
+    .fitted (note narrowPattern "One fact") .fits (some {false})]} := by
   have ok : conditions.issue input.text.contentHash = none := by
     simp [conditions,JudgedList.issue,JudgedList.goals]
   have named : askable view listedStart "initial" narrowPattern := by
@@ -236,7 +236,7 @@ theorem firstNote : onList = {listedStart with trail := [.conditions conditions,
       answered,refused]
   rw [onList]
   simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-  rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
+  rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩,LifecycleSplit.Example.Refusal.narrowComparison]
   simp [listedStart,resumeOn,ok]
 
 def duplicateFit : EntryOn Bool := .rejected (.fitRow "initial") .refusedBefore
@@ -246,13 +246,12 @@ def repeated (n : ℕ) := {onList with trail := onList.trail ++ List.replicate n
 theorem fitAgain (n : ℕ) :
     apply view (repeated n) (.fitRow "initial") fit = repeated (n+1) := by
   have old : narrowPattern.patternHash ∈ answered "initial" view.textHash (repeated n) := by
-    have first : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
-      simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
-        answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
+    have first : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false})] := by
+      rw [firstNote]
     rw [answered,List.mem_append]
     right
     apply List.mem_filterMap.mpr
-    refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp [repeated,first],?_⟩
+    refine ⟨.fitted (note narrowPattern "One fact") .fits (some {false}),by simp [repeated,first],?_⟩
     rfl
   simp only [fit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
   rw [refusedFitAgain _ _ _ _ old]
@@ -274,13 +273,13 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
   have named : askable view listedStart "initial" narrowPattern := by
     simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,listedStart,resumeOn,ok,
       answered,refused]
-  have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits]} := by
+  have first : onList = {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false})]} := by
     rw [onList]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
+    rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩,LifecycleSplit.Example.Refusal.narrowComparison]
     simp [listedStart,resumeOn,ok]
   let t := {onList with trail := onList.trail ++ es}
-  have trail : t.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] ++
+  have trail : t.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false})] ++
       es := by rw [show t = {onList with trail := onList.trail ++ es} from rfl,first]
   have silent {m : Type} (f : EntryOn Bool → Option m) (a : f duplicateFit = none)
       (b : f firstLength = none) : es.filterMap f = [] := by
@@ -300,7 +299,7 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
     simp only [refused,trail,List.filterMap_append]
     rw [silent _ rfl rfl]; rfl
   have held : heldFit view t "initial" narrowPattern "One fact" := by
-    exact ⟨named.1,⟨narrowPattern.judge,.fits,by simp [trail],⟨rfl,rfl⟩,by simp [mayJudge,writtenBy,trail,view,oneView,samples]; intro x h; rcases quiet x h with rfl|rfl <;> rfl⟩,by rw [denied]; simp⟩
+    exact ⟨named.1,⟨narrowPattern.judge,.fits,some {false},by simp [trail],⟨rfl,rfl⟩,by simp [mayJudge,writtenBy,trail,view,oneView,samples]; intro x h; rcases quiet x h with rfl|rfl <;> rfl⟩,by rw [denied]; simp⟩
   have eligible : LifecycleFirstFit.EligibleIndex view.text t.mission (judgments t.trail)
       (LifecycleClick.single narrowPattern) (only narrowPattern) parent := by
     rw [whole,history]
@@ -376,7 +375,7 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
     rw [SituatedNextMove.extra,rows]
     simp only [List.flatMap_cons,if_pos entry,List.flatMap_nil,List.append_nil]; rfl
   have no : ¬fullInHand view t parent := by
-    rintro ⟨f,mem,_,_,_,_,full⟩
+    rintro ⟨f,comparison,mem,_,_,_,_,full⟩
     rw [trail] at mem
     rcases List.mem_append.mp mem with h|h
     · simp only [List.mem_cons,List.not_mem_nil,or_false,reduceCtorEq,false_or] at h
@@ -437,11 +436,11 @@ theorem narrowMenu (s : SavedOn Bool) (v : ViewOn Bool)
       LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
 
 theorem onlyNarrow (s : SavedOn Bool) (v : ViewOn Bool)
-    (same : s.mission = listedStart.mission) (notes : ∀ f, EntryOn.fitted f .fits ∈ s.trail →
+    (same : s.mission = listedStart.mission) (notes : ∀ f comparison, EntryOn.fitted f .fits comparison ∈ s.trail →
       f = note narrowPattern "One fact") :
     ¬ fullInHand v s parent := by
-  rintro ⟨f,mem,_,_,_,_,full⟩
-  rw [notes _ mem,owed,show parent.hole.id = "initial" from rfl,same,rowList.2.2] at full
+  rintro ⟨f,comparison,mem,_,_,_,_,full⟩
+  rw [notes _ _ mem,owed,show parent.hole.id = "initial" from rfl,same,rowList.2.2] at full
   have empty : finish s = ∅ := by
     simp [finish,same,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
       LifecycleStart.row,LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
@@ -478,7 +477,7 @@ theorem firstPart : askNow view onList parent := by
     by rw [same]; exact old.2.1,conditions,?_,ok,?_⟩,?_,?_,?_⟩
   · have mem : (note narrowPattern "One fact",{true}) ∈ inHandParts view onList parent := by
       apply List.mem_filterMap.mpr
-      refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp [firstNote],?_⟩
+      refine ⟨.fitted (note narrowPattern "One fact") .fits (some {false}),by simp [firstNote],?_⟩
       have empty := (narrowMenu onList view (by rw [firstNote]) (onlyNarrow _ _ (by rw [firstNote])
         (by simp [firstNote])) (by simp [firstNote])).2.2
       dsimp only
@@ -518,7 +517,7 @@ theorem asksAgain : askNow afterWriting.2 afterWriting.1 parent := by
   have atFirst := firstPart.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])
   rw [firstNote] at atFirst
   have keyHere : key narrowPattern ∈ fitsInHand writtenView
-      {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+      {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false}),
         .noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key splitPattern,"writer")]]} parent := by
     have keyOld : key narrowPattern ∈ fitsInHand view onList parent := by
       have old := (firstPart.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).1.2.2.2.2.resolve_left
@@ -535,9 +534,9 @@ theorem asksAgain : askNow afterWriting.2 afterWriting.1 parent := by
     apply inHand _ (q := z)
     · refine ⟨⟨held.1.1,held.1.2.1,?_⟩,?_,?_⟩
       · exact List.mem_cons_of_mem _ held.1.2.2
-      · obtain ⟨j,d,mem,good⟩ := held.2.1
+      · obtain ⟨j,d,comparison,mem,good⟩ := held.2.1
         rw [firstNote] at mem
-        refine ⟨j,d,by simp at mem ⊢; exact mem,good.1,?_⟩
+        refine ⟨j,d,comparison,by simp at mem ⊢; exact mem,good.1,?_⟩
         have h := good.2
         rw [firstNote] at h
         have hash : p.patternHash = narrowPattern.patternHash := congrArg Prod.snd eq
@@ -553,7 +552,7 @@ theorem asksAgain : askNow afterWriting.2 afterWriting.1 parent := by
         LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
     apply List.ne_nil_of_mem (a := (note narrowPattern "One fact",{true}))
     apply List.mem_filterMap.mpr
-    refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp,?_⟩
+    refine ⟨.fitted (note narrowPattern "One fact") .fits (some {false}),by simp,?_⟩
     dsimp only
     rw [if_pos ⟨keyHere,rfl,rfl,⟨rfl,rfl⟩,by change (owed listedStart parent \ {true}).Nonempty; rw [owe]; decide,
         by change (owed listedStart parent ∩ {true}).Nonempty; rw [owe]; decide⟩]
@@ -628,7 +627,7 @@ theorem readyBatch : draftBatch afterWriting.2 afterWriting.1 parent [proposed] 
     · intro i _ _
       simp [splitPattern,LifecycleSplit.Example.pattern]
 
-theorem proposedTrail : afterDrafting.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+theorem proposedTrail : afterDrafting.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits (some {false}),
     .noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key splitPattern,"writer")],
     .proposals "initial" view.textHash [proposed]] := by
   rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.1,wrotePart.2,negative,firstNote]; rfl
@@ -1276,12 +1275,13 @@ def afterReport := apply catalog typed (.attemptFill "initial") report
 def hole : Row := {parent with hole := {parent.hole with typing := .typed "Both facts"}, belief := some (1/10)}
 
 def checked := apply catalog listedStart (.fitRow "initial") fitBoth
-theorem fitSaved : checked = {listedStart with trail := [.conditions conditions,.fitted (note both "Both facts") .fits]} := by
+theorem fitSaved : checked = {listedStart with trail := [.conditions conditions,.fitted (note both "Both facts") .fits (some ∅)]} := by
   have named : askable catalog listedStart "initial" both := by
     simp [askable,listedPattern,catalog,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
       answered,refused,key,both,LifecycleSplit.Example.pattern,view,oneView,parent,LifecycleStart.row]
   simp only [checked,apply,fitBoth,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-  rw [acceptedFit catalog _ _ _ _ named ⟨rfl,rfl⟩]
+  rw [acceptedFit catalog _ _ _ _ named ⟨rfl,rfl⟩,show missing listedStart "initial" both = ∅ from
+    Finset.sdiff_eq_empty_iff_subset.mpr (Finset.subset_univ _)]
   simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
 theorem typedSaved : typed =
     ⟨{listedStart.mission with
@@ -1291,7 +1291,7 @@ theorem typedSaved : typed =
       []⟩ := by
   have named : heldFit catalog checked "initial" both "Both facts" := by
     rw [fitSaved]
-    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
+    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,some ∅,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex catalog.text checked.mission (judgments checked.trail)
       (LifecycleClick.single both) (only both) parent := by
     rw [fitSaved]
@@ -1363,7 +1363,7 @@ def draft := divided.draft
 def asked := apply catalog afterReport ask (.proposals [draft])
 
 theorem beforeAsk : afterReport.trail =
-    [.conditions conditions,.fitted (note both "Both facts") .fits,
+    [.conditions conditions,.fitted (note both "Both facts") .fits (some ∅),
       .typing (LifecycleFirstFit.breadcrumb parent both (fun _ => "Both facts") "receipt" .adequate),
       .notDone "initial" "Both facts" "worker" "One part at a time" "worker receipt" (1/2) (1/10) [] catalog.textHash] ∧
     afterReport.mission.wantOf "initial" = Finset.univ ∧ afterReport.mission.stated.holds = ∅ ∧
@@ -1496,7 +1496,7 @@ theorem firstChoice : WholeClick.plan listedStart catalog [] = .act (.fitRow "in
 theorem typeChoice : WholeClick.plan checked catalog [both] = .act (.typeHole "initial" (key both)) [] [] := by
   have named : heldFit catalog checked "initial" both "Both facts" := by
     rw [fitSaved]
-    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
+    refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,some ∅,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
   have ok : LifecycleFirstFit.EligibleIndex catalog.text checked.mission (judgments checked.trail)
       (LifecycleClick.single both) (only both) parent := by
     rw [fitSaved]

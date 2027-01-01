@@ -812,7 +812,7 @@ open LifecycleClick (seen fitted catalogue pattern key state)
 theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
     InHand (seen x) (catalogue x) (fitted x q) := by
   rw [LifecycleClick.fittedOne]
-  let l : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits]
+  let l : List LifecycleClick.Entry := [.fitted (LifecycleClick.note (pattern x) q) .fits (some ∅)]
   have ok := LifecycleClick.eligible x l (by simp [LifecycleFirstFit.openQuestion,LifecycleClick.judgments,l])
   have named : LifecycleClick.heldFit (seen x) (state x .untyped (1/2) l) "initial" (pattern x) q :=
     ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [state,l,seen,LifecycleClick.samples],by simp [LifecycleClick.refused,state,l]⟩

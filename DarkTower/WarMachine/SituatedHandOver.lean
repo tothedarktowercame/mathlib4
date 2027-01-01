@@ -385,7 +385,7 @@ def twoFailed : SavedOn (Fin 3) :=
   ⟨{ (mixed (1/10)).mission with
       rows := [row input,typedRow (1/10),another]
       wantOf := fun i => if i = "another" then {0} else (mixed (1/10)).mission.wantOf i },
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits],[]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[]⟩
 
 def twoView : ViewOn (Fin 3) := { view with entries := LifecycleClick.samples [LifecycleClick.key alt] }
 
@@ -415,7 +415,7 @@ theorem twoRetries :
       (by simp [twoFailed,another,typedRow,other,row])
     rw [show "initial" = (row input).hole.id from rfl, offers.1]
     have named : LifecycleClick.heldFit twoView twoFailed (row input).hole.id alt "Separate jobs" :=
-      ⟨⟨rfl,rfl,by simp [twoView,LifecycleClick.key]⟩,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,
+      ⟨⟨rfl,rfl,by simp [twoView,LifecycleClick.key]⟩,⟨_,_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,
         by simp [LifecycleClick.refused,twoFailed]⟩
     have full : LifecycleClick.missing twoFailed (row input).hole.id alt = ∅ := by
       simp [LifecycleClick.missing,LifecycleClick.finish,twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,

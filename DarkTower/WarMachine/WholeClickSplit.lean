@@ -153,6 +153,11 @@ def endMark : EntryOn Bool := .lengthReached 4 false false
   [.written "initial" view.textHash (key splitPattern),.draft "initial" view.textHash proposed.name] false
 def endedSave := appendPassive afterDrafting endMark
 
+theorem firstFitRecorded :
+    firstTrace.last.trail[1]? = some (.fitted (note narrowPattern "One fact") .fits (some {false})) := by
+  rw [firstFour.2.1,proposedTrail]
+  rfl
+
 theorem firstWorkLeft : firstTrace.left =
     [.written "initial" view.textHash (key splitPattern),.draft "initial" view.textHash proposed.name] := by
   have same : afterDrafting.mission = listedStart.mission := by
@@ -169,7 +174,7 @@ theorem firstWorkLeft : firstTrace.left =
   have v : reply afterWriting.1 afterWriting.2 ask = .proposals [proposed] := by
     simp [reply,ask,wrotePart.2,negative,firstNote]
   have created : firstTrace.moves.flatMap MoveOn.created =
-      [.fitted (note narrowPattern "One fact") .fits,
+      [.fitted (note narrowPattern "One fact") .fits (some {false}),
         .written "initial" view.textHash [(key splitPattern,"writer")],
         .proposals "initial" view.textHash [proposed]] := by
     unfold firstTrace
@@ -212,7 +217,7 @@ theorem firstWorkLeft : firstTrace.left =
     rw [remaining,if_pos ⟨ok,ready,row⟩]
     simp [proposedTrail,answered,refused,note,citation,narrowPattern,patternOn,key,wrotePart.1,
       writtenView,view,oneView,keys,splitDraft,splitPattern,q,LifecycleSplit.Example.pattern]
-  have noFit : remaining afterDrafting afterWriting.2 (.fitted (note narrowPattern "One fact") .fits) = [] := by
+  have noFit : remaining afterDrafting afterWriting.2 (.fitted (note narrowPattern "One fact") .fits (some {false})) = [] := by
     rw [remaining]
     split
     · rfl
@@ -418,14 +423,21 @@ def askFitter : ReplyOn Bool := fun s _ a => match a with
   | .writePattern _ => write
   | _ => .nothing
 
-theorem oneFit : held = {start with trail := [.fitted (note narrowPattern "One fact") .fits]} := by
+theorem oneFit : held = {start with trail := [.fitted (note narrowPattern "One fact") .fits (some {false})]} := by
   have named : askable view start "initial" narrowPattern := by
     simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,start,fresh,answered,refused]
   simp only [held,fit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
-  exact acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩
+  rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
+  have empty : finish start = ∅ := by
+    ext z
+    simp [finish,LifecycleFirstFit.factsHeld,start,fresh,LifecycleStart.start,LifecycleStart.row,LifecycleHoleContext.Filled]
+  rw [missing,empty]
+  rw [show SDiff.sdiff (SDiff.sdiff (start.mission.wantOf "initial") ∅) narrowPattern.square.thenYields = {false} from
+    (show (SDiff.sdiff (SDiff.sdiff ({false} : Finset Bool) ∅) {true}) = {false} from by decide)]
+  rfl
 
 theorem decision (s : SavedOn Bool) (eq : s.mission = start.mission)
-    (noteOnly : ∀ f, EntryOn.fitted f .fits ∈ s.trail → f = note narrowPattern "One fact")
+    (noteOnly : ∀ f comparison, EntryOn.fitted f .fits comparison ∈ s.trail → f = note narrowPattern "One fact")
     (noList : parentStatement s parent = none)
     (openWrite : ¬ closed s "initial" view.textHash .write) :
     let a := if needsWrite "initial" view.textHash s.trail.reverse then
@@ -436,8 +448,8 @@ theorem decision (s : SavedOn Bool) (eq : s.mission = start.mission)
     simp [finish,eq,start,fresh,LifecycleStart.start,LifecycleStart.row,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
   have no : ¬fullInHand view s parent := by
-    rintro ⟨f,mem,_,_,_,_,full⟩
-    rw [noteOnly _ mem,owed,empty,eq,show start.mission.wantOf parent.hole.id = {false} from rfl] at full
+    rintro ⟨f,comparison,mem,_,_,_,_,full⟩
+    rw [noteOnly _ _ mem,owed,empty,eq,show start.mission.wantOf parent.hole.id = {false} from rfl] at full
     exact (by decide : ¬ ({false} : Finset Bool) \ ∅ ⊆ {true}) full
   have idle : ¬ settled s parent := by
     simp [settled,eq,start,fresh,LifecycleStart.start,parent,LifecycleStart.row,LifecycleFirstFit.facts,
@@ -770,7 +782,7 @@ theorem fullAtSecond :
   have listed : listedPattern afterWriting.2 "initial" splitPattern := by
     rw [wrotePart.1]
     exact ⟨rfl,rfl,List.mem_cons_self⟩
-  have saved : t.trail = endedSave.trail ++ [.fitted (note splitPattern "Both facts") .fits] := by
+  have saved : t.trail = endedSave.trail ++ [.fitted (note splitPattern "Both facts") .fits (some ∅)] := by
     have named : askable afterWriting.2 endedSave "initial" splitPattern := by
       refine ⟨listed,?_⟩
       simp [wrotePart.1,writtenView,endedSave,appendPassive,proposedTrail,
@@ -784,9 +796,11 @@ theorem fullAtSecond :
     rw [delayedFit.2.2.2]
     simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil,
       acceptedFit _ _ _ _ _ named good]
+    rw [show missing endedSave "initial" splitPattern = ∅ from
+      Finset.sdiff_eq_empty_iff_subset.mpr (Finset.subset_univ _)]
   have named : heldFit afterWriting.2 t "initial" splitPattern "Both facts" := by
     refine ⟨listed,
-      ⟨splitPattern.judge,.fits,by simp [saved],⟨rfl,rfl⟩,?_⟩,?_⟩
+      ⟨splitPattern.judge,.fits,some ∅,by simp [saved],⟨rfl,rfl⟩,?_⟩,?_⟩
     · simp [saved,wrotePart.1,writtenView,endedSave,appendPassive,proposedTrail,endMark,listedWriter,view,oneView,samples,keys,patternOn,splitDraft,Draft.listing,q,key,
         writtenBy,note,citation,splitPattern,LifecycleSplit.Example.pattern]
     · simp [saved,endedSave,appendPassive,proposedTrail,endMark,refused,note,citation,
@@ -1365,7 +1379,7 @@ theorem firstWork : trace.moves.map MoveOn.action =
     show (SituatedMove.step catalog afterReport ask (.proposals [draft])).2 = catalog from rfl,
     openRow,Bool.false_eq_true,if_false,Ending.advance]
   have created : (step listedStart catalog (.fitRow "initial") fitBoth).created =
-      [.fitted (note both "Both facts") .fits] := by
+      [.fitted (note both "Both facts") .fits (some ∅)] := by
     change checked.trail.drop listedStart.trail.length = _
     rw [fitSaved]
     rfl
@@ -1377,7 +1391,7 @@ theorem firstWork : trace.moves.map MoveOn.action =
   have waiting : pending catalog asked "initial" = [draft] := by
     rw [draftSaved]
     exact pendingAfter batchOK
-  have gone : remaining asked catalog (.fitted (note both "Both facts") .fits) = [] := by
+  have gone : remaining asked catalog (.fitted (note both "Both facts") .fits (some ∅)) = [] := by
     have none : Action.typeHole "initial" (key both) ∉ actions catalog asked := by
       rw [actions,LifecycleClick.menu,draftSaved,reportOpens.1]
       simp [LifecycleHoleWork.CanWork,hole,parent,LifecycleStart.row]

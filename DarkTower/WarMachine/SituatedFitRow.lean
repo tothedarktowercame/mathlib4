@@ -243,7 +243,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
     congr 1
     funext a
     cases a <;> try rfl
-    rename_i f v
+    rename_i f v comparison
     cases v <;> try rfl
     apply if_congr
     · apply exists_congr
@@ -404,7 +404,7 @@ theorem freshPlans {T : ℕ} (ht : 2 ≤ T) (π : Policy (Move (Entry noneYet R)
 def catalogue : Catalogue (Fin 3) := [(alt,.fits)]
 def mixed : SavedOn (Fin 3) :=
   ⟨{two with wantOf := fun i => if i = "initial" then {2} else {1}},
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits],[]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[]⟩
 
 theorem mixedEligible : EligibleIndex text mixed.mission (judgments mixed.trail) (LifecycleClick.single alt)
     (LifecycleClick.only alt) (row input) := by
@@ -424,7 +424,7 @@ theorem mixedMenu :
     actions view mixed = {.typeHole "initial" (LifecycleClick.key alt),.fitRow "other",.stop} := by
   have named : LifecycleClick.fitsInHand view mixed (row input) = [LifecycleClick.key alt] := by
     unfold LifecycleClick.fitsInHand
-    rw [show mixed.trail = [.fitted (LifecycleClick.note alt "Separate jobs") .fits] from rfl]
+    rw [show mixed.trail = [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)] from rfl]
     simp only [List.filterMap_cons,List.filterMap_nil]
     rw [if_pos]
     · rfl
@@ -434,7 +434,7 @@ theorem mixedMenu :
       LifecycleClick.citation,alt,LifecycleFirstFit.Example.pattern]
     grind
   have full : LifecycleClick.fullInHand view mixed (row input) :=
-    ⟨_,List.mem_singleton_self _,by rw [named]; exact List.mem_singleton_self _,rfl,rfl,⟨rfl,rfl⟩,by
+    ⟨_,_,List.mem_singleton_self _,by rw [named]; exact List.mem_singleton_self _,rfl,rfl,⟨rfl,rfl⟩,by
       simp [LifecycleClick.owed,finish,mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,
         LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern]⟩
@@ -493,7 +493,7 @@ theorem fakeEligible : EligibleIndex text mixed.mission (judgments mixed.trail)
 
 theorem substituted : ¬ InHand view (LifecycleClick.single fake) mixed := by
   intro hand
-  obtain ⟨q,⟨_,⟨j,d,mem,_⟩,_⟩,_⟩ := hand.2.2.1 (LifecycleClick.only fake)
+  obtain ⟨q,⟨_,⟨j,d,comparison,mem,_⟩,_⟩,_⟩ := hand.2.2.1 (LifecycleClick.only fake)
   have eq := (LifecycleClick.EntryOn.fitted.inj (List.mem_singleton.mp mem)).1
   have yields := congrArg LifecycleClick.FitNote.thenFacts eq
   exact (by decide : ({0} : Finset (Fin 3)) ≠ {2}) yields

@@ -150,7 +150,7 @@ theorem writing :
               apply List.filterMap_eq_nil_iff.mpr
               intro e he
               cases e <;> try rfl
-              rename_i f d
+              rename_i f d comparison
               cases d <;> try rfl
               simp [LifecycleClick.listedPattern,emptyView]
             rw [LifecycleClick.emptyOffer _ _ _ empty]
@@ -1231,7 +1231,7 @@ theorem answerOnce :
   have eq : store' i₁ misses "a" = some afterFailure := SelectionFeasibility.Example.failedOnce.1
   dsimp only
   rw [answerStore,Function.update_self,eq]
-  have change : tried = state x (.typed q) (1/10) [.fitted (LifecycleClick.note (LifecycleClick.pattern x) q) .fits,
+  have change : tried = state x (.typed q) (1/10) [.fitted (LifecycleClick.note (LifecycleClick.pattern x) q) .fits (some ∅),
       .typing (LifecycleClick.judge x q .adequate),.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)] :=
     (LifecycleClick.run_failed_fill x q).1
   have h : again = state x (.typed q) (1/2) (afterFailure.trail ++ [mark]) := by
@@ -1711,6 +1711,7 @@ theorem fits :
       view,enlarged,seen,LifecycleClick.keys,afterFit,state,LifecycleClick.answered,LifecycleClick.refused,
       l,oldNote,LifecycleClick.note,LifecycleClick.citation,alternative,LifecycleClick.pattern,LifecycleClick.patternOn]
       rfl) ⟨rfl,rfl⟩]
+    rw [show LifecycleClick.missing afterFit "initial" (alternative x) = ∅ from LifecycleClick.freshMissing x ()]
     rfl
 
 theorem typedStep :
@@ -1793,6 +1794,7 @@ theorem firstRun :
         LifecycleClick.refused,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh]⟩
     simp only [step,SituatedMove.step,oldFit,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,
       if_false,List.foldl_cons,List.foldl_nil,LifecycleClick.recordFit,if_neg named.2,if_neg (not_not.mpr named.1)]
+    rw [show LifecycleClick.missing (LifecycleClick.resume x none) "initial" (LifecycleClick.pattern x) = ∅ from LifecycleClick.freshMissing x ()]
     rfl
   have eq : t =
       ⟨[step (LifecycleClick.resume x none) view (.fitRow "initial") oldFit,
@@ -1973,7 +1975,7 @@ def low : SavedOn Bool :=
   {start with mission := {start.mission with rows := [{a with belief := some (1/10)},b]}, trail := [request,miss]}
 def written : SavedOn Bool := {low with trail := low.trail ++
   [.written "other" x.text.contentHash (LifecycleClick.authors [draft])]}
-def fitted : SavedOn Bool := {written with trail := written.trail ++ [.fitted (LifecycleClick.note weak q) .fits]}
+def fitted : SavedOn Bool := {written with trail := written.trail ++ [.fitted (LifecycleClick.note weak q) .fits (some ∅)]}
 
 theorem firstActions :
     actions view start = {.attemptFill "initial",.writePattern "other",.stop} ∧
@@ -2181,7 +2183,7 @@ theorem missing :
           LifecycleClick.FitReply.fits,LifecycleClick.FitReply.read],eligible⟩
     unfold LifecycleClick.fitsInHand
     rw [show fitted.trail = [request,miss,.written "other" x.text.contentHash (LifecycleClick.authors [draft]),
-      .fitted (LifecycleClick.note weak q) .fits] from rfl] at matchOne ⊢
+      .fitted (LifecycleClick.note weak q) .fits (some ∅)] from rfl] at matchOne ⊢
     simp only [List.filterMap_cons,List.filterMap_nil,request,miss]
     simp only [request,miss] at matchOne
     rw [if_pos matchOne]
@@ -2191,7 +2193,7 @@ theorem missing :
   have menu : actions library fitted = {.attemptFill "initial",.typeHole "other" (LifecycleClick.key weak),.stop} := by
     have eq : LifecycleClick.offer library fitted b = [.typeHole "other" (LifecycleClick.key weak)] := by
       have full : LifecycleClick.fullInHand library fitted b :=
-        ⟨_,List.mem_append_right _ (List.mem_singleton_self (EntryOn.fitted (LifecycleClick.note weak q) .fits)),
+        ⟨_,_,List.mem_append_right _ (List.mem_singleton_self (EntryOn.fitted (LifecycleClick.note weak q) .fits (some ∅))),
           by rw [offered]; exact List.mem_singleton_self _,rfl,rfl,⟨rfl,rfl⟩,by
           apply Finset.sdiff_subset.trans
           change fitted.mission.wantOf b.hole.id ⊆ {false}
@@ -2265,6 +2267,9 @@ theorem thirdStep :
     if_false,List.foldl_cons,List.foldl_nil]
   rw [LifecycleClick.acceptedFit _ _ _ _ _ ok (by simp [library,draft,written,low,start,request,miss,LifecycleClick.authors,LifecycleClick.Draft.listing,
       LifecycleClick.note,weak,good,LifecycleClick.patternOn,LifecycleClick.citation])]
+  rw [show LifecycleClick.missing written "other" weak = ∅ from
+    Finset.sdiff_eq_empty_iff_subset.mpr (Finset.Subset.trans Finset.sdiff_subset (by
+      change ({false} : Finset Bool) ⊆ {false}; exact Finset.Subset.rfl))]
   rfl
 
 def trace := drive reply plannedLength start view
