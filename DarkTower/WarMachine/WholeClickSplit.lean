@@ -64,7 +64,14 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
 theorem lastFill : delivered filledB = true ∧
     (filledB.mission.rows.map (·.hole.id)) = ["initial","A","B"] ∧
     finish filledB = Finset.univ := by
-  simp [filledB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
+  have trail : filledA.trail = drafted.trail ++
+      [.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
+        (27/28) (243/244) []] := by
+    rw [writtenA,restoreTrail]
+    unfold writeFill
+    dsimp only
+    rw [show accepted.trail = drafted.trail by rw [installed,split,if_pos validAnswer,restoreTrail]; rfl]
+  simp [trail,afterDraft.2,refusalOnList.1,mark,filledB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
     firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
     LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
     settled,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
@@ -951,7 +958,9 @@ theorem readyParts : installedNew.mission.rows = [child proofReply partA,child p
 theorem writtenA : firstA = restoreCompleted (writeFill installedNew passedA
     (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
       (27/28) (243/244) [])) := by
-  simp [firstA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,
+  have trail : installedNew.trail = shut.trail := by
+    rw [installedHere,split,if_pos reviewOK,restoreTrail]; rfl
+  simp [trail,trails.2,trails.1,proposedTrail,endMark,firstA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,
     child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,canFill,Available,proofReply,answer,offeredDraft,
     fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,
     reading,update,provisional,LifecycleTurn.Examples.instrument,repeatedRevision]
@@ -1050,10 +1059,18 @@ theorem choices :
       · exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 18/19) winsHalf
 
 
+theorem finalTrail : firstA.trail = shut.trail ++
+    [.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
+      (27/28) (243/244) []] := by
+  rw [writtenA,restoreTrail]
+  unfold writeFill
+  dsimp only
+  rw [show installedNew.trail = shut.trail by rw [installedHere,split,if_pos reviewOK,restoreTrail];rfl]
+
 theorem lastFill : delivered lastB = true ∧
     (lastB.mission.rows.map (·.hole.id)) = ["initial","A","B"] ∧
     finish lastB = Finset.univ := by
-  simp [lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
+  simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
     firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
     LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
     settled,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
@@ -1131,13 +1148,6 @@ theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (s
   · rw [Function.update_of_ne h,Function.update_of_ne h,untouched _ _ _ h]
     simp [laterInput,savedFirst,h]
 
-theorem finalTrail : firstA.trail = shut.trail ++
-    [.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
-      (27/28) (243/244) []] := by
-  rw [writtenA,restoreTrail]
-  unfold writeFill
-  dsimp only
-  rw [show installedNew.trail = shut.trail by rw [installedHere,split,if_pos reviewOK,restoreTrail];rfl]
 
 theorem afterPass : SelectionFeasibility.chance (SelectionFeasibility.read follow.saved) = 18/19 := by
   rw [SelectionFeasibility.read,WholeClick.lengthReads _ _ secondFour.2.2.1,secondFour.2.1,
@@ -1258,12 +1268,12 @@ theorem third : WholeClick.click thirdInput reply =
     change (apply v follow.saved tryB (LifecycleSplit.Example.pass b)).mission = _
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1]
-    simp [lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
+    simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
       firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
       LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
       settled,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
       Part.posterior,reading,update,provisional,LifecycleTurn.Examples.instrument,LifecycleFirstFit.facts,
-      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,appendPassive,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,appendPassive,TraceOn.lengthEntry,
       repeatedRevision,prior,absent,parentNow,joined,belief,LifecycleHoleContext.contextOf]
   have done : delivered (step follow.saved v tryB (LifecycleSplit.Example.pass b)).after = true := by
     unfold delivered settled

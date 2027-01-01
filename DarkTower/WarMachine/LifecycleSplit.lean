@@ -453,6 +453,8 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
 
   · split
     · exact same
+    split
+    · exact same
     · rename_i t find
       split
       · rename_i good
@@ -473,7 +475,7 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
 invalid answer or a missing row. All other action branches use the same
 write with the empty list carried along. -/
 theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i q : String)
-    (o : HoleObservation) (ids : List String) :
+    (o : HoleObservation) (ids : List String) (fresh : seenFill s i q o.artifactRevision = false) :
     apply c s (.attemptFill i) (.fill q o ids) =
       match s.mission.rows.find? (fun r => r.hole.id == i) with
       | none => {s with trail := s.trail ++ [.rejected (.attemptFill i) .wrongRow (.fill q o ids)]}
@@ -486,7 +488,7 @@ theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i 
           writeFill s { r with hole, belief := some next } (.fill q o b next ids)
         else {s with trail := s.trail ++ [.rejected (.attemptFill i)
           (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)]} := by
-  simp only [apply,LifecycleSplit.noRepeated _ _ _ empty,and_false,if_false]
+  simp only [apply,LifecycleSplit.noRepeated _ _ _ empty,fresh,Bool.false_eq_true,or_false,and_false,if_false]
   cases s.mission.rows.find? (fun r => r.hole.id == i) with
   | none => rfl
   | some r =>
@@ -922,6 +924,8 @@ theorem freeStep (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V
           by_cases eq : u.hole.id = r.hole.id <;> simp [eq,free u hu,free r good.1.1.1]
       · exact free
   · split
+    · exact free
+    split
     · exact free
     · rename_i r find
       split
@@ -1843,6 +1847,20 @@ theorem planOpen : ¬ complete (install initial.saved plan) plan := by
       base,fresh,replace,initial,plan,whole,LifecycleStart.row,goals,child,a,b] at ready
   · contradiction
 
+@[local simp] theorem openHistory : openParts.trail = [] := by
+  rw [openParts,split,if_pos acceptedPlan,restoreTrail]; rfl
+
+@[local simp] theorem firstHistory :
+    firstA.trail = [.fill a.statement {evidence .passingWitness with holeId := a.id, artifactRevision := "fill"}
+        ((child plan a).belief.getD provisional.adequacy) (update ((child plan a).belief.getD provisional.adequacy) .passingWitness)] ∧
+    firstB.trail = [.fill b.statement {evidence .passingWitness with holeId := b.id, artifactRevision := "fill"}
+        ((child plan b).belief.getD provisional.adequacy) (update ((child plan b).belief.getD provisional.adequacy) .passingWitness)] := by
+  have op : openParts.mission.rows = [child plan a,child plan b] := by
+    rw [openParts,splitOpen _ _ acceptedPlan planOpen (by simp [Ledger.splits,initial,base,fresh])]
+    simp [install,replace,initial,plan,whole,LifecycleStart.row]
+  simp [firstA,firstB,op,apply,writeFill,pass,child,a,b,canFill,Available,JudgeIndependent,
+    evidence,LifecycleTurn.Examples.obs,provisional]
+
 theorem rows :
     openParts.mission.rows = [child plan a,child plan b] ∧
     firstA.mission.rows = [filled a,child plan b] ∧
@@ -2137,6 +2155,11 @@ def reservedEnd := click library reservedStart (pass a)
     [⟨initial.saved,reservedPlan,true,reservedPlan.parts.map Part.posterior⟩] := by
   rw [reservedStart,← show (split initial reservedPlan).splits = (split initial reservedPlan).saved.splits from rfl,splitEntries,decide_eq_true acceptedCases.2]
   rfl
+
+@[local simp] theorem partialHistory : partialStart.trail = [] ∧ reservedStart.trail = [] := by
+  constructor
+  · rw [partialStart,split,if_pos acceptedCases.1,restoreTrail]; rfl
+  · rw [reservedStart,split,if_pos acceptedCases.2,restoreTrail]; rfl
 
 theorem partialDelivery :
     before (partialPlan .passingWitness) = 1/100 ∧ after (partialPlan .passingWitness) = 1/4 ∧

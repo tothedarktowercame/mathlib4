@@ -298,6 +298,28 @@ theorem reusedStep (s : SavedOn V) (c : ViewOn V) (i q : String)
     (SituatedMove.step c s a v).1 = t ∧ (step s c a v p b).after = t := by
   exact ⟨LifecycleClick.refuseRevision c s i q o ids id same,LifecycleClick.refuseRevision c s i q o ids id same⟩
 
+/-- A duplicate is a saved rejection, so it is absent from both held
+results and the set of newly usable work at the end of a click. -/
+theorem duplicateFill (s : SavedOn V) (c : ViewOn V) (i q : String)
+    (o : LifecycleTurn.HoleObservation) (ids : List String) (p : List (Option Action)) (b : List Action)
+    (id : o.holeId = i) (same : LifecycleClick.seenFill s i q o.artifactRevision = true) :
+    let m := step s c (.attemptFill i) (.fill q o ids) p b
+    m.after.mission = s.mission ∧ m.after.splits = s.splits ∧
+    m.heldResult = false ∧ m.created = [] := by
+  dsimp only [step,SituatedMove.step]
+  rw [LifecycleClick.repeatFill _ _ _ _ _ _ id same]
+  simp [MoveOn.heldResult,MoveOn.created]
+
+theorem duplicateReport (s : SavedOn V) (c : ViewOn V) (i q worker words receipt : String)
+    (ids : List String) (p : List (Option Action)) (b : List Action)
+    (same : LifecycleClick.seenReport s i worker receipt = true) :
+    let m := step s c (.attemptFill i) (.notDone i q worker words receipt ids) p b
+    m.after.mission = s.mission ∧ m.after.splits = s.splits ∧
+    m.heldResult = false ∧ m.created = [] := by
+  dsimp only [step,SituatedMove.step]
+  rw [LifecycleClick.repeatReport _ _ _ _ _ _ _ _ same]
+  simp [MoveOn.heldResult,MoveOn.created]
+
 theorem reusedReplay (s : SavedOn V) (c : ViewOn V) (st : StoreOn V) (key i q : String)
     (o : LifecycleTurn.HoleObservation) (ids : List String)
     (id : o.holeId = i) (same : LifecycleSplit.repeatedRevision s i o) :
@@ -1772,7 +1794,7 @@ theorem retryAtHalf :
   have eq : (step (state x (.typed q) (9/10) (first x q).trail) (seen x) (.attemptFill "initial") answer).after =
       state x (.typed q) (1/2) ((first x q).trail ++
         [.notDone "initial" q "worker" "The checker could not start." "worker receipt" (9/10) (1/2) [] (row x).hole.place.reading.contentHash]) := by
-    simp [step,SituatedMove.step,LifecycleClick.apply,answer,state,row,
+    simp [step,SituatedMove.step,LifecycleClick.apply,answer,state,row,(LifecycleClick.run_two x q).2.1,
       LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.writeFill,LifecycleClick.settled,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleStart.start,LifecycleClick.update,
@@ -2254,7 +2276,14 @@ theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after 
     norm_num
   have two : s.mission = {initial.mission with rows := [a,b]} := by
     change (LifecycleClick.apply view m₁.after (.attemptFill "initial") (.fill q (LifecycleClick.evidence .passingWitness))).mission = _
-    simp [LifecycleClick.apply,one,show m₁.after.splits = [] from LifecycleClick.applySplits _ _ _ _ (by simp [LifecycleClick.reviewMove]),first,b,other,row,canFill,Available,LifecycleClick.evidence,
+    have trail : m₁.after.trail = [.fill "Show the other fact"
+        {LifecycleClick.evidence .passingWitness with holeId := "other"} (1/2) (9/10)] := by
+      simp [m₁,step,reply,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,initial,first,other,row,
+        canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
+        LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,LifecycleClick.update,
+        LifecycleTurn.Examples.instrument]
+      norm_num
+    simp [LifecycleClick.apply,one,trail,show m₁.after.splits = [] from LifecycleClick.applySplits _ _ _ _ (by simp [LifecycleClick.reviewMove]),first,b,other,row,canFill,Available,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
       waitingNeed,met,settled,assumed,LifecycleHoleContext.fill,Filled,LifecycleClick.writeFill,a,
       LifecycleClick.update,LifecycleTurn.Examples.instrument]
@@ -2774,7 +2803,7 @@ theorem secondClick :
   have pass : (step typed₂ (seen y) (.attemptFill "initial") v₂).after = passed₂ := by
     change LifecycleClick.apply (seen y) typed₂ (.attemptFill "initial") v₂ = passed₂
     have h := LifecycleClick.fillClick (seen y) y q (history ++ [.fitted (note (pattern y) q) .fits,
-      .typing (LifecycleClick.judge y q .adequate)]) .passingWitness
+      .typing (LifecycleClick.judge y q .adequate)]) .passingWitness (by rfl)
     rw [LifecycleClick.click,(LifecycleClick.fillChoice _ _ _ _ _ rfl).1] at h
     rw [typed₂,v₂,h]
     norm_num [passed₂,LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument]
@@ -3134,7 +3163,7 @@ theorem worked :
         rw [LifecycleClick.click]
         exact congrArg (fun a => LifecycleClick.apply (seen x) typed a v₂)
           (LifecycleClick.fillChoice (seen x) x q (1/2) _ rfl).1]
-    rw [typed,v₂,LifecycleClick.fillClick]
+    rw [typed,v₂,LifecycleClick.fillClick _ _ _ _ _ (by rfl)]
     norm_num [done,typed,LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.instrument]
     rfl

@@ -249,6 +249,8 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       · exact same
   · split
     · exact same
+    split
+    · exact same
     · rename_i t found
       split
       · rename_i ok
@@ -441,6 +443,8 @@ theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         · apply write; simp [t]
       · exact h
   · split
+    · exact h
+    split
     · exact h
     · split
       · rename_i ok

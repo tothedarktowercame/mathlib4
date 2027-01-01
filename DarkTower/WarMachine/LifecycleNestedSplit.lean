@@ -465,6 +465,11 @@ theorem extraGoals : two.saved.mission.wantOf "A" = {0,1} ∧ two.saved.mission.
   simp only [install,goals,oneMission]
   simp [start,outer,inner,plan,a,b,x,y,part,root,Example.whole,LifecycleStart.row]
 
+@[local simp] theorem twoHistory : two.saved.trail = [] := by
+  rw [two,split,if_pos second,restoreTrail]
+  change one.saved.trail = []
+  rw [one,split,if_pos first,restoreTrail]; rfl
+
 theorem firstRows (hy : choose library two.saved = .attemptFill "X") : firstClick.saved.mission.rows =
     [filled inner x (243/244),child inner y,child outer b] := by
   rw [firstClick,freshWork two,click,hy]
@@ -476,12 +481,20 @@ theorem firstRows (hy : choose library two.saved = .attemptFill "X") : firstClic
   simp only [or_and_right,exists_or]
   simp [Filled,rows]
 
+theorem firstHistory (hy : choose library two.saved = .attemptFill "X") :
+    firstClick.saved.trail = [.fill x.statement {evidence .passingWitness with holeId := x.id, artifactRevision := "fill"}
+      ((child inner x).belief.getD provisional.adequacy) (update ((child inner x).belief.getD provisional.adequacy) .passingWitness)] := by
+  rw [firstClick,freshWork two,click,hy]
+  simp [apply,writeFill,pass,restoreTrail,inner,outer,plan,rows,child,x,y,a,b,part,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,
+    LifecycleTurn.Examples.instrument]
+
 theorem secondRows (hy : choose library two.saved = .attemptFill "X") (hx : choose library firstClick.saved = .attemptFill "Y") : secondClick.saved.mission.rows =
     [{fill (child outer a) with belief := some (19683/19886)},filled inner x (243/244),
       filled inner y (162/163),child outer b] := by
   have firstRows := firstRows hy
   rw [secondClick,freshWork firstClick,click,hx]
-  simp [apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
+  simp [firstHistory hy,apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
     firstRows,child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,extraGoals,fieldsX,joined,canRejoin,parentNow,
@@ -556,8 +569,15 @@ theorem finalRows :
       [{fill root with belief := some (177147/198860)}, {fill (child outer a) with belief := some (19683/19886)},
       filled inner x (243/244), filled inner y (162/163), filled outer b (9/10)] := by
   have secondRows := secondRows choices.1 choices.2.1
+  have trail : secondClick.saved.trail =
+      firstClick.saved.trail ++ [.fill y.statement {evidence .passingWitness with holeId := y.id, artifactRevision := "fill"}
+        ((child inner y).belief.getD provisional.adequacy) (update ((child inner y).belief.getD provisional.adequacy) .passingWitness)] := by
+    rw [secondClick,freshWork firstClick,click,choices.2.1]
+    simp [apply,writeFill,pass,restoreTrail,firstHistory choices.1,firstRows choices.1,inner,outer,plan,
+      child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
+      Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,fieldsX]
   rw [endStep,freshWork secondClick,click,choices.2.2]
-  simp [apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
+  simp [trail,firstHistory choices.1,apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
     secondRows,child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,extraGoals,fieldsY,joined,canRejoin,parentNow,
@@ -700,6 +720,11 @@ def waitingY := apply library installed (.attemptFill "Y")
   (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y", artifactRevision := "fill"} ["X"])
 def releasedY := apply library waitingY (.attemptFill "X") (pass x)
 
+@[local simp] theorem installedHistory : installed.trail = [] := by
+  rw [installed,split,if_pos dependentOK,restoreTrail]
+  change one.saved.trail = []
+  rw [one,split,if_pos first,restoreTrail]; rfl
+
 theorem dependentMission : installed.mission = (install priorRows.saved dependentPlan).mission := by
   apply splitOpen _ _ dependentOK
   · intro h
@@ -805,10 +830,6 @@ theorem stagesWithNeeds :
     rw [dependentMission]
     rw [show (install priorRows.saved dependentPlan).mission.stated.holds = one.saved.mission.stated.holds from rfl,oneMission]
     rfl
-  have trail : installed.trail = [] := by
-    rw [installed,split,if_pos dependentOK,restoreTrail]
-    rw [show (install priorRows.saved dependentPlan).trail = one.saved.trail from rfl,one,split,if_pos first,restoreTrail]
-    rfl
   let fx := {fill xRow with belief := some (243/244)}
   let fy := {fill yRow with belief := some (162/163)}
   let pending := {installed.mission with rows := [xRow,fy,bRow]}
@@ -876,9 +897,24 @@ theorem stagesWithNeeds :
   have ys : waitingY.splits = installed.splits := applySplits _ _ (.attemptFill "Y") _
   have xe : afterX.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
   have ye : waitingY.mission.entry = installed.mission.entry := fillEntry _ _ _ _ _ _
+  have hx : afterX.trail = [.fill x.statement {evidence .passingWitness with holeId := "X", artifactRevision := "fill"}
+      (xRow.belief.getD provisional.adequacy) (update (xRow.belief.getD provisional.adequacy) .passingWitness)] := by
+    simp [afterX,apply,writeFill,pass,rows',noReuse,canFill,Available,JudgeIndependent,evidence,
+      LifecycleTurn.Examples.obs,provisional,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
+      inner,outer,plan,child,x,y,a,b,part]
+  have hy : waitingY.trail = [.fill dependentPart.statement
+      {evidence .passingWitness with holeId := "Y", artifactRevision := "fill"}
+      (yRow.belief.getD provisional.adequacy) (update (yRow.belief.getD provisional.adequacy) .passingWitness) ["X"]] := by
+    simp [waitingY,apply,writeFill,rows',noReuse,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
+      provisional,Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,xRow,yRow,bRow,route,
+      outside,dependentPlan,dependentPart,inner,outer,plan,child,x,y,a,b,part,waitingNeed,assumed,met,beats,
+      prior,List.find?_cons,goalX,goalY,goalB,facts,held,settled,Finset.subset_iff,Filled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows]
+    norm_num
+    simp [wx]
   let parent := {fill (child outer a) with belief := some (19683/19886)}
   have yx : afterY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
-    simp [afterY,apply,writeFill,pass,xr,xg,xe,xs,noReuse,restoreCompleted,es,restored,complete,absent,joined,
+    simp [afterY,apply,writeFill,pass,hx,xr,xg,xe,xs,noReuse,restoreCompleted,es,restored,complete,absent,joined,
       canRejoin,parentNow,belief,prior,List.find?_cons,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,
       parent,fx,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,
@@ -890,7 +926,7 @@ theorem stagesWithNeeds :
     simp only [or_and_right,exists_or]
     simp [Filled,goalX,goalY,goalB,gA]
   have xy : releasedY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
-    simp [releasedY,apply,writeFill,pass,yr,yg,ye,ys,noReuse,restoreCompleted,es,restored,complete,absent,joined,
+    simp [releasedY,apply,writeFill,pass,hy,yr,yg,ye,ys,noReuse,restoreCompleted,es,restored,complete,absent,joined,
       canRejoin,parentNow,belief,prior,List.find?_cons,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,
       parent,fx,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,
@@ -921,7 +957,7 @@ theorem stagesWithNeeds :
     a,b,y,part] at yc yn
   simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,beats,met,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,offer,typingKeys,fullInHand,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
-    beforeX,finish,xr,yr,yx,xy,xg,yg,yg',xg',rows',goalX,goalY,goalB,gA,trail,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
+    beforeX,finish,xr,yr,yx,xy,xg,yg,yg',xg',rows',goalX,goalY,goalB,gA,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
     inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,Part.posterior,
     Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons,fx,fy,fill,parent,back]
   norm_num
@@ -997,6 +1033,9 @@ def routedC := route outer4 c4
 
 @[local simp] theorem onceEntries : once.splits = parts.splits := applySplits _ _ (.attemptFill "A") _
 
+@[local simp] theorem partsHistory : parts.trail = [] := by
+  rw [parts,split,if_pos allowed4,restoreTrail]; rfl
+
 theorem fourMission : parts.mission = (install start4.saved outer4).mission := by
   apply splitOpen _ _ allowed4 _ (by simp [Ledger.splits,start4,fresh])
   intro h
@@ -1032,6 +1071,13 @@ theorem goalsAfter : once.mission.wantOf root.hole.id = {0,1} ∧ once.mission.w
     fillFields _ _ _ _ _ _
   rw [h.1,h.2]
   exact goals4
+
+@[local simp] theorem onceHistory : once.trail =
+    [.fill a4.statement {evidence .passingWitness with holeId := a4.id, artifactRevision := "fill"}
+      ((child outer4 a4).belief.getD provisional.adequacy)
+      (update ((child outer4 a4).belief.getD provisional.adequacy) .passingWitness)] := by
+  simp [once,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
 
 def both := apply view4 once (.attemptFill b4.id) (pass4 b4)
 def written := both
@@ -1136,6 +1182,13 @@ theorem secondChoice : choose view4 once = .attemptFill "B" := by
   · norm_num [prior,List.find?_cons,afterFill,child,filled4,fill,a4,b4,routedC,route,c4]
 
 def firstB := apply view4 parts (.attemptFill b4.id) (pass4 b4)
+
+@[local simp] theorem bHistory : firstB.trail =
+    [.fill b4.statement {evidence .passingWitness with holeId := b4.id, artifactRevision := "fill"}
+      ((child outer4 b4).belief.getD provisional.adequacy)
+      (update ((child outer4 b4).belief.getD provisional.adequacy) .passingWitness)] := by
+  simp [firstB,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
 
 theorem rowsB : firstB.mission.rows =
     [child outer4 a4,filled4 outer4 b4 (9/10),routedC] := by

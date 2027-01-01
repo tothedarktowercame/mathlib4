@@ -1070,7 +1070,10 @@ def passedA := {LifecycleHoleContext.fill (child answer partA) with belief := so
 theorem writtenA : filledA = restoreCompleted (writeFill accepted passedA
     (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
       (27/28) (243/244) [])) := by
-  simp [filledA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,
+  have trail : accepted.trail = drafted.trail := by
+    rw [installed,split,if_pos validAnswer,restoreTrail]; rfl
+  simp [filledA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,trail,
+    afterDraft.2,refusalOnList.1,mark,
     child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,canFill,Available,answer,offeredDraft,
     fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,
     reading,update,provisional,LifecycleTurn.Examples.instrument,repeatedRevision]
@@ -1333,7 +1336,7 @@ theorem reportOpens : afterReport.mission.rows = [hole] ∧
     have ok : canFill typed {hole with belief := some (1/2)} "initial" := by
       simp [canFill,Available,row,waitingNeed,hole,parent,LifecycleStart.row]
     have h := wroteNotDone catalog typed {hole with belief := some (1/2)} "Both facts" "worker" "One part at a time"
-      "worker receipt" (by rw [row]; rfl) ok rfl no
+      "worker receipt" (by rw [row]; rfl) ok rfl no (by rw [typedSaved,fitSaved]; rfl)
     have ids : assumed typed {hole with belief := some (1/2)} = [] := assumedEmpty _ _ rfl
     rw [ids] at h
     change afterReport = _ at h
@@ -1372,7 +1375,7 @@ theorem beforeAsk : afterReport.trail =
       parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
   have h := wroteNotDone catalog typed {hole with belief := some (1/2)} "Both facts" "worker" "One part at a time"
-    "worker receipt" (by rw [t]; rfl) can rfl no
+    "worker receipt" (by rw [t]; rfl) can rfl no (by rw [typedSaved,fitSaved]; rfl)
   rw [assumedEmpty _ _ rfl] at h
   change afterReport = _ at h
   rw [h,typedSaved,fitSaved]
