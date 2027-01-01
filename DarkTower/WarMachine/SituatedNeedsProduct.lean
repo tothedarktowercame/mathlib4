@@ -1,6 +1,8 @@
 import DarkTower.WarMachine.SituatedHandOver
 
-/-! The product law for fresh parts with no other way of settling a need.
+/-! The product over part positions for fresh parts with no other way of settling a need.
+This is not the live credit rule in general: a goal held elsewhere or an
+outside row waiting on these parts changes the table calculation.
 The full forecast reads credit from the actual table. Item 78(a) models
 passes as independent conditional on the needs being done. A common cause
 of two passes is therefore counted twice. -/

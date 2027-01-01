@@ -67,6 +67,9 @@ theorem freshBounds (a : LifecycleSplit.Part V) : 0 ≤ fillChance a ∧ fillCha
   · exact bounds _
   · simp
 
+/-- Gain from the proposal's own parts on acceptance. This alone does
+not measure the whole table: a filled outside row waiting for the parent
+can also gain credit. Use prediction (joint for dependent work) for that. -/
 def accepted :=
   if flatPart p then
     mass (fun i => (p.parts.get i).goal) (fun i => fillChance (p.parts.get i)) Finset.univ ∅
@@ -416,11 +419,92 @@ def owner : Entry fits rs ps → String :=
   Sum.elim (SituatedFitRow.owner fits rs) (fun i => rowId i.val)
 def yields : Entry fits rs ps → Finset V :=
   Sum.elim (SituatedFitRow.yields fits s rs) (fun i => s.mission.wantOf (rowId i.val))
+def partNames : Candidate V → Finset String
+  | .inl _ => ∅
+  | .inr p => (p.parts.map LifecycleSplit.Part.id).toFinset
+
+def namedIds : Entry fits rs ps → Finset String :=
+  Sum.elim (fun _ => ∅) fun i => partNames i.val
+
+/-- Two reviews may be offered separately. They cannot both succeed in
+one plan if they share a part id: the first puts it in used, and Valid.parts
+forbids the second. draftBatch already separates names within one batch. -/
 def allowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
   (∀ i, Sum.inl (Sum.inl i) ∈ sq → ∃ r, eligible c fits s i r) ∧
   (∀ i : ↥ps, Sum.inr i ∈ sq → readyEntry s i.val) ∧
   ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs ps i = owner fits rs ps j ∨
+    yields s fits rs ps i = yields s fits rs ps j ∨
+    ¬ Disjoint (namedIds fits rs ps i) (namedIds fits rs ps j) → i = j
+
+def oldAllowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
+  (∀ i, Sum.inl (Sum.inl i) ∈ sq → ∃ r, eligible c fits s i r) ∧
+  (∀ i : ↥ps, Sum.inr i ∈ sq → readyEntry s i.val) ∧
+  ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs ps i = owner fits rs ps j ∨
     yields s fits rs ps i = yields s fits rs ps j → i = j
+
+def separate (ps : Finset (Candidate V)) :=
+  ∀ i ∈ ps, ∀ j ∈ ps, i ≠ j → Disjoint (partNames i) (partNames j)
+
+theorem sameAllowed (h : separate ps) :
+    allowed c s fits rs ps = oldAllowed c s fits rs ps := by
+  funext sq empty
+  apply propext
+  constructor
+  · intro ok
+    exact ⟨ok.1,ok.2.1,fun i hi j hj e => ok.2.2 i hi j hj (e.imp id Or.inl)⟩
+  · intro ok
+    refine ⟨ok.1,ok.2.1,fun i hi j hj e => ?_⟩
+    rcases e with own|yield|overlap
+    · exact ok.2.2 i hi j hj (.inl own)
+    · exact ok.2.2 i hi j hj (.inr yield)
+    · cases i <;> cases j <;> simp [namedIds] at overlap
+      rename_i a b
+      exact congrArg Sum.inr (Subtype.ext (by_contra fun ne => overlap (h a.val a.property b.val b.property ne)))
+
+theorem onePerName {sq : Finset (Entry fits rs ps)} (ok : allowed c s fits rs ps sq ∅)
+    {i j : ↥ps} (hi : Sum.inr i ∈ sq) (hj : Sum.inr j ∈ sq)
+    {x : String} (a : x ∈ partNames i.val) (b : x ∈ partNames j.val) : i = j :=
+  Sum.inr.inj (ok.2.2 _ hi _ hj (.inr (.inr (fun dis => Finset.disjoint_left.mp dis a b))))
+
+theorem uniqueName {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    {ks : Finset (Candidate V)} (sub : ks ⊆ choices fits rs ps d)
+    {a b : Proposal V} (ha : Sum.inr a ∈ ks) (hb : Sum.inr b ∈ ks)
+    {x : String} (xa : x ∈ a.parts.map LifecycleSplit.Part.id)
+    (xb : x ∈ b.parts.map LifecycleSplit.Part.id) : a = b := by
+  obtain ⟨i,hi,ei⟩ := Finset.mem_image.mp (sub ha)
+  obtain ⟨j,hj,ej⟩ := Finset.mem_image.mp (sub hb)
+  have both := onePerName c s fits rs ps ok (Finset.mem_filter.mp hi).2 (Finset.mem_filter.mp hj).2
+    (x := x) (by simp [ei,partNames,xa]) (by simp [ej,partNames,xb])
+  exact Sum.inr.inj (ei.symm.trans ((congrArg Subtype.val both).trans ej))
+
+/-- The approved subset of a plan inherits its name separation. The
+draft's own Valid.ids supplies uniqueness within each proposal. -/
+theorem ownRate {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    {ks : Finset (Candidate V)} (sub : ks ⊆ choices fits rs ps d)
+    (ids : ∀ a : Proposal V, Sum.inr a ∈ ks → (a.parts.map LifecycleSplit.Part.id).Nodup)
+    {a : Proposal V} (ha : Sum.inr a ∈ ks) {u : LifecycleSplit.Part V} (hu : u ∈ a.parts) :
+    partRate ks u.id = fillChance u := by
+  unfold partRate
+  dsimp only
+  have found : ∀ v, v ∈ ks.toList.flatMap (fun k => match k with
+      | .inl _ => [] | .inr p => p.parts) → v.id = u.id → v = u := by
+    intro v hv eq
+    obtain ⟨k,hk,hv⟩ := List.mem_flatMap.mp hv
+    cases k with
+    | inl => simp at hv
+    | inr b =>
+      have same := uniqueName c s fits rs ps ok sub (Finset.mem_toList.mp hk) ha
+        (List.mem_map.mpr ⟨v,hv,eq⟩) (List.mem_map.mpr ⟨u,hu,rfl⟩)
+      subst b
+      exact List.inj_on_of_nodup_map (ids a ha) hv hu eq
+  cases h : List.find? _ _ with
+  | none =>
+    have bad := List.find?_eq_none.mp h u (List.mem_flatMap.mpr ⟨.inr a,Finset.mem_toList.mpr ha,hu⟩)
+    simp at bad
+  | some v =>
+    have id : v.id = u.id := by simpa using List.find?_some h
+    rw [found v (List.mem_of_find?_eq_some h) id]
+    rfl
 
 theorem supported {T : ℕ} (ht : 2 ≤ T) (π : Policy (Move (Entry fits rs ps) Empty) T) :
     0 < SituatedFitRow.weights
@@ -432,6 +516,144 @@ theorem supported {T : ℕ} (ht : 2 ≤ T) (π : Policy (Move (Entry fits rs ps)
 theorem onePerRow {sq : Finset (Entry fits rs ps)} (ok : allowed c s fits rs ps sq ∅)
     {i j} (hi : i ∈ sq) (hj : j ∈ sq) (eq : owner fits rs ps i = owner fits rs ps j) : i = j :=
   ok.2.2 i hi j hj (.inl eq)
+
+section Installation
+open LifecycleSplit (child route replace goals Valid Part)
+open LifecycleHoleRows (Row)
+
+theorem routeFixed (r : Row) (h : p.parent.hole.id ∉ r.needs.getD []) : route p r = r := by
+  cases eq : r.needs with
+  | none => cases r; simp_all [route]
+  | some xs =>
+    simp [eq] at h
+    have same : xs.flatMap (fun i => if i = p.parent.hole.id then p.parts.map Part.id else [i]) = xs := by
+      clear eq
+      induction xs with
+      | nil => rfl
+      | cons i xs ih =>
+        simp only [List.mem_cons,not_or] at h
+        simp [Ne.symm h.1,ih h.2]
+    cases r; simp_all [route]
+
+theorem routeOrder (q : Proposal V) (ne : p.parent.hole.id ≠ q.parent.hole.id)
+    (pq : q.parent.hole.id ∉ p.parts.map Part.id)
+    (qp : p.parent.hole.id ∉ q.parts.map Part.id) (r : Row) :
+    route q (route p r) = route p (route q r) := by
+  cases eq : r.needs with
+  | none => simp [route,eq]
+  | some xs =>
+    simp only [route,eq,Option.map_some,List.flatMap_assoc]
+    congr 2
+    apply List.flatMap_congr
+    intro i _
+    by_cases a : i = p.parent.hole.id
+    · subst i
+      have fix := congrArg Row.needs (routeFixed q {r with needs := some (p.parts.map Part.id)} pq)
+      simpa [route,ne] using fix
+    by_cases b : i = q.parent.hole.id
+    · subst i
+      have fix := congrArg Row.needs (routeFixed p {r with needs := some (q.parts.map Part.id)} qp)
+      simpa [route,Ne.symm ne] using fix.symm
+    simp [a,b]
+
+theorem untouchedChildren (q : Proposal V) (ok : Valid ⟨s⟩ p)
+    (pq : q.parent.hole.id ∉ p.parts.map Part.id)
+    (needs : q.parent.hole.id ∉ p.parent.needs.getD []) :
+    (p.parts.map (child p)).flatMap (replace q) = p.parts.map (child p) := by
+  rw [List.flatMap_map]
+  have fixed : ∀ a ∈ p.parts, replace q (child p a) = [child p a] := by
+    intro a ha
+    have diff : a.id ≠ q.parent.hole.id := fun eq => pq (List.mem_map.mpr ⟨a,ha,eq⟩)
+    have h : q.parent.hole.id ∉ (child p a).needs.getD [] := by
+      change q.parent.hole.id ∉ p.parent.needs.getD [] ++ a.needs
+      exact fun m => (List.mem_append.mp m).elim needs fun n => pq (ok.earlier a ha _ n).1
+    rw [replace,if_neg (show (child p a).hole.id ≠ q.parent.hole.id from diff),routeFixed q _ h]
+  calc
+    _ = p.parts.flatMap (fun a => [child p a]) := List.flatMap_congr fixed
+    _ = _ := by rw [← List.flatMap_singleton' (p.parts.map (child p)),List.flatMap_map]
+
+theorem parentOutside (q : Proposal V) (ok : Valid ⟨s⟩ p) (other : Valid ⟨s⟩ q) :
+    q.parent.hole.id ∉ p.parts.map Part.id := by
+  obtain ⟨r,hr,matchRow⟩ := other.available.1
+  intro h
+  obtain ⟨a,ha,eq⟩ := List.mem_map.mp h
+  exact (ok.parts a ha).2.1 (by
+    simp only [LifecycleSplit.used,List.mem_append,List.mem_map]
+    exact .inl (.inl ⟨r,hr.1,(LifecycleSplit.parentFields _ _ _ matchRow).1.trans eq.symm⟩))
+
+theorem installPair (q : Proposal V) (ok : Valid ⟨s⟩ p) (other : Valid ⟨s⟩ q)
+    (ne : p.parent.hole.id ≠ q.parent.hole.id)
+    (dis : Disjoint (partNames (.inr p)) (partNames (.inr q)))
+    (pq : q.parent.hole.id ∉ p.parent.needs.getD [])
+    (qp : p.parent.hole.id ∉ q.parent.needs.getD []) (t : SavedOn V) :
+    install (install t p) q = install (install t q) p := by
+  have x := parentOutside s p q ok other
+  have y := parentOutside s q p other ok
+  have rows : (t.mission.rows.flatMap (replace p)).flatMap (replace q) =
+      (t.mission.rows.flatMap (replace q)).flatMap (replace p) := by
+    rw [List.flatMap_assoc,List.flatMap_assoc]
+    apply List.flatMap_congr
+    intro r _
+    by_cases a : r.hole.id = p.parent.hole.id
+    · have b : r.hole.id ≠ q.parent.hole.id := a.trans_ne ne
+      rw [replace,if_pos a,replace,if_neg b,untouchedChildren s p q ok x pq]
+      simp [replace,route,a]
+    by_cases b : r.hole.id = q.parent.hole.id
+    · rw [replace,if_neg a,replace,if_pos b,untouchedChildren s q p other y qp]
+      simp [replace,route,b]
+    rw [replace,if_neg a,replace,if_neg b]
+    simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,replace,
+      show (route p r).hole.id ≠ q.parent.hole.id from b,
+      show (route q r).hole.id ≠ p.parent.hole.id from a,if_false,routeOrder p q ne x y]
+  have goal : goals q (install t p) = goals p (install t q) := by
+    funext i
+    simp only [goals,install]
+    cases a : p.parts.find? (fun u => u.id == i) <;> cases b : q.parts.find? (fun u => u.id == i)
+    all_goals try rfl
+    rename_i u v
+    have x : i ∈ partNames (.inr p) := by
+      simp [partNames]
+      exact ⟨u,List.mem_of_find?_eq_some a,by simpa using List.find?_some a⟩
+    have y : i ∈ partNames (.inr q) := by
+      simp [partNames]
+      exact ⟨v,List.mem_of_find?_eq_some b,by simpa using List.find?_some b⟩
+    exact (Finset.disjoint_left.mp dis x y).elim
+  simp only [install] at goal
+  simp only [install,rows,goal]
+
+/-- A common outside dependent is fine. A draft whose parent needs another
+selected parent is different: install reads its original needs, even if a
+previous installation already redirected the live row. -/
+theorem installOrder {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    {ks ls : List (Candidate V)} (perm : ks.Perm ls) (sub : ∀ k ∈ ks, k ∈ choices fits rs ps d)
+    (valid : ∀ a : Proposal V, Sum.inr a ∈ ks → Valid ⟨s⟩ a)
+    (independent : ∀ a b : Proposal V, Sum.inr a ∈ ks → Sum.inr b ∈ ks →
+      b.parent.hole.id ∉ a.parent.needs.getD []) :
+    installAll s ks = installAll s ls := by
+  unfold installAll
+  apply perm.foldl_eq'
+  intro i hi j hj t
+  cases i with
+  | inl => rfl
+  | inr a =>
+    cases j with
+    | inl => rfl
+    | inr b =>
+      by_cases same : a = b
+      · subst b; rfl
+      apply installPair s a b (valid a hi) (valid b hj) _ _ (independent a b hi hj) (independent b a hj hi)
+      · intro eq
+        obtain ⟨i,ii,ei⟩ := Finset.mem_image.mp (sub _ hi)
+        obtain ⟨j,jj,ej⟩ := Finset.mem_image.mp (sub _ hj)
+        have both := onePerRow c s fits rs ps ok (Finset.mem_filter.mp ii).2 (Finset.mem_filter.mp jj).2
+          (by simp [owner,ei,ej,rowId,parent,eq])
+        exact same (Sum.inr.inj (ei.symm.trans ((congrArg Subtype.val (Sum.inr.inj both)).trans ej)))
+      · apply Finset.disjoint_left.mpr
+        intro x hx hy
+        exact same (uniqueName c s fits rs ps ok (ks := choices fits rs ps d) (fun _ h => h)
+          (sub _ hi) (sub _ hj) (by simpa [partNames] using hx) (by simpa [partNames] using hy))
+
+end Installation
 
 variable {T : ℕ} (ht : 2 ≤ T)
 def trial (_hand : SituatedFitRow.InHand c fits s) (proposals : List (Candidate V)) :=

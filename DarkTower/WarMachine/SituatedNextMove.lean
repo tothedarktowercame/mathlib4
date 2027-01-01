@@ -585,6 +585,31 @@ def choose (hand : InHand c fits s) : Action :=
   if delivered s then .done else
     (first (ordered c s) (additions c fits s ht hand)).getD (handOver c s)
 
+/-- Equality of the trial includes every policy's weight and score. The
+same menu then gives the same tied moves and the same ordered choice. -/
+theorem separateMenu (hand : InHand c fits s)
+    (h : SituatedSplitRow.separate (extra c s).toFinset) :
+    let rs := requests c s
+    let ps := (extra c s).toFinset
+    let prev := SituatedFitRow.buildTrial s (SituatedSplitRow.prediction c s fits rs ps)
+      (SituatedSplitRow.oldAllowed c s fits rs ps) ht
+    let ties := if extra c s = [] then ordinaryWinners c fits s ht hand
+      else (tied s ht prev).image (translate (extendedAction fits rs ps))
+    let work := ties.biUnion fun u => match u with | none => ∅ | some a => {a}
+    SituatedSplitRow.allowed c s fits rs ps = SituatedSplitRow.oldAllowed c s fits rs ps ∧
+    SituatedSplitRow.trial c s fits ht hand (extra c s) = prev ∧
+    winners c fits s ht hand = ties ∧
+    choose c fits s ht hand = (if delivered s then .done else (first (ordered c s) work).getD (handOver c s)) := by
+  intro rs ps prev ties work
+  have eq := SituatedSplitRow.sameAllowed c s fits rs ps h
+  have trial : SituatedSplitRow.trial c s fits ht hand (extra c s) = prev := by
+    unfold SituatedSplitRow.trial
+    rw [eq]
+  have same : winners c fits s ht hand = ties := by
+    unfold winners
+    rw [trial]
+  exact ⟨eq,trial,same,by unfold choose additions; rw [same]⟩
+
 /-- Reconstruct the unguarded menus, both trials and the first action
 on a text for which neither request has been declined. -/
 theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.closed s r.hole.id c.textHash .write ∧
@@ -864,5 +889,178 @@ theorem oneInHand (x : LifecycleStart.StartInput) (q : String) :
     fin_cases i; fin_cases j; rfl
 
 end Example
+end
+noncomputable section
+namespace SharedName
+open LifecycleClick LifecycleSplit SituatedSplitRow
+open LifecycleHoleContext LifecycleHoleRows
+
+abbrev F := Fin 4
+def typedRow (id : String) : Row :=
+  let r := LifecycleStart.row LifecycleStart.Example.single
+  {r with hole := {r.hole with id, typing := .typed id}}
+def a := typedRow "A"
+def b := typedRow "B"
+def want (id : String) : Finset F := if id = "A" then {0,1} else {2,3}
+def report (id : String) : EntryOn F := .notDone id id "agent" "needs work" id (9/10) (1/2) [] "hash"
+def startSave : SavedOn F :=
+  let t := LifecycleClick.fresh LifecycleStart.Example.single (0 : F)
+  ⟨{t.mission with rows := [a,b], wantOf := want},[report "A",report "B"],[]⟩
+def part (id : String) (x : F) (share : ℚ) (needs : List String := []) : LifecycleSplit.Part F :=
+  ⟨id,id,.agent "agent",{x},share,none,none,none,needs⟩
+def draft (r : Row) (ps : List (LifecycleSplit.Part F)) : Proposal F :=
+  ⟨r,"author","Combine",none,ps,"Both",some (LifecycleSplit.Example.pattern r 0 (want r.hole.id),.fits),
+    fun _ => .mission,r.hole.id,[],""⟩
+def left := draft a [part "X" 0 (3/4),part "Y" 1 (2/3)]
+def right := draft b [part "Z" 2 (3/4),part "X" 3 (2/3) ["Z"]]
+def view : ViewOn F := ⟨"Both","hash",samples [("split","split-v1")]⟩
+def firstSave : SavedOn F := {startSave with trail := startSave.trail ++ [.proposals "A" "hash" [left]]}
+def both : SavedOn F := {firstSave with trail := firstSave.trail ++ [.proposals "B" "hash" [right]]}
+
+theorem questions (t : SavedOn F) (rows : t.mission.rows = [a,b]) (goals : t.mission.wantOf = want)
+    (facts : t.mission.stated.holds = ∅)
+    (log : t.trail = startSave.trail ∨ t.trail = firstSave.trail ∨ t.trail = both.trail) :
+    canAsk view t a ∧ canAsk view t b := by
+  rcases log with log|log|log <;>
+  constructor <;> apply Or.inr <;>
+    simp [workerReady,canFill,Available,waitingNeed,settled,finish,reported,workerHistory,view,rows,goals,facts,log,both,
+      firstSave,startSave,report,a,b,typedRow,LifecycleStart.row,LifecycleStart.Example.single,
+      LifecycleStart.Example.text, LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      contextOf,Filled,want,Finset.subset_iff] <;>
+    first | exact ⟨1,fun _ => rfl⟩ | exact ⟨3,fun _ => rfl⟩
+
+theorem firstBatch : draftBatch view startSave a [left] := by
+  refine ⟨⟨(questions startSave rfl rfl rfl (.inl rfl)).1,?_,rfl,?_⟩,by simp,by simp,by decide,?_⟩
+  · simp [pending,startSave,report]
+  · simp [LifecycleClick.closed,startSave,report]
+  intro p hp
+  rw [List.mem_singleton.mp hp]
+  refine ⟨by decide,rfl,by simp [unreviewed,left,draft,part],by simp [reviewedName,startSave,report],
+    ⟨rfl,_,_,rfl,⟨rfl,rfl,by simp [view,samples,LifecycleSplit.Example.pattern]⟩,rfl⟩,?_⟩
+  refine ⟨typedParent _ _ ⟨by simp [startSave,left,draft],rfl⟩
+    (by simp [namesPresent,startSave,a,b,typedRow,LifecycleStart.row]),
+    rfl,?_,by decide,by decide,by simp [startSave,a,b,typedRow],by decide,by decide,by decide,
+    ?_,?_,?_,?_,?_,?_,?_,?_⟩
+  · norm_num [before,left,draft,part,a,typedRow,LifecycleStart.row]
+  · simp [left,draft,part,used,mentioned,startSave,report,Ledger.splits,a,b,typedRow,want]
+    norm_num [LifecycleStart.row]
+    decide
+  · intro v hv
+    fin_cases v <;> simp [left,draft,part,startSave,want,a,typedRow] at hv ⊢
+  · rw [show before left = 1/2 by norm_num [before,left,draft,part],show left.parts.length = 2 from rfl,
+      LifecycleSplit.Example.halfShares]
+    rfl
+  · refine LifecycleSplit.Example.exampleFit _ _ 0 {0,1} rfl rfl rfl rfl
+      (by simp [left,draft,a,typedRow,Filled]) ?_ ?_ rfl
+    · intro sub
+      have h := LifecycleFirstFit.factsHeld.mp (sub (show (0:F) ∈ {0,1} by simp))
+      simp [startSave,a,b,typedRow,LifecycleClick.fresh,LifecyclePlanBoundary.freeCredit, LifecycleStart.row,Filled] at h
+    · intro v _
+      fin_cases v <;> simp [left,draft,part] at *
+  · simp [left,draft,part,BuiltOK]
+  · simp [left,draft,a,typedRow,LifecycleStart.row]
+  · simp [left,draft,part]
+  · apply noSpare
+    · simp [reservedNames,startSave]
+    · simp [rowFacts,startSave,left,draft,a,b,part,typedRow,want,LifecycleClick.fresh]
+
+theorem secondBatch : draftBatch view firstSave b [right] := by
+  refine ⟨⟨(questions firstSave rfl rfl rfl (.inr (.inl rfl))).2,?_,by simp [needsWrite,firstSave,startSave,report],?_⟩,by simp,by simp,by decide,?_⟩
+  · simp [pending,firstSave,startSave,report,b,typedRow]
+  · simp [LifecycleClick.closed,firstSave,startSave,report]
+  intro p hp
+  rw [List.mem_singleton.mp hp]
+  refine ⟨by decide,rfl,by simp [unreviewed,right,draft,part],by simp [reviewedName,firstSave,startSave,report],
+    ⟨rfl,_,_,rfl,⟨rfl,rfl,by simp [view,samples,LifecycleSplit.Example.pattern]⟩,rfl⟩,?_⟩
+  refine ⟨typedParent _ _ ⟨by simp [firstSave,startSave,right,draft],rfl⟩
+    (by simp [namesPresent,firstSave,startSave,a,b,typedRow,LifecycleStart.row]),
+    rfl,?_,by decide,by decide,by simp [firstSave,startSave,a,b,typedRow],by decide,by decide,by decide,
+    ?_,?_,?_,?_,?_,?_,?_,?_⟩
+  · norm_num [before,right,draft,part,b,typedRow,LifecycleStart.row]
+  · simp [right,draft,part,used,mentioned,firstSave,startSave,report,Ledger.splits,left,a,b,typedRow,want]
+    norm_num [LifecycleStart.row]
+    decide
+  · intro v hv
+    fin_cases v <;> simp [right,draft,part,firstSave,startSave,want,b,typedRow] at hv ⊢
+  · rw [show before right = 1/2 by norm_num [before,right,draft,part],show right.parts.length = 2 from rfl,
+      LifecycleSplit.Example.halfShares]
+    rfl
+  · refine LifecycleSplit.Example.exampleFit _ _ 0 {2,3} rfl rfl rfl rfl
+      (by simp [right,draft,b,typedRow,Filled]) ?_ ?_ rfl
+    · intro sub
+      have h := LifecycleFirstFit.factsHeld.mp (sub (show (2:F) ∈ {2,3} by simp))
+      simp [firstSave,startSave,a,b,typedRow,LifecycleClick.fresh,LifecyclePlanBoundary.freeCredit,LifecycleStart.row,Filled] at h
+    · intro v _
+      fin_cases v <;> simp [right,draft,part] at *
+  · simp [right,draft,part,BuiltOK]
+  · simp [right,draft,b,typedRow,LifecycleStart.row]
+  · simp [right,draft,part]
+  · apply noSpare
+    · simp [reservedNames,firstSave,startSave]
+    · simp [rowFacts,firstSave,startSave,right,draft,a,b,part,typedRow,want,LifecycleClick.fresh]
+
+theorem saved :
+    LifecycleClick.apply view startSave (.askSplit "A") (.proposals [left]) = firstSave ∧
+    LifecycleClick.apply view firstSave (.askSplit "B") (.proposals [right]) = both := by
+  constructor
+  · rw [LifecycleClick.apply,askReply,if_pos ⟨a,rfl,firstBatch⟩]
+    rfl
+  · rw [LifecycleClick.apply,askReply,if_pos ⟨b,rfl,secondBatch⟩]
+    rfl
+
+theorem sharesHere : LifecycleSplit.sharesMatch both left ∧ LifecycleSplit.sharesMatch both right := by
+  exact ⟨(firstBatch.2.2.2.2 left (by simp)).2.2.2.2.2.shares,
+    (secondBatch.2.2.2.2 right (by simp)).2.2.2.2.2.shares⟩
+
+theorem offers : extra view both = [.inr left,.inr right] := by
+  obtain ⟨x,y⟩ := questions both rfl rfl rfl (.inr (.inr rfl))
+  have p : pending view both "A" = [left] := by
+    simp [pending,both,firstSave,startSave,view,report,reviewedName,left,draft,a,typedRow]
+    exact sharesHere.1
+  have q : pending view both "B" = [right] := by
+    simp [pending,both,firstSave,startSave,view,report,reviewedName,right,draft,b,typedRow]
+    exact sharesHere.2
+  have ra : pending view both a.hole.id = [left] := p
+  have rb : pending view both b.hole.id = [right] := q
+  have wa : needsWrite a.hole.id view.textHash both.trail.reverse = false := rfl
+  have wb : needsWrite b.hole.id view.textHash both.trail.reverse = false := rfl
+  rw [extra,show both.mission.rows = [a,b] from rfl]
+  simp [askNow,x,y,ra,rb,wa,wb]
+
+def cat : Catalogue F := []
+def rs := requests view both
+def ps := (extra view both).toFinset
+abbrev E := SituatedSplitRow.Entry cat rs ps
+def l : E := .inr ⟨.inr left,by simp [ps,offers]⟩
+def r : E := .inr ⟨.inr right,by simp [ps,offers]⟩
+
+theorem singleReviews : allowed view both cat rs ps {l} ∅ ∧ allowed view both cat rs ps {r} ∅ := by
+  simp [allowed,l,r,readyEntry,SituatedSplitRow.sharesMatch,sharesHere.1,sharesHere.2]
+
+theorem oldPair : oldAllowed view both cat rs ps {l,r} ∅ := by
+  simp [oldAllowed,owner,yields,rowId,parent,l,r,readyEntry,SituatedSplitRow.sharesMatch,
+    left,right,draft,a,b,typedRow,both,firstSave,startSave,want,Finset.ext_iff]
+  exact ⟨sharesHere,⟨0,by decide⟩,⟨2,by decide⟩⟩
+
+theorem noPair {sq : Finset E} (ok : allowed view both cat rs ps sq ∅) (hl : l ∈ sq) (hr : r ∈ sq) :
+    False := by
+  have eq := onePerName view both cat rs ps ok hl hr (x := "X")
+    (by simp [partNames,left,draft,part]) (by simp [partNames,right,draft,part])
+  have same := congrArg (fun i => SituatedSplitRow.rowId i.val) eq
+  exact (by decide : "A" ≠ "B") same
+
+/-- Even with distinct names, the saved parent of A still names B.
+Installing B first and then A copies B into the child's needs. -/
+def dependent := {left with parent := {a with needs := some ["B"]}}
+def distinct := draft b [part "Z" 2 (3/4),part "W" 3 (2/3) ["Z"]]
+def waiting := {both with mission := {both.mission with rows := [dependent.parent,b]}}
+theorem crossNeeds :
+    ((installAll waiting [.inr dependent,.inr distinct]).mission.rows.map Row.needs) =
+      [some ["Z","W"],some ["Z","W"],some [],some ["Z"]] ∧
+    ((installAll waiting [.inr distinct,.inr dependent]).mission.rows.map Row.needs) =
+      [some ["B"],some ["B"],some [],some ["Z"]] := by
+  constructor <;> rfl
+
+end SharedName
 end
 end DarkTower.WarMachine.SituatedNextMove
