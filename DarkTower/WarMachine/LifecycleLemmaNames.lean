@@ -110,7 +110,7 @@ theorem afterMiss : missing.mission.rows = [low,child outer result] ∧ missing.
   exact ⟨rfl,rfl,outerTable.2.2.2.1,rfl,rfl⟩
 
 theorem question : askNow view missing low := by
-  simp [contextOf,askNow,canAsk,listedAsk,maySplit,workerReady,reported,workerHistory,canFill,Available,waitingNeed,assumed,met,
+  simp [contextOf,askNow,canAsk,listedAsk,workerReady,reported,workerHistory,canFill,Available,waitingNeed,assumed,met,
     finish,settled,afterMiss.1,afterMiss.2.1,afterMiss.2.2.1,afterMiss.2.2.2.1,outerTable.2.1,outerTable.2.2.1,report,low,
     child,outer,proposal,root,Example.whole,LifecycleStart.row,lemmaRow,result,part,needsWrite,pending,view,input,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff]
@@ -232,7 +232,7 @@ theorem liveMenu : SituatedMove.catalogue view refused [] = .inr [] ∧ delivere
     rintro rfl
     exact win
   · have same : askNow view refused low := by
-      simp [contextOf,askNow,canAsk,listedAsk,maySplit,workerReady,reported,workerHistory,canFill,Available,waitingNeed,
+      simp [contextOf,askNow,canAsk,listedAsk,workerReady,reported,workerHistory,canFill,Available,waitingNeed,
         assumed,met,finish,settled,rows,goal,facts,log,outerTable.2.1,outerTable.2.2.1,report,rejection,low,
         child,outer,proposal,root,Example.whole,LifecycleStart.row,lemmaRow,result,part,needsWrite,pending,view,input,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff]

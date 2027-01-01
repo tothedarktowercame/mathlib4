@@ -448,7 +448,7 @@ theorem typedChoice : plan checked view [full] = .act typeAction [] [] := by
     intro r hr
     rw [List.mem_singleton.mp hr]
     rw [fitted]
-    simp [canAsk,listedAsk,parentStatement,preamble,workerReady,canFill,parent,LifecycleStart.row,initial,fresh]
+    simp [canAsk,listedAsk,singleMiss,parentStatement,preamble,workerReady,canFill,parent,LifecycleStart.row,initial,fresh]
 
 theorem ordinary (s : SavedOn Bool) (r : Row)
     (rows : s.mission.rows = [r]) (typedRow : r.hole = row.hole) (scope : r.scope = .inScope)
@@ -464,7 +464,7 @@ theorem tryChoice : plan typed view [full] = .act attempt [] [] := by
   apply fillPlan _ _ _ "initial" info.1 info.2.1 (by rw [typedSave]; rfl)
   apply SituatedNextMove.noExtra
   rw [typedSave]
-  simp [canAsk,listedAsk,workerReady,reported,workerHistory,maySplit,row,hole,parent,LifecycleStart.row,
+  simp [canAsk,listedAsk,workerReady,reported,workerHistory,row,hole,parent,LifecycleStart.row,
     typedTrail,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
 theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m : actions view s = {.attemptFill "initial",.stop})
       (openRow : delivered s = false) (belief : prior s (.attemptFill "initial") = 1/10)
@@ -619,7 +619,9 @@ theorem partChoices : plan installed view [full] = .act fillLemma [] [] ∧
         LifecycleHoleContext.Filled,Finset.subset_iff]
     · intro k h; simp [before] at h; rcases h with rfl|rfl|rfl <;> simp [fillLemma,fillLast]
     · intro r hr
-      apply SituatedNextMove.oneFactNoSplit _ _ _ _ _
+      refine SituatedNextMove.oneFactNoSplit _ _ _ ?_ ?_ ?_
+      rotate_left 2
+      · rw [table.1] at hr; simp at hr; rcases hr with rfl|rfl <;> left <;> simp [left,rightPart,child,lem,last,a,b]
       · rw [table.1] at hr
         simp at hr
         rcases hr with rfl|rfl
@@ -645,7 +647,9 @@ theorem partChoices : plan installed view [full] = .act fillLemma [] [] ∧
       exact fun h => by have f := LifecyclePlanBoundary.creditFilled _ _ h; simp [LifecycleHoleContext.Filled] at f
     · intro k h; simp [after] at h; rcases h with rfl|rfl <;> simp [fillLast]
     · intro r hr
-      apply SituatedNextMove.oneFactNoSplit _ _ _ _ _
+      refine SituatedNextMove.oneFactNoSplit _ _ _ ?_ ?_ ?_
+      rotate_left 2
+      · rw [withProof.1] at hr; simp at hr; rcases hr with rfl|rfl <;> left <;> simp [withLemma,left,rightPart,child,lem,last,a,b,LifecycleHoleContext.fill]
       · rw [withProof.1] at hr
         simp at hr
         rcases hr with rfl|rfl
@@ -1110,7 +1114,7 @@ theorem lastReport : prior stepMiss fillLast = 2/11 ∧
   rw [changeRow]
   refine ⟨?_,?_,withProof.2.2.2.1⟩
   · rw [fillLast,prior,writeFill,withProof.1]; rfl
-  · simp [askNow,canAsk,listedAsk,maySplit,workerReady,reported,workerHistory,canFill,Available,waitingNeed,assumed,met,
+  · simp [askNow,canAsk,listedAsk,workerReady,reported,workerHistory,canFill,Available,waitingNeed,assumed,met,
       finish,settled,writeFill,withProof.1,withProof.2.1,withProof.2.2.1,table.2.1,table.2.2.1,withLemma,
       LifecycleHoleContext.fill,left,rightPart,child,lem,last,a,b,proposal,hole,parent,LifecycleStart.row,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,

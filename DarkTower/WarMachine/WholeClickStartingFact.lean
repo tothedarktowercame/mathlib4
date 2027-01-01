@@ -502,7 +502,7 @@ theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       · simp [List.mem_singleton.mp new,bad] at yes
 
 theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
-    (one : oneRow s) (fresh : s.splits = []) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
+    (one : oneRow s) (fresh : s.splits = []) (noQuote : ∀ l, EntryOn.conditions l ∉ s.trail) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
       ∃ v, s.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory s r.hole.id v) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n s c).view (drive reply n s c).last r := by
   have none (t : SavedOn V) (w : ViewOn V) (single : ∀ r ∈ t.mission.rows, r.hole.typing = .untyped →
@@ -536,7 +536,21 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     obtain ⟨t,ht,untyped⟩ := has
     have closed : ∀ r, ¬ LifecycleSplit.canAsk c s r := by
       rintro r (ask|worker)
-      · exact none s c single r ask.1
+      · obtain ⟨_,_,l,h,_⟩ := ask
+        apply noQuote l
+        unfold LifecycleSplit.parentStatement at h
+        split at h
+        · rename_i u head
+          split at h
+          · cases h
+            apply (List.dropWhile_suffix _).subset
+            cases d : s.trail.dropWhile LifecycleClick.preamble with
+            | nil => simp [d] at head
+            | cons x xs =>
+              simp [d] at head
+              simp [head]
+          · contradiction
+        · contradiction
       · obtain ⟨u,rows,_⟩ := one
         rw [rows] at ht
         have hr := worker.1.1.1
@@ -545,7 +559,25 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
         rw [List.mem_singleton.mp hr,← List.mem_singleton.mp ht,untyped] at typed
         contradiction
     have step := rowStep s c a v one fresh closed
-    refine ih _ _ step.1 ((rowHistory s c a v closed).trans fresh) ?_ _
+    refine ih _ _ step.1 ((rowHistory s c a v closed).trans fresh) ?_ ?_ _
+    · intro l
+      have batch (r : String) (xs : List (LifecyclePatternInput.FittedPattern V × String × LifecycleClick.FitReply))
+          (t : SavedOn V) (old : EntryOn.conditions l ∉ t.trail) :
+          EntryOn.conditions l ∉ (xs.foldl (LifecycleClick.recordFit c r) t).trail := by
+        induction xs generalizing t with
+        | nil => exact old
+        | cons hd tl ih =>
+          apply ih
+          simp only [LifecycleClick.recordFit,List.mem_append,List.mem_singleton]
+          split_ifs <;> simp [old]
+      cases a <;> cases v <;> dsimp only [apply] <;> try exact noQuote l
+      all_goals try simp [LifecycleSplit.reviewReply,closed,noQuote, LifecycleClick.writeFill, LifecycleClick.supplyTrail,
+        LifecycleClick.describe,LifecycleSplit.askReply]
+      all_goals split_ifs <;> try simp [noQuote]
+      all_goals try exact batch _ _ _ (noQuote l)
+      all_goals split
+      all_goals try split
+      all_goals simp [noQuote]
     intro r hr untyped
     obtain ⟨eq,old⟩ := step.2 r hr untyped
     obtain ⟨f,goal,his⟩ := single r old untyped
@@ -565,7 +597,7 @@ theorem listedDelivery (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V
 theorem singleStart (x : LifecycleStart.StartInput) (v : V) (reply : ReplyOn V)
     (n : ℕ) (c : LifecycleClick.ViewOn V) :
     ∀ r, ¬ LifecycleClick.maySplit (drive reply n (fresh x v) c).view (drive reply n (fresh x v) c).last r := by
-  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩ rfl
+  apply noSplitWithoutList _ _ _ _ ⟨LifecycleStart.row x,rfl,rfl,rfl,rfl⟩ rfl (by simp [fresh])
   intro r hr _
   have eq : r = LifecycleStart.row x := List.mem_singleton.mp hr
   subst r
@@ -737,7 +769,7 @@ theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "
       intro r hr
       simp [start,resumeOn,usable.1,LifecycleStart.start] at hr
       subst r
-      simp [start,resumeOn,usable.1,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.start,LifecycleStart.row,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts]))
+      simp [start,resumeOn,usable.1,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleSplit.singleMiss,LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.start,LifecycleStart.row,LifecycleClick.narrow,LifecycleClick.inHandParts]))
   have found : lookup input 1 = some a := distinctFound
   unfold decide
   dsimp only

@@ -606,19 +606,14 @@ theorem onChanged (z : LifecycleStart.StartInput) (h : z.text.contentHash ≠ in
     ¬ LifecycleClick.closed t "initial" v.textHash .split ∧
     ¬ askNow v t (LifecycleStart.row z) ∧ offer v t (LifecycleStart.row z) = [.fitRow "initial"] := by
   dsimp only
-  have none : narrow (⟨view.text,z.text.contentHash,view.entries⟩ : ViewOn Bool)
-      (resumeOn z true (some recorded)) (LifecycleStart.row z) = [] := by
-    simp [narrow,resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1,
-      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,narrowPattern,
-      LifecycleStart.row,patternOn,show input.text.contentHash ≠ z.text.contentHash from Ne.symm h]
-  have noPart : inHandParts (⟨view.text,z.text.contentHash,view.entries⟩ : ViewOn Bool)
-      (resumeOn z true (some recorded)) (LifecycleStart.row z) = [] := by
-    simp [inHandParts,resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1,
-      note,citation,narrowPattern,patternOn,Ne.symm h]
-  refine ⟨?_,fun a => (a.1.resolve_right (by simp [workerReady,canFill,LifecycleStart.row])).1.2.2.2.2.elim
-    (fun p => p none) (fun p => p noPart),?_⟩
+  refine ⟨?_,?_,?_⟩
   · simp [resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1]
     exact h
+  · intro asked
+    refine noList _ _ _ ?_ ?_ asked.1
+    · simp [parentStatement,resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1,
+        LifecycleStart.row,conditions,h]
+    · simp [workerReady,canFill,LifecycleStart.row]
   · apply newText
     · simp [resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1]
       intro i f t _ e; exact (h e).elim
@@ -870,8 +865,8 @@ theorem available : canAsk v shut parent := by
     rw [shut,requested,endedSave,appendPassive,afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩]
     simp [apply,findNone,declineWrite,show v.textHash = view.textHash by rw [v,wrotePart.1]; rfl]
   rw [copy,trails.2,trails.1,proposedTrail,wrotePart.2,negative,firstNote]
-  simp [canAsk,listedAsk,workerReady,canFill,parent,LifecycleStart.row,maySplit,parentStatement,narrow,
-    inHandParts,fitsInHand,refused,judgments,writtenBy,mayJudge,endMark,v] at old ⊢
+  simp [canAsk,listedAsk,workerReady,canFill,parent,LifecycleStart.row,parentStatement,narrow,
+    inHandParts,fitsInHand,refused,judgments,writtenBy,mayJudge,endMark,v,singleMiss] at old ⊢
   exact old
 
 theorem ready : pending v shut "initial" = [proposed] ∧ SituatedSplitRow.readyEntry shut (.inr proposed) := by
@@ -1068,7 +1063,9 @@ theorem choices :
   constructor
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
-      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReport r hr)
+      refine SituatedNextMove.oneFactNoSplit _ _ _ ?_ (noReport r hr) ?_
+      swap
+      · rw [readyParts.1] at hr; simp at hr; rcases hr with rfl|rfl <;> left <;> simp [child,partA,partB,a,b]
       rw [readyParts.1] at hr
       simp at hr
       rcases hr with rfl|rfl
@@ -1088,7 +1085,9 @@ theorem choices :
       · exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 27/28) winsHalf
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
-      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReportAfter r hr)
+      refine SituatedNextMove.oneFactNoSplit _ _ _ ?_ (noReportAfter r hr) ?_
+      swap
+      · rw [firstFill.1] at hr; simp at hr; rcases hr with rfl|rfl <;> left <;> simp [passedA,child,partA,partB,a,b,LifecycleHoleContext.fill]
       rw [firstFill.1] at hr
       simp at hr
       rcases hr with rfl|rfl
@@ -1632,7 +1631,7 @@ theorem firstList :
     sourceText withSkim citing.parent citing.text (.condition 0 0) = none ∧
     sourceText withSkim citing.parent citing.text (.condition 1 0) = some "Name" := by
   have clear : noteBefore.raised = none := by
-    simp [noteBefore,WholeClick.SkimExample.freshNote,skimNote,skimChecked,advanceRow,WholeClick.SkimExample.reply]
+    simp [noteBefore,WholeClick.SkimExample.freshNote,skimNote,skimChecked,WholeClick.SkimExample.reply]
   rw [withList,saveReading,clear,withSkim,wrotePart.2,negative,firstNote]
   exact ⟨rfl,rfl,rfl,rfl⟩
 
@@ -1646,8 +1645,8 @@ theorem takesDraft :
     unfold withSkim
     rw [wrotePart.2,negative,firstNote] at old ready ⊢
     refine ⟨.inl ?_,?_,?_,?_⟩
-    · simpa [listedAsk,maySplit,parentStatement,narrow,inHandParts,fitsInHand,
-        refused,judgments,mayJudge,writtenBy,owed,finish,settled] using old
+    · simpa [listedAsk,parentStatement,narrow,inHandParts,fitsInHand,
+        refused,judgments,mayJudge,writtenBy,owed,finish,settled,singleMiss] using old
     · simp [pending]
     · simpa [needsWrite] using ready.2.2.1
     · simp [LifecycleClick.closed]
@@ -1697,7 +1696,7 @@ theorem atReturn :
     s.trail = savedReturn.trail ++ [said] ∧ answerFor s "initial" said = true ∧
     workerHistory s (LifecycleStart.row WholeClick.Example.x) = [said] := by
   have quiet : readingAfter.raised = none := by
-    simp [readingAfter,skimNote,skimChecked,advanceRow,WholeClick.SkimExample.reply]
+    simp [readingAfter,skimNote,skimChecked,WholeClick.SkimExample.reply]
   rw [savedReturn,saveReading,quiet]
   refine ⟨returnBeforeSkim returnedRow 0 _ false rfl _,(skimTarget _ 1 readingAfter rfl).1,
     (skimTarget _ 1 readingAfter rfl).2 _ _ _,?_⟩

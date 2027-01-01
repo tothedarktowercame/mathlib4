@@ -1327,11 +1327,12 @@ end
 
 theorem oneFactPlan [Subsingleton V] (s : SavedOn V) (c : ViewOn V) (i : String)
     (_one : LifecycleClick.actions c s = {.attemptFill i,.stop})
-    (quiet : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.reported c s r) :
+    (quiet : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.reported c s r)
+    (typed : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped ∨ LifecycleSplit.parentStatement s r = none) :
     SituatedNextMove.extra c s = [] := by
   apply SituatedNextMove.noExtra
   intro r hr
-  exact SituatedNextMove.singleFact c s r (quiet r hr)
+  exact SituatedNextMove.singleFact c s r (quiet r hr) (typed r hr)
 
 theorem fillPlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
     (openRow : LifecycleClick.delivered s = false)
@@ -1426,7 +1427,7 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
     rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
-    simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleClick.passiveParts c s e quiet,LifecycleSplit.passiveParent s e quiet]
+    simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.passiveNarrow c s e quiet,LifecycleClick.passiveParts c s e quiet,LifecycleSplit.passiveParent s e quiet,LifecycleSplit.passiveSingleMiss c s e quiet]
     rfl
   unfold SituatedNextMove.extra
   simp only [LifecycleSplit.askNow,ask,pend,LifecycleClick.passiveNeeds s e quiet,LifecycleClick.passiveClosed s e quiet]
@@ -1957,7 +1958,7 @@ theorem attemptFit (ps : Supply Unit) :
   · rfl
   · exact oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _) (by
       simp [LifecycleClick.state,LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleStart.row,
-        LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal])
+        LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]) (by simp [LifecycleClick.state])
 
 theorem firstPair (v : Reply) (f : v (LifecycleClick.resume x none) (LifecycleClick.seen x) fitStep.action = v₀)
     (answer : Verdict) (t : v (LifecycleClick.fitted x q) (LifecycleClick.seen x) typeStep.action = answer) :
@@ -2147,7 +2148,7 @@ theorem pending (s : Saved) (eq : s.mission = attempt.after.mission)
   unfold SituatedNextMove.extra
   rw [eq]
   rcases log with l|l <;>
-    simp [LifecycleHoleRows.Available,LifecycleSplit.askNow,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,
+    simp [LifecycleHoleRows.Available,LifecycleSplit.askNow,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,
       LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.canFill,
       LifecycleClick.waitingNeed,LifecycleClick.settled,LifecycleClick.finish,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,
@@ -2180,6 +2181,7 @@ theorem nextPlan (ps : Supply Unit) : plan attempt.after (seen x) ps = .act ques
     rw [SituatedFitRow.offered,menu]
     simp
 
+/-- The scripted caller repeats the worker report instead of answering the new split question. -/
 theorem whole :
     click i₁ reply = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       ⟨[fitStep,typeStep,attempt,asked],asked.after,seen x,.lengthReached 4,some .noList,[pattern x]⟩ ∧
@@ -2293,7 +2295,7 @@ theorem retryAtHalf :
       rintro rfl; simp
     · rw [(LifecycleClick.run_two x q).2.1]
       simp [SituatedNextMove.extra,LifecycleHoleRows.Available,LifecycleSplit.askNow,LifecycleSplit.canAsk,
-        LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,LifecycleClick.reported,
+        LifecycleSplit.listedAsk,LifecycleClick.workerReady,LifecycleClick.reported,
         LifecycleClick.workerHistory,LifecycleClick.canFill,LifecycleClick.waitingNeed,LifecycleClick.settled,
         LifecycleClick.finish,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start,judge,LifecycleFirstFit.breadcrumb,
@@ -2740,7 +2742,7 @@ theorem firstMove : delivered initial = false ∧
       held,Filled,Finset.subset_iff]
   refine ⟨openRow,fillPlan _ _ _ _ openRow ?_ rfl ?_⟩
   swap
-  · apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleClick.narrow,LifecycleClick.inHandParts,LifecycleClick.reported,LifecycleClick.workerHistory]
+  · apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleSplit.singleMiss,LifecycleClick.workerReady,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleClick.narrow,LifecycleClick.inHandParts,LifecycleClick.reported,LifecycleClick.workerHistory]
   simp [actions,LifecycleClick.menu,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,LifecycleHoleWork.CanWork,canFill,Available,waitingNeed,met,
     assumed,List.idxOf_cons]
@@ -2763,7 +2765,7 @@ theorem secondMove : delivered m₁.after = false ∧
       first,other,row,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
       LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs]
   · apply SituatedNextMove.noExtra
-    simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,m₁,step,reply,SituatedMove.step,
+    simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleSplit.singleMiss,LifecycleClick.workerReady,m₁,step,reply,SituatedMove.step,
       LifecycleClick.apply,LifecycleClick.writeFill,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,
       LifecycleClick.narrow,LifecycleClick.inHandParts,LifecycleClick.reported,LifecycleClick.workerHistory,canFill,Available,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs]
@@ -2886,7 +2888,7 @@ theorem otherWork :
     · rintro rfl
       exact ⟨.inl rfl,by simp⟩
   · simp [SituatedNextMove.extra,LifecycleSplit.askNow,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,
-      LifecycleClick.maySplit,LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,
+      LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,
       LifecycleClick.canFill,Available,LifecycleClick.waitingNeed,LifecycleClick.settled,LifecycleClick.finish,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
       LifecycleSplit.pending,LifecycleClick.needsWrite,view,x]
@@ -3680,7 +3682,7 @@ theorem worked :
       SituatedMove.Example.typedMenu _ _ _ _
     apply fillPlan _ _ _ _ _ one rfl (oneFactPlan _ _ _ one (by
       simp [typed,known,state,LifecycleClick.reported,LifecycleClick.workerHistory,row,LifecycleClick.judge,List.takeWhile_cons,
-        LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]))
+        LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]) (by simp [typed,state]))
     simp [typed,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,state,row,LifecycleStart.start]

@@ -107,19 +107,22 @@ theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (
   have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2.1⟩
   simp [ask,no]
 
-theorem oneFactNoSplit (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1)
-    (no : ¬ LifecycleClick.reported c s r) :
+theorem oneFactNoSplit (r : LifecycleHoleRows.Row) (_h : (s.mission.wantOf r.hole.id).card ≤ 1)
+    (no : ¬ LifecycleClick.reported c s r)
+    (missing : r.hole.typing ≠ .untyped ∨ LifecycleSplit.parentStatement s r = none) :
     ¬ LifecycleSplit.canAsk c s r := by
   rintro (listed|worker)
-  · obtain ⟨_,_,l,_,good,eq⟩ := listed
-    rw [← eq] at h
-    exact (by omega : ¬ 2 ≤ l.goals.card) (l.enough good)
+  · obtain ⟨⟨_,_,untyped,_⟩,_,l,read,_⟩ := listed
+    rcases missing with typed|noList
+    · exact typed untyped
+    · simp [noList] at read
   · exact no worker.2.2.2.2
 
 theorem singleFact [Subsingleton V] (r : LifecycleHoleRows.Row)
-    (no : ¬ LifecycleClick.reported c s r) :
+    (no : ¬ LifecycleClick.reported c s r)
+    (missing : r.hole.typing ≠ .untyped ∨ LifecycleSplit.parentStatement s r = none) :
     ¬ LifecycleSplit.canAsk c s r :=
-  oneFactNoSplit c s r (Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _) no
+  oneFactNoSplit c s r (Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _) no missing
 
 theorem noAttemptEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
     (off : ∀ i, Action.attemptFill i ∉ actions c s)
@@ -444,10 +447,10 @@ def ordered := beforeFit (s.mission.rows.flatMap fun r =>
       LifecycleClick.offer c s r else []) ++
     (if LifecycleClick.canFill s r r.hole.id then [.attemptFill r.hole.id] else [])) ((extra c s).map splitAction)
 
-/-- Without candidate parts, a split question can only concern a
+/-- Without candidate parts or a single missed quotation, a split question can only concern a
 typed worker's row. That row cannot also ask for a fit. -/
 theorem noPairedQuestions (unique : (s.mission.rows.map (·.hole.id)).Nodup)
-    (none : ∀ r ∈ s.mission.rows, LifecycleClick.narrow c s r = [] ∧ LifecycleClick.inHandParts c s r = []) :
+    (none : ∀ r ∈ s.mission.rows, LifecycleClick.narrow c s r = [] ∧ LifecycleClick.inHandParts c s r = [] ∧ ¬ LifecycleSplit.singleMiss c s r) :
     ∀ i, Action.fitRow i ∈ actions c s → Action.askSplit i ∉ (extra c s).map splitAction := by
   intro i fit splitQuestion
   obtain ⟨entry,mem,eq⟩ := List.mem_map.mp splitQuestion
@@ -461,7 +464,10 @@ theorem noPairedQuestions (unique : (s.mission.rows.map (·.hole.id)).Nodup)
       have key := (List.mem_singleton.mp h)
       cases key
       rcases ask.1 with listed|worker
-      · exact listed.1.2.2.2.2.elim (fun h => h (none r hr).1) (fun h => h (none r hr).2)
+      · rcases listed.1.2.2.2.2 with h|h|h
+        · exact h (none r hr).1
+        · exact h (none r hr).2.1
+        · exact (none r hr).2.2 h
       · simp only [actions,LifecycleClick.menu,Finset.mem_insert,reduceCtorEq,false_or,
           List.mem_toFinset,List.mem_flatMap] at fit
         obtain ⟨t,ht,offered⟩ := fit

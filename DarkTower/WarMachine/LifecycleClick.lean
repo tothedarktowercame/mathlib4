@@ -327,7 +327,7 @@ structure JudgedList (V : Type) where
 
 inductive ListIssue where
   | noList | alreadySaved | wrongText | unnamedLister | unnamedJudge
-  | sameSeat | duplicateFact | fewerThanTwoOpen
+  | sameSeat | duplicateFact | noOpenCondition
   deriving DecidableEq
 
 def JudgedList.goals (l : JudgedList V) : Finset V :=
@@ -339,12 +339,12 @@ def JudgedList.issue (l : JudgedList V) (textHash : String) : Option ListIssue :
   else if l.judge = "" then some .unnamedJudge
   else if l.lister = l.judge then some .sameSeat
   else if ¬ (l.conditions.map QuotedCondition.fact).Nodup then some .duplicateFact
-  else if l.goals.card < 2 then some .fewerThanTwoOpen
+  else if l.goals.card < 1 then some .noOpenCondition
   else none
 
 omit [Fintype V] in
 theorem JudgedList.enough (l : JudgedList V) {hash : String} (ok : l.issue hash = none) :
-    2 ≤ l.goals.card := by
+    1 ≤ l.goals.card := by
   by_contra h
   simp only [issue,if_pos (not_le.mp h)] at ok
   split_ifs at ok
@@ -2028,7 +2028,8 @@ def namesPresent (s : SavedOn V) :=
 the parent's statement for restoration. The proposed parent takes its
 belief from the existing row, using the same prior as the hole trial. -/
 def fromList (r : Row) (list : JudgedList V) : Row :=
-  let words := String.intercalate "\n" (list.conditions.map (·.words))
+  let quoted := if list.goals.card = 1 then list.conditions.filter (fun q => !q.ticked) else list.conditions
+  let words := String.intercalate "\n" (quoted.map (·.words))
   {r with hole := {r.hole with typing := .typed words}, belief := some (r.belief.getD provisional.adequacy)}
 
 /-- A waiting draft retains the place it cited. A move of the same
@@ -2045,11 +2046,27 @@ def parentOn (s : SavedOn V) (r parent : Row) :=
 def availableParent (s : SavedOn V) (parent : Row) :=
   (∃ r, Available s.mission.rows r ∧ parentOn s r parent) ∧ namesPresent s
 
-/-- The click can ask for a split of an untyped row only when it can
-supply the parent's statement from its judged list. A narrow refusal
-alone does not supply that statement. -/
+/-- The sole open quotation supplies the parent statement, even when
+the fit supplies none of its goal. The saved comparison or typing must
+name this row, this text and the outstanding fact. -/
+def singleMiss (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  (s.mission.wantOf r.hole.id).card = 1 ∧
+  ∃ e ∈ s.trail, match e with
+    | .fitted f .fits (some missed) =>
+      f.positive ∧ f.cited.row = r.hole.id ∧ f.cited.textHash = c.textHash ∧
+      missed = owed s r ∧ missed.Nonempty ∧ (owed s r \ f.thenFacts) = missed
+    | .typing b _ _ found _ _ =>
+      b.before.id = r.hole.id ∧ b.observation.evidence.artifactRevision = c.textHash ∧
+      b.observation.verdict = .inadequate ∧ found = owed s r ∧ found.Nonempty
+    | _ => False
+
+/-- A failed comparison is a reason to ask. It cannot itself supply
+a parent statement. Only a judged list can do that before typing. -/
 def listedAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
-  maySplit c s r ∧ LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
+  (r ∈ s.mission.rows ∧ r.hole.place.reading.contentHash = c.textHash ∧
+    r.hole.typing = .untyped ∧ ¬ settled s r ∧
+    (narrow c s r ≠ [] ∨ inHandParts c s r ≠ [] ∨ singleMiss c s r)) ∧
+  LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
     ∃ list, parentStatement s r = some list ∧ list.issue c.textHash = none ∧
       list.goals = s.mission.wantOf r.hole.id
 

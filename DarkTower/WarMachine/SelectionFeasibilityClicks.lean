@@ -232,10 +232,12 @@ theorem writerReturned : plan afterWriter emptyView [] = .returned writerReasons
     apply SituatedNextMove.noExtra
     intro r hr
     apply SituatedNextMove.singleFact
-    simp [afterWriter,pendingWrite,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row] at hr
-    subst r
-    simp [afterWriter,pendingWrite,LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,
-      LifecycleClick.apply,asked,LifecycleStart.row]
+    · simp [afterWriter,pendingWrite,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row] at hr
+      subst r
+      simp [afterWriter,pendingWrite,LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,
+        LifecycleClick.apply,asked,LifecycleStart.row]
+    · right
+      simp [LifecycleSplit.parentStatement,afterWriter,pendingWrite,LifecycleClick.apply,LifecycleClick.state,asked]
   rw [SituatedMove.resolved _ _ _ _ openRow table,
     SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) plain]
   simp [SituatedMove.reasons,SituatedMove.why,SituatedMove.given,writerReasons,afterWriter,pendingWrite,
@@ -706,7 +708,7 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
     rcases hr with rfl|rfl
     · simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,canFill,op,row,
         LifecycleHoleWork.CanWork]
-    · simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,
+    · simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,
         canFill,b,other,row,LifecycleHoleContext.fill])]
   have lack : ¬ SituatedMove.lackingList finish op := by
     rintro ⟨_,c,h⟩
@@ -1361,7 +1363,7 @@ theorem retryPlan (l : List LifecycleClick.Entry)
     Finset.subset_iff,state,row,LifecycleStart.start])
   · exact SituatedMove.Example.typedMenu _ _ _ _
   · rfl
-  · exact WholeClick.oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _) quiet
+  · exact WholeClick.oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _) quiet (by intro r hr; simp [state] at hr; subst r; exact .inl (by simp))
 
 theorem againState :
     again = state x (.typed q) (1/2) (afterFailure.trail ++ [mark]) := by
@@ -2068,7 +2070,8 @@ theorem hand (s : SavedOn Bool) (outstanding : delivered s = false)
     (goals : s.mission.wantOf = start.mission.wantOf)
     (base : LifecycleClick.prior s (.attemptFill "initial") = 1/2 ∨ LifecycleClick.prior s (.attemptFill "initial") = 1/10)
     (menu : actions view s = {.attemptFill "initial",.writePattern "other",.stop})
-    (quiet : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.reported view s r) :
+    (quiet : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.reported view s r)
+    (noList : ∀ r ∈ s.mission.rows, LifecycleSplit.parentStatement s r = none) :
     plan s view [] = .act (if LifecycleClick.beats s "initial" then .attemptFill "initial"
       else .writePattern "other") [] [] := by
   let ht : 2 ≤ plannedLength := by decide
@@ -2078,6 +2081,7 @@ theorem hand (s : SavedOn Bool) (outstanding : delivered s = false)
     apply SituatedNextMove.oneFactNoSplit
     · rw [goals]; simp [start,WholeClick.Example.TwoFacts.initial]; split <;> simp
     · exact quiet r hr
+    · exact .inr (noList r hr)
   have table : SituatedMove.catalogue view s [] = .inr [] := by
     have no : names view s = [] := by
       cases h : names view s with
@@ -2301,7 +2305,7 @@ theorem firstStep :
     plan start view [] = .act (.attemptFill "initial") [] [] ∧
     (step start view (.attemptFill "initial") failed).after = low := by
   refine ⟨?_,?_⟩
-  · rw [hand _ openRows.1 rfl (.inl rfl) firstActions.1 (by simp [LifecycleClick.reported,LifecycleClick.workerHistory,start,request,a,b,row]),if_pos (show LifecycleClick.beats start "initial"
+  · rw [hand _ openRows.1 rfl (.inl rfl) firstActions.1 (by simp [LifecycleClick.reported,LifecycleClick.workerHistory,start,request,a,b,row]) (by simp [LifecycleSplit.parentStatement,start,request]),if_pos (show LifecycleClick.beats start "initial"
       from LifecycleClick.winsHalf)]
   · simp [step,SituatedMove.step,failed,LifecycleClick.apply,LifecycleClick.writeFill,canFill,Available,
       start,a,b,row,request,LifecycleClick.evidence,LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,
@@ -2319,7 +2323,7 @@ theorem secondStep :
       LifecycleClick.answered,LifecycleClick.refused,request,miss]
   have no : ¬ LifecycleClick.copied view draft := ok.2.2.2.2.1
   refine ⟨?_,?_,?_,?_⟩
-  · rw [hand _ openRows.2.1 rfl (.inr rfl) firstActions.2.1 (by simp [LifecycleClick.reported,LifecycleClick.workerHistory,low,start,request,miss,a,b,row]),if_neg
+  · rw [hand _ openRows.2.1 rfl (.inr rfl) firstActions.2.1 (by simp [LifecycleClick.reported,LifecycleClick.workerHistory,low,start,request,miss,a,b,row]) (by simp [LifecycleSplit.parentStatement,low,start,request,miss]),if_neg
       (show ¬ LifecycleClick.beats low "initial" from LifecycleClick.losesRetry)]
   · simp [step,SituatedMove.step,write,LifecycleClick.apply,LifecycleClick.additions,
       LifecycleClick.supplyTrail,LifecycleClick.copies,ok,no,written]

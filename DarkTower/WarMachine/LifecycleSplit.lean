@@ -116,14 +116,19 @@ theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
   obtain ⟨x,mem⟩ := h.1
   exact ⟨x,by simp [mem],h.2.1 _ _⟩
 
+theorem passiveSingleMiss (c : ViewOn V) (s : SavedOn V) (e : EntryOn V)
+    (quiet : LifecycleClick.Passive e) (r : Row) :
+    singleMiss c (appendPassive s e) r ↔ singleMiss c s r := by
+  rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,rfl⟩ <;>
+    simp [singleMiss,appendPassive,owed,finish]
+
 theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none)
     (no : ¬ workerReady c s r) : ¬ canAsk c s r := by
   rintro (⟨_,_,list,eq,_⟩|ready)
   · simp [h] at eq
   · exact no ready
 
-/-- A missing single-condition statement cannot be supplied by a
-rejected typing. This is the untyped case left open by item 80. -/
+/-- A rejected typing does not supply a missing parent statement. -/
 theorem missingStatement (s : SavedOn V) (r : Row)
     (one : s.mission.rows = [r]) (openRow : r.hole.typing = .untyped)
     (missing : parentStatement s r = none) (p : Proposal V) : ¬ Valid ⟨s⟩ p := by
@@ -136,19 +141,32 @@ theorem missingStatement (s : SavedOn V) (r : Row)
     simp [← same,openRow,Hole.fillClaim] at typed
   · simp [missing] at eq
 
-theorem singleList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
-    (one : l.goals.card ≤ 1) :
+theorem emptyList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
+    (empty : l.goals.card = 0) :
     resumeOn x v none (some l) = fresh x v ∧
     parentStatement (resumeOn x v none (some l)) (LifecycleStart.row x) = none ∧
     ∀ p : Proposal V, ¬ Valid ⟨resumeOn x v none (some l)⟩ p := by
-  have bad : l.issue x.text.contentHash ≠ none := fun h => (by omega : ¬ 2 ≤ l.goals.card) (l.enough h)
+  have bad : l.issue x.text.contentHash ≠ none := fun h => (by omega : ¬ 1 ≤ l.goals.card) (l.enough h)
   rw [show resumeOn x v none (some l) = fresh x v by simp [resumeOn,bad]]
   exact ⟨rfl,rfl,missingStatement _ _ rfl rfl rfl⟩
+
+theorem singleList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
+    (ok : l.issue x.text.contentHash = none) (one : l.goals.card = 1) :
+    let s := resumeOn x v none (some l)
+    s.trail = [.conditions l] ∧ s.mission.wantOf "initial" = l.goals ∧
+    parentStatement s (LifecycleStart.row x) = some l ∧
+    (fromList (LifecycleStart.row x) l).hole.typing =
+      .typed (String.intercalate "\n" ((l.conditions.filter fun q => !q.ticked).map (·.words))) := by
+  have pin : l.textHash = x.text.contentHash := by
+    by_contra h
+    simp [JudgedList.issue,h] at ok
+  simp [resumeOn,ok,parentStatement,LifecycleStart.row,pin,fromList,one]
 
 theorem noEarlyAsk (c : ViewOn V) (x : LifecycleStart.StartInput) (v : V) (r : Row) :
     ¬ canAsk c (fresh x v) r := by
   rintro (h|h)
-  · exact noSplitAtStart c x v r h.1
+  · obtain ⟨_,_,l,read,_⟩ := h
+    simp [parentStatement,fresh,freshFor] at read
   · cases t : r.hole.typing <;> simp [workerReady,reported,workerHistory,t,fresh] at h
 
 theorem askParent {c : ViewOn V} {s : SavedOn V} {r : Row} (h : canAsk c s r)
@@ -1710,7 +1728,7 @@ theorem refusalOnList :
   · simp [base,missing,partFacts,finish,contextOf,conditions,JudgedList.goals,parent,LifecycleStart.row,LifecycleStart.start,narrowPattern,patternOn,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled]
     exact ⟨rfl,by decide⟩
   · simp [base]
-  simp [canAsk,listedAsk,workerReady,canFill,maySplit,LifecycleHoleWork.CanWork,Available,parentStatement,base,
+  simp [canAsk,listedAsk,workerReady,canFill,LifecycleHoleWork.CanWork,Available,parentStatement,base,
     conditions,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,settled,LifecycleFirstFit.facts,
     LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff,narrow,leavesOut,
     LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,

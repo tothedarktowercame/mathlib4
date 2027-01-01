@@ -583,10 +583,11 @@ theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supp
     intro r hr
     rw [run.2.1] at hr ⊢
     apply SituatedNextMove.singleFact
-    simp [LifecycleClick.state] at hr
-    subst r
-    simp [LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,LifecycleClick.judge,
-      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row,start]
+    · simp [LifecycleClick.state] at hr
+      subst r
+      simp [LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,LifecycleClick.judge,
+        LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row,start]
+    · simp [LifecycleClick.state] at hr; subst r; exact .inl (by simp)
   apply singleAction _ _ _ _ _ run.2.2.2.1 ((SituatedNextMove.ordinaryMenu _ _ plain).trans menu)
   · intro k hk
     have m := (needed _ _ _).mp hk
@@ -658,7 +659,7 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
   exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by
     apply SituatedNextMove.noExtra
     intro r hr
-    exact SituatedNextMove.singleFact _ _ _ (quiet r hr))
+    exact SituatedNextMove.singleFact _ _ _ (quiet r hr) (by simp [LifecycleClick.state] at hr; subst r; exact .inl (by simp)))
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by
@@ -720,7 +721,7 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
     refine fun k => k.elim ?_ (fun h => h.1.2.1 (by simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr; subst r; rfl))
     simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr
     subst r
-    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
+    simp [LifecycleSplit.listedAsk,LifecycleSplit.singleMiss,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
   simp [reasons,why,given,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
     start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
@@ -819,7 +820,7 @@ theorem chainReturn (ht : 2 ≤ T) :
         simp [menu] at m
     rw [catalogue,no]; rfl
   have stop : ¬ beats chain "A1" := LifecycleClick.losesRetry
-  rw [resolved _ _ _ _ openRow table,returning _ _ _ _ openRow (.inr ⟨_,menu⟩) _ (by apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,chain,root,mid,last,a1,a9])]
+  rw [resolved _ _ _ _ openRow table,returning _ _ _ _ openRow (.inr ⟨_,menu⟩) _ (by apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,chain,root,mid,last,a1,a9])]
   · have no : ∀ i, ¬ met chain i := fun i ⟨r,hr,_,h⟩ => notSettled _ hr h
     have a := notSettled root (by simp [chain])
     have b := notSettled mid (by simp [chain])
