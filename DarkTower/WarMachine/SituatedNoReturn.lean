@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.SituatedNextMove
+import DarkTower.WarMachine.SituatedAllowedPlans
 
 /-! # Hand-over with no forecast work
 
@@ -435,7 +436,7 @@ theorem stepBound (w : F V) (σ : ℕ → M (A := A)) (n : ℕ) (p : B A) (r : F
     rw [exactRisk h hp,if_pos h]; simp [c]
 
 
-variable (empty : ∀ p y z, p.phase ≠ .justHanded ∨ p.squares = ∅ →
+variable (empty : ∀ p y z, p.phase ≠ .justHanded →
     q.mass p y z = if z = y then 1 else 0)
 
 include empty in
@@ -445,25 +446,15 @@ theorem initialRoll (σ : ℕ → M (A := A)) :
   rcases s with ⟨a,b,c,h⟩
   change (if a = x ∧ c = start then SituatedTypingChoice.stay.mass start x b *
     SituatedMissionTrial.Provisional.hidden h else 0) = _
-  simp [law,point,SituatedTypingChoice.stay,empty start a b (.inl (by simp [start]))]
+  simp [law,point,SituatedTypingChoice.stay,empty start a b (by simp [start])]
   split_ifs <;> simp_all
 
 omit [Fintype A] [DecidableEq A] in
 include empty in
-theorem stationary (p : B A) (h : p.phase ≠ .justHanded ∨ p.squares = ∅) (r : F V → ℝ) :
+theorem stationary (p : B A) (h : p.phase ≠ .justHanded) (r : F V → ℝ) :
     (fun y => ∑ z, r z * q.mass p z y) = r := by
   funext y
   simp [empty p _ _ h]
-
-include empty in
-theorem handRoll (σ : ℕ → M (A := A)) (all : ∀ k, σ k = .handOver) (n : ℕ) :
-    ∃ p : B A, p.last = none ∧ p.squares = ∅ ∧ rolloutState (model x q) σ n = law q p (point x) := by
-  induction n with
-  | zero => exact ⟨start,rfl,rfl,initialRoll x q empty σ⟩
-  | succ n ih =>
-    obtain ⟨p,_,sq,roll⟩ := ih
-    rw [advance x q σ n p _ roll,stationary q empty p (.inr sq),all]
-    exact ⟨_,by cases hp : p.phase <;> simp [step,hp],by cases hp : p.phase <;> simp [step,hp,sq],rfl⟩
 
 include empty in
 theorem addRoll (σ : ℕ → M (A := A)) (i : A) (first : σ 0 = .addSquare i)
@@ -476,7 +467,7 @@ theorem addRoll (σ : ℕ → M (A := A)) (i : A) (first : σ 0 = .addSquare i)
         (if n ≤ 1 then point x else q.mass (step .handOver (step (.addSquare i) start)) x) := by
   induction n with
   | zero =>
-    rw [advance x q σ 0 start _ (initialRoll x q empty σ),stationary q empty start (.inr rfl),first]
+    rw [advance x q σ 0 start _ (initialRoll x q empty σ),stationary q empty start (by simp [start]),first]
     exact ⟨_,rfl,fun _ => rfl,by simp,by simp,rfl⟩
   | succ n ih =>
     obtain ⟨p,_,firstP,secondP,done,roll⟩ := ih
@@ -484,7 +475,7 @@ theorem addRoll (σ : ℕ → M (A := A)) (i : A) (first : σ 0 = .addSquare i)
     cases n with
     | zero =>
       rw [firstP rfl]
-      rw [stationary q empty _ (.inl (by simp [step,start]))]
+      rw [stationary q empty _ (by simp [step,start])]
       exact ⟨_,rfl,by simp,fun _ => rfl,by simp,rfl⟩
     | succ k =>
       have hp : p.phase ≠ .building := by
@@ -496,7 +487,7 @@ theorem addRoll (σ : ℕ → M (A := A)) (i : A) (first : σ 0 = .addSquare i)
       cases k with
       | zero => rw [secondP rfl]; simp [point]
       | succ k =>
-        rw [stationary q empty p (.inl (by rw [done (by omega)]; simp))]
+        rw [stationary q empty p (by rw [done (by omega)]; simp)]
         simp
 
 
@@ -509,8 +500,194 @@ theorem gain : entropy < Real.log 2 := by
     EReal.coe_lt_coe_iff,Real.log_div (by norm_num) (by norm_num)] at lt
   linarith
 
-include ht empty in
-theorem score (w : F V) (i : A) (pos : ∀ p y z, 0 < q.mass p y z → y ⊆ z) :
+def visibleCost (w : Finset V) (r : Finset V → ℝ) :=
+  ∑ z : Finset V, r z * Real.log (r z / factWeight w z)
+
+theorem finalValue (w : Finset V) (σ : ℕ → M (A := A)) (n : ℕ) (p : B A) (r : Finset V → ℝ)
+    (roll : rolloutState (model x q) σ n = law q p r) (last : p.last = none)
+    (nn : ∀ z, 0 ≤ r z) (total : ∑ z, r z = 1) :
+    stepTerm (model x q) σ n (preference w).mass =
+      ↑(visibleCost w r + Real.log (1 / price (A := A) w ∅ n)) := by
+  let c := price (A := A) w ∅ n
+  have hc : 0 < c := pricePos _ _ _
+  let f := predictedOutcome (model x q) σ n
+  let C := (preference (I := A) (J := Empty) w).mass n
+  have pos (o : O V A Empty) : 0 < C o := div_pos (canonicalPlan_pos _ _ _) (by norm_num)
+  have no : ¬ ∃ o, 0 < f o ∧ C o = 0 := fun ⟨o,_,e⟩ => (pos o).ne' e
+  rw [stepTerm,ambiguity _ _ _ _ _ _ roll,if_pos last,EReal.coe_zero,add_zero,stepRisk,if_neg no]
+  apply congrArg
+  have eq (z : Finset V) : C (reading p z, none) = factWeight w z * c := by
+    simp [C,preference,canonicalPlan,normalizePlan,PlanPreference,price,c,reading,factWeight]
+    ring
+  let part := fun o => if 0 < f o then f o * Real.log (f o / C o) else 0
+  have all : ∑ o, part o = ∑ z, part (reading p z, none) := by
+    symm
+    apply Finset.sum_bij_ne_zero (fun z _ _ => (reading p z,none))
+    · intros; simp
+    · intro a _ _ b _ _ h
+      exact congrArg (fun o => o.1.1.1) h
+    · intro o _ h
+      have e : f o ≠ 0 := by intro e; simp [part,e] at h
+      unfold f at e
+      rw [projected _ _ _ _ _ _ roll] at e
+      split at e
+      · rename_i h'
+        cases v : o.2
+        · exact ⟨o.1.1.1,Finset.mem_univ _,by rw [show (reading p o.1.1.1, none) = o from Prod.ext h'.symm v.symm]; exact h,Prod.ext h'.symm v.symm⟩
+        · simp [verdict,last,v,noneDueMass] at e
+      · contradiction
+    · intros; rfl
+  change ∑ o, part o = _
+  rw [all,visibleCost,← one_mul (Real.log _),← total,Finset.sum_mul,← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro z _
+  have fz : f (reading p z,none) = r z := by
+    unfold f
+    rw [projected _ _ _ _ _ _ roll]
+    simp [reading,verdict,last,noneDueMass]
+  simp only [part,fz,eq]
+  rcases (nn z).eq_or_lt with h|h
+  · simp [← h]
+  · rw [if_pos h,total,← mul_add,← Real.log_mul (div_ne_zero h.ne' (weight_pos _ _).ne') (div_ne_zero one_ne_zero hc.ne')]
+    congr 2
+    ring
+
+include empty in
+theorem firstValue (w : Finset V) (i : A) (σ : ℕ → M (A := A))
+    (first : σ 0 = .addSquare i) (rest : ∀ k, σ (k+1) = .handOver) :
+    stepTerm (model x q) σ 1 (preference w).mass =
+        ↑(Real.log (1/2 / price (A := A) w x 1)) + (entropy : EReal) := by
+  obtain ⟨p,h,_,_,_,roll⟩ := addRoll x q empty σ i first rest 0
+  have hp : p.last ≠ none := by simp [h]
+  let C := (preference (I := A) (J := Empty) w).mass 1
+  let f := predictedOutcome (model x q) σ 1
+  have pos (o : O V A Empty) : 0 < C o := div_pos (canonicalPlan_pos _ _ _) (by norm_num)
+  have no : ¬ ∃ o, 0 < f o ∧ C o = 0 := fun ⟨o,_,e⟩ => (pos o).ne' e
+  rw [stepTerm,ambiguity _ _ _ _ _ _ roll,if_neg hp,stepRisk,if_neg no]
+  congr 1
+  apply congrArg
+  let a : O V A Empty := (reading p x,some LifecycleHole.TypingVerdict.adequate)
+  let b : O V A Empty := (reading p x,some LifecycleHole.TypingVerdict.inadequate)
+  rw [← Finset.sum_sdiff (show ({a,b} : Finset (O V A Empty)) ⊆ Finset.univ by simp)]
+  have diff : ∑ o ∈ Finset.univ \ {a,b}, (if 0 < f o then f o * Real.log (f o / C o) else 0) = 0 := by
+    apply Finset.sum_eq_zero
+    intro o ho
+    have ne := (Finset.mem_sdiff.mp ho).2
+    have zero : f o = 0 := by
+      unfold f
+      rw [projected _ _ _ _ _ _ roll]
+      split
+      · rename_i h
+        by_cases eq : o.1.1.1 = x
+        · rw [eq] at h
+          cases d : o.2
+          · simp [verdict,hp]
+          · rename_i t
+            cases t
+            · exact (ne (Finset.mem_insert.mpr (.inl (Prod.ext h d)))).elim
+            · exact (ne (Finset.mem_insert.mpr (.inr (Finset.mem_singleton.mpr (Prod.ext h d))))).elim
+        · simp [point,eq]
+      · rfl
+    simp [zero]
+  rw [diff,zero_add,Finset.sum_pair (show a ≠ b by simp [a,b])]
+  have ea : f a = 1/2 := by simp [f,projected _ _ _ _ _ _ roll,a,reading,point,verdict,hp]
+  have eb : f b = 1/2 := by simp [f,projected _ _ _ _ _ _ roll,b,reading,point,verdict,hp]
+  dsimp only [f,C] at ea eb
+  rw [ea,eb,if_pos (by norm_num),if_pos (by norm_num)]
+  change 1/2 * Real.log (1/2 / price (A := A) w x 1) + 1/2 * Real.log (1/2 / price (A := A) w x 1) = _
+  ring
+
+/- At four steps a bare hand-over shows its forecast at steps two to
+four. A single addition shows it at steps three and four. -/
+include empty in
+theorem oneAddition (w : Finset V) (i : A) :
+    let a := policySeq (show 0 < 4 by decide) (add i)
+    let b := policySeq (show 0 < 4 by decide) (hand (A := A))
+    let u := q.mass (step .handOver (step (.addSquare i) start)) x
+    let v := q.mass (step .handOver start) x
+    let scoreA := ∑ j : Fin 4, stepTerm (model x q) a (j.val+1) (preference w).mass
+    let scoreB := ∑ j : Fin 4, stepTerm (model x q) b (j.val+1) (preference w).mass
+    let costA := 2 * visibleCost w u + entropy - Real.log 2 - Real.log (factWeight w x)
+    let costB := 3 * visibleCost w v
+    (scoreA < scoreB ↔ costA < costB) ∧ (scoreB < scoreA ↔ costB < costA) := by
+  intro a b u v scoreA scoreB costA costB
+  dsimp only [scoreA,scoreB,costA,costB]
+  have first : a 0 = .addSquare i := rfl
+  have rest : ∀ k, a (k+1) = .handOver := by intro k; simp [a,policySeq,add]
+  have atZero : stepTerm (model x q) b 1 (preference w).mass =
+      ↑(Real.log (1 / price (A := A) w x 1)) := by
+    have r := initialRoll x q empty b
+    have firstRoll : rolloutState (model x q) b 1 = law q (step .handOver start) (point x) := by
+      rw [advance x q b 0 start _ r,stationary q empty start (by simp [start])]; rfl
+    exact (stepBound x q w b 1 _ _ firstRoll
+      (by intro z hz; simp [point] at hz; exact hz ▸ Finset.Subset.rfl)
+      (by intro z; unfold point; split <;> norm_num)).2 rfl rfl
+  have next (n : ℕ) (hn : 2 ≤ n) :
+      stepTerm (model x q) b n (preference w).mass =
+        ↑(visibleCost w v + Real.log (1 / price (A := A) w ∅ n)) := by
+    let p : B A := step .handOver start
+    have endAt : ∃ t : B A, t.last = none ∧ t.phase = .done ∧ rolloutState (model x q) b n = law q t v := by
+      induction n, hn using Nat.le_induction with
+      | base =>
+        have r := initialRoll x q empty b
+        have firstRoll : rolloutState (model x q) b 1 = law q p (point x) := by
+          rw [advance x q b 0 start _ r,stationary q empty start (by simp [start])]
+          rfl
+        rw [advance x q b 1 p _ firstRoll]
+        exact ⟨step .handOver p,rfl,rfl,by simp [point,v,p,show b 1 = .handOver from rfl]⟩
+      | succ n _ ih =>
+        obtain ⟨t,last,phase,roll⟩ := ih
+        rw [advance x q b n t _ roll,stationary q empty _ (by simp [phase]),show b n = .handOver by simp [b,policySeq,hand]]
+        exact ⟨_,by simp [step,phase],by simp [step,phase],rfl⟩
+    obtain ⟨t,last,_,roll⟩ := endAt
+    exact finalValue x q _ _ _ _ _ roll last (q.nonneg _ _) (q.rowsum _ _)
+  have early : stepTerm (model x q) a 2 (preference w).mass =
+      ↑(Real.log (1 / price (A := A) w x 2)) := by
+    obtain ⟨t,last,_,_,_,roll⟩ := addRoll x q empty a i first rest 1
+    rw [if_pos le_rfl] at roll
+    exact (stepBound x q w _ _ _ _ roll
+      (by intro z hz; simp [point] at hz; exact hz ▸ Finset.Subset.rfl)
+      (by intro z; unfold point; split <;> norm_num)).2 (by simpa using last) rfl
+  have late (n : ℕ) (hn : 1 < n) :
+      stepTerm (model x q) a (n+1) (preference w).mass =
+        ↑(visibleCost w u + Real.log (1 / price (A := A) w ∅ (n+1))) := by
+    obtain ⟨t,last,_,_,_,roll⟩ := addRoll x q empty a i first rest n
+    rw [if_neg hn.not_ge] at roll
+    exact finalValue x q _ _ _ _ _ roll (by simpa [show n ≠ 0 by omega] using last)
+      (q.nonneg _ _) (q.rowsum _ _)
+  simp only [Fin.sum_univ_four]
+  let sum := fun p => stepTerm (model x q) p 1 (preference w).mass + stepTerm (model x q) p 2 (preference w).mass +
+    stepTerm (model x q) p 3 (preference w).mass + stepTerm (model x q) p 4 (preference w).mass
+  change (sum a < sum b ↔ _ < _) ∧ (sum b < sum a ↔ _ < _)
+  unfold sum
+  simp only [firstValue x q empty _ _ _ first rest,early,late 2 (by decide),late 3 (by decide),
+    atZero,next 2 (by decide),next 3 (by decide),next 4 (by decide)]
+  simp only [← EReal.coe_add,EReal.coe_lt_coe_iff]
+  have cost (n : ℕ) : price (A := A) w x n = factWeight w x * price (A := A) w ∅ n := by
+    simp [price,canonicalPlan,normalizePlan,PlanPreference,factWeight]
+    ring
+  have k (n : ℕ) : Real.log (1 / price (A := A) w x n) =
+      Real.log (1 / price (A := A) w ∅ n) - Real.log (factWeight w x) := by
+    rw [cost,Real.log_div one_ne_zero (mul_ne_zero (weight_pos _ _).ne' (pricePos _ _ _).ne'),
+      Real.log_mul (weight_pos _ _).ne' (pricePos _ _ _).ne',Real.log_div one_ne_zero (pricePos _ _ _).ne']
+    ring
+  simp only [k 2,Real.log_div (by norm_num : (1:ℝ)/2 ≠ 0) (pricePos (A := A) w x 1).ne',
+    Real.log_div one_ne_zero (pricePos (A := A) w x 1).ne']
+  norm_num only [show (2:ℕ)+1 = 3 from rfl,show (3:ℕ)+1 = 4 from rfl]
+  simp only [Real.log_div one_ne_zero (by norm_num : (2:ℝ) ≠ 0),Real.log_one]
+  constructor <;> constructor <;> intro h <;> linarith
+
+theorem handRoll (allIdle : ∀ p y z, p.phase ≠ .justHanded ∨ p.squares = ∅ → q.mass p y z = if z = y then 1 else 0) (σ : ℕ → M (A := A)) (all : ∀ k, σ k = .handOver) (n : ℕ) :
+    ∃ p : B A, p.last = none ∧ p.squares = ∅ ∧ rolloutState (model x q) σ n = law q p (point x) := by
+  induction n with
+  | zero => exact ⟨start,rfl,rfl,initialRoll x q (fun p y z h => allIdle p y z (.inl h)) σ⟩
+  | succ n ih =>
+    obtain ⟨p,_,sq,roll⟩ := ih
+    rw [advance x q σ n p _ roll,show (fun y => ∑ z, point x z * q.mass p z y) = point x from by funext y; simp [allIdle p _ _ (.inr sq)],all]
+    exact ⟨_,by cases hp : p.phase <;> simp [step,hp],by cases hp : p.phase <;> simp [step,hp,sq],rfl⟩
+
+include ht in
+theorem score (allIdle : ∀ p y z, p.phase ≠ .justHanded ∨ p.squares = ∅ → q.mass p y z = if z = y then 1 else 0) (w : F V) (i : A) (pos : ∀ p y z, 0 < q.mass p y z → y ⊆ z) :
     let a := policySeq (Nat.lt_of_lt_of_le (by decide : 0 < 2) ht) (add i)
     let b := policySeq (Nat.lt_of_lt_of_le (by decide : 0 < 2) ht) (hand (A := A))
     ∑ j : Fin T, stepTerm (model x q) a (j.val+1) (preference w).mass <
@@ -519,11 +696,11 @@ theorem score (w : F V) (i : A) (pos : ∀ p y z, 0 < q.mass p y z → y ⊆ z) 
   let f := fun j : Fin T => stepTerm (model x q) a (j.val+1) (preference w).mass
   let g := fun j : Fin T => stepTerm (model x q) b (j.val+1) (preference w).mass
   have bound (j : Fin T) : f j ≤ g j ∧ (j.val = 0 → f j < g j) := by
-    obtain ⟨p,h,_,roll⟩ := handRoll x q empty b (by intro k; simp [b,policySeq,hand]) (j.val+1)
+    obtain ⟨p,h,_,roll⟩ := handRoll x q allIdle b (by intro k; simp [b,policySeq,hand]) (j.val+1)
     have h1 := (stepBound x q w b _ _ _ roll
       (by intro z hz; simp [point] at hz; exact hz ▸ Finset.Subset.rfl)
       (by intro z; unfold point; split <;> norm_num)).2 h rfl
-    obtain ⟨v,last,_,_,_,roll'⟩ := addRoll x q empty a i (by simp [a,policySeq,add,show 0 < T by omega])
+    obtain ⟨v,last,_,_,_,roll'⟩ := addRoll x q (fun p y z h => allIdle p y z (.inl h)) a i (by simp [a,policySeq,add,show 0 < T by omega])
       (by intro k; simp [a,policySeq,add,show T - 1 ≠ 0 by omega]) j.val
     have h2 := (stepBound x q w a _ _ _ roll' (by
       intro z hz
@@ -556,7 +733,7 @@ theorem score (w : F V) (i : A) (pos : ∀ p y z, 0 < q.mass p y z → y ⊆ z) 
     exact Finset.sum_nonneg fun k _ => stepTerm_nonneg _ _ _ _ ((preference w).nonneg _)
       (SituatedTypingChoice.preferenceSum w _)
   have finite (k : Fin T) : g k = ↑(Real.log (1 / price (A := A) w x (k.val+1))) := by
-    obtain ⟨p,h,_,roll⟩ := handRoll x q empty b (by intro m; simp [b,policySeq,hand]) (k.val+1)
+    obtain ⟨p,h,_,roll⟩ := handRoll x q allIdle b (by intro m; simp [b,policySeq,hand]) (k.val+1)
     exact (stepBound x q w b _ _ _ roll
       (by intro z hz; simp [point] at hz; exact hz ▸ Finset.Subset.rfl)
       (by intro z; unfold point; split <;> norm_num)).2 h rfl
@@ -573,6 +750,112 @@ theorem score (w : F V) (i : A) (pos : ∀ p y z, 0 < q.mass p y z → y ⊆ z) 
   have e := EReal.add_lt_add_of_lt_of_le' h rest noBot (fun hz _ => (noTop hz).elim)
   rw [Finset.add_sum_erase _ _ (Finset.mem_univ j),Finset.add_sum_erase _ _ (Finset.mem_univ j)] at e
   exact e
+
+/-- At most one addition per allowed plan. Equal scores give equal first
+move masses here because each addition has exactly one continuation. -/
+theorem firstMass (s : LifecycleClick.SavedOn V) (g : Finset A → Finset Empty → Prop)
+    (forbid : ∀ sq, g sq ∅ → ∀ i ∈ sq, ∀ j ∈ sq, i = j) (i : A) :
+    let t := SituatedFitRow.buildTrial s q g (show 2 ≤ 4 by decide)
+    t.actionMass (seen (LifecycleClick.finish s)) t.betaPrior 0 (by decide) (.addSquare i) =
+      t.policyPosterior (seen (LifecycleClick.finish s)) t.betaPrior 0 (add i) := by
+  intro t
+  rw [Trial.actionMass,Finset.sum_eq_single (add i)]
+  · simp [add]
+  · intro pi _ ne
+    split
+    · rename_i h
+      change pi 0 = .addSquare i at h
+      by_cases ok : Allowable g pi
+      · exfalso
+        apply ne
+        obtain ⟨xs,nd,lt,good,eq⟩ := (SituatedAllowedPlans.form g pi).mp ok
+        have small : ∀ u ∈ xs, ∀ v ∈ xs, u = v := by
+          intro u hu v hv
+          exact forbid _ good u (by simp [hu]) v (by simp [hv])
+        cases xs with
+        | nil => simp [SituatedAllowedPlans.moves,List.ofFn_succ,h] at eq
+        | cons a xs =>
+          cases xs with
+          | nil =>
+            apply List.ofFn_injective
+            rw [eq]
+            have first := congrArg List.head? eq
+            simp [SituatedAllowedPlans.moves,List.ofFn_succ,h] at first
+            subst a
+            simp [SituatedAllowedPlans.moves,List.ofFn_succ,add]
+          | cons b xs =>
+            exact ((List.nodup_cons.mp nd).1 ((small a (by simp) b (by simp)) ▸ List.mem_cons_self)).elim
+      · rw [policyPosterior_of_not_allowable t g (Habit.uniform _) rfl _ _ _ _ ok]
+    · rfl
+  · simp
+
+/-- A sole addition and the bare hand-over have exactly one continuation
+each. Their order at the first move is the reverse of their G order. -/
+theorem singleOrder (s : LifecycleClick.SavedOn V) (g : Finset A → Finset Empty → Prop)
+    (i : A) (empty : g ∅ ∅) (one : g {i} ∅) (only : ∀ j, j = i)
+    (idle : ∀ p y z, p.phase ≠ .justHanded → q.mass p y z = if z = y then 1 else 0) :
+    let u := q.mass (step .handOver (step (.addSquare i) start)) (LifecycleClick.finish s)
+    let v := q.mass (step .handOver start) (LifecycleClick.finish s)
+    let w := SituatedMissionTrial.wanted s
+    let a := 2 * visibleCost w u + entropy - Real.log 2 - Real.log (factWeight w (LifecycleClick.finish s))
+    let b := 3 * visibleCost w v
+    let best := SituatedNextMove.tied s (show 2 ≤ 4 by decide) (SituatedFitRow.buildTrial s q g (show 2 ≤ 4 by decide))
+    (a < b → best = {.addSquare i}) ∧ (b < a → best = {.handOver}) := by
+  intro u v w a b best
+  let ht : 2 ≤ 4 := by decide
+  let t := SituatedFitRow.buildTrial s q g ht
+  let x := LifecycleClick.finish s
+  have cmp : (G t x (add i) < G t x hand ↔ a < b) ∧ (G t x hand < G t x (add i) ↔ b < a) := by
+    rw [evaluated _ _ q rfl rfl,evaluated _ _ q rfl rfl]
+    exact oneAddition x q idle w i
+  have ok := supported ht g empty i one
+  have eq := weightValue t x g rfl rfl (zeroF _ _ q rfl)
+  have top : ∀ p, weight t x p ≠ ⊤ := by
+    intro p
+    by_cases h : Allowable g p
+    · rw [eq _ h]
+      have h' := EReal.exp_strictMono (EReal.neg_lt_neg_iff.mpr (bot_lt_iff_ne_bot.mpr (finiteG t x (SituatedTypingChoice.preferenceSum _) rfl p)))
+      simpa using h'.ne
+    · unfold weight
+      rw [show t.gen.E = buildHabit g (Habit.uniform _) from rfl,extendedPolicyWeight_of_not_allowable _ _ _ _ _ _ h]
+      simp
+  have higher (l r : P (A := A) (T := 4)) (hl : Allowable g l) (hr : Allowable g r)
+      (h : G t x l < G t x r) :
+      t.policyPosterior (seen x) t.betaPrior 0 r < t.policyPosterior (seen x) t.betaPrior 0 l := by
+    have norm : (∑ p, weight t x p) ≠ 0 := by
+      apply ne_of_gt
+      apply lt_of_lt_of_le _ (Finset.single_le_sum (f := weight t x) (fun _ _ => zero_le) (Finset.mem_univ l))
+      rw [eq _ hl]
+      simpa using EReal.exp_strictMono (EReal.neg_lt_neg_iff.mpr (h.trans_le le_top))
+    change weight t x r / (∑ p, weight t x p) < weight t x l / (∑ p, weight t x p)
+    apply ENNReal.div_lt_div_right norm (ENNReal.sum_ne_top.mpr (fun k _ => top k))
+    rw [eq _ hr,eq _ hl]
+    exact EReal.exp_strictMono (EReal.neg_lt_neg_iff.mpr h)
+  have mass := firstMass q s g (fun _ _ k _ j _ => (only k).trans (only j).symm) i
+  have split (m : Move A Empty) : m = .handOver ∨ m = .addSquare i := by
+    cases m with
+    | handOver => exact .inl rfl
+    | addSquare j => exact .inr (by rw [only j])
+    | addJoining j => exact j.elim
+  have pick (m n : Move A Empty) (h : t.actionMass (seen x) t.betaPrior 0 (by decide) n <
+      t.actionMass (seen x) t.betaPrior 0 (by decide) m) (pair : ∀ k, k = m ∨ k = n) : best = {m} := by
+    have single (k) (hk : k ∈ best) : k = m := by
+      rw [SituatedNextMove.greatest] at hk
+      rcases pair k with rfl|rfl
+      · rfl
+      · exact (not_lt_of_ge (hk m) h).elim
+    obtain ⟨k,hk⟩ := SituatedNextMove.someMove s ht t
+    exact Finset.eq_singleton_iff_unique_mem.mpr ⟨single k hk ▸ hk,single⟩
+  have handEq := handMass ht t x g rfl
+  constructor
+  · intro h
+    apply pick _ .handOver _ (fun k => (split k).symm)
+    rw [handEq,mass]
+    exact higher _ _ ok.2 ok.1 (cmp.1.mpr h)
+  · intro h
+    apply pick _ (.addSquare i) _ split
+    rw [handEq,mass]
+    exact higher _ _ ok.1 ok.2 (cmp.2.mpr h)
 
 variable (c : LifecycleClick.ViewOn V) (fits : LifecycleFirstFit.Catalogue V)
   (s : LifecycleClick.SavedOn V)

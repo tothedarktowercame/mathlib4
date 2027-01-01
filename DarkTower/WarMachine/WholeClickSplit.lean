@@ -1039,10 +1039,26 @@ theorem choices :
     norm_num [prior,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,List.find?_cons,readyParts.1,tryB,child,partA,partB,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   have z : prior firstA tryB = 18/19 := by
     norm_num [prior,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,List.find?_cons,firstFill.1,tryB,child,passedA,LifecycleHoleContext.fill,partA,partB,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+  have savedTrail : installedNew.trail = shut.trail := by
+    rw [installedHere,split,if_pos reviewOK,restoreTrail]; rfl
+  have last : firstA.trail = shut.trail ++
+      [.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
+        (27/28) (243/244) []] := by
+    rw [writtenA,restoreTrail]; simp [writeFill,savedTrail]
+  have noReport (r : Row) (_hr : r ∈ installedNew.mission.rows) : ¬ reported v installedNew r := by
+    rintro (⟨_,_,_,_,_,_,_,_,h⟩|⟨_,_,_,_,_,_,_,h,_⟩)
+    all_goals
+      have entry := fromTrail _ _ _ h
+      simp [savedTrail,trails.2,trails.1,proposedTrail,endMark] at entry
+  have noReportAfter (r : Row) (_hr : r ∈ firstA.mission.rows) : ¬ reported v firstA r := by
+    rintro (⟨_,_,_,_,_,_,_,_,h⟩|⟨_,_,_,_,_,_,_,h,_⟩)
+    all_goals
+      have entry := fromTrail _ _ _ h
+      simp [last,trails.2,trails.1,proposedTrail,endMark] at entry
   constructor
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
-      apply SituatedNextMove.oneFactNoSplit
+      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReport r hr)
       rw [readyParts.1] at hr
       simp at hr
       rcases hr with rfl|rfl
@@ -1060,7 +1076,14 @@ theorem choices :
       · rw [y]
         exact attemptOrder
       · exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 27/28) winsHalf
-  · refine noEntries _ _ _ ?_ ?_ (by intro r hr; apply SituatedNextMove.oneFactNoSplit; rw [firstFill.1] at hr; simp at hr; rcases hr with rfl|rfl <;> simp [firstFill.2.1,show passedA.hole.id = "A" by rfl,show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.1,readyParts.2.2.1]) tryB (by simp [two]) ⟨_,rfl⟩ ?_
+  · refine noEntries _ _ _ ?_ ?_ (by
+      intro r hr
+      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReportAfter r hr)
+      rw [firstFill.1] at hr
+      simp at hr
+      rcases hr with rfl|rfl
+      · rw [firstFill.2.1,show passedA.hole.id = "A" by rfl,readyParts.2.1]; simp
+      · rw [firstFill.2.1,show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ ?_
     · simp [delivered,firstFill.1,child,partA,partB,a,b,settled,passedA,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleHoleContext.fill,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,firstFill.2.1,readyParts.2.1,readyParts.2.2.1,firstFill.2.2.1]

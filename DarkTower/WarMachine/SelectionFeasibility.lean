@@ -27,7 +27,8 @@ theorem reportOnce :
     readings WorkerReport.saved = [.recordedMismatch] ∧ chance (read WorkerReport.saved) = 2/11 := by
   have h : readings WorkerReport.saved = [.recordedMismatch] := by
     unfold WorkerReport.saved
-    rw [returned,WorkerReport.report.1,(LifecycleClick.run_two x q).2.1]
+    unfold WorkerReport.asked
+    rw [WorkerReport.report.1,(LifecycleClick.run_two x q).2.1]
     rfl
   exact ⟨WorkerReport.whole.2.2.1,h,by rw [read,h,mismatch]⟩
 
@@ -162,8 +163,9 @@ theorem reportAgain :
     WholeClick.store' (atSave WorkerReport.saved) WorkerReport.reply = (atSave WorkerReport.saved).saved := by
   apply failedNext _ reportOnce.2.1
   have openRow : LifecycleClick.delivered WorkerReport.saved = false := by
-    rw [WorkerReport.saved,WorkerReport.report.1]
-    simp [LifecycleClick.appendReturn,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+    unfold WorkerReport.saved WorkerReport.asked
+    rw [WorkerReport.report.1]
+    simp [WholeClick.step,SituatedMove.step,LifecycleClick.apply,WorkerReport.question,WorkerReport.answer,LifecycleClick.appendPassive,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start]
   unfold atSave WholeClick.ClickInputOn.fed
@@ -172,7 +174,8 @@ theorem reportAgain :
     show SelectionMissionField.Example.e.id = "e" from rfl,openRow]
   constructor
   · funext id; by_cases eq : id = "a" <;> simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
-    rw [WorkerReport.saved,WorkerReport.report.1,(LifecycleClick.run_two x q).2.1]; rfl
+    unfold WorkerReport.saved WorkerReport.asked
+    rw [WorkerReport.report.1,(LifecycleClick.run_two x q).2.1]; rfl
   · funext id; by_cases eq : id = "a" <;> simp [eq]
 
 end Example

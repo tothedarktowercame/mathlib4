@@ -14,103 +14,22 @@ local instance : Fintype LifecycleHole.TypingVerdict :=
 
 variable {V A : Type} [Fintype V] [DecidableEq V] [Fintype A] [DecidableEq A] (q : EndPrediction V A Empty)
 abbrev Fct := Finset Bool
-def endCost (w : Finset V) (r : Finset V → ℝ) :=
-  ∑ z : Finset V, r z * Real.log (r z / factWeight w z)
+abbrev endCost (w : Finset V) (r : Finset V → ℝ) := visibleCost w r
 
 theorem finalRisk (w : Finset V) (σ : ℕ → M (A := A)) (n : ℕ) (p : B A) (r : Finset V → ℝ)
     (roll : rolloutState (model ∅ q) σ n = law q p r) (last : p.last = none)
     (nn : ∀ z, 0 ≤ r z) (total : ∑ z, r z = 1) :
     stepTerm (model ∅ q) σ n (preference w).mass =
-      ↑(endCost w r + Real.log (1 / price (A := A) w ∅ n)) := by
-  let c := price (A := A) w ∅ n
-  have hc : 0 < c := pricePos _ _ _
-  let f := predictedOutcome (model ∅ q) σ n
-  let C := (preference (I := A) (J := Empty) w).mass n
-  have pos (o : O V A Empty) : 0 < C o := div_pos (canonicalPlan_pos _ _ _) (by norm_num)
-  have no : ¬ ∃ o, 0 < f o ∧ C o = 0 := fun ⟨o,_,e⟩ => (pos o).ne' e
-  rw [stepTerm,ambiguity _ _ _ _ _ _ roll,if_pos last,EReal.coe_zero,add_zero,stepRisk,if_neg no]
-  apply congrArg
-  have eq (z : Finset V) : C (reading p z, none) = factWeight w z * c := by
-    simp [C,preference,canonicalPlan,normalizePlan,PlanPreference,price,c,reading,factWeight]
-    ring
-  let part := fun o => if 0 < f o then f o * Real.log (f o / C o) else 0
-  have all : ∑ o, part o = ∑ z, part (reading p z, none) := by
-    symm
-    apply Finset.sum_bij_ne_zero (fun z _ _ => (reading p z,none))
-    · intros; simp
-    · intro a _ _ b _ _ h
-      exact congrArg (fun o => o.1.1.1) h
-    · intro o _ h
-      have e : f o ≠ 0 := by intro e; simp [part,e] at h
-      unfold f at e
-      rw [projected _ _ _ _ _ _ roll] at e
-      split at e
-      · rename_i h'
-        cases v : o.2
-        · exact ⟨o.1.1.1,Finset.mem_univ _,by rw [show (reading p o.1.1.1, none) = o from Prod.ext h'.symm v.symm]; exact h,Prod.ext h'.symm v.symm⟩
-        · simp [verdict,last,v,noneDueMass] at e
-      · contradiction
-    · intros; rfl
-  change ∑ o, part o = _
-  rw [all,endCost,← one_mul (Real.log _),← total,Finset.sum_mul,← Finset.sum_add_distrib]
-  apply Finset.sum_congr rfl
-  intro z _
-  have fz : f (reading p z,none) = r z := by
-    unfold f
-    rw [projected _ _ _ _ _ _ roll]
-    simp [reading,verdict,last,noneDueMass]
-  simp only [part,fz,eq]
-  rcases (nn z).eq_or_lt with h|h
-  · simp [← h]
-  · rw [if_pos h,total,← mul_add,← Real.log_mul (div_ne_zero h.ne' (weight_pos _ _).ne') (div_ne_zero one_ne_zero hc.ne')]
-    congr 2
-    ring
+      ↑(endCost w r + Real.log (1 / price (A := A) w ∅ n)) :=
+  finalValue ∅ q _ _ _ _ _ roll last nn total
 
 variable (idle : ∀ p y z, p.phase ≠ .justHanded ∨ p.squares = ∅ → q.mass p y z = if z = y then 1 else 0)
 include idle in
 theorem initialValue (w : Finset V) (i : A) (σ : ℕ → M (A := A))
     (first : σ 0 = .addSquare i) (rest : ∀ k, σ (k+1) = .handOver) :
     stepTerm (model ∅ q) σ 1 (preference w).mass =
-        ↑(Real.log (1/2 / price (A := A) w ∅ 1)) + (entropy : EReal) := by
-  obtain ⟨p,h,_,_,_,roll⟩ := addRoll ∅ q idle σ i first rest 0
-  have hp : p.last ≠ none := by simp [h]
-  let C := (preference (I := A) (J := Empty) w).mass 1
-  let f := predictedOutcome (model ∅ q) σ 1
-  have pos (o : O V A Empty) : 0 < C o := div_pos (canonicalPlan_pos _ _ _) (by norm_num)
-  have no : ¬ ∃ o, 0 < f o ∧ C o = 0 := fun ⟨o,_,e⟩ => (pos o).ne' e
-  rw [stepTerm,ambiguity _ _ _ _ _ _ roll,if_neg hp,stepRisk,if_neg no]
-  congr 1
-  apply congrArg
-  let a : O V A Empty := (reading p ∅,some LifecycleHole.TypingVerdict.adequate)
-  let b : O V A Empty := (reading p ∅,some LifecycleHole.TypingVerdict.inadequate)
-  rw [← Finset.sum_sdiff (show ({a,b} : Finset (O V A Empty)) ⊆ Finset.univ by simp)]
-  have diff : ∑ o ∈ Finset.univ \ {a,b}, (if 0 < f o then f o * Real.log (f o / C o) else 0) = 0 := by
-    apply Finset.sum_eq_zero
-    intro o ho
-    have ne := (Finset.mem_sdiff.mp ho).2
-    have zero : f o = 0 := by
-      unfold f
-      rw [projected _ _ _ _ _ _ roll]
-      split
-      · rename_i h
-        by_cases eq : o.1.1.1 = ∅
-        · rw [eq] at h
-          cases d : o.2
-          · simp [verdict,hp]
-          · rename_i t
-            cases t
-            · exact (ne (Finset.mem_insert.mpr (.inl (Prod.ext h d)))).elim
-            · exact (ne (Finset.mem_insert.mpr (.inr (Finset.mem_singleton.mpr (Prod.ext h d))))).elim
-        · simp [point,eq]
-      · rfl
-    simp [zero]
-  rw [diff,zero_add,Finset.sum_pair (show a ≠ b by simp [a,b])]
-  have ea : f a = 1/2 := by simp [f,projected _ _ _ _ _ _ roll,a,reading,point,verdict,hp]
-  have eb : f b = 1/2 := by simp [f,projected _ _ _ _ _ _ roll,b,reading,point,verdict,hp]
-  dsimp only [f,C] at ea eb
-  rw [ea,eb,if_pos (by norm_num),if_pos (by norm_num)]
-  change 1/2 * Real.log (1/2 / price (A := A) w ∅ 1) + 1/2 * Real.log (1/2 / price (A := A) w ∅ 1) = _
-  ring
+        ↑(Real.log (1/2 / price (A := A) w ∅ 1)) + (entropy : EReal) :=
+  firstValue ∅ q (fun p y z h => idle p y z (.inl h)) _ _ _ first rest
 
 def predictionAfter (i : A) :=
   q.mass (CascadeBuild.step .handOver (CascadeBuild.step (.addSquare i) start)) ∅
@@ -120,7 +39,7 @@ theorem later (w : Finset V) (i : A) (σ : ℕ → M (A := A))
     (first : σ 0 = .addSquare i) (rest : ∀ k, σ (k+1) = .handOver) (n : ℕ) (hn : 1 < n) :
     stepTerm (model ∅ q) σ (n+1) (preference w).mass =
       ↑(endCost w (predictionAfter q i) + Real.log (1 / price (A := A) w ∅ (n+1))) := by
-  obtain ⟨p,h,_,_,_,roll⟩ := addRoll ∅ q idle σ i first rest n
+  obtain ⟨p,h,_,_,_,roll⟩ := addRoll ∅ q (fun p y z h => idle p y z (.inl h)) σ i first rest n
   rw [if_neg (show n ≠ 0 by omega)] at h
   have eq : (if n ≤ 1 then point ∅ else predictionAfter q i) = predictionAfter q i := by
     split
@@ -149,7 +68,7 @@ theorem scores (s : SavedOn V) (g : Finset A → Finset Empty → Prop) (i j : A
   rw [fixed,Fin.sum_univ_four,Fin.sum_univ_four]
   change term i 1 + term i 2 + term i 3 + term i 4 < term j 1 + term j 2 + term j 3 + term j 4 ↔ _
   have early (k : A) : term k 2 = ↑(Real.log (1 / price (A := A) w ∅ 2)) := by
-    obtain ⟨p,h,_,_,_,roll⟩ := addRoll ∅ q idle _ k (first k) (rest k) 1
+    obtain ⟨p,h,_,_,_,roll⟩ := addRoll ∅ q (fun p y z h => idle p y z (.inl h)) _ k (first k) (rest k) 1
     exact (stepBound _ _ _ _ _ _ _ roll (by intro z _; simp)
       (by intro z; simp [point]; split <;> norm_num)).2 (by simp [h]) rfl
   have firstValue (k : A) : term k 1 = ↑(Real.log (1/2 / price (A := A) w ∅ 1) + SituatedTypingChoice.entropy) := by
@@ -184,7 +103,7 @@ theorem splitCost (r : Fct → ℝ)
     norm_num at e
     linarith [Real.log_two_gt_d9]
   have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
-  unfold endCost
+  unfold endCost visibleCost
   rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),
     Finset.sum_pair (by decide +kernel)]
   simp only [eq]
@@ -205,7 +124,7 @@ theorem requestCost (r : Fct → ℝ)
     norm_num at e
     linarith [Real.log_two_lt_d9]
   have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
-  unfold endCost
+  unfold endCost visibleCost
   rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),
     Finset.sum_pair (by decide +kernel)]
   simp only [eq]
@@ -215,44 +134,6 @@ theorem requestCost (r : Fct → ℝ)
   have v := Real.log_le_sub_one_of_pos (by norm_num : (0:ℝ) < (91/100)⁻¹)
   rw [Real.log_inv] at v
   linarith
-
-/-- At most one addition per allowed plan. Equal scores give equal first
-move masses here because each addition has exactly one continuation. -/
-theorem firstMass (s : SavedOn V) (g : Finset A → Finset Empty → Prop)
-    (forbid : ∀ sq, g sq ∅ → ∀ i ∈ sq, ∀ j ∈ sq, i = j) (i : A) :
-    let t := SituatedFitRow.buildTrial s q g (show 2 ≤ 4 by decide)
-    t.actionMass (seen (LifecycleClick.finish s)) t.betaPrior 0 (by decide) (.addSquare i) =
-      t.policyPosterior (seen (LifecycleClick.finish s)) t.betaPrior 0 (add i) := by
-  intro t
-  rw [Trial.actionMass,Finset.sum_eq_single (add i)]
-  · simp [add]
-  · intro pi _ ne
-    split
-    · rename_i h
-      change pi 0 = .addSquare i at h
-      by_cases ok : Allowable g pi
-      · exfalso
-        apply ne
-        obtain ⟨xs,nd,lt,good,eq⟩ := (SituatedAllowedPlans.form g pi).mp ok
-        have small : ∀ u ∈ xs, ∀ v ∈ xs, u = v := by
-          intro u hu v hv
-          exact forbid _ good u (by simp [hu]) v (by simp [hv])
-        cases xs with
-        | nil => simp [SituatedAllowedPlans.moves,List.ofFn_succ,h] at eq
-        | cons a xs =>
-          cases xs with
-          | nil =>
-            apply List.ofFn_injective
-            rw [eq]
-            have first := congrArg List.head? eq
-            simp [SituatedAllowedPlans.moves,List.ofFn_succ,h] at first
-            subst a
-            simp [SituatedAllowedPlans.moves,List.ofFn_succ,add]
-          | cons b xs =>
-            exact ((List.nodup_cons.mp nd).1 ((small a (by simp) b (by simp)) ▸ List.mem_cons_self)).elim
-      · rw [policyPosterior_of_not_allowable t g (Habit.uniform _) rfl _ _ _ _ ok]
-    · rfl
-  · simp
 
 include idle in
 theorem tiedAt (s : SavedOn V) (g : Finset A → Finset Empty → Prop)
@@ -822,17 +703,6 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
   exact pickedBy v s item ps cat openRow none entriesNow ordinary rowName ready fixed
     (choice item) (request item) (entries item) cmp
 
-/-- Tight bounds for the second click. Scale by powers of two to
-use three terms of the logarithm series near one. -/
-theorem logRange (x y : ℝ) (k : ℕ) (eq : (1+y)/(1-y) = x * 2^k)
-    (pos : 0 < x) (small : |y| < 1) :
-    |1/2 * (Real.log x + k * Real.log 2) - (y + y^3/3 + y^5/5)| ≤
-      |y|^7 / (1-y^2) := by
-  have h := Real.sum_range_sub_log_div_le small 3
-  rw [eq,Real.log_mul pos.ne' (by positivity),Real.log_pow] at h
-  norm_num [Finset.sum_range_succ] at h
-  exact h
-
 theorem lowerRequest (l r : Fct → ℝ)
     (left : ∀ z, l z = (if z = ∅ then 3/4 else 0) + (if z = {true,false} then 1/4 else 0))
     (right : ∀ z, r z = (if z = ∅ then 46943/60000 else 0) +
@@ -840,7 +710,7 @@ theorem lowerRequest (l r : Fct → ℝ)
       (if z = {true,false} then 9943/60000 else 0)) :
     endCost Finset.univ l < endCost Finset.univ r := by
   have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
-  unfold endCost
+  unfold endCost visibleCost
   rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),Finset.sum_pair (by decide +kernel)]
   simp only [left,right]
   norm_num [factWeight,factBase,show (∅ : Fct) ≠ {true,false} by decide +kernel,

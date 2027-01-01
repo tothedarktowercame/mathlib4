@@ -961,10 +961,12 @@ def reported (c : ViewOn V) (s : SavedOn V) (r : Row) :=
         audit.review.diagnosis = some d ∧ d.fault = .statement
 
 /-- A worker's report opens the split question on this version only.
-The typed parent supplies its own statement and current belief. -/
+The typed parent supplies its own statement and current belief. A single
+outstanding fact suffices for a lemma question after a worker report or
+a judgment that the statement was at fault. -/
 def workerReady (c : ViewOn V) (s : SavedOn V) (r : Row) :=
   canFill s r r.hole.id ∧ ¬ settled s r ∧ r.hole.place.reading.contentHash = c.textHash ∧
-  2 ≤ (s.mission.wantOf r.hole.id \ finish s).card ∧ reported c s r
+  1 ≤ (s.mission.wantOf r.hole.id \ finish s).card ∧ reported c s r
 
 theorem refreshAssumed (x : StartInput) (s : SavedOn V) (r : Row) :
     assumed (refresh x s) (reanchor x r) = assumed s r := by

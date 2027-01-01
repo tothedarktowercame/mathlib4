@@ -112,6 +112,29 @@ theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r
   · simp [h] at eq
   · exact no ready
 
+/-- A missing single-condition statement cannot be supplied by a
+rejected typing. This is the untyped case left open by item 80. -/
+theorem missingStatement (s : SavedOn V) (r : Row)
+    (one : s.mission.rows = [r]) (openRow : r.hole.typing = .untyped)
+    (missing : parentStatement s r = none) (p : Proposal V) : ¬ Valid ⟨s⟩ p := by
+  intro valid
+  obtain ⟨t,here,source⟩ := valid.available.1
+  rw [one] at here
+  obtain rfl := List.mem_singleton.mp here.1
+  rcases source with same|⟨_,list,eq,_⟩
+  · have typed := valid.typed
+    simp [← same,openRow,Hole.fillClaim] at typed
+  · simp [missing] at eq
+
+theorem singleList (x : LifecycleStart.StartInput) (v : V) (l : JudgedList V)
+    (one : l.goals.card ≤ 1) :
+    resumeOn x v none (some l) = fresh x v ∧
+    parentStatement (resumeOn x v none (some l)) (LifecycleStart.row x) = none ∧
+    ∀ p : Proposal V, ¬ Valid ⟨resumeOn x v none (some l)⟩ p := by
+  have bad : l.issue x.text.contentHash ≠ none := fun h => (by omega : ¬ 2 ≤ l.goals.card) (l.enough h)
+  simp only [resumeOn,if_neg bad]
+  exact ⟨trivial,rfl,missingStatement _ _ rfl rfl rfl⟩
+
 theorem noEarlyAsk (c : ViewOn V) (x : LifecycleStart.StartInput) (v : V) (r : Row) :
     ¬ canAsk c (fresh x v) r := by
   rintro (h|h)

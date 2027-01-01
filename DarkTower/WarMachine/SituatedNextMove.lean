@@ -107,25 +107,19 @@ theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (
   have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2.1⟩
   simp [ask,no]
 
-theorem oneFact (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1) :
-    ¬ LifecycleClick.workerReady c s r := by
-  intro ready
-  have bound := Finset.card_le_card (Finset.sdiff_subset (s := s.mission.wantOf r.hole.id) (t := finish s))
-  have many := ready.2.2.2.1
-  omega
-
-theorem oneFactNoSplit (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1) :
+theorem oneFactNoSplit (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1)
+    (no : ¬ LifecycleClick.reported c s r) :
     ¬ LifecycleSplit.canAsk c s r := by
   rintro (listed|worker)
   · obtain ⟨_,_,l,_,good,eq⟩ := listed
     rw [← eq] at h
     exact (by omega : ¬ 2 ≤ l.goals.card) (l.enough good)
-  · exact oneFact c s r h worker
+  · exact no worker.2.2.2.2
 
-theorem singleFact [Subsingleton V] (r : LifecycleHoleRows.Row) :
-    ¬ LifecycleClick.workerReady c s r := by
-  apply oneFact
-  exact Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _
+theorem singleFact [Subsingleton V] (r : LifecycleHoleRows.Row)
+    (no : ¬ LifecycleClick.reported c s r) :
+    ¬ LifecycleSplit.canAsk c s r :=
+  oneFactNoSplit c s r (Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _) no
 
 theorem noAttemptEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
     (off : ∀ i, Action.attemptFill i ∉ actions c s)
@@ -381,8 +375,9 @@ theorem noAttempt (h : Action.stop ∈ holeTies c s) : SituatedHandOver.attempts
 
 /-- A candidate part is already in hand. Provisionally put a split
 question immediately before its own fit request. This is only the order
-of tied actions. Other rows retain their order, and a negative division
-answer still leaves the ordinary fit available. -/
+of tied actions. The paired question also moves ahead of ordinary
+actions on later rows. The ordinary actions retain their relative order.
+A negative division answer still leaves the ordinary fit available. -/
 def beforeFit (xs ys : List Action) :=
   (xs.flatMap fun a => match a with
     | .fitRow i => if Action.askSplit i ∈ ys then [.askSplit i,a] else [a]
@@ -542,6 +537,15 @@ theorem ordinaryOnly (h : extra c s = []) {a : Action} (mem : a ∈ ordered c s)
 
 def first (xs : List Action) (set : Finset Action) :=
   xs.find? fun a => decide (a ∈ set)
+
+/-- The order alone can change a cross-row tie, given these winners. -/
+theorem crossRow :
+    let xs := [Action.fitRow "a",Action.fitRow "b"]
+    let ys := [Action.askSplit "a"]
+    let tied := {Action.fitRow "b",Action.askSplit "a"}
+    first (xs ++ ys) tied = some (.fitRow "b") ∧
+    first (beforeFit xs ys) tied = some (.askSplit "a") := by
+  simp [first,beforeFit]
 
 theorem member {xs : List Action} {set : Finset Action} {a : Action}
     (h : first xs set = some a) : a ∈ set := by

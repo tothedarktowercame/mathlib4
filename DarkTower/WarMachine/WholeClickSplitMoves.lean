@@ -731,7 +731,7 @@ theorem questionPlan (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool)
       SituatedTypingChoice.Forecast.passing,SituatedHandOver.bound]
   apply picked v s (.inl "initial") ps cat openRow none extra ordinary rfl trivial fixed wants facts q
   have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
-  unfold endCost
+  unfold endCost SituatedNoReturn.visibleCost
   rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),Finset.sum_pair (by decide +kernel)]
   norm_num [SituatedSplitRow.chanceFor,SituatedTypingChoice.Forecast.mix,SituatedHandOver.added,
     SituatedTypingChoice.Forecast.fresh,facts,factWeight,factBase,show (∅ : Fct) ≠ {true,false} by decide +kernel,
@@ -882,6 +882,13 @@ def partA := {a with share := 3/4}
 def partB := {b with share := 2/3}
 def filledA := apply sent.2 accepted tryA (LifecycleSplit.Example.pass a)
 def filledB := apply sent.2 filledA tryB (LifecycleSplit.Example.pass b)
+
+theorem fromTrail (s : SavedOn Bool) (r : Row) (e : EntryOn Bool)
+    (h : e ∈ workerHistory s r) : e ∈ s.trail := by
+  unfold workerHistory at h
+  split at h
+  · exact List.mem_reverse.mp (List.takeWhile_subset _ (List.mem_reverse.mp (List.mem_filter.mp h).1))
+  · exact (List.mem_filter.mp h).1
 
 theorem noEntries (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (openRow : delivered s = false)
     (menu : ∀ a ∈ actions v s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k) ∧ (∀ i, a ≠ .writePattern i))
@@ -1139,10 +1146,26 @@ theorem choices :
     norm_num [prior,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,List.find?_cons,readyParts.1,tryB,child,partA,partB,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   have z : prior filledA tryB = 18/19 := by
     norm_num [prior,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,List.find?_cons,firstFill.1,tryB,child,passedA,LifecycleHoleContext.fill,partA,partB,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
+  have savedTrail : accepted.trail = drafted.trail := by
+    rw [installed,split,if_pos validAnswer,restoreTrail]; rfl
+  have last : filledA.trail = drafted.trail ++
+      [.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
+        (27/28) (243/244) []] := by
+    rw [writtenA,restoreTrail]; simp [writeFill,savedTrail]
+  have noReport (r : Row) (_hr : r ∈ accepted.mission.rows) : ¬ reported sent.2 accepted r := by
+    rintro (⟨_,_,_,_,_,_,_,_,h⟩|⟨_,_,_,_,_,_,_,h,_⟩)
+    all_goals
+      have entry := fromTrail _ _ _ h
+      simp [savedTrail,afterDraft.2,refusalOnList.1,mark] at entry
+  have noReportAfter (r : Row) (_hr : r ∈ filledA.mission.rows) : ¬ reported sent.2 filledA r := by
+    rintro (⟨_,_,_,_,_,_,_,_,h⟩|⟨_,_,_,_,_,_,_,h,_⟩)
+    all_goals
+      have entry := fromTrail _ _ _ h
+      simp [last,afterDraft.2,refusalOnList.1,mark] at entry
   constructor
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
-      apply SituatedNextMove.oneFactNoSplit
+      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReport r hr)
       rw [readyParts.1] at hr
       simp at hr
       rcases hr with rfl|rfl
@@ -1160,7 +1183,14 @@ theorem choices :
       · rw [y]
         exact attemptOrder
       · exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 27/28) winsHalf
-  · refine noEntries _ _ _ ?_ ?_ (by intro r hr; apply SituatedNextMove.oneFactNoSplit; rw [firstFill.1] at hr; simp at hr; rcases hr with rfl|rfl <;> simp [firstFill.2.1,show passedA.hole.id = "A" by rfl,show (child answer partB).hole.id = "B" by rfl,readyParts.2.1,readyParts.2.2.1]) tryB (by simp [two]) ⟨_,rfl⟩ ?_
+  · refine noEntries _ _ _ ?_ ?_ (by
+      intro r hr
+      apply SituatedNextMove.oneFactNoSplit _ _ _ _ (noReportAfter r hr)
+      rw [firstFill.1] at hr
+      simp at hr
+      rcases hr with rfl|rfl
+      · rw [firstFill.2.1,show passedA.hole.id = "A" by rfl,readyParts.2.1]; simp
+      · rw [firstFill.2.1,show (child answer partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ ?_
     · simp [delivered,firstFill.1,child,partA,partB,a,b,settled,passedA,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleHoleContext.fill,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,firstFill.2.1,readyParts.2.1,readyParts.2.2.1,firstFill.2.2.1]
@@ -1174,94 +1204,6 @@ theorem choices :
 
 
 open SituatedNoReturn DarkTower.AIF DarkTower.AIF.CascadeBuild
-theorem onlySplit (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (item : SituatedSplitRow.Candidate Bool)
-    (cat : SituatedMove.catalogue v s ps = .inr []) (openRow : delivered s = false)
-    (noneLeft : SituatedHandOver.attempts v s = ∅)
-    (entriesNow : SituatedNextMove.extra v s = [item])
-    (ordinary : SituatedFitRow.requests v s = ∅)
-    (ready : SituatedSplitRow.readyEntry s item) :
-    WholeClick.plan s v ps = .act (SituatedNextMove.splitAction item) [] [] := by
-  let ht : 2 ≤ 4 := by decide
-  let h := SituatedMove.inHand v s ps [] cat
-  let ps' := items item
-  let d := SituatedSplitRow.prediction v s [] ∅ ps'
-  let g := SituatedSplitRow.allowed v s [] ∅ ps'
-  let i : SituatedSplitRow.Entry [] ∅ ps' := .inr ⟨item,by simp [ps',items]⟩
-  let t := SituatedFitRow.buildTrial s d g ht
-  have one : g {i} ∅ := by simp [g,i,SituatedSplitRow.allowed,ready]
-  have idle (p : B (SituatedSplitRow.Entry [] ∅ ps')) (y z : Fct)
-      (hp : p.phase ≠ .justHanded ∨ p.squares = ∅) : d.mass p y z = if z = y then 1 else 0 := by
-    rcases hp with a|a
-    · simp [d,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
-        SituatedSplitRow.project,a]
-    · simp [d,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
-        SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,noneLeft,a,
-        SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight]
-  have pos (p : B (SituatedSplitRow.Entry [] ∅ ps')) (y z : Fct)
-      (hp : 0 < d.mass p y z) : y ⊆ z := by
-    simp only [d,SituatedSplitRow.prediction] at hp
-    split at hp
-    · exact preserves _ _ _ _ _ _ _ _ _ _ hp
-    · by_contra bad
-      apply lt_irrefl (0:ℝ)
-      apply hp.trans_le
-      apply Finset.sum_nonpos
-      intro gains _
-      have zero : (SituatedSplitRow.ordinary s [] ∅ (SituatedSplitRow.remaining v s [] ∅ ps' p)).mass
-          (SituatedSplitRow.project [] ∅ ps' p) (y ∪ Finset.univ.biUnion gains) z = 0 := by
-        apply le_antisymm _ (EndPrediction.nonneg _ _ _ _)
-        apply le_of_not_gt
-        intro hit
-        exact bad (Finset.subset_union_left.trans (preserves _ _ _ _ _ _ _ _ _ _ hit))
-      rw [zero,mul_zero]
-  have strict := comparison ht s g d i (by simp [g,SituatedSplitRow.allowed]) one
-    (ScoreOrder ht s g d idle pos i)
-  have w : SituatedNextMove.winners v [] s ht h = {some (SituatedNextMove.splitAction item)} := by
-    rw [SituatedNextMove.winners,if_neg (by simp [entriesNow])]
-    unfold SituatedSplitRow.trial
-    let take := fun (rs : Finset String) (ps : List (SituatedSplitRow.Candidate Bool)) =>
-      (SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s
-        (SituatedSplitRow.prediction v s [] rs ps.toFinset)
-        (SituatedSplitRow.allowed v s [] rs ps.toFinset) ht)).image
-          (SituatedNextMove.translate (SituatedNextMove.extendedAction [] rs ps.toFinset))
-    change take (SituatedFitRow.requests v s) (SituatedNextMove.extra v s) = _
-    rw [ordinary,entriesNow]
-    unfold take
-    rw [show [item].toFinset = ps' by simp [ps',items]]
-    change (SituatedNextMove.tied s ht t).image _ = _
-    have all (m) (mem : m ∈ SituatedNextMove.tied s ht t) : m = .addSquare i := by
-      cases m with
-      | handOver => exact (strict mem).elim
-      | addJoining j => exact j.elim
-      | addSquare k =>
-        congr 1
-        rcases k with (k|⟨r,hr⟩)|⟨p,hp⟩
-        · exact Fin.elim0 k
-        · simp at hr
-        · simp [ps',items] at hp; subst p; rfl
-    obtain ⟨m,mem⟩ := SituatedNextMove.someMove s ht t
-    rw [all _ mem] at mem
-    rw [show SituatedNextMove.tied s ht t = {.addSquare i} from
-      Finset.eq_singleton_iff_unique_mem.mpr ⟨mem,all⟩,Finset.image_singleton]
-    rfl
-  have add : SituatedNextMove.additions v [] s ht h = {SituatedNextMove.splitAction item} := by
-    simp [SituatedNextMove.additions,w]
-  have hit : SituatedNextMove.first (SituatedNextMove.ordered v s) (SituatedNextMove.additions v [] s ht h) =
-      some (SituatedNextMove.splitAction item) := by
-    cases e : SituatedNextMove.first (SituatedNextMove.ordered v s) (SituatedNextMove.additions v [] s ht h) with
-    | none =>
-      have mem : SituatedNextMove.splitAction item ∈ SituatedNextMove.ordered v s := by
-        rw [SituatedNextMove.mem_ordered]
-        exact List.mem_append_right _ (List.mem_map.mpr ⟨_,by simp [entriesNow],rfl⟩)
-      exact (SituatedNextMove.firstMiss e mem (by simp [add])).elim
-    | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
-  rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow cat]
-  change SituatedMove.move v s ht h = _
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
-    reduceCtorEq,w]
-  rw [WholeClick.noTies _ _ (by simp)]
-  cases item <;> rfl
-
 namespace Worker
 open LifecycleSplit.Example.Refusal (listedStart parent view input q conditions)
 def both := {LifecycleSplit.Example.pattern parent true Finset.univ with patternId := "both", patternHash := "both-v1"}

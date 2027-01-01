@@ -580,9 +580,13 @@ theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supp
     rw [run.2.1]; exact typedMenu _ _ _ _
   have plain : SituatedNextMove.extra (v x) (LifecycleClick.first x q) = [] := by
     apply SituatedNextMove.noExtra
-    intro r _
-    apply SituatedNextMove.oneFactNoSplit
-    exact Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _
+    intro r hr
+    rw [run.2.1] at hr ⊢
+    apply SituatedNextMove.singleFact
+    simp [LifecycleClick.state] at hr
+    subst r
+    simp [LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,LifecycleClick.judge,
+      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,row,start]
   apply singleAction _ _ _ _ _ run.2.2.2.1 ((SituatedNextMove.ordinaryMenu _ _ plain).trans menu)
   · intro k hk
     have m := (needed _ _ _).mp hk
@@ -599,7 +603,9 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
 theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
-    (clear : given (LifecycleClick.state x (.typed q) (1/10) trail) (row x) = []) :
+    (clear : given (LifecycleClick.state x (.typed q) (1/10) trail) (row x) = [])
+    (quiet : ∀ r ∈ (LifecycleClick.state x (.typed q) (1/10) trail).mission.rows,
+      ¬ LifecycleClick.reported (v x) (LifecycleClick.state x (.typed q) (1/10) trail) r) :
     decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
       .returned [("initial",[.notBetter])] := by
   have menu : actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = {.attemptFill "initial",.stop} := by
@@ -652,15 +658,12 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
   exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by
     apply SituatedNextMove.noExtra
     intro r hr
-    refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
-    simp [LifecycleClick.state,start,row] at hr
-    subst r
-    simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit])
+    exact SituatedNextMove.singleFact _ _ _ (quiet r hr))
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by
   rw [bad,v,(LifecycleClick.run_failed_fill x q).1]
-  exact lowPlan x q ht _ _ rfl
+  exact lowPlan x q ht _ _ rfl (by simp [LifecycleClick.state,LifecycleClick.workerHistory,LifecycleClick.reported,row,start,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal])
 
 theorem noPattern : decideMove (v x) (fitted x q) [] ht =
     .missingPattern "initial" (key (pattern x)) := by
@@ -714,7 +717,7 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
   rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu]) (by
     apply SituatedNextMove.noExtra
     intro r hr
-    refine fun k => k.elim ?_ (SituatedNextMove.singleFact _ _ _)
+    refine fun k => k.elim ?_ (fun h => h.1.2.1 (by simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr; subst r; rfl))
     simp [operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,start,row] at hr
     subst r
     simp [LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.narrow,LifecycleClick.inHandParts,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor])]
