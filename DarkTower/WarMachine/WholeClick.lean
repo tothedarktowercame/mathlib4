@@ -930,9 +930,9 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
   have pend (id : String) : LifecycleSplit.pending c (appendPassive s e) id = LifecycleSplit.pending c s id := by
     have eq : LifecycleSplit.reviewedName (appendPassive s e) id = LifecycleSplit.reviewedName s id := by
       funext name
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
-    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
+    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleSplit.passiveParent s e quiet]
     rfl

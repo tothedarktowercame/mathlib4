@@ -37,7 +37,7 @@ def observation : EntryOn V → Option (Option Attempt × ObservationValue)
 /-- A positive answer resets earlier failures, including failed returns and
 length endings. Keep passes and keep the original deduplication keys. -/
 def reset : EntryOn V → Bool
-  | .operatorAnswer _ _ _ true => true
+  | .operatorAnswer _ _ _ true _ => true
   | _ => false
 
 def keep (es : List (EntryOn V)) (v : ObservationValue) (rest : List ObservationValue) :=
@@ -134,16 +134,16 @@ theorem duplicate (s : SavedOn V) (e f : EntryOn V) (es : List (EntryOn V))
   have quiet : reset f = false := by cases f <;> simp [observation,reset] at b ⊢
   simp [readings,scan,a,keep,quiet,repeatScan es [k] f k w b (by simp)]
 
-theorem resetScan (es : List (EntryOn V)) (seen : List Attempt) (i : ℕ) (words receipt : String) :
-    scan seen (es ++ [EntryOn.operatorAnswer i words receipt true]) =
+theorem resetScan (es : List (EntryOn V)) (seen : List Attempt) (i : ℕ) (words receipt : String) (ids : List String) :
+    scan seen (es ++ [EntryOn.operatorAnswer i words receipt true ids]) =
       (scan seen es).filter (· == .passingWitness) := by
   induction es generalizing seen with
   | nil => rfl
   | cons e es ih =>
     rw [List.cons_append,scan,scan]
-    have yes : (es ++ [EntryOn.operatorAnswer i words receipt true]).any reset = true := by simp [reset]
+    have yes : (es ++ [EntryOn.operatorAnswer i words receipt true ids]).any reset = true := by simp [reset]
     have filter (v : ObservationValue) (xs : List ObservationValue) :
-        keep (es ++ [EntryOn.operatorAnswer i words receipt true]) v (xs.filter (· == .passingWitness)) =
+        keep (es ++ [EntryOn.operatorAnswer i words receipt true ids]) v (xs.filter (· == .passingWitness)) =
           (keep es v xs).filter (· == .passingWitness) := by
       cases v <;> simp only [keep,yes] <;> simp
       split <;> rfl
@@ -154,10 +154,10 @@ theorem resetScan (es : List (EntryOn V)) (seen : List Attempt) (i : ℕ) (words
       · exact ih _
       · rw [ih,filter]
 
-theorem resetReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
-    readings (LifecycleClick.appendPassive s (.operatorAnswer i words receipt true)) =
+theorem resetReadings (s : SavedOn V) (i : ℕ) (words receipt : String) (ids : List String) :
+    readings (LifecycleClick.appendPassive s (.operatorAnswer i words receipt true ids)) =
       (readings s).filter (· == .passingWitness) :=
-  resetScan _ _ _ _ _
+  resetScan _ _ _ _ _ _
 
 theorem unchangedReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
     readings (LifecycleClick.answer s i words receipt false) = readings s := by
@@ -165,7 +165,7 @@ theorem unchangedReadings (s : SavedOn V) (i : ℕ) (words receipt : String) :
   · rw [eq]
   rw [eq]
   suffices ∀ (es : List (EntryOn V)) (seen : List Attempt),
-      scan seen (es ++ [EntryOn.operatorAnswer i words receipt false]) = scan seen es from this _ _
+      scan seen (es ++ [EntryOn.operatorAnswer i words receipt false []]) = scan seen es from this _ _
   intro es seen
   induction es generalizing seen with
   | nil => rfl
@@ -181,16 +181,9 @@ theorem answeredReadings (s : SavedOn V) (i : ℕ) (words receipt : String)
   split
   · rename_i ok
     rw [if_pos ok] at h
-    split
-    · simp only [if_true]
-      exact resetReadings s _ _ _
-    · exact resetReadings s _ _ _
-    · rename_i noReturn noLength
-      dsimp only at h
-      split at h
-      · rename_i endAt; exact (noReturn _ _ endAt).elim
-      · rename_i endAt; exact (noLength _ _ _ endAt).elim
-      · contradiction
+    cases e : LifecycleClick.answerTarget s i with
+    | none => rw [e] at h; contradiction
+    | some ds => exact resetReadings s _ _ _ _
   · rename_i no
     rw [if_neg no] at h
     contradiction

@@ -85,11 +85,11 @@ theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
 
 theorem passiveMentioned (s : SavedOn V) (e : EntryOn V) (h : Passive e) :
     (appendPassive s e).trail.flatMap mentioned = s.trail.flatMap mentioned := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,mentioned]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,mentioned]
 
 theorem passiveParent (s : SavedOn V) (e : EntryOn V) (h : Passive e) (r : Row) :
     parentStatement (appendPassive s e) r = parentStatement s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> cases ht : s.trail <;>
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> cases ht : s.trail <;>
     simp [parentStatement,appendPassive,ht]
 
 theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :

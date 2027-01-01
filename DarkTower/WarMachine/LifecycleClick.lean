@@ -312,7 +312,7 @@ abbrev ReturnReasons := List (String × List Cause)
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
   | lengthReached (n : ℕ) (typed heldResult : Bool)
-  | operatorAnswer (index : ℕ) (words receipt : String) (canNow : Bool)
+  | operatorAnswer (index : ℕ) (words receipt : String) (canNow : Bool) (restored : List String)
   | conditions (list : JudgedList V)
   | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
@@ -363,7 +363,7 @@ def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : Save
 /-- End-of-click bookkeeping is visible to selection, not to the plan or hole trial. -/
 def Passive (e : EntryOn V) : Prop :=
   (∃ ds held, e = .returned ds held) ∨
-  (∃ n typed held, e = .lengthReached n typed held) ∨ ∃ i w r b, e = .operatorAnswer i w r b
+  (∃ n typed held, e = .lengthReached n typed held) ∨ ∃ i w r b ids, e = .operatorAnswer i w r b ids
 
 def appendPassive (s : SavedOn V) (e : EntryOn V) : SavedOn V :=
   {s with trail := s.trail ++ [e]}
@@ -824,13 +824,13 @@ def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
   Available s.mission.rows r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧
     (∃ q, r.hole.typing = .typed q) ∧ ¬ waitingNeed s r
 
-/-- The answer cites a trail position, never a row name supplied by the
-operator. Only rows named in that return receive the words. -/
+/-- A restored row receives the words, as does a row handed back
+by the operator on a return. A length or other last entry can only
+restore beliefs. The caller supplies the trail position, never the ids. -/
 def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
-  | .operatorAnswer i _ _ true =>
-    match s.trail[i]? with
-    | some (.returned ds _) => ds.any fun item => item.1 == id &&
-        (item.2.contains .notBetter || item.2.contains .operator)
+  | .operatorAnswer i _ _ true ids =>
+    ids.contains id || match s.trail[i]? with
+    | some (.returned ds _) => ds.any fun item => item.1 == id && item.2.contains .operator
     | _ => false
   | _ => false
 
@@ -2135,34 +2135,34 @@ include h
 
 theorem passiveJudgments :
     judgments (appendPassive s e).trail = judgments s.trail := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
 
 theorem passiveBelief (id : String) :
     typingBelief (appendPassive s e) id = typingBelief s id := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
 
 theorem passiveRefused (id hash : String) :
     refused id hash (appendPassive s e) = refused id hash s := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,refused]
 
 theorem passiveNarrow (r : Row) :
     narrow c (appendPassive s e) r = narrow c s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,narrow]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,narrow]
 
 theorem passiveNeeds (id hash : String) :
     needsWrite id hash (appendPassive s e).trail.reverse = needsWrite id hash s.trail.reverse := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
 
 theorem passiveFits (r : Row) :
     fitsInHand c (appendPassive s e) r = fitsInHand c s r := by
   unfold fitsInHand
   rw [passiveRefused _ _ h,passiveJudgments _ _ h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive]
 
 theorem passiveWorker (r : Row) :
     workerReady c (appendPassive s e) r ↔ workerReady c s r := by
   have history : reported c (appendPassive s e) r ↔ reported c s r := by
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;>
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;>
       cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t]
     all_goals simp [answerFor]
   simp only [workerReady,history]
@@ -2180,7 +2180,7 @@ theorem passiveActions :
 
 theorem passiveHeld (id : String) (p : FittedPattern V) (q : String) :
     heldFit c (appendPassive s e) id p q ↔ heldFit c s id p q := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
 
 end PassiveReaders
 
@@ -2502,22 +2502,15 @@ theorem beliefCredit (s t : SavedOn V) (f : Row → Row)
     congrArg (·.typing) (same r).1,(same r).2⟩) r
 
 section Answer
-/-- Provisional RESET, not a fresh observation through the instrument.
-The saved answer says which ending it answers and whether the operator
-says the work can now be done. Replace this reset when the reliability
-of that answer is learned. Keep all old entries and their indices. -/
 def putsBack (ds : ReturnReasons) (id : String) : Bool :=
   !(ds.any fun e => e.1 == id && e.2.contains .operator) &&
     ds.any fun e => e.1 == id && e.2.contains .notBetter
 
-/-- Only an answer that restored this row ends its spell of failures.
-An answer to a length ending resets feasibility alone. The citation is
-an index into the whole trail, not into the reversed suffix. -/
-def closesFailures (trail : List (EntryOn V)) (id : String) : EntryOn V → Bool
-  | .operatorAnswer i _ _ true =>
-    match trail[i]? with
-    | some (.returned ds _) => putsBack ds id
-    | _ => false
+/-- Provisional reset until the reliability of an operator's answer is learned.
+Only answers that restored this row's belief end its spell of failures.
+The cited position is in the whole trail. Keep the old entries and positions. -/
+def closesFailures (id : String) : EntryOn V → Bool
+  | .operatorAnswer _ _ _ true restored => restored.contains id
   | .fill _ o .. => o.holeId == id && o.value == .passingWitness
   | _ => false
 
@@ -2528,56 +2521,88 @@ def failurePrior (id : String) : EntryOn V → Option ℚ
 
 /-- Read the oldest failure since the last pass or restoration of this row. -/
 def beforeFailures (id : String) (trail : List (EntryOn V)) : Option ℚ :=
-  (trail.reverse.takeWhile fun e => !(closesFailures trail id e)).reverse.findSome? (failurePrior id)
+  (trail.reverse.takeWhile fun e => !(closesFailures id e)).reverse.findSome? (failurePrior id)
 
 def resetRow (s : SavedOn V) (ds : ReturnReasons) (r : Row) : Row :=
   if LifecycleHoleContext.Filled r then r
   else if ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) then
     {r with hole := {r.hole with resolver := .agent "agent"}}
-  else if putsBack ds r.hole.id then
+  else if putsBack ds r.hole.id = true ∧ r.hole.resolver ≠ .operator ∧ ¬ beats s r.hole.id then
     {r with belief := (beforeFailures r.hole.id s.trail).orElse fun _ => r.belief}
   else r
 
 def restore (s : SavedOn V) (ds : ReturnReasons) : SavedOn V :=
   {s with mission := {s.mission with rows := s.mission.rows.map (resetRow s ds)}}
 
+/-- Use the same open-row and notBetter tests as the return. A length
+or a last entry has no operator handoff. Only a return can name one. -/
+def retryReasons (s : SavedOn V) : ReturnReasons :=
+  (s.mission.rows.filter fun r => decide (r.scope = .inScope ∧ ¬ settled s r ∧
+    canFill s r r.hole.id ∧ ¬ beats s r.hole.id ∧
+    (beforeFailures r.hole.id s.trail).isSome)).map fun r => (r.hole.id,[.notBetter])
+
+def answerTarget (s : SavedOn V) (i : ℕ) : Option ReturnReasons :=
+  match s.trail[i]? with
+  | some (.returned ds _) => some ds
+  | some (.lengthReached ..) => some (retryReasons s)
+  | some (.operatorAnswer ..) | none => none
+  | some _ => if i + 1 = s.trail.length then some (retryReasons s) else none
+
+/-- Only rows that actually received a failed prior close their spell.
+The operator never supplies these ids. -/
+def restoredIds (s : SavedOn V) (ds : ReturnReasons) : List String :=
+  (s.mission.rows.filter fun r => decide (¬ LifecycleHoleContext.Filled r ∧
+    putsBack ds r.hole.id = true ∧ r.hole.resolver ≠ .operator ∧ ¬ beats s r.hole.id ∧
+    (beforeFailures r.hole.id s.trail).isSome)).map (·.hole.id)
+
 /-- An older ending is stale. A negative answer may be followed by a
 different answer on the same ending. A positive answer closes it. -/
 def mayAnswer (words receipt : String) (canNow : Bool) : EntryOn V → Bool
-  | .operatorAnswer _ w r false => canNow || !(w == words && r == receipt)
+  | .operatorAnswer _ w r false _ => canNow || !(w == words && r == receipt)
   | _ => false
 
 def answer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) : SavedOn V :=
   if (s.trail.drop (i+1)).all (mayAnswer words receipt canNow) then
-    let entry := EntryOn.operatorAnswer i words receipt canNow
-    match s.trail[i]? with
-    | some (.returned ds _) => appendPassive (if canNow then restore s ds else s) entry
-    | some (.lengthReached ..) => appendPassive s entry
-    | _ => s
+    match answerTarget s i with
+    | none => s
+    | some ds => appendPassive (if canNow then restore s ds else s)
+        (.operatorAnswer i words receipt canNow (if canNow then restoredIds s ds else []))
   else s
 
 theorem answerTwice (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool) :
     answer (answer s i words receipt canNow) i words receipt canNow = answer s i words receipt canNow := by
-  have stop (t : SavedOn V) (len : t.trail.length = s.trail.length) (ok : i < s.trail.length) :
-      answer (appendPassive t (.operatorAnswer i words receipt canNow)) i words receipt canNow =
-        appendPassive t (.operatorAnswer i words receipt canNow) := by
-    have le : i+1 ≤ t.trail.length := by omega
-    simp [answer,appendPassive,List.drop_append_of_le_length le,mayAnswer]
-    cases canNow <;> simp
   conv => lhs; arg 1; unfold answer
   split
   · rename_i ok
-    have go {e : EntryOn V} (h : s.trail[i]? = some e) : i < s.trail.length :=
-      (List.getElem?_eq_some_iff.mp h).choose
-    split
-    · rename_i h
-      rw [stop _ (by split <;> rfl) (go h)]
-      simp only [answer,if_pos ok,h]
-    · rename_i h
-      rw [stop _ rfl (go h)]
-      simp only [answer,if_pos ok,h]
-    · rfl
-  · rfl
+    cases t : answerTarget s i with
+    | none => rw [answer,if_pos ok,t]
+    | some ds =>
+      have lt : i < s.trail.length := by
+        by_contra h
+        simp [answerTarget,List.getElem?_eq_none (Nat.le_of_not_gt h)] at t
+      have le : i+1 ≤ s.trail.length := lt
+      cases canNow <;> simp [answer,appendPassive,restore,List.drop_append_of_le_length le,mayAnswer,ok,t]
+  · rename_i bad
+    rw [answer,if_neg bad]
+
+theorem lastAnswer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow : Bool)
+    (j : ℕ) (w r : String) (b : Bool) (ids : List String)
+    (last : s.trail[i]? = some (.operatorAnswer j w r b ids)) :
+    answer s i words receipt canNow = s := by
+  simp [answer,answerTarget,last]
+
+theorem lastFailure (s : SavedOn V) (i : ℕ) (q : HoleStatement) (o : HoleObservation)
+    (p b : ℚ) (a : List String) (last : s.trail[i]? = some (.fill q o p b a))
+    (endAt : i+1 = s.trail.length) :
+    answerTarget s i = some (retryReasons s) := by simp [answerTarget,last,endAt]
+
+theorem lengthTarget (s : SavedOn V) (i n : ℕ) (typed held : Bool)
+    (h : s.trail[i]? = some (.lengthReached n typed held)) :
+    answerTarget s i = some (retryReasons s) := by simp [answerTarget,h]
+
+theorem returnedTarget (s : SavedOn V) (i : ℕ) (ds : ReturnReasons) (held : Bool)
+    (h : s.trail[i]? = some (.returned ds held)) :
+    answerTarget s i = some ds := by simp [answerTarget,h]
 
 theorem resetFields (s : SavedOn V) (ds : ReturnReasons) (r : Row) :
     (resetRow s ds r).hole.id = r.hole.id ∧ (resetRow s ds r).hole.typing = r.hole.typing ∧
@@ -2595,20 +2620,21 @@ theorem resetBelief (s : SavedOn V) (ds : ReturnReasons) (r : Row)
     (openRow : ¬ LifecycleHoleContext.Filled r)
     (noOp : ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = false)
     (named : ds.any (fun e => e.1 == r.hole.id && e.2.contains .notBetter) = true)
+    (machine : r.hole.resolver ≠ .operator) (low : ¬ beats s r.hole.id)
     (b : ℚ) (old : beforeFailures r.hole.id s.trail = some b) :
     (resetRow s ds r).belief = some b := by
   have put : putsBack ds r.hole.id = true := by simp only [putsBack,noOp,named]; rfl
-  rw [resetRow,if_neg openRow,if_neg (Bool.eq_false_iff.mp noOp),if_pos put,old]
+  rw [resetRow,if_neg openRow,if_neg (Bool.eq_false_iff.mp noOp),if_pos ⟨put,machine,low⟩,old]
   rfl
 
-/-- A positive answer changes exactly the row at this position by the
-prior from the first failure in the current spell, if there was one. -/
+/-- The prior after an answer to a return, length ending or last entry.
+The oldest failed prior after the last pass or restoration wins. -/
 theorem answerReset (s : SavedOn V) (i : ℕ) (words receipt : String) (ds : ReturnReasons)
-    (held : Bool) (atReturn : s.trail[i]? = some (.returned ds held))
-    (ok : answer s i words receipt true ≠ s)
+    (atEnd : answerTarget s i = some ds) (ok : answer s i words receipt true ≠ s)
     (j : ℕ) (r : Row) (atRow : s.mission.rows[j]? = some r)
-    (openRow : ¬ LifecycleHoleContext.Filled r) (named : putsBack ds r.hole.id = true) :
-    let recent := (s.trail.reverse.takeWhile fun e => !(closesFailures s.trail r.hole.id e)).reverse
+    (openRow : ¬ LifecycleHoleContext.Filled r) (named : putsBack ds r.hole.id = true)
+    (machine : r.hole.resolver ≠ .operator) (low : ¬ beats s r.hole.id) :
+    let recent := (s.trail.reverse.takeWhile fun e => !(closesFailures r.hole.id e)).reverse
     let old := recent.findSome? (failurePrior r.hole.id)
     (answer s i words receipt true).mission.rows[j]?.map Row.belief =
       some (old.orElse fun _ => r.belief) := by
@@ -2619,11 +2645,90 @@ theorem answerReset (s : SavedOn V) (i : ℕ) (words receipt : String) (ds : Ret
   have notOp : ¬ ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = true := by
     exact fun h => by rw [h] at noOp; contradiction
   dsimp only
-  rw [answer,if_pos allowed,atReturn]
+  rw [answer,if_pos allowed,atEnd]
   change ((s.mission.rows.map (resetRow s ds))[j]?).map Row.belief = _
   rw [List.getElem?_map,atRow]
-  simp only [Option.map_some,resetRow,if_neg openRow,if_neg notOp,if_pos named]
+  simp only [Option.map_some,resetRow,if_neg openRow,if_neg notOp,if_pos (And.intro named (And.intro machine low))]
   rfl
+
+theorem keptRow (s : SavedOn V) (ds : ReturnReasons) (r : Row)
+    (noOp : ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = false)
+    (keep : beats s r.hole.id ∨ putsBack ds r.hole.id = false) :
+    resetRow s ds r = r := by
+  simp only [resetRow,noOp,Bool.false_eq_true,if_false]
+  rcases keep with win|no <;> simp [*]
+
+theorem retryNoOperator (s : SavedOn V) (id : String) :
+    (retryReasons s).any (fun e => e.1 == id && e.2.contains .operator) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro h
+  obtain ⟨a,ha,yes⟩ := List.any_eq_true.mp h
+  obtain ⟨u,_,rfl⟩ := List.mem_map.mp ha
+  simp at yes
+
+theorem retryTarget (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
+    (inside : r.scope = .inScope) (outstanding : ¬ settled s r)
+    (work : canFill s r r.hole.id) (low : ¬ beats s r.hole.id)
+    (failed : (beforeFailures r.hole.id s.trail).isSome) :
+    putsBack (retryReasons s) r.hole.id = true := by
+  rw [putsBack,retryNoOperator]
+  simp only [Bool.not_false,Bool.true_and,List.any_eq_true]
+  exact ⟨_,List.mem_map_of_mem (List.mem_filter.mpr ⟨listed,decide_eq_true
+    ⟨inside,outstanding,work,low,failed⟩⟩),by simp⟩
+
+theorem retryKeeps (s : SavedOn V) (r : Row)
+    (h : beats s r.hole.id ∨ r.hole.resolver = .operator ∨
+      (beforeFailures r.hole.id s.trail).isNone) :
+    resetRow s (retryReasons s) r = r := by
+  simp only [resetRow,retryNoOperator,Bool.false_eq_true,if_false]
+  rcases h with win|op|none
+  · simp [win]
+  · simp [op]
+  · simp [Option.isNone_iff_eq_none.mp none]
+
+theorem retryIds (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
+    (openRow : ¬ LifecycleHoleContext.Filled r) (inside : r.scope = .inScope)
+    (outstanding : ¬ settled s r) (work : canFill s r r.hole.id)
+    (low : ¬ beats s r.hole.id) (failed : (beforeFailures r.hole.id s.trail).isSome) :
+    r.hole.id ∈ restoredIds s (retryReasons s) := by
+  exact List.mem_map_of_mem (List.mem_filter.mpr ⟨listed,decide_eq_true
+    ⟨openRow,retryTarget s r listed inside outstanding work low failed,work.2.1,low,failed⟩⟩)
+
+theorem answerWords (s : SavedOn V) (i : ℕ) (words receipt : String) (ds : ReturnReasons)
+    (atEnd : answerTarget s i = some ds) (ok : answer s i words receipt true ≠ s)
+    (id : String) (reset : id ∈ restoredIds s ds) :
+    let t := answer s i words receipt true
+    let msg := EntryOn.operatorAnswer (V := V) i words receipt true (restoredIds s ds)
+    t.trail = s.trail ++ [msg] ∧ answerFor t id msg = true ∧ closesFailures id msg = true := by
+  have allowed : (s.trail.drop (i+1)).all (mayAnswer words receipt true) = true := by
+    by_contra h
+    exact ok (by rw [answer,if_neg h])
+  simp [answer,allowed,atEnd,answerFor,closesFailures,reset,appendPassive,restore]
+
+theorem answerKeeps (s : SavedOn V) (i : ℕ) (words receipt : String)
+    (j : ℕ) (r : Row) (atRow : s.mission.rows[j]? = some r)
+    (keep : LifecycleHoleContext.Filled r ∨
+      (beats s r.hole.id ∨ r.hole.resolver = .operator) ∧
+        ∀ ds, answerTarget s i = some ds →
+          ds.any (fun e => e.1 == r.hole.id && e.2.contains .operator) = false) :
+    (answer s i words receipt true).mission.rows[j]? = some r := by
+  unfold answer
+  split
+  · cases t : answerTarget s i with
+    | none => exact atRow
+    | some ds =>
+      change (s.mission.rows.map (resetRow s ds))[j]? = _
+      rw [List.getElem?_map,atRow]
+      rcases keep with filled|⟨win|op,no⟩
+      · simp [resetRow,filled]
+      · exact congrArg some (keptRow s ds r (no ds t) (.inl win))
+      · apply congrArg some
+        unfold resetRow
+        split
+        · rfl
+        rw [if_neg (Bool.eq_false_iff.mp (no ds t))]
+        simp [op]
+  · exact atRow
 
 theorem resetAgent (s : SavedOn V) (ds : ReturnReasons) (r : Row)
     (openRow : ¬ LifecycleHoleContext.Filled r)
@@ -2677,7 +2782,7 @@ theorem staleAnswer (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow :
 
 theorem answerNo (s : SavedOn V) (i : ℕ) (words receipt : String) :
     answer s i words receipt false = s ∨
-    answer s i words receipt false = appendPassive s (.operatorAnswer i words receipt false) := by
+    answer s i words receipt false = appendPassive s (.operatorAnswer i words receipt false []) := by
   unfold answer
   split
   · split <;> first | exact .inl rfl | exact .inr rfl
@@ -2696,13 +2801,12 @@ theorem answerFields (s : SavedOn V) (i : ℕ) (words receipt : String) (canNow 
   dsimp only [answer]
   split
   · split
-    · rename_i ds _ _
+    · exact same
+    · rename_i ds _
       cases canNow
       · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,rfl,rfl,.inl rfl⟩
       · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,(restoreFacts s ds).1,(restoreFacts s ds).2,
           .inr ⟨ds,rfl⟩⟩
-    · exact ⟨rfl,rfl,rfl,List.prefix_append _ _,rfl,rfl,.inl rfl⟩
-    · exact same
   · exact same
 
 end Answer
