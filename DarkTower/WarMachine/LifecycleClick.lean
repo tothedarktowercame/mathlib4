@@ -386,7 +386,7 @@ structure SkimReply where
   words : String
 
 inductive SkimRefusal where
-  | wrongHash | outsideText | notIndependent | missingReceipt | alreadyRead
+  | wrongHash | outsideText | notIndependent | missingReceipt | alreadyRead | missingExplanation
   deriving DecidableEq
 
 /-- Stable names, rather than a candidate number that can change after
@@ -403,6 +403,9 @@ structure SkimNote where
   price : ℝ
   tied : List (String × ℕ)
   rank : ℕ
+  /-- The failed row's trail position, old belief and updated belief.
+  It is computed on the save before writing, never set by the reader. -/
+  raised : Option (ℕ × ℚ × ℚ) := none
 
 def SkimNote.observed (n : SkimNote) :=
   if n.refusal.isNone then SelectionSkim.observe n.reply.answer else []
@@ -989,6 +992,7 @@ def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
 by the operator on a return. A length or other last entry can only
 restore beliefs. The caller supplies the trail position, never the ids. -/
 def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
+  | .skim n => n.raised.isSome && n.reply.row == some id
   | .operatorAnswer i _ _ true ids =>
     ids.contains id || match s.trail[i]? with
     | some (.returned ds _) => ds.any fun item => item.1 == id && item.2.contains .operator

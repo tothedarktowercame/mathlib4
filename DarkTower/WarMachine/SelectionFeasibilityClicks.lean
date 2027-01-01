@@ -2654,3 +2654,225 @@ theorem passInstead :
 end
 end DiagnosisExamples
 end DarkTower.WarMachine.SelectionFeasibility.Clicks
+
+namespace DarkTower.WarMachine.SelectionFeasibility.Clicks.Answer
+open LifecycleClick (SkimReply SkimNote EntryOn)
+open WholeClick WholeClick.Example
+open SelectionFeasibility
+open SelectionRunRecord (run dispose)
+open SelectionMissionField.Example (pin)
+open LifecycleClick (state seen appendReturn appendPassive workerHistory)
+open LifecycleStart (row)
+open scoped Classical
+noncomputable section
+
+def reading : SkimReply := {WholeClick.SkimExample.reply with
+  row := some "initial", words := "The checker can now be run on this passage."}
+
+def recoveredNote := skimNote (atSave afterFailure) account 1 SelectionMissionField.Example.a pin
+  (by decide) reading
+def recovered := saveReading afterFailure recoveredNote
+
+theorem afterClick : input3 (store' i₁ misses) = atSave afterFailure := by
+  have before : store' i₁ misses "a" = some afterFailure := SelectionFeasibility.Example.failedOnce.1
+  have same : store' i₁ misses = (atSave afterFailure).saved := by
+    funext id
+    by_cases h : id = "a"
+    · subst id; exact before
+    rw [show (atSave afterFailure).saved id = i₁.saved id from by simp [atSave,input3,h]]
+    apply others_untouched
+    intro a; rw [failedRun.1]; intro he; cases he; exact h rfl
+  rw [same]
+  rfl
+
+theorem failedFeed : (atSave afterFailure).fed = {pendingRaw with feasible := fun id => if id = "a" then fromSave (some afterFailure) else fromSave (V := Unit) none} := by
+  have openRow : LifecycleClick.delivered afterFailure = false := by
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [LifecycleClick.appendReturn,LifecycleClick.delivered,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start]
+  simp [openRow,atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,i₁,
+    raw,pendingRaw,show SelectionMissionField.Example.a.id = "a" from rfl,show SelectionMissionField.Example.b.id = "b" from rfl,
+    show SelectionMissionField.Example.e.id = "e" from rfl]
+  constructor
+  · funext id; by_cases eq : id = "a" <;> simp [eq,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+    rw [show WholeClickDelivered.pending afterFailure = true from by
+      unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      rfl]
+  · funext id; by_cases eq : id = "a" <;> simp [eq]
+
+theorem noteData : recoveredNote.refusal = none ∧ recoveredNote.raised = some (2,1/10,1/2) ∧
+    recoveredNote.reply = reading := by
+  have base : readBase (atSave afterFailure) SelectionMissionField.Example.a (by decide) = afterFailure := rfl
+  have pre : skimRefusal afterFailure (SelectionSkim.key SelectionMissionField.Example.a pin)
+      ((atSave afterFailure).view SelectionMissionField.Example.a.id).text reading = none := by
+    have can : canRead afterFailure (SelectionSkim.key SelectionMissionField.Example.a pin) := by
+      unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      simp [canRead,consumed,state,appendReturn]
+    simp [skimRefusal,reading,WholeClick.SkimExample.reply,SelectionSkim.key,atSave,input3,fixtureView,
+      seen,LifecycleClick.passage]
+    rw [if_neg (show ¬"Name required.".utf8ByteSize < 4 by decide)]
+    exact if_pos can
+  have advance : advanceRow afterFailure reading = some (2,1/10,1/2) := by
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [advanceRow,reading,WholeClick.SkimExample.reply,rowFailure,state,appendReturn,
+      LifecycleClick.closesFailures,LifecycleClick.failurePrior,LifecycleClick.evidence,
+      LifecycleClick.prior,row,LifecycleHoleContext.Filled,LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,
+      LifecycleTurn.Examples.instrument]
+    all_goals decide +kernel
+  have words : reading.words.toList.all Char.isWhitespace ≠ true := by decide +kernel
+  simp only [recoveredNote,skimNote,base,pre,skimChecked,Option.isSome_none,Bool.false_eq_true,if_false,advance,if_neg words]
+  exact ⟨trivial,trivial,trivial⟩
+
+theorem restoredState : recovered = state x (.typed q) (1/2) (afterFailure.trail ++ [.skim recoveredNote]) := by
+  unfold recovered saveReading
+  rw [noteData.2.1,noteData.2.2]
+  unfold afterFailure tried bad
+  rw [(LifecycleClick.run_failed_fill x q).1]
+  rfl
+
+theorem recoveredStore :
+    let i := input3 (store' i₁ misses)
+    skimStore i 1 reading "a" = some recovered ∧
+    LifecycleClick.prior recovered (.attemptFill "initial") = 1/2 ∧
+    chance (read recovered) = 2/3 ∧
+    recoveredNote.raised = some (2,1/10,1/2) := by
+  dsimp only
+  rw [afterClick]
+  have fed := failedFeed
+  have saved : skimStore (atSave afterFailure) 1 reading "a" = some recovered := by
+    unfold skimStore
+    rw [fed,show SelectionRunRecord.dispose {pendingRaw with feasible := fun id => if id = "a" then fromSave (some afterFailure) else fromSave (V := Unit) none} = .ok account from disposed3]
+    change Function.update (atSave afterFailure).saved "a" (some recovered) "a" = _
+    simp
+  refine ⟨saved,by rw [restoredState]; rfl,?_,noteData.2.1⟩
+  · have h := skimChance afterFailure recoveredNote noteData.1
+    change (fromSave (some (saveReading afterFailure recoveredNote))).val = _
+    rw [h,show (fromSave (some afterFailure)).val = 2/11 from SelectionFeasibility.Example.failedOnce.2.2,noteData.2.2]
+    exact SelectionSkim.readings.2.2.2.2.1
+
+theorem wordsForRetry :
+    workerHistory recovered {row x with hole := {(row x).hole with typing := .typed q}} =
+      [.fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10),.skim recoveredNote] := by
+  rw [restoredState]
+  unfold afterFailure tried bad
+  rw [(LifecycleClick.run_failed_fill x q).1]
+  simp [workerHistory,state,row,LifecycleClick.answerFor,LifecycleClick.evidence,LifecycleClick.judge,
+    LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+    LifecycleClick.appendReturn,noteData.2.1,noteData.2.2,reading]
+
+theorem recoveredNext :
+    let i := input3 (skimStore (input3 (store' i₁ misses)) 1 reading)
+    let v := result .recordedMismatch
+    click i v = .work (run pendingRaw) "a" (.act (.attemptFill "initial") [] [])
+      (drive v plannedLength recovered (seen x)) ∧
+    LifecycleClick.prior ((store' i v "a").getD recovered) (.attemptFill "initial") = 1/10 ∧
+    (i.fed.feasible "a").val = 2/3 ∧
+    ((input3 (store' i v)).fed.feasible "a").val = 2/11 := by
+  have work := restoredState
+  have valid : ready recovered := by
+    rw [work]
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [ready,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start,WholeClickDelivered.pending,LifecycleClick.judgments,
+      LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+      LifecycleClick.appendReturn,LifecycleClick.refresh,LifecycleClick.reanchor]
+    rfl
+  have planEq : plan recovered (seen x) [] = .act (.attemptFill "initial") [] [] := by
+    rw [work]
+    apply retryPlan
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [LifecycleClick.reported,LifecycleClick.workerHistory,state,row,LifecycleClick.answerFor,
+        LifecycleClick.appendReturn,reason,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+        LifecycleFirstFit.proposal,LifecycleClick.evidence]
+  have saved : skimStore (input3 (store' i₁ misses)) 1 reading = (atSave recovered).saved := by
+    funext id
+    by_cases h : id = "a"
+    · subst id; exact recoveredStore.1
+    rw [show (atSave recovered).saved id = i₁.saved id from by simp [atSave,input3,h]]
+    rw [otherSkim _ _ _ _ (by
+      intro r row
+      have atOne : lookup (input3 (store' i₁ misses)) 1 = some SelectionMissionField.Example.a := by
+        rw [afterClick,lookup,failedFeed,show dispose {pendingRaw with feasible := fun id => if id = "a" then fromSave (some afterFailure) else fromSave (V := Unit) none} = .ok account from disposed3]
+        rfl
+      cases row.symm.trans atOne
+      exact h),show (input3 (store' i₁ misses)).saved id = store' i₁ misses id from rfl]
+    apply others_untouched
+    intro a; rw [failedRun.1]; intro he; cases he; exact h rfl
+  dsimp only
+  rw [saved,show input3 (atSave recovered).saved = atSave recovered from rfl]
+  have go := nextWork recovered valid recoveredStore.2.2.1 (result .recordedMismatch)
+  rw [planEq] at go
+  let m := step recovered (seen x) (.attemptFill "initial") (result .recordedMismatch recovered (seen x) (.attemptFill "initial"))
+  let f := state x (.typed q) (1/10) (recovered.trail ++ [secondEntry])
+  have next : m.after = f := by
+    unfold m f
+    rw [work]
+    unfold afterFailure tried bad
+    rw [(LifecycleClick.run_failed_fill x q).1]
+    simp [LifecycleClick.appendReturn,result,step,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,state,row,LifecycleStart.start,evidence₂,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleSplit.repeatedRevision,LifecycleClick.update,LifecycleTurn.Examples.instrument,secondEntry]
+    norm_num
+  have stop : plan f (seen x) [] = .returned reason := by
+    unfold f
+    rw [work]
+    apply SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+    · unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      rfl
+    · unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      simp [LifecycleClick.reported,LifecycleClick.workerHistory,state,row,LifecycleClick.answerFor,
+        LifecycleClick.appendReturn,reason,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
+        LifecycleFirstFit.proposal,LifecycleClick.evidence,secondEntry]
+  have held : m.heldResult = true := by
+    unfold MoveOn.heldResult
+    rw [next]
+    simp [m,f,step,result,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,
+      LifecycleClick.canFill,LifecycleHoleRows.Available,work,state,row,LifecycleStart.start,evidence₂,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleSplit.repeatedRevision,secondEntry]
+  have final : store' (atSave recovered) (result .recordedMismatch) "a" =
+      some (LifecycleClick.appendReturn f reason true) := by
+    rw [store',go]
+    simp only [show plannedLength = 4 from rfl,drive,planEq,show (SituatedMove.step (seen x) recovered (.attemptFill "initial")
+        (result .recordedMismatch recovered (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
+      show extend [] recovered (seen x) (.attemptFill "initial")
+        (result .recordedMismatch recovered (seen x) (.attemptFill "initial")) = [] from rfl,
+      show step recovered (seen x) (.attemptFill "initial")
+        (result .recordedMismatch recovered (seen x) (.attemptFill "initial")) = m from rfl,next,stop]
+    simp [storeAt,closeStore,TraceOn.saved,held,Ending.advance]
+  refine ⟨go,?_,?_,?_⟩
+  · rw [final]; rfl
+  · change (fromSave ((atSave recovered).saved "a")).val = _
+    rw [show (atSave recovered).saved "a" = some recovered from by simp [atSave,input3]]
+    exact recoveredStore.2.2.1
+  · change (fromSave (store' (atSave recovered) (result .recordedMismatch) "a")).val = _
+    rw [final]
+    change chance (belief (readings (LifecycleClick.appendReturn f reason true))) = _
+    rw [returned]
+    simp only [if_true,List.append_nil]
+    have eq : readings f = [.recordedMismatch,.passingWitness,.recordedMismatch] := by
+      unfold f
+      rw [work]
+      unfold afterFailure tried bad
+      rw [(LifecycleClick.run_failed_fill x q).1]
+      simp [readings,state,appendReturn,scan,observation,reset,keep,secondEntry,evidence₂,
+        LifecycleClick.evidence,LifecycleClick.SkimNote.observed,noteData.1,noteData.2.2,reading,
+        WholeClick.SkimExample.reply,SelectionSkim.observe,LifecycleTurn.Examples.obs]
+    rw [eq,show [LifecycleTurn.ObservationValue.recordedMismatch,.passingWitness,.recordedMismatch] =
+      SelectionSkim.observe .no ++ (SelectionSkim.observe .yes ++ [.recordedMismatch]) from rfl,
+      SelectionSkim.readChance,SelectionSkim.readChance,mismatch,SelectionSkim.readings.2.2.2.2.1]
+    exact SelectionSkim.readings.2.2.1
+
+
+end
+end DarkTower.WarMachine.SelectionFeasibility.Clicks.Answer

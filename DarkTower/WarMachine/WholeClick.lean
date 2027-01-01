@@ -3848,18 +3848,123 @@ def skimRefusal (s : SavedOn V) (k : String × (SelectionGOverCascades.Selection
   else if a.receipt == "" then some .missingReceipt
   else if canRead s k then none else some .alreadyRead
 
-def saveReading (s : SavedOn V) (n : SkimNote) : SavedOn V := appendPassive s (.skim n)
+/-- A row that failed may have a different failure from the mission's
+latest counted one. Locate its own latest failure, after its last
+pass or restoration. The location is in the original trail. -/
+def rowFailure (s : SavedOn V) (id : String) :=
+  ((s.trail.zipIdx.reverse.takeWhile fun e => !closesFailures id e.1).find?
+    fun e => (failurePrior id e.1).isSome).map Prod.snd
+
+def advanceRow (s : SavedOn V) (a : SkimReply) : Option (ℕ × ℚ × ℚ) := do
+  guard (a.answer = .yes)
+  let id ← a.row
+  let i ← rowFailure s id
+  let r ← s.mission.rows.find? (fun r => r.hole.id == id)
+  guard (r.scope = .inScope ∧ ¬ LifecycleHoleContext.Filled r ∧ r.hole.resolver ≠ .operator)
+  let b := LifecycleClick.prior s (.attemptFill id)
+  return (i,b,LifecycleClick.update b .passingWitness)
+
+def skimChecked (s : SavedOn V) (n : SkimNote) :=
+  if n.refusal.isSome then {n with raised := none}
+  else match advanceRow s n.reply with
+  | none => {n with raised := none}
+  | some e => if n.reply.words.toList.all Char.isWhitespace then
+      {n with refusal := some .missingExplanation, raised := none}
+    else {n with raised := some e}
+
+def saveReading (s : SavedOn V) (n : SkimNote) : SavedOn V :=
+  let t := appendPassive s (.skim n)
+  match n.raised with
+  | none => t
+  | some (_,_,b) =>
+    let rows := t.mission.rows.map fun r =>
+      if n.reply.row = some r.hole.id then {r with belief := some b} else r
+    {t with mission := {t.mission with rows := rows}}
+
+
+/-- Return to the ordinary instrument, not to the start value. -/
+theorem retryBelief :
+    LifecycleClick.update (1/10) .passingWitness = 1/2 ∧
+    LifecycleClick.update (1/2) .recordedMismatch = 1/10 := by
+  norm_num [LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,
+    LifecycleTurn.Examples.instrument,show LifecycleTurn.ObservationValue.recordedMismatch ≠ .passingWitness by decide]
+
+theorem changedRow (s : SavedOn V) (n : SkimNote) (p : ℕ) (b d : ℚ)
+    (yes : n.raised = some (p,b,d)) :
+    (saveReading s n).mission.rows = s.mission.rows.map fun r =>
+      if n.reply.row = some r.hole.id then {r with belief := some d} else r := by
+  simp only [saveReading,yes,appendPassive]
+
+theorem noExplanation (s : SavedOn V) (n : SkimNote) (p : ℕ) (b d : ℚ)
+    (ok : n.refusal = none) (yes : advanceRow s n.reply = some (p,b,d))
+    (empty : n.reply.words.toList.all Char.isWhitespace = true) :
+    (skimChecked s n).refusal = some .missingExplanation ∧
+    (saveReading s (skimChecked s n)).mission = s.mission ∧ readings (saveReading s (skimChecked s n)) = readings s := by
+  simp [saveReading,skimChecked,ok,yes,empty,SkimNote.observed,
+    appendPassive,readings,SelectionFeasibility.scanSkim]
+
+theorem noRow (s : SavedOn V) (n : SkimNote) (h : advanceRow s n.reply = none) :
+    (saveReading s (skimChecked s n)).mission = s.mission := by
+  simp [saveReading,skimChecked,h,appendPassive]
+
 
 theorem oneReading (s : SavedOn V) (n : SkimNote) (ok : n.refusal = none) :
     consumed (saveReading s n) n.key n.failure.isSome :=
-  ⟨n,List.mem_append_right _ (List.mem_singleton_self _),by simp [SkimNote.used,ok]⟩
+  ⟨n,by unfold saveReading; split <;> exact List.mem_append_right _ (List.mem_singleton_self _),by simp [SkimNote.used,ok]⟩
 
 theorem spent (s : SavedOn V) (n : SkimNote) (ok : n.refusal = none)
     (period : n.failure = lastFailure s) :
     ¬ canRead (saveReading s n) n.key := by
-  unfold canRead saveReading
-  rw [lastFailureSkim,← period]
+  unfold canRead
+  have eq : lastFailure (saveReading s n) = lastFailure s := by
+    unfold saveReading
+    split <;> exact lastFailureSkim s n
+  rw [eq,← period]
   exact not_not.mpr (oneReading s n ok)
+
+/-- A row update requires a failure position. It spends the one
+post-failure reading of the mission for these bytes, even if a different
+row fails later. No later judgement reopens that question on this version. -/
+theorem oneRaise (s : SavedOn V) (n : SkimNote) (ok : n.refusal = none)
+    (period : n.failure = lastFailure s) (_h : n.raised.isSome) :
+    ¬ canRead (saveReading s n) n.key := spent s n ok period
+
+theorem failureOfRow (s : SavedOn V) (id : String) (h : (rowFailure s id).isSome) :
+    (lastFailure s).isSome := by
+  unfold rowFailure at h
+  cases eq : ((s.trail.zipIdx.reverse.takeWhile fun e => !closesFailures id e.1).find?
+    fun e => (failurePrior id e.1).isSome) with
+  | none => simp [eq] at h
+  | some e =>
+    have mem := (List.takeWhile_prefix _).subset (List.mem_of_find?_eq_some eq)
+    have failed : workFailure e.1 = true := by
+      have yes := List.find?_some eq
+      cases he : e.1 <;> simp [he,failurePrior] at yes
+      · simp [workFailure,observation,yes.2]
+      · simp [workFailure,observation]
+    unfold lastFailure
+    cases last : s.trail.zipIdx.reverse.find? (fun p => workFailure p.1) with
+    | none => exact (List.find?_eq_none.mp last e mem failed).elim
+    | some _ => rfl
+
+theorem rowReadAfter (s : SavedOn V) (a : SkimReply) (raised : (advanceRow s a).isSome) :
+    (lastFailure s).isSome := by
+  cases id : a.row with
+  | none => simp [advanceRow,id] at raised
+  | some i =>
+    apply failureOfRow s i
+    cases pos : rowFailure s i with
+    | none => simp [advanceRow,id,pos] at raised
+    | some _ => rfl
+
+/-- An accepted row update spends this version's post-failure question.
+A longer trail, even one containing further failures, cannot reopen it. -/
+theorem barredAfterFailure (s : SavedOn V) (n : SkimNote) (ok : n.refusal = none)
+    (post : n.failure.isSome) (prior : EntryOn.skim n ∈ s.trail) (after : (lastFailure s).isSome) :
+    ¬ canRead s n.key := by
+  intro allowed
+  exact allowed ⟨n,prior,by simp [SkimNote.used,ok,post,after]⟩
+
 
 theorem noThird (s : SavedOn V) (k) (first : consumed s k false) (second : consumed s k true) :
     ¬ canRead s k := by
@@ -3870,17 +3975,21 @@ theorem noThird (s : SavedOn V) (k) (first : consumed s k false) (second : consu
 
 theorem silentRefusal (s : SavedOn V) (n : SkimNote) (bad : n.refusal ≠ none) :
     readings (saveReading s n) = readings s := by
-  unfold saveReading
-  rw [SelectionFeasibility.skimReadings]
-  simp [SkimNote.observed,bad]
+  have tr : (saveReading s n).trail = s.trail ++ [.skim n] := by
+    unfold saveReading
+    split <;> rfl
+  rw [readings,tr,SelectionFeasibility.scanSkim]
+  simp [SkimNote.observed,bad,readings]
 
 theorem skimChance (s : SavedOn V) (n : SkimNote) (ok : n.refusal = none) :
     (SelectionFeasibility.fromSave (some (saveReading s n))).val =
       SelectionSkim.after (SelectionFeasibility.fromSave (some s)).val n.reply.answer := by
-  change SelectionFeasibility.chance (SelectionFeasibility.belief
-    (readings (appendPassive s (.skim n)))) = _
-  rw [SelectionFeasibility.skimReadings,SelectionFeasibility.order List.perm_append_comm]
-  simpa [SkimNote.observed,ok,SelectionFeasibility.fromSave] using
+  have tr : (saveReading s n).trail = s.trail ++ [.skim n] := by
+    unfold saveReading
+    split <;> rfl
+  change SelectionFeasibility.chance (SelectionFeasibility.belief (readings (saveReading s n))) = _
+  rw [readings,tr,SelectionFeasibility.scanSkim,SelectionFeasibility.order List.perm_append_comm]
+  simpa [SkimNote.observed,ok,SelectionFeasibility.fromSave,readings] using
     SelectionSkim.readChance (readings s) n.reply.answer
 
 /-- A mission yet to start has a place to keep the skim. Its first
@@ -3904,12 +4013,12 @@ def skimNote (i : ClickInputOn V) (a : Account) (t : Target)
   let s := readBase i row h
   let rank := rankKey (intake a)
   let tied := SelectionSkim.leaders m p (skimAvailable i a)
-  ⟨k,lastFailure s,reply,skimRefusal s k (i.view row.id).text reply,(p t).val,
+  skimChecked s ⟨k,lastFailure s,reply,skimRefusal s k (i.view row.id).text reply,(p t).val,
     SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .yes)),
     SelectionSkim.best (SelectionSkim.cost m (SelectionSkim.step p t .no)),
     SelectionSkim.price m p t,
     tied.toList.filterMap (fun u => (atTarget (intake a) u).map fun x => (x.id,rank u)),
-    rank t⟩
+    rank t,none⟩
 
 /-- Save one supplied answer between clicks. This is the write, not the
 decision to ask. The loop must first check admission and strict gain. -/
@@ -3949,31 +4058,34 @@ theorem otherSkim (i : ClickInputOn V) (t : Target) (r : SkimReply) (id : String
         dsimp only
         split <;> simp [different]
 
-theorem quietSkim (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (n : SkimNote) :
+theorem quietSkim (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (n : SkimNote) (h : n.raised = none) :
     let t := saveReading s n
     t.mission.rows = s.mission.rows ∧ t.mission.wantOf = s.mission.wantOf ∧
     LifecycleClick.delivered t = LifecycleClick.delivered s ∧
     actions c t = actions c s ∧ plan t c ps = plan s c ps ∧
     (∀ id, beforeFailures id t.trail = beforeFailures id s.trail) ∧
     previousBare t.trail.reverse = previousBare s.trail.reverse := by
+  dsimp only [saveReading]
+  rw [h]
   have quiet : Passive (EntryOn.skim (V := V) n) := .inr (.inr (.inr ⟨_,rfl⟩))
   exact ⟨rfl,rfl,rfl,passiveActions c s _ quiet,passivePlan s c _ quiet ps,by
     intro id
-    simp [saveReading,appendPassive,beforeFailures,closesFailures,failurePrior,List.findSome?_append],
-    by simp [saveReading,appendPassive,previousBare]⟩
+    simp [appendPassive,beforeFailures,closesFailures,failurePrior,List.findSome?_append],
+    by simp [appendPassive,previousBare]⟩
 
-theorem beforeStart (x : LifecycleStart.StartInput) (v : V) (n : SkimNote) :
+theorem beforeStart (x : LifecycleStart.StartInput) (v : V) (n : SkimNote) (h : n.raised = none) :
     let s := saveReading (fresh x v) n
     begun (some s) = false ∧
     resumeOn x v (some s) none = saveReading (resumeOn x v none) n ∧
     ∀ l : JudgedList V, l.issue x.text.contentHash = none →
       (resumeOn x v (some s) (some l)).mission = (resumeOn x v none (some l)).mission := by
-  dsimp only
+  dsimp only [saveReading]
+  rw [h]
   refine ⟨rfl,?_,?_⟩
-  · simp [resumeOn,saveReading,appendPassive,fresh,freshFor,refresh,
+  · simp [resumeOn,appendPassive,fresh,freshFor,refresh,
       reanchor,LifecycleStart.start,LifecycleStart.row]
   · intro l ok
-    simp [resumeOn,saveReading,appendPassive,skimOnly,fresh,freshFor,ok]
+    simp [resumeOn,appendPassive,skimOnly,fresh,freshFor,ok]
 
 theorem changedQuestion (s : SavedOn V) (k : String × (SelectionGOverCascades.SelectionPattern × String) × String) (new : ∀ n, EntryOn.skim n ∈ s.trail →
     n.key.2.2 ≠ k.2.2) : canRead s k := by
@@ -4007,7 +4119,7 @@ theorem savedFirst :
     readings saved = [.passingWitness] ∧
     ((input3 (skimStore i₁ 1 reply)).fed.feasible "a").val = 18/19 := by
   have ok : freshNote.refusal = none := by
-    simp [freshNote,skimNote,skimRefusal,reply,SelectionSkim.key,canRead,consumed,readBase,
+    simp [freshNote,skimNote,skimChecked,advanceRow,skimRefusal,reply,SelectionSkim.key,canRead,consumed,readBase,
       i₁,input3,fixtureView,seen,passage,fresh,freshFor]
     decide +kernel
   have same : skimStore i₁ 1 reply "a" = some saved := by
@@ -4015,13 +4127,20 @@ theorem savedFirst :
     rw [show i₁.fed = raw from rfl,disposed3]
     change Function.update i₁.saved "a" (some saved) "a" = _
     simp
-  refine ⟨same,rfl,ok,?_,?_⟩
-  · rw [show saved = appendPassive (LifecycleClick.resume x none) (.skim freshNote) from rfl,SelectionFeasibility.skimReadings]
-    simp only [SkimNote.observed,ok,Option.isNone_none,if_true,show freshNote.reply.answer = .yes from rfl,SelectionSkim.observe]
+  have clear : freshNote.raised = none := by
+    simp [freshNote,skimNote,skimChecked,advanceRow,reply]
+  have answer : freshNote.reply.answer = .yes := by
+    simp [freshNote,skimNote,skimChecked,advanceRow,reply]
+  have t : saved = appendPassive (LifecycleClick.resume x none) (.skim freshNote) := by
+    simp [saved,saveReading,clear]
+  refine ⟨same,by rw [t]; rfl,ok,?_,?_⟩
+  · rw [t,SelectionFeasibility.skimReadings]
+    simp only [SkimNote.observed,ok,Option.isNone_none,if_true,answer,SelectionSkim.observe]
     rfl
   · change (SelectionFeasibility.fromSave (skimStore i₁ 1 reply "a")).val = _
     rw [same,show saved = saveReading (LifecycleClick.resume x none) freshNote from rfl,skimChance _ _ ok]
     rw [show (SelectionFeasibility.fromSave (some (LifecycleClick.resume x none))).val = 2/3 from SelectionFeasibility.initial]
+    rw [answer]
     exact SelectionSkim.readings.2.1
 
 end
