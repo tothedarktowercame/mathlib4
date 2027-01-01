@@ -20,8 +20,8 @@ readings and a passing fill on the larger goal, the other part is settled
 without work. The parent reads as filled at (3003/3040)(2/113) = 3003/171760,
 instead of the old 3/40. -/
 def roll (e : Entry V) (s : SavedOn V) :=
-  if e.accepted = true ∧ absent s e.proposal then
-    if complete s e.proposal then restored s e.proposal
+  if e.active = true ∧ absent s e.proposal then
+    if complete s e.proposal then restoreRows s e.proposal
     else {s with mission := {s.mission with rows :=
       {e.proposal.parent with belief := some (belief s e.proposal)} :: s.mission.rows}}
   else s
@@ -49,7 +49,7 @@ theorem rollIds (e : Entry V) (s : SavedOn V) :
     · exact List.subset_cons_of_subset _ (List.Subset.refl _)
   · exact List.Subset.refl _
 
-theorem rollParent (e : Entry V) (s : SavedOn V) (yes : e.accepted = true) :
+theorem rollParent (e : Entry V) (s : SavedOn V) (yes : e.active = true) :
     e.proposal.parent.hole.id ∈ (roll e s).mission.rows.map (·.hole.id) := by
   unfold roll
   by_cases h : absent s e.proposal
@@ -63,7 +63,7 @@ theorem rollParent (e : Entry V) (s : SavedOn V) (yes : e.accepted = true) :
 
 theorem readOnce (l : Ledger V) : readAll {l with saved := readAll l} = readAll l := by
   have ids (es : List (Entry V)) (s : SavedOn V) :
-      ∀ e ∈ es, e.accepted = true → e.proposal.parent.hole.id ∈ (es.foldr roll s).mission.rows.map (·.hole.id) := by
+      ∀ e ∈ es, e.active = true → e.proposal.parent.hole.id ∈ (es.foldr roll s).mission.rows.map (·.hole.id) := by
     induction es with
     | nil => simp
     | cons a es ih =>
@@ -72,7 +72,7 @@ theorem readOnce (l : Ledger V) : readAll {l with saved := readAll l} = readAll 
       · exact rollParent _ _ yes
       · exact rollIds _ _ (ih _ he yes)
   have fixed (es : List (Entry V)) (s : SavedOn V)
-      (h : ∀ e ∈ es, e.accepted = true → e.proposal.parent.hole.id ∈ s.mission.rows.map (·.hole.id)) :
+      (h : ∀ e ∈ es, e.active = true → e.proposal.parent.hole.id ∈ s.mission.rows.map (·.hole.id)) :
       es.foldr roll s = s := by
     induction es with
     | nil => rfl
@@ -89,7 +89,7 @@ theorem readOnce (l : Ledger V) : readAll {l with saved := readAll l} = readAll 
       unfold roll
       split
       · split
-        · unfold restored; split <;> exact ih
+        · unfold restoreRows; split <;> exact ih
         · exact ih
       · exact ih
   change (readAll l).splits.foldr roll (readAll l) = _
@@ -101,7 +101,7 @@ theorem readOnce (l : Ledger V) : readAll {l with saved := readAll l} = readAll 
 def atEntry (l : Ledger V) (n : Fin l.splits.length) :=
   (l.splits.drop (n.val + 1)).foldr roll l.saved
 
-theorem read_filled_iff (earlier l : Ledger V) (n : Fin l.splits.length) (yes : (l.splits.get n).accepted = true)
+theorem read_filled_iff (earlier l : Ledger V) (n : Fin l.splits.length) (yes : (l.splits.get n).active = true)
     (ok : Valid earlier (l.splits.get n).proposal)
     (fresh : absent (atEntry l n) (l.splits.get n).proposal) :
     let e := l.splits.get n
@@ -115,12 +115,12 @@ theorem read_filled_iff (earlier l : Ledger V) (n : Fin l.splits.length) (yes : 
         rfl,roll,if_pos ⟨yes,fresh⟩]
   split
   · rename_i h
-    refine ⟨parentNow _ _,by rw [restored,if_pos ⟨h,fresh⟩]; rfl,?_,filled_iff ok _,?_⟩
-    · rw [parentNow,if_pos h]
+    refine ⟨parentNow _ _,by rw [restoreRows,if_pos ⟨h,fresh⟩]; rfl,?_,filled_iff ok _,?_⟩
+    · rw [parentNow,if_pos h,returnHole]
       change (fill _).hole.id = _
       unfold fill
       split <;> rfl
-    · rw [parentNow,if_pos h]
+    · rw [parentNow,if_pos h,returnBelief]
   · rename_i h
     let q := (l.splits.get n).proposal
     refine ⟨{q.parent with belief := some (belief (atEntry l n) q)},rfl,rfl,?_,rfl⟩
@@ -129,17 +129,17 @@ theorem read_filled_iff (earlier l : Ledger V) (n : Fin l.splits.length) (yes : 
     simp only [iff_false_intro h]
     exact iff_false_intro no
 
-theorem product (s : SavedOn V) (e : Entry V) (yes : e.accepted = true) (fresh : absent s e.proposal) :
+theorem product (s : SavedOn V) (e : Entry V) (yes : e.active = true) (fresh : absent s e.proposal) :
     prior (roll e s) (.attemptFill e.proposal.parent.hole.id) = belief s e.proposal := by
   have id : (fill e.proposal.parent).hole.id = e.proposal.parent.hole.id := by
     unfold fill
     split <;> rfl
   by_cases h : complete s e.proposal <;>
-    simp only [roll,yes,fresh,if_true,h,if_false,restored,parentNow,prior,List.find?_cons,and_true,
-      id,beq_self_eq_true,Option.bind_some,Option.getD_some]
+    simp only [roll,yes,fresh,if_true,h,if_false,restoreRows,parentNow,prior,List.find?_cons,and_true,
+      returnHole,returnBelief,id,beq_self_eq_true,Option.bind_some,Option.getD_some]
 
 theorem nestedProduct (s : SavedOn V) (outer inner : Entry V)
-    (yes : outer.accepted = true) (yes' : inner.accepted = true)
+    (yes : outer.active = true) (yes' : inner.active = true)
     (a : Part V) (id : a.id = inner.proposal.parent.hole.id)
     (outside : absent (roll inner s) outer.proposal) (inside : absent s inner.proposal) :
     prior (roll outer (roll inner s)) (.attemptFill outer.proposal.parent.hole.id) =
@@ -241,7 +241,7 @@ theorem second : accepts one inner := by
         update,provisional,LifecycleTurn.Examples.instrument]
     · rw [oneRows.1]; decide
     · have h : one.saved.trail = [] := by rw [one,split,if_pos first,restoreTrail]; rfl
-      have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+      have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩] := by
         rw [one,splitEntries,decide_eq_true first]; rfl
       simp [inner,plan,used,oneRows,h,es,outer,child,x,y,a,b,part,root,Example.whole,
         LifecycleStart.row,LifecycleStart.Example.single,start]
@@ -268,7 +268,7 @@ theorem second : accepts one inner := by
     · simp [inner,plan,child,outer,root,Example.whole,LifecycleStart.row,a,part]
     · simp [inner,plan,x,y,part]
     · apply noSpare
-      · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+      · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩] := by
           rw [one,show (split start outer).saved.splits = _ from splitEntries start outer,decide_eq_true first]; rfl
         simp [reservedNames,es,start,rowFacts,fresh]
       · simp [rowFacts,oneRows.1,child,outer,plan,inner,part,a,b,x,y,oneRows.2.1,oneRows.2.2]
@@ -358,7 +358,7 @@ theorem order : sx < sy ∧ sy < typeG ∧ typeG < stopG := by
 
 def pass (t : Part F) : VerdictOn F := .fill t.statement {evidence .passingWitness with holeId := t.id, artifactRevision := "fill"}
 @[local simp] theorem entries : two.saved.splits =
-    [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩] := by
+    [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩,⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩] := by
   rw [two,← show (split one inner).splits = (split one inner).saved.splits from rfl,splitEntries,decide_eq_true second,one,splitEntries,decide_eq_true first]
   rfl
 
@@ -409,14 +409,14 @@ theorem fillFields (s : SavedOn V) (view : ViewOn V) (i q : String) (o : HoleObs
     let t := apply view s (.attemptFill i) (.fill q o ids)
     t.mission.wantOf = s.mission.wantOf ∧ t.mission.stated = s.mission.stated := by
   have preserve (es : List (Entry V)) (b : SavedOn V) :
-      let u := es.foldr (fun e z => if e.accepted then restored z e.proposal else z) b
+      let u := es.foldr (fun e z => if e.active then restoreRows z e.proposal else z) b
       u.mission.wantOf = b.mission.wantOf ∧ u.mission.stated = b.mission.stated := by
     induction es with
     | nil => exact ⟨rfl,rfl⟩
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold restored
+      · unfold restoreRows
         split <;> exact ih
       · exact ih
   dsimp only [apply]
@@ -431,14 +431,14 @@ theorem fillEntry (s : SavedOn V) (view : ViewOn V) (i q : String) (o : HoleObse
     let t := apply view s (.attemptFill i) (.fill q o ids)
     t.mission.entry = s.mission.entry := by
   have preserve (es : List (Entry V)) (b : SavedOn V) :
-      let u := es.foldr (fun e z => if e.accepted then restored z e.proposal else z) b
+      let u := es.foldr (fun e z => if e.active then restoreRows z e.proposal else z) b
       u.mission.entry = b.mission.entry := by
     induction es with
     | nil => rfl
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold restored
+      · unfold restoreRows
         split <;> exact ih
       · exact ih
   dsimp only [apply]
@@ -481,7 +481,7 @@ theorem extraGoals : two.saved.mission.wantOf "A" = {0,1} ∧ two.saved.mission.
 theorem firstRows (hy : choose library two.saved = .attemptFill "X") : firstClick.saved.mission.rows =
     [filled inner x (243/244),child inner y,child outer b] := by
   rw [firstClick,freshWork two,click,hy]
-  simp [apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
+  simp [apply,writeFill,pass,restoreCompleted,restoreRows,complete,absent,inner,outer,plan,
     rows,child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff]
@@ -502,7 +502,7 @@ theorem secondRows (hy : choose library two.saved = .attemptFill "X") (hx : choo
       filled inner y (162/163),child outer b] := by
   have firstRows := firstRows hy
   rw [secondClick,freshWork firstClick,click,hx]
-  simp [firstHistory hy,apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
+  simp [firstHistory hy,apply,writeFill,pass,restoreCompleted,restoreRows,complete,absent,inner,outer,plan,
     firstRows,child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,extraGoals,fieldsX,joined,canRejoin,parentNow,
@@ -585,7 +585,7 @@ theorem finalRows :
       child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
       Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,fieldsX]
   rw [endStep,freshWork secondClick,click,choices.2.2]
-  simp [trail,firstHistory choices.1,apply,writeFill,pass,restoreCompleted,restored,complete,absent,inner,outer,plan,
+  simp [trail,firstHistory choices.1,apply,writeFill,pass,restoreCompleted,restoreRows,complete,absent,inner,outer,plan,
     secondRows,child,x,y,a,b,part,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,filled,fill,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,extraGoals,fieldsY,joined,canRejoin,parentNow,
@@ -603,8 +603,8 @@ theorem stages :
       [{fill (child outer a) with belief := some (19683/19886)},filled inner x (243/244),filled inner y (162/163),child outer b] ∧
     endStep.saved.mission.rows = [{fill root with belief := some (177147/198860)}, {fill (child outer a) with belief := some (19683/19886)},
       filled inner x (243/244), filled inner y (162/163), filled outer b (9/10)] := by
-  have es : two.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,
-      ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩] := by
+  have es : two.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩,
+      ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩] := by
     rw [two,splitEntries,decide_eq_true second,one,splitEntries,decide_eq_true first]
     rfl
   have fr := firstRows choices.1
@@ -621,7 +621,7 @@ theorem stages :
   have hs₃ : endStep.splits = two.splits := (keepsRecord _ _).trans hs₂
   simp only [readAll,hs,hs₂,hs₃,es,List.foldr_cons,List.foldr_nil]
   have outerProduct (s : SavedOn F) (h : absent s outer) :
-      prior (roll ⟨start.saved,outer,true,[a.posterior,b.posterior]⟩ s) (.attemptFill root.hole.id) =
+      prior (roll ⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩ s) (.attemptFill root.hole.id) =
       belief s outer := product s _ rfl h
   have blocked : ¬complete two.saved inner := by
     intro h
@@ -639,27 +639,27 @@ theorem stages :
         fr,fieldsX,rows,child,x,y,b,part,filled,fill] at done
     · simp [y,part] at id
   have freshX : absent firstClick.saved inner := by simp [absent,fr,filled,fill,child,inner,plan,x,y,a,b,part]
-  have firstRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ firstClick.saved =
+  have firstRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ firstClick.saved =
       {firstClick.saved with mission := {firstClick.saved.mission with rows :=
         {inner.parent with belief := some (belief firstClick.saved inner)} :: firstClick.saved.mission.rows}} := by
     rw [roll,if_pos ⟨rfl,freshX⟩,if_neg notDone]
-  have secondRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ secondClick.saved = secondClick.saved := by
+  have secondRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ secondClick.saved = secondClick.saved := by
     simp [roll,absent,sr,inner,plan,child,fill,a,part]
-  have finalInner : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ endStep.saved = endStep.saved := by
+  have finalInner : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ endStep.saved = endStep.saved := by
     simp [roll,absent,er,inner,plan,child,fill,a,part]
-  have finalOuter : roll ⟨start.saved,outer,true,[a.posterior,b.posterior]⟩ endStep.saved = endStep.saved := by
+  have finalOuter : roll ⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩ endStep.saved = endStep.saved := by
     simp [roll,absent,er,outer,plan,fill,root,Example.whole,LifecycleStart.row]
   rw [secondRead,finalInner,finalOuter]
   rw [outerProduct secondClick.saved (by simp [absent,sr,outer,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
-  rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ firstClick.saved)
+  rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ firstClick.saved)
     (by rw [firstRead]; simp [absent,fr,outer,inner,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
   rw [firstRead]
   have freshTwo : absent two.saved inner := by simp [absent,rows,child,inner,plan,x,y,a,b,part]
-  have twoRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ two.saved =
+  have twoRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ two.saved =
       {two.saved with mission := {two.saved.mission with rows :=
         {inner.parent with belief := some (belief two.saved inner)} :: two.saved.mission.rows}} := by
     rw [roll,if_pos ⟨rfl,freshTwo⟩,if_neg blocked]
-  rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior]⟩ two.saved)
+  rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ two.saved)
     (by rw [twoRead]; simp [absent,rows,outer,inner,plan,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
   rw [twoRead]
   simp [rows,oneRows,fr,sr,er,fields,delivered,settled,
@@ -691,7 +691,7 @@ theorem dependentOK : accepts priorRows dependentPlan := by
       (by simp [namesPresent,priorRows,outside,child,outer,plan,a,b,part])
   · simp [priorRows,outside,child,part,a,b]
   · have h : one.saved.trail = [] := by rw [one,split,if_pos first,restoreTrail]; rfl
-    have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+    have es : one.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩] := by
       rw [one,splitEntries,decide_eq_true first]; rfl
     simp [dependentPlan,dependentPart,inner,plan,used,priorRows,outside,oneRows,h,show one.saved.splits = _ from es,Ledger.splits,outer,child,x,y,a,b,part,root,
       Example.whole,LifecycleStart.row,LifecycleStart.Example.single,start]
@@ -714,7 +714,7 @@ theorem dependentOK : accepts priorRows dependentPlan := by
   · simp [dependentPlan,dependentPart,x,y,part,BuiltOK]
   · simp [dependentPlan,dependentPart,x,y,part]
   · apply noSpare
-    · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩] := by
+    · have es : one.saved.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩] := by
         rw [one,show (split start outer).saved.splits = _ from splitEntries start outer,decide_eq_true first]; rfl
       simp [reservedNames,priorRows,es,start,rowFacts,fresh]
     · simp [rowFacts,priorRows,outside,child,outer,plan,dependentPlan,dependentPart,inner,part,a,b,x,y,oneRows.2.1,oneRows.2.2]
@@ -765,6 +765,21 @@ theorem installedRows : installed.mission.rows = [xRow,yRow,bRow] ∧
   simp [install,replace,priorRows,dependentPlan,inner,plan,xRow,yRow,bRow,route,outside,
     child,outer,root,Example.whole,LifecycleStart.row,x,y,a,b,part,dependentPart]
 
+/-- A returning row with the original need for A must still use X and Y
+until A itself returns. This checks the name substitution on the existing
+nested example, independently of the reason the row was restoreRows. -/
+theorem liveNeeds : (returnNeeds installed outside).needs = some ["X","Y"] := by
+  have log : installed.splits =
+    [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩,
+     ⟨{priorRows.saved with current := none},dependentPlan,true,[x.posterior,dependentPart.posterior],false⟩] := by
+    rw [installed,← show (split priorRows dependentPlan).splits = (split priorRows dependentPlan).saved.splits from rfl,
+      splitEntries,decide_eq_true dependentOK]
+    change one.splits ++ _ = _
+    rw [one,splitEntries,decide_eq_true first]
+    rfl
+  simp [returnNeeds,installedRows.1,log,absent,route,dependentPlan,dependentPart,inner,outer,plan,
+    outside,xRow,yRow,bRow,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row]
+
 theorem reverseNames : (back dependentPlan bRow).needs = some ["A"] := by
   rw [show (back dependentPlan bRow).needs = bRow.needs.map (fun ids =>
     (ids.map fun i => if i ∈ dependentPlan.parts.map Part.id then dependentPlan.parent.hole.id else i).eraseDups) from rfl,
@@ -785,7 +800,7 @@ theorem rejoined :
       · split
         · unfold restoreCompleted
           have keep (es : List (Entry F)) (t : SavedOn F) :
-              (es.foldr (fun e z => if e.accepted then restored z e.proposal else z) t).mission.wantOf = t.mission.wantOf := by
+              (es.foldr (fun e z => if e.active then restoreRows z e.proposal else z) t).mission.wantOf = t.mission.wantOf := by
             induction es with
             | nil => rfl
             | cons e es ih =>
@@ -874,8 +889,8 @@ theorem stagesWithNeeds :
     Example.reading,evidence,LifecycleTurn.Examples.obs,update,provisional,LifecycleTurn.Examples.instrument] at neg credit
   norm_num at neg credit
   simp only [one_div] at neg credit
-  have es : installed.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior]⟩,
-      ⟨{priorRows.saved with current := none},dependentPlan,true,dependentPlan.parts.map Part.posterior⟩] := by
+  have es : installed.splits = [⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩,
+      ⟨{priorRows.saved with current := none},dependentPlan,true,dependentPlan.parts.map Part.posterior,false⟩] := by
     rw [installed,← show (split priorRows dependentPlan).splits = (split priorRows dependentPlan).saved.splits from rfl,splitEntries,decide_eq_true dependentOK,priorRows,one,splitEntries,decide_eq_true first]
     rfl
   have gA : installed.mission.wantOf "A" = {0,1} := by
@@ -888,7 +903,7 @@ theorem stagesWithNeeds :
   have wx : wins (27/28) := monotoneWin (by norm_num) winsHalf
   have wy : wins (18/19) := monotoneWin (by norm_num) winsHalf
   have xr : afterX.mission.rows = [fx,yRow,bRow] := by
-    simp [afterX,apply,writeFill,pass,rows',noReuse,restoreCompleted,es,restored,complete,
+    simp [afterX,apply,writeFill,pass,rows',noReuse,restoreCompleted,es,restoreRows,complete,
       canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,Part.posterior,
       Example.reading,update,LifecycleTurn.Examples.instrument,fx,fill,xRow,yRow,bRow,route,outside,
       dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,
@@ -897,7 +912,7 @@ theorem stagesWithNeeds :
     simp only [or_and_right,exists_or]
     simp [Filled,goalX,goalY,facts]
   have yr : waitingY.mission.rows = [xRow,fy,bRow] := by
-    simp [waitingY,apply,writeFill,rows',noReuse,restoreCompleted,es,restored,complete,canFill,Available,
+    simp [waitingY,apply,writeFill,rows',noReuse,restoreCompleted,es,restoreRows,complete,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,
       LifecycleTurn.Examples.instrument,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
       inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,settled,Filled,held,
@@ -931,7 +946,7 @@ theorem stagesWithNeeds :
     simp [goodX]
   let parent := {fill (child outer a) with belief := some (19683/19886)}
   have yx : afterY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
-    simp [afterY,apply,writeFill,pass,hx,xr,xg,xe,xs,noReuse,restoreCompleted,es,restored,complete,absent,joined,
+    simp [afterY,apply,writeFill,pass,hx,xr,xg,xe,xs,noReuse,restoreCompleted,es,restoreRows,complete,absent,joined,
       canRejoin,parentNow,belief,prior,List.find?_cons,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,
       parent,fx,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,
@@ -943,7 +958,7 @@ theorem stagesWithNeeds :
     simp only [or_and_right,exists_or]
     simp [Filled,goalX,goalY,goalB,gA]
   have xy : releasedY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
-    simp [releasedY,apply,writeFill,pass,hy,yr,yg,ye,ys,noReuse,restoreCompleted,es,restored,complete,absent,joined,
+    simp [releasedY,apply,writeFill,pass,hy,yr,yg,ye,ys,noReuse,restoreCompleted,es,restoreRows,complete,absent,joined,
       canRejoin,parentNow,belief,prior,List.find?_cons,canFill,Available,JudgeIndependent,evidence,
       LifecycleTurn.Examples.obs,provisional,Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,
       parent,fx,fy,fill,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,
@@ -1043,7 +1058,7 @@ def once := apply view4 parts (.attemptFill a4.id) (pass4 a4)
 def routedC := route outer4 c4
 
 @[local simp] theorem partsEntries : parts.splits =
-    [⟨start4.saved,outer4,true,outer4.parts.map Part.posterior⟩] := by
+    [⟨start4.saved,outer4,true,outer4.parts.map Part.posterior,false⟩] := by
   rw [parts,← show (split start4 outer4).splits = (split start4 outer4).saved.splits from rfl,splitEntries,decide_eq_true allowed4]
   rfl
 
@@ -1081,7 +1096,7 @@ theorem goals4 : parts.mission.wantOf root.hole.id = {0,1} ∧ parts.mission.wan
   simp [install,goals,start4,outer4,a4,b4,root,Example.whole,LifecycleStart.row,fresh]
 
 theorem afterFill : once.mission.rows = [filled4 outer4 a4 (9/10),child outer4 b4,routedC] := by
-  simp [once,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restored,complete,settled,goals4,
+  simp [once,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restoreRows,complete,settled,goals4,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,Example.reading,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num [routedC,route,c4]
   simp [absent,goals4,root,Example.whole,LifecycleStart.row,Filled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff]
@@ -1105,7 +1120,7 @@ def written := both
 
 theorem doneRows : both.mission.rows =
     [{fill root with belief := some (81/100)},filled4 outer4 a4 (9/10),filled4 outer4 b4 (9/10),routedC] := by
-  simp [both,apply,writeFill,pass4,afterFill,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restored,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
+  simp [both,apply,writeFill,pass4,afterFill,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restoreRows,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,Example.reading,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num [routedC,route,c4]
   simp [goalsAfter,root,Example.whole,LifecycleStart.row,settled,Filled]
@@ -1213,7 +1228,7 @@ def firstB := apply view4 parts (.attemptFill b4.id) (pass4 b4)
 
 theorem rowsB : firstB.mission.rows =
     [child outer4 a4,filled4 outer4 b4 (9/10),routedC] := by
-  simp [firstB,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restored,complete,settled,goals4,
+  simp [firstB,apply,writeFill,pass4,liveRows,child,outer4,root,Example.whole,a4,b4,filled4,fill,canFill,Available,restoreCompleted,restoreRows,complete,settled,goals4,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,Example.reading,update,provisional,LifecycleTurn.Examples.instrument]
   norm_num [routedC,route,c4]
   simp [absent,goals4,root,Example.whole,LifecycleStart.row,Filled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Finset.subset_iff]
@@ -1250,7 +1265,7 @@ theorem otherFields : other.mission = both.mission := by
   have goal := goalsB
   have g := goalsAfter
   have entry : firstB.splits = parts.splits := applySplits _ _ (.attemptFill "B") _
-  simp [other,both,apply,writeFill,pass4,rowsB,afterFill,entry,child,outer4,root,Example.whole,a4,b4,canFill,Available,restoreCompleted,restored,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
+  simp [other,both,apply,writeFill,pass4,rowsB,afterFill,entry,child,outer4,root,Example.whole,a4,b4,canFill,Available,restoreCompleted,restoreRows,complete,absent,joined,canRejoin,parentNow,belief,prior,goalsAfter,
     JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,routedC,route,c4,filled4,fill,goal,
     Part.posterior,Example.reading,update,LifecycleTurn.Examples.instrument,settled,Filled,held,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Finset.subset_iff,g,List.find?_cons]
@@ -1275,14 +1290,14 @@ theorem restoredEither :
     let endSave := if choose view4 parts = .attemptFill "A" then
         click view4 (click view4 parts (pass4 a4)) (pass4 b4)
       else click view4 (click view4 parts (pass4 b4)) (pass4 a4)
-    let afterSave := restored endSave outer4
+    let afterSave := restoreRows endSave outer4
     finish afterSave = Finset.univ ∧ delivered afterSave = true ∧
       settled afterSave routedC ∧ .attemptFill "C" ∉ actions view4 afterSave := by
   dsimp only
   have same (s : SavedOn Four) (eq : s.mission = both.mission) :
-      (restored s outer4).mission = written.mission := by
+      (restoreRows s outer4).mission = written.mission := by
     have present : ¬ absent s outer4 := by simpa [absent,eq] using hasParent
-    rw [restored,if_neg (fun h => present h.2)]
+    rw [restoreRows,if_neg (fun h => present h.2)]
     exact eq
   have fields := same _ eitherOrder
   have all : ∀ r ∈ written.mission.rows, settled written r := by

@@ -73,7 +73,7 @@ theorem lastFill : delivered filledB = true ∧
     rw [show accepted.trail = drafted.trail by rw [installed,split,if_pos validAnswer,restoreTrail]; rfl]
   simp [trail,afterDraft.2,refusalOnList.1,mark,filledB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
     firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
-    LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
+    LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restoreRows,LifecycleSplit.complete,
     settled,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     Part.posterior,reading,update,provisional,LifecycleTurn.Examples.instrument,LifecycleFirstFit.facts,
     LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,
@@ -960,7 +960,7 @@ theorem installedHere : installedNew = (split ⟨shut⟩ proofReply).saved := by
   simp [installedNew,review,apply,reviewReply,ready.1,proposed,show ∃ r, r.hole.id = "initial" ∧ canAsk v shut r from
     ⟨parent,rfl,available⟩,eq,listed,reviewOK]
 
-theorem entriesNow : installedNew.splits = [⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior]⟩] := by
+theorem entriesNow : installedNew.splits = [⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior],false⟩] := by
   rw [installedHere,split,if_pos reviewOK,restoreSplits,
     show (Ledger.mk shut).splits = [] from noRecord,decide_eq_true reviewOK]
   rfl
@@ -1015,7 +1015,7 @@ theorem firstFill : firstA.mission.rows = [passedA,child proofReply partB] ∧
     rw [show (writeFill installedNew passedA
       (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
         (27/28) (243/244) [])).splits = _ from entriesNow]
-    simp only [List.foldr_cons,List.foldr_nil,if_true,restored,if_neg (not_and_of_not_left _ openPart)]
+    simp only [List.foldr_cons,List.foldr_nil,restoreRows,if_neg (not_and_of_not_left _ openPart)]
     unfold writeFill
     simp [readyParts.1,child,partA,partB,a,b,passedA,LifecycleHoleContext.fill]
   · rw [writtenA,restoreGoals]
@@ -1028,7 +1028,7 @@ theorem firstFill : firstA.mission.rows = [passedA,child proofReply partB] ∧
       | cons e l ih =>
         rw [List.foldr_cons]
         split
-        · unfold restored; split <;> exact ih
+        · unfold restoreRows; split <;> exact ih
         · exact ih
     rw [keep]
     exact readyParts.2.2.2
@@ -1134,7 +1134,7 @@ theorem lastFill : delivered lastB = true ∧
     finish lastB = Finset.univ := by
   simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
     firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
-    LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
+    LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restoreRows,LifecycleSplit.complete,
     settled,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
     Part.posterior,reading,update,provisional,LifecycleTurn.Examples.instrument,LifecycleFirstFit.facts,
     LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,
@@ -1319,7 +1319,7 @@ theorem thirdDecision : WholeClick.decide thirdInput =
       | cons e l ih =>
         rw [List.foldr_cons]
         split
-        · unfold restored; split <;> exact ih
+        · unfold restoreRows; split <;> exact ih
         · exact ih
     rw [entry]
     change installedNew.mission.entry.id = "a"
@@ -1344,7 +1344,7 @@ theorem third : WholeClick.click thirdInput reply =
     simp only [secondFour.2.1]
     simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,lastB,tryB,apply,writeFill,LifecycleSplit.Example.pass,firstFill.1,firstFill.2.1,firstFill.2.2.1,
       firstFill.2.2.2,entriesNow,readyParts.2.1,readyParts.2.2.1,child,partA,partB,a,b,passedA,
-      LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restored,LifecycleSplit.complete,
+      LifecycleHoleContext.fill,canFill,Available,restoreCompleted,restoreRows,LifecycleSplit.complete,
       settled,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,
       Part.posterior,reading,update,provisional,LifecycleTurn.Examples.instrument,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,appendPassive,TraceOn.lengthEntry,

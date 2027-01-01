@@ -406,11 +406,11 @@ theorem keepTyped (s : SavedOn V) (h : noUntyped s) :
     have old := ih (fun d hd => parents d (List.mem_cons_of_mem _ hd))
     split
     · rename_i yes
-      unfold LifecycleSplit.restored
+      unfold LifecycleSplit.restoreRows
       split
       · intro r hr
         rcases List.mem_cons.mp hr with rfl|mem
-        · have typed := parents e (by simp) yes
+        · have typed := parents e (by simp) (Bool.and_eq_true _ _ |>.mp yes).1
           unfold LifecycleSplit.parentNow
           split <;> cases t : e.proposal.parent.hole.typing <;>
             simp [LifecycleHoleContext.fill,LifecycleHole.Hole.fillClaim,t] at typed ⊢

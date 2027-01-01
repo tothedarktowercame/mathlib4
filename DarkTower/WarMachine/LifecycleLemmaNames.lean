@@ -72,7 +72,7 @@ theorem outerOK : accepts initial outer := by
 theorem outerTable : outerSave.mission.rows = [child outer lemmaRow,child outer result] ∧
     outerSave.mission.wantOf "L" = {1} ∧ outerSave.mission.wantOf "T" = {0} ∧
     outerSave.mission.stated.holds = ∅ ∧ outerSave.trail = [] ∧
-    outerSave.splits = [⟨initial.saved,outer,true,[lemmaRow.posterior,result.posterior]⟩] := by
+    outerSave.splits = [⟨initial.saved,outer,true,[lemmaRow.posterior,result.posterior],false⟩] := by
   have openParts : ¬complete (install initial.saved outer) outer := by
     intro h
     obtain ⟨r,hr,_,_,ready⟩ := h lemmaRow (by simp [outer,proposal])
@@ -257,8 +257,8 @@ theorem table : two.mission.rows = [child inner first,child inner inference,rout
     two.mission.wantOf "L1" = {2} ∧ two.mission.wantOf "stepL" = {1} ∧
     two.mission.wantOf "L" = {1} ∧ two.mission.wantOf "T" = {0} ∧
     two.mission.stated.holds = ∅ ∧ two.trail = [report] ∧
-    two.splits = [⟨initial.saved,outer,true,[lemmaRow.posterior,result.posterior]⟩,
-      ⟨{missing with current := none},inner,true,[first.posterior,inference.posterior]⟩] := by
+    two.splits = [⟨initial.saved,outer,true,[lemmaRow.posterior,result.posterior],false⟩,
+      ⟨{missing with current := none},inner,true,[first.posterior,inference.posterior],false⟩] := by
   have m := splitOpen _ _ innerOK (by
     intro h
     obtain ⟨r,hr,_,_,ready⟩ := h first (by simp [inner,proposal])
@@ -352,7 +352,7 @@ theorem firstWork : one = writeFill two (doneRow a) (entry first) := by
     rcases hr with rfl|rfl|rfl <;> contradiction
   rw [one,worked _ _ a (by rw [table.1]; rfl) _ rfl rfl rfl _ _,restoreCompleted,
     show (writeFill two (doneRow a) (entry first)).splits = _ from table.2.2.2.2.2.2.2]
-  · simp only [List.foldr_cons,List.foldr_nil,if_true,restored,if_neg (not_and_of_not_left _ h),if_neg (not_and_of_not_left _ k)]
+  · simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,restoreRows,if_neg (not_and_of_not_left _ h),if_neg (not_and_of_not_left _ k)]
   · simp [canFill,Available,waitingNeed,table.1,a,child,inner,low,outer,proposal,lemmaRow,result,part,first,inference]
   · simp [repeatedRevision,table.2.2.2.2.2.2.2,proofFor,inner,outer,proposal,first,inference,lemmaRow,result,part,reading,evidence,LifecycleTurn.Examples.obs]
   · simp [seenFill,table.2.2.2.2.2.2.1,report]
@@ -389,20 +389,20 @@ theorem innerDone : complete beforeRestore inner ∧ absent beforeRestore inner 
     · exact ⟨doneRow b,by rw [rows]; simp,rfl,rfl,secondDone⟩
   · simp [absent,rows,doneRow,fill,a,b,c,route,child,inner,low,outer,proposal,lemmaRow,result,part,first,inference]
 
-theorem restoredL : middle = restored beforeRestore inner := by
-  have no : ¬ complete (restored beforeRestore inner) outer := by
-    have facts : 0 ∉ (LifecycleFirstFit.facts (restored beforeRestore inner).mission).holds := by
+theorem restoredL : middle = restoreRows beforeRestore inner := by
+  have no : ¬ complete (restoreRows beforeRestore inner) outer := by
+    have facts : 0 ∉ (LifecycleFirstFit.facts (restoreRows beforeRestore inner).mission).holds := by
       have rows : beforeRestore.mission.rows = [doneRow a,doneRow b,c] := by rw [beforeRestore,writeFill,oneRows.1]; rfl
-      have goal : (restored beforeRestore inner).mission.wantOf = two.mission.wantOf :=
+      have goal : (restoreRows beforeRestore inner).mission.wantOf = two.mission.wantOf :=
         (restoredFields _ _).1.trans oneRows.2.1
-      have empty : (restored beforeRestore inner).mission.stated.holds = ∅ := by
-        rw [restored,if_pos innerDone]
+      have empty : (restoreRows beforeRestore inner).mission.stated.holds = ∅ := by
+        rw [restoreRows,if_pos innerDone]
         exact oneRows.2.2.1
       rw [LifecycleFirstFit.facts,LifecycleHoleContext.held]
       simp only [LifecyclePlanBoundary.creditedRows,List.mem_filter,decide_eq_true_eq,empty,goal,Finset.notMem_empty,
         false_or,not_exists]
       intro r h
-      rw [restored,if_pos innerDone,rows] at h
+      rw [restoreRows,if_pos innerDone,rows] at h
       rcases List.mem_cons.mp h.1.1 with rfl|hs
       · rw [parentId] at h
         exact (by decide : 0 ∉ ({1} : Finset F)) (by rw [← table.2.2.2.1]; exact h.2.2)
@@ -419,12 +419,12 @@ theorem restoredL : middle = restored beforeRestore inner := by
       rcases done with yes|yes
       · exact LifecyclePlanBoundary.creditFilled _ _ yes
       · rw [eq] at yes
-        have goal : (restored beforeRestore inner).mission.wantOf result.id = {0} := by
+        have goal : (restoreRows beforeRestore inner).mission.wantOf result.id = {0} := by
           rw [(restoredFields _ _).1]
           exact (congrFun oneRows.2.1 "T").trans table.2.2.2.2.1
         rw [goal] at yes
         exact (facts (yes.2 (Finset.mem_singleton_self _))).elim
-    rw [restored,if_pos innerDone] at hr
+    rw [restoreRows,if_pos innerDone] at hr
     rcases List.mem_cons.mp hr with rfl|hs
     · rw [parentId] at eq
       contradiction
@@ -435,8 +435,8 @@ theorem restoredL : middle = restored beforeRestore inner := by
       rcases old with rfl|rfl|rfl <;> first | contradiction | simp [Filled,(joinedFields _ _ _).1] at f
   rw [middle,worked _ _ b (by rw [oneRows.1]; rfl) needsFirst.1 rfl rfl needsFirst.2 _ _,
     restoreCompleted,show (writeFill one (doneRow b) (entry inference)).splits = _ from oneRows.2.2.2.1.trans table.2.2.2.2.2.2.2]
-  · simp only [List.foldr_cons,List.foldr_nil,if_true,show writeFill one (doneRow b) (entry inference) = beforeRestore from rfl]
-    rw [restored,if_neg (not_and_of_not_left _ no)]
+  · simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,show writeFill one (doneRow b) (entry inference) = beforeRestore from rfl]
+    rw [restoreRows,if_neg (not_and_of_not_left _ no)]
   · simp [repeatedRevision,oneRows.2.2.2.1,table.2.2.2.2.2.2.2,proofFor,inner,outer,proposal,first,inference,lemmaRow,result,part,reading,evidence,LifecycleTurn.Examples.obs]
   · simp [seenFill,oneRows.2.2.2.2,report,entry,first,inference,part]
 
@@ -448,7 +448,7 @@ theorem middleRows : middle.mission.rows =
     have want : beforeRestore.mission.wantOf = two.mission.wantOf := oneRows.2.1
     rw [canRejoin,want]
     simp [inner,proposal,low,child,lemmaRow,part,first,inference,table.2.2.2.1,table.2.2.1]
-  rw [restoredL,restored,if_pos innerDone]
+  rw [restoredL,restoreRows,if_pos innerDone]
   have rows : beforeRestore.mission.rows = [doneRow a,doneRow b,c] := by rw [beforeRestore,writeFill,oneRows.1]; rfl
   rw [rows]
   refine ⟨?_,oneRows.2.1,oneRows.2.2.1,oneRows.2.2.2.1,?_⟩
@@ -508,10 +508,10 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
     · exact ⟨_,by rw [rows]; simp,rfl,rfl,t⟩
   have absentNow : absent s outer := by
     simp [absent,rows,pid,outer,proposal,root,Example.whole,LifecycleStart.row,lemmaRow,result,part,first,inference,a,b,doneRow,child,fill]
-  have endSave : finished = restored s outer := by
+  have endSave : finished = restoreRows s outer := by
     rw [lastWork,restoreCompleted,show s.splits = _ from middleRows.2.2.2.1.trans table.2.2.2.2.2.2.2]
-    simp only [List.foldr_cons,List.foldr_nil,if_true,show writeFill middle (doneRow (child outer result)) (entry result) = s from rfl]
-    have no : restored s inner = s := by rw [restored,if_neg (not_and_of_not_right _ still)]
+    simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,show writeFill middle (doneRow (child outer result)) (entry result) = s from rfl]
+    have no : restoreRows s inner = s := by rw [restoreRows,if_neg (not_and_of_not_right _ still)]
     rw [no]
   have goal : s.mission.wantOf = two.mission.wantOf := middleRows.2.1
   rw [endSave]
@@ -526,7 +526,7 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
         have e : i = "L1" := by simpa [doneRow,fill,b,child,inner,low,outer,proposal,lemmaRow,inference,part] using hi
         exact ⟨_,by rw [rows]; simp,e.symm,x⟩
     simp [x,y,t,l]
-  have parent : settled (restored s outer) (parentNow s outer) := by
+  have parent : settled (restoreRows s outer) (parentNow s outer) := by
     apply restoredParent outerOK.1 _ _ _ completeNow
     · intro p hp
       rw [goal]
@@ -551,12 +551,12 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
       · exact LifecycleFirstFit.factsHeld.mpr (sources _ _ (by rw [rows]; simp) firstDone
           (by rw [goal]; change 2 ∈ two.mission.wantOf "L1"; simp [table.2.1]))
     exact Finset.eq_univ_of_forall fun v => keptFacts _ _ (by rw [u]; simp)
-  · rw [restored,if_pos ⟨completeNow,absentNow⟩,rows]
+  · rw [restoreRows,if_pos ⟨completeNow,absentNow⟩,rows]
     simp [parentId,joinedFields,inner,low,outer,proposal,root,Example.whole,LifecycleStart.row,a,b,doneRow,child,first,inference,result,part,fill,lemmaRow]
-  · have ix : (restored s outer).mission.rows.find? (fun r => r.hole.id == "L") =
+  · have ix : (restoreRows s outer).mission.rows.find? (fun r => r.hole.id == "L") =
         some (joined s outer (parentNow beforeRestore inner)) := by
-      rw [restored,if_pos ⟨completeNow,absentNow⟩,rows,parentNow,if_pos completeNow]
-      simp only [List.map_cons,List.find?_cons,show ((fill outer.parent).hole.id == "L") = false from rfl,
+      rw [restoreRows,if_pos ⟨completeNow,absentNow⟩,rows,parentNow,if_pos completeNow]
+      simp only [List.map_cons,List.find?_cons,
         (joinedFields s outer (parentNow beforeRestore inner)).1,pid]
       rfl
     rw [prior,ix]
@@ -569,8 +569,8 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
     rw [show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "L1") = some (doneRow a) from rfl,
       show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "stepL") = some (doneRow b) from rfl]
     norm_num [doneRow,a,b,child,first,inference,part,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
-  · have ix : (restored s outer).mission.rows.find? (fun r => r.hole.id == "initial") = some (parentNow s outer) := by
-      rw [restored,if_pos ⟨completeNow,absentNow⟩,rows]
+  · have ix : (restoreRows s outer).mission.rows.find? (fun r => r.hole.id == "initial") = some (parentNow s outer) := by
+      rw [restoreRows,if_pos ⟨completeNow,absentNow⟩,rows]
       simp [parentId,outer,proposal,root,Example.whole,LifecycleStart.row]
     rw [prior,ix,parentNow,if_pos completeNow]
     change belief s outer = _

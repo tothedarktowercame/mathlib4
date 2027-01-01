@@ -178,13 +178,13 @@ theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
 private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v : Verdict) :
     (LifecycleClick.apply c s a v).mission.entry.id = s.mission.entry.id := by
   have keep (es : List (LifecycleClick.SplitEntry Unit)) (t : Saved) :
-      (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) t).mission.entry.id = t.mission.entry.id := by
+      (es.foldr (fun e z => if e.active then LifecycleSplit.restoreRows z e.proposal else z) t).mission.entry.id = t.mission.entry.id := by
     induction es with
     | nil => rfl
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold LifecycleSplit.restored; split <;> exact ih
+      · unfold LifecycleSplit.restoreRows; split <;> exact ih
       · exact ih
   have restore (t : Saved) : (LifecycleSplit.restoreCompleted t).mission.entry.id = t.mission.entry.id := keep _ _
   have splitId (p : LifecycleSplit.Proposal Unit) : (LifecycleSplit.split ⟨s⟩ p).saved.mission.entry.id = s.mission.entry.id := by

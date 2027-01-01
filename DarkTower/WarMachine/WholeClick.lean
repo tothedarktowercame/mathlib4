@@ -324,13 +324,13 @@ def persisted (s : SavedOn V) := {s with current := none}
 
 theorem restoreCurrent (s : SavedOn V) : (LifecycleSplit.restoreCompleted s).current = s.current := by
   have preserve (es : List (LifecycleClick.SplitEntry V)) :
-      (es.foldr (fun e t => if e.accepted then LifecycleSplit.restored t e.proposal else t) s).current = s.current := by
+      (es.foldr (fun e t => if e.active then LifecycleSplit.restoreRows t e.proposal else t) s).current = s.current := by
     induction es with
     | nil => rfl
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold LifecycleSplit.restored
+      · unfold LifecycleSplit.restoreRows
         split <;> exact ih
       · exact ih
   exact preserve _

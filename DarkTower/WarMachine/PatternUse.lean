@@ -141,7 +141,7 @@ private theorem restoreId (s : SavedOn V) :
   | cons e es ih =>
     rw [List.foldr_cons]
     split
-    · unfold LifecycleSplit.restored
+    · unfold LifecycleSplit.restoreRows
       split <;> exact ih
     · exact ih
 
@@ -149,7 +149,7 @@ theorem splitPosition (l : LifecycleSplit.Ledger V) (p : LifecycleSplit.Proposal
     let t := (LifecycleSplit.split l p).saved
     t.trail = l.saved.trail ∧
     t.splits = l.saved.splits ++ [⟨{l.saved with current := none},p,decide (LifecycleSplit.accepts l p),
-      if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share⟩] := by
+      if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share,false⟩] := by
   unfold LifecycleSplit.split
   dsimp only
   split <;> simp [LifecycleSplit.install]
@@ -600,7 +600,7 @@ including when restoration brings back more than one parent. -/
 theorem splitRead (l : LifecycleSplit.Ledger V) (p : LifecycleSplit.Proposal V) :
     let t := (LifecycleSplit.split l p).saved
     let d : SplitEntry V := ⟨{l.saved with current := none},p,decide (LifecycleSplit.accepts l p),
-      if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share⟩
+      if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share,false⟩
     let es := splitStep l.saved.mission.entry.id (d,l.saved.splits.length)
     (read t).uses = (read l.saved).uses ++ es.filterMap claim ∧
     (read t).witnesses = (read l.saved).witnesses ++
@@ -712,7 +712,7 @@ theorem sharedRevision :
     let prior := {beforeSplit.saved with trail :=
       [.typing (LifecycleClick.judge start "Show both facts" .adequate),
        .fill "Show both facts" {failure with artifactRevision := "built"} (1/12) (1/100)]}
-    let d : SplitEntry Bool := ⟨prior,partialPlan .passingWitness,true,[]⟩
+    let d : SplitEntry Bool := ⟨prior,partialPlan .passingWitness,true,[],false⟩
     (uses {prior with splits := [d]}).listed.map Work.key =
       [.fill "initial" "built",.fill "A" "built"] := by
   rfl
@@ -732,7 +732,7 @@ def earlierPart : LifecycleSplit.Ledger Bool :=
     [.fill a.statement {failure with holeId := a.id} (1/2) (1/10)]}⟩
 
 theorem noRetroactiveSource :
-    let d : SplitEntry Bool := ⟨earlierPart.saved,LifecycleSplit.Example.plan,true,[]⟩
+    let d : SplitEntry Bool := ⟨earlierPart.saved,LifecycleSplit.Example.plan,true,[],false⟩
     let s := {earlierPart.saved with splits := [d]}
     (uses s).unlinked = [fill a.statement {failure with holeId := a.id}] ∧
     (uses s).uses.map Prod.snd = [.acceptedWithoutResult] := by

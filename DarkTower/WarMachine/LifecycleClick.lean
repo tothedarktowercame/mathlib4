@@ -465,8 +465,15 @@ structure SplitEntry (V : Type) [Fintype V] [DecidableEq V] where
   proposal : LifecycleSplit.Proposal V
   accepted : Bool
   posteriors : List ℚ
+  /-- A withdrawal ends the active division. Acceptance and the original stay as history. -/
+  ended : Bool := false
 
 end
+
+def SplitEntry.active (e : SplitEntry V) := e.accepted && !e.ended
+
+@[simp] theorem activeNew (a : SavedOn V) (p : LifecycleSplit.Proposal V) (b : Bool) (xs : List ℚ) :
+    (⟨a,p,b,xs,false⟩ : SplitEntry V).active = b := by simp [SplitEntry.active]
 
 /-- Each return records what was left open and whether this click saved
 an attempt result. A rejected reply is not a result. -/
@@ -1790,8 +1797,62 @@ def belief (s : SavedOn V) (p : Proposal V) :=
 def complete (s : SavedOn V) (p : Proposal V) :=
   ∀ a ∈ p.parts, ∃ r ∈ s.mission.rows, r.hole.id = a.id ∧ r.scope = .inScope ∧ settled s r
 
+def route (p : Proposal V) (r : Row) : Row :=
+  {r with needs := r.needs.map fun ids => ids.flatMap fun i =>
+    if i = p.parent.hole.id then p.parts.map Part.id else [i]}
+
+def absent (s : SavedOn V) (p : Proposal V) :=
+  ∀ r ∈ s.mission.rows, r.hole.id ≠ p.parent.hole.id
+
+/-- At return, apply the same substitution as installation. Only a
+currently absent accepted parent is expanded. Earlier entries come
+first so that a nested part takes the names of its own parts in turn. -/
+def returnNeeds (s : SavedOn V) (r : Row) :=
+  if r.needs.getD [] = [] then r else
+  if ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i then r else
+  s.splits.foldl (fun u e => if e.active = true ∧ absent s e.proposal ∧
+      (s.splits.reverse.find? fun a => a.active && a.proposal.parent.hole.id == e.proposal.parent.hole.id) = some e
+    then route e.proposal u else u) r
+
+theorem returnKnown (s : SavedOn V) (r : Row)
+    (h : ∀ i ∈ r.needs.getD [], ∃ t ∈ s.mission.rows, t.hole.id = i) :
+    returnNeeds s r = r := by unfold returnNeeds; rw [if_pos h]; simp
+
+@[simp] theorem returnFree (s : SavedOn V) (r : Row) (h : r.needs.getD [] = []) :
+    returnNeeds s r = r := if_pos h
+
+theorem returnFields (s : SavedOn V) (r : Row) :
+    (returnNeeds s r).hole = r.hole ∧ (returnNeeds s r).scope = r.scope ∧
+    (returnNeeds s r).belief = r.belief := by
+  unfold returnNeeds
+  split
+  · exact ⟨rfl,rfl,rfl⟩
+  split
+  · exact ⟨rfl,rfl,rfl⟩
+  let step := fun (u : Row) (e : SplitEntry V) => if e.active = true ∧ absent s e.proposal ∧
+      (s.splits.reverse.find? fun a => a.active && a.proposal.parent.hole.id == e.proposal.parent.hole.id) = some e
+    then route e.proposal u else u
+  have keep (es : List (SplitEntry V)) (v : Row) : (es.foldl step v).hole = v.hole ∧
+      (es.foldl step v).scope = v.scope ∧ (es.foldl step v).belief = v.belief := by
+    induction es generalizing v with
+    | nil => exact ⟨rfl,rfl,rfl⟩
+    | cons e es ih =>
+      rw [List.foldl_cons]
+      unfold step
+      split <;> exact ih _
+  exact keep _ _
+
+@[simp] theorem returnHole (s : SavedOn V) (r : Row) : (returnNeeds s r).hole = r.hole :=
+  (returnFields s r).1
+
+@[simp] theorem returnScope (s : SavedOn V) (r : Row) : (returnNeeds s r).scope = r.scope :=
+  (returnFields s r).2.1
+
+@[simp] theorem returnBelief (s : SavedOn V) (r : Row) : (returnNeeds s r).belief = r.belief :=
+  (returnFields s r).2.2
+
 def parentNow (s : SavedOn V) (p : Proposal V) :=
-  if complete s p then {fill p.parent with belief := some (belief s p)} else p.parent
+  if complete s p then returnNeeds s {fill p.parent with belief := some (belief s p)} else p.parent
 
 /-- Read the parent back into the completed table. Keep the underlying
 part rows in the ledger for the product and the fill evidence. -/
@@ -1811,14 +1872,20 @@ def joined (s : SavedOn V) (p : Proposal V) (r : Row) :=
   if r.hole.id ∉ p.parts.map Part.id ∧ p.parts.map Part.id ⊆ r.needs.getD [] ∧ canRejoin s p
   then back p r else r
 
-def absent (s : SavedOn V) (p : Proposal V) :=
-  ∀ r ∈ s.mission.rows, r.hole.id ≠ p.parent.hole.id
-
 /-- Restore the parent once. The parts remain the sources of their facts. -/
-def restored (s : SavedOn V) (p : Proposal V) :=
+def restoreRows (s : SavedOn V) (p : Proposal V) :=
   if complete s p ∧ absent s p then
     {s with mission := {s.mission with rows := parentNow s p :: s.mission.rows.map (joined s p)}}
   else s
+
+/-- The direct reader also respects an ended entry. The fold checks the
+entry itself, since it already knows its position. -/
+def restored (s : SavedOn V) (p : Proposal V) :=
+  if ∃ e ∈ s.splits, e.ended = true ∧ e.proposal = p then s else restoreRows s p
+
+theorem endedRestored (s : SavedOn V) (e : LifecycleClick.SplitEntry V) (mem : e ∈ s.splits)
+    (ended : e.ended = true) : restored s e.proposal = s :=
+  if_pos ⟨e,mem,ended,rfl⟩
 
 /-- Only the accepted entry for this part can rule out a revision.
 A sibling may use the same revision. Neither refusal nor a failed fill
@@ -1831,18 +1898,18 @@ def repeatedRevision (s : SavedOn V) (id : String) (o : HoleObservation) :=
 /-- An accepted split or a passing fill restores completed parents, latest first. Open parents
 are read by roll, but stay out of the action table. -/
 def restoreCompleted (s : SavedOn V) :=
-  s.splits.foldr (fun e t => if e.accepted then restored t e.proposal else t) s
+  s.splits.foldr (fun e t => if e.active then restoreRows t e.proposal else t) s
 
 @[simp] theorem restoreTrail (s : SavedOn V) :
     (restoreCompleted s).trail = s.trail := by
   have preserve (es : List (SplitEntry V)) :
-      (es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s).trail = s.trail := by
+      (es.foldr (fun e t => if e.active then restoreRows t e.proposal else t) s).trail = s.trail := by
     induction es with
     | nil => rfl
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold restored
+      · unfold restoreRows
         split <;> exact ih
       · exact ih
   exact preserve _
@@ -1850,13 +1917,13 @@ def restoreCompleted (s : SavedOn V) :=
 @[simp] theorem restoreSplits (s : SavedOn V) :
     (restoreCompleted s).splits = s.splits := by
   have preserve (es : List (SplitEntry V)) :
-      (es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s).splits = s.splits := by
+      (es.foldr (fun e t => if e.active then restoreRows t e.proposal else t) s).splits = s.splits := by
     induction es with
     | nil => rfl
     | cons e es ih =>
       rw [List.foldr_cons]
       split
-      · unfold restored
+      · unfold restoreRows
         split <;> exact ih
       · exact ih
   exact preserve _
@@ -1908,10 +1975,6 @@ def BuiltOK (a : Part V) :=
     o.holeId = a.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧
     o.value = .passingWitness ∧
     ∀ v, a.feasibility = some v → v.artifactRevision ≠ o.artifactRevision
-
-def route (p : Proposal V) (r : Row) : Row :=
-  {r with needs := r.needs.map fun ids => ids.flatMap fun i =>
-    if i = p.parent.hole.id then p.parts.map Part.id else [i]}
 
 def replace (p : Proposal V) (r : Row) :=
   if r.hole.id = p.parent.hole.id then p.parts.map (child p) else [route p r]
@@ -1965,7 +2028,7 @@ def used (l : Ledger V) :=
     l.splits.flatMap fun e => e.proposal.parent.hole.id :: e.proposal.parts.map Part.id
 
 def ancestor (l : Ledger V) (i j : LifecycleHole.HoleId) :=
-  Relation.TransGen (fun x y => ∃ e ∈ l.splits, e.accepted = true ∧
+  Relation.TransGen (fun x y => ∃ e ∈ l.splits, e.active = true ∧
     e.proposal.parent.hole.id = x ∧ y ∈ e.proposal.parts.map Part.id) i j
 
 def refusalText (s : SavedOn V) (r : Row) (i : Nat) (explanation : Bool) : Option String :=
@@ -2211,7 +2274,7 @@ theorem keepsAcceptance (l : Ledger V) (p : Proposal V)
 
 def split (l : Ledger V) (p : Proposal V) (n : ℕ := spareNames) : Ledger V :=
   let entries := l.splits ++ [⟨{l.saved with current := none},p,decide (accepts l p n),
-     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]
+     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share,false⟩]
   if accepts l p n then ⟨restoreCompleted {install l.saved p with splits := entries}⟩
   else ⟨{l.saved with splits := entries}⟩
 
@@ -2355,15 +2418,15 @@ theorem Valid.installed {l : Ledger V} {p : Proposal V} (ok : Valid l p)
   exact List.mem_flatMap.mpr ⟨r,hr,by simp only [replace,id,if_true]; exact List.mem_map_of_mem ha⟩
 
 theorem restoredFields (s : SavedOn V) (p : Proposal V) :
-    (restored s p).mission.wantOf = s.mission.wantOf ∧ (restored s p).trail = s.trail := by
-  unfold restored
+    (restoreRows s p).mission.wantOf = s.mission.wantOf ∧ (restoreRows s p).trail = s.trail := by
+  unfold restoreRows
   split <;> exact ⟨rfl,rfl⟩
 
 theorem parentId (s : SavedOn V) (p : Proposal V) :
     (parentNow s p).hole.id = p.parent.hole.id := by
   unfold parentNow fill
   split
-  · split <;> rfl
+  · rw [returnHole]; split <;> rfl
   · rfl
 
 theorem joinedFields (s : SavedOn V) (p : Proposal V) (r : Row) :
@@ -2392,7 +2455,7 @@ theorem restoreRow (s : SavedOn V) (r : Row) (hr : r ∈ s.mission.rows) :
     rw [List.foldr_cons]
     split
     · obtain ⟨t,ht,eq,sc,b⟩ := ih
-      unfold restored
+      unfold restoreRows
       split
       · exact ⟨_,List.mem_cons_of_mem _ (List.mem_map_of_mem ht),
           (joinedFields _ _ t).1.trans eq,(joinedFields _ _ t).2.1.trans sc,(joinedFields _ _ t).2.2.trans b⟩
@@ -2400,14 +2463,14 @@ theorem restoreRow (s : SavedOn V) (r : Row) (hr : r ∈ s.mission.rows) :
     · exact ih
 
 theorem restoreMember (s : SavedOn V) (p : Proposal V) (r : Row) (hr : r ∈ s.mission.rows)
-    (h : complete s p ∧ absent s p) : joined s p r ∈ (restored s p).mission.rows := by
-  rw [restored,if_pos h]
+    (h : complete s p ∧ absent s p) : joined s p r ∈ (restoreRows s p).mission.rows := by
+  rw [restoreRows,if_pos h]
   exact List.mem_cons_of_mem _ (List.mem_map_of_mem hr)
 
 open LifecyclePlanBoundary in
 theorem restoredCredit (s : SavedOn V) (p : Proposal V) (h : complete s p ∧ absent s p)
-    (r : Row) (cr : credited s.mission r) : credited (restored s p).mission (joined s p r) := by
-  let t := restored s p
+    (r : Row) (cr : credited s.mission r) : credited (restoreRows s p).mission (joined s p r) := by
+  let t := restoreRows s p
   let q := fun a => credited t.mission (joined s p a)
   apply cr q
   intro a filled supp
@@ -2425,7 +2488,7 @@ theorem restoredCredit (s : SavedOn V) (p : Proposal V) (h : complete s p ∧ ab
     · refine .inr ⟨(restoredFields s p).1.symm ▸ ne,fun v hv => ?_⟩
       rw [show t.mission.wantOf = _ from (restoredFields s p).1] at hv
       rcases all v hv with st|⟨u,hu,cu,vu⟩
-      · exact .inl (by simpa [t,restored,h] using st)
+      · exact .inl (by simpa [t,restoreRows,h] using st)
       · exact .inr ⟨joined s p u,restoreMember s p u hu h,cu,by simp [t,(restoredFields s p).1,(joinedFields s p u).1,vu]⟩
   intro i hi
   unfold joined at hi
@@ -2437,7 +2500,7 @@ theorem restoredCredit (s : SavedOn V) (p : Proposal V) (h : complete s p ∧ ab
       simp only [back,hn,Option.map_some,Option.getD_some,List.mem_eraseDups,List.mem_map] at hi
       obtain ⟨k,hk,rfl⟩ := hi
       split
-      · refine ⟨parentNow s p,by simp [t,restored,h],parentId s p,.inr ⟨?_,?_⟩⟩
+      · refine ⟨parentNow s p,by simp [t,restoreRows,h],parentId s p,.inr ⟨?_,?_⟩⟩
         · simpa [t,(restoredFields s p).1] using link.2.2.1
         · intro v hv
           rw [show t.mission.wantOf = _ from (restoredFields s p).1] at hv
@@ -2451,18 +2514,18 @@ theorem restoredCredit (s : SavedOn V) (p : Proposal V) (h : complete s p ∧ ab
   · exact source i hi
 
 open LifecyclePlanBoundary in
-theorem keptFacts (s : SavedOn V) (p : Proposal V) : finish s ⊆ finish (restored s p) := by
+theorem keptFacts (s : SavedOn V) (p : Proposal V) : finish s ⊆ finish (restoreRows s p) := by
   by_cases h : complete s p ∧ absent s p
   · intro v hv
     apply LifecycleFirstFit.factsHeld.mpr
     rcases LifecycleFirstFit.factsHeld.mp hv with st|⟨r,hr,cr,vr⟩
-    · exact .inl (by simpa [restored,h] using st)
+    · exact .inl (by simpa [restoreRows,h] using st)
     · exact .inr ⟨joined s p r,restoreMember s p r hr h,restoredCredit s p h r cr,
         by simpa [(restoredFields s p).1,(joinedFields s p r).1] using vr⟩
-  · simp [restored,h]
+  · simp [restoreRows,h]
 
 theorem keptSettled (s : SavedOn V) (p : Proposal V) (r : Row) (done : settled s r) :
-    settled (restored s p) (if complete s p ∧ absent s p then joined s p r else r) := by
+    settled (restoreRows s p) (if complete s p ∧ absent s p then joined s p r else r) := by
   split
   · rename_i h
     rcases done with c|⟨ne,sub⟩
@@ -2470,7 +2533,7 @@ theorem keptSettled (s : SavedOn V) (p : Proposal V) (r : Row) (done : settled s
     · right
       rw [(restoredFields s p).1,(joinedFields s p r).1]
       exact ⟨ne,sub.trans (keptFacts s p)⟩
-  · simp [restored, *]
+  · simp [restoreRows, *]
 
 variable {l : Ledger V} {p : Proposal V}
 
@@ -4154,14 +4217,14 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
         · split
           · unfold restoreCompleted
             have goals (es : List (SplitEntry V)) (t : SavedOn V) :
-                (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) t).mission.wantOf =
+                (es.foldr (fun e z => if e.active then LifecycleSplit.restoreRows z e.proposal else z) t).mission.wantOf =
                 t.mission.wantOf := by
               induction es with
               | nil => rfl
               | cons e es ih =>
                 rw [List.foldr_cons]
                 split
-                · unfold LifecycleSplit.restored
+                · unfold LifecycleSplit.restoreRows
                   split <;> exact ih
                 · exact ih
             rw [goals]; rfl
@@ -4472,10 +4535,10 @@ theorem dueIff (s : SavedOn V) (v : V) :
   · exact Or.imp (fun h => factsHeld.mpr (.inl h)) id
 
 theorem _root_.DarkTower.WarMachine.LifecycleSplit.restoredDue (s : SavedOn V) (p : LifecycleSplit.Proposal V) (x : V)
-    (old : due s x) : due (LifecycleSplit.restored s p) x := by
+    (old : due s x) : due (LifecycleSplit.restoreRows s p) x := by
   rcases old with h|⟨r,hr,sc,w⟩
   · exact .inl (LifecycleSplit.keptFacts s p h)
-  · unfold LifecycleSplit.restored
+  · unfold LifecycleSplit.restoreRows
     split
     · refine .inr ⟨LifecycleSplit.joined s p r,List.mem_cons_of_mem _ (List.mem_map_of_mem hr),?_,?_⟩
       · unfold LifecycleSplit.joined; split <;> exact sc
@@ -4557,14 +4620,14 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
       split
       · rename_i good
         have keep (es : List (SplitEntry V)) (b : SavedOn V) (old : due b x) :
-            due (es.foldr (fun e z => if e.accepted then LifecycleSplit.restored z e.proposal else z) b) x := by
+            due (es.foldr (fun e z => if e.active then LifecycleSplit.restoreRows z e.proposal else z) b) x := by
           rw [dueIff] at old ⊢
           induction es with
           | nil => exact old
           | cons e es ih =>
             rw [List.foldr_cons]
             split
-            · unfold LifecycleSplit.restored
+            · unfold LifecycleSplit.restoreRows
               split
               · rcases ih with h|⟨r,hr,sc,want⟩
                 · exact .inl h

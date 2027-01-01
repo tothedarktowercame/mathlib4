@@ -1103,7 +1103,7 @@ theorem valid : accepts ⟨resumed⟩ answer := by
 theorem reviewed :
     let t := apply sent.2 resumed (.splitBy "initial" offeredDraft.name) (.review answer)
     t = (split ⟨resumed⟩ answer).saved ∧
-    t.splits = resumed.splits ++ [⟨{resumed with current := none},answer,true,[partA.posterior,partB.posterior]⟩] := by
+    t.splits = resumed.splits ++ [⟨{resumed with current := none},answer,true,[partA.posterior,partB.posterior],false⟩] := by
   have listed : listedSplit sent.2 answer := (batch.2.2.2.2 offeredDraft (by simp)).2.2.2.2.1
   have eq : answer.draft = offeredDraft := rfl
   have atRow : ∃ r, r.hole.id = "initial" ∧ canAsk sent.2 resumed r := ⟨row,rfl,onOffer.2⟩
@@ -1114,7 +1114,7 @@ theorem reviewed :
 
 end MovedDraft
 
-theorem entriesNow : accepted.splits = [⟨{drafted with current := none},answer,true,[partA.posterior,partB.posterior]⟩] := by
+theorem entriesNow : accepted.splits = [⟨{drafted with current := none},answer,true,[partA.posterior,partB.posterior],false⟩] := by
   rw [installed,show (LifecycleSplit.split ⟨drafted⟩ answer).saved.splits = _ from splitEntries ⟨drafted⟩ answer]
   have noRecord : drafted.splits = [] := by
     rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,rejoined,wrote.2,LifecycleSplit.Example.Refusal.noFit]
@@ -1159,7 +1159,7 @@ theorem firstFill : filledA.mission.rows = [passedA,child answer partB] ∧
     rw [show (writeFill accepted passedA
       (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
         (27/28) (243/244) [])).splits = _ from entriesNow]
-    simp only [List.foldr_cons,List.foldr_nil,if_true,restored,if_neg (not_and_of_not_left _ openPart)]
+    simp only [List.foldr_cons,List.foldr_nil,restoreRows,if_neg (not_and_of_not_left _ openPart)]
     unfold writeFill
     simp [readyParts.1,child,partA,partB,a,b,passedA,LifecycleHoleContext.fill]
   · rw [writtenA,restoreGoals]
@@ -1172,7 +1172,7 @@ theorem firstFill : filledA.mission.rows = [passedA,child answer partB] ∧
       | cons e l ih =>
         rw [List.foldr_cons]
         split
-        · unfold restored; split <;> exact ih
+        · unfold restoreRows; split <;> exact ih
         · exact ih
     rw [keep]
     exact readyParts.2.2.2

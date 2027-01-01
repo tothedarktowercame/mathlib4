@@ -297,7 +297,7 @@ def rightPart := child proposal last
 theorem table : installed.mission.rows = [left,rightPart] ∧
     installed.mission.wantOf "B" = {false} ∧ installed.mission.wantOf "A" = {true} ∧
     installed.mission.stated.holds = ∅ ∧ installed.splits =
-    [⟨{again with current := none},proposal,true,[lem.posterior,last.posterior]⟩] ∧ installed.trail = secondLog := by
+    [⟨{again with current := none},proposal,true,[lem.posterior,last.posterior],false⟩] ∧ installed.trail = secondLog := by
   have ok := againReview.1
   have no : ¬ LifecycleSplit.complete (install again proposal) proposal := by
     simp [LifecycleSplit.complete,install,replace,proposal,lem,last,a,b,child,settled,goals,againSave.1,reportedSave.1,
@@ -337,7 +337,7 @@ theorem firstFill : proved = writeFill installed withLemma proofB := by
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
     exact fun h => by have f := LifecyclePlanBoundary.creditFilled _ _ h; simp [LifecycleHoleContext.Filled] at f
   rw [written,restoreCompleted,show (writeFill installed withLemma proofB).splits = _ from table.2.2.2.2.1]
-  simp only [List.foldr_cons,List.foldr_nil,if_true,restored,if_neg (not_and_of_not_left _ openPart)]
+  simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,restoreRows,if_neg (not_and_of_not_left _ openPart)]
 
 theorem withProof : proved.mission.rows = [withLemma,rightPart] ∧
     proved.mission.wantOf = installed.mission.wantOf ∧ proved.mission.stated.holds = ∅ ∧
@@ -406,7 +406,7 @@ theorem deliveredStep :
     rcases hp with rfl|rfl
     · exact table.2.1
     · exact table.2.2.1
-  have result : finished = restored bothFilled proposal := by
+  have result : finished = restoreRows bothFilled proposal := by
     rw [lastFill,restoreCompleted,show bothFilled.splits = _ from withProof.2.2.2.1.trans table.2.2.2.2.1]
     rfl
   rw [result]
@@ -427,9 +427,9 @@ theorem deliveredStep :
       · exact LifecycleFirstFit.factsHeld.mpr (sources _ withLast (by rw [rows]; simp) stepDone (show true ∈ bothFilled.mission.wantOf withLast.hole.id from by
           rw [goalsSame]; change true ∈ installed.mission.wantOf "A"; simp [table.2.2.1]))
     exact Finset.eq_univ_of_forall fun v => keptFacts _ _ (by rw [all]; simp)
-  · rw [restored,if_pos ⟨completeNow,gone⟩,rows]
+  · rw [restoreRows,if_pos ⟨completeNow,gone⟩,rows]
     simp [parentId,joinedFields,proposal,hole,parent,LifecycleStart.row,withLemma,withLast,LifecycleHoleContext.fill,left,rightPart,child,last,lem,a,b]
-  · rw [restored,if_pos ⟨completeNow,gone⟩]
+  · rw [restoreRows,if_pos ⟨completeNow,gone⟩]
     rw [parentNow,if_pos completeNow]
     norm_num [prior,attempt,belief,rows,List.find?_cons,show ("B" == "A") = false from rfl,show ("A" == "A") = true from rfl,proposal,lem,last,a,b,
       withLemma,withLast,left,rightPart,child,LifecycleHoleContext.fill,hole,parent,LifecycleStart.row]
@@ -1155,7 +1155,7 @@ theorem cannotRepeat (q : Proposal Bool) (same : q.parent.hole.id = "A")
     part.goal ≠ {true} := by
   have ancestor : {true} ∈ ancestralGoals ⟨stepMiss⟩ "A" := by
     rw [ancestorMem]
-    let e : LifecycleSplit.Entry Bool := ⟨{again with current := none},proposal,true,[lem.posterior,last.posterior]⟩
+    let e : LifecycleSplit.Entry Bool := ⟨{again with current := none},proposal,true,[lem.posterior,last.posterior],false⟩
     refine ⟨e,by rw [Ledger.splits,lastReport.2.2,table.2.2.2.2.1]; simp [e],?_,?_⟩
     · exact Relation.TransGen.single ⟨e,by rw [Ledger.splits,lastReport.2.2,table.2.2.2.2.1]; simp [e],
         rfl,rfl,by simp [e,proposal,lem,last,a,b]⟩
