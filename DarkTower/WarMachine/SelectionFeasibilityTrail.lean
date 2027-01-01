@@ -12,7 +12,7 @@ has no effect here.
 A return without a saved attempt result counts once, even after fits or
 accepted or refused typings. A return after any fill or worker report
 adds nothing. A length ending contributes one mismatch unless the same
-click typed a row or saved an attempt result. A missing pattern contributes
+click typed a row, accepted a split, saved an attempt result or left new usable work for the first time in a row. A missing pattern contributes
 nothing.
 -/
 namespace DarkTower.WarMachine.SelectionFeasibility
@@ -31,7 +31,9 @@ inductive Attempt where
 def observation : EntryOn V → Option (Option Attempt × ObservationValue)
   | .fill _ o .. => some (some (.fill o.holeId o.artifactRevision),o.value)
   | .notDone id _ worker _ receipt .. => some (some (.report id worker receipt),.recordedMismatch)
-  | .returned _ false | .lengthReached _ false false => some (none,.recordedMismatch)
+  | .returned _ false => some (none,.recordedMismatch)
+  | .lengthReached _ false false left prev =>
+    if LifecycleClick.oneLengthGrace left prev then none else some (none,.recordedMismatch)
   | _ => none
 
 /-- A positive answer resets earlier failures, including failed returns and
@@ -72,14 +74,16 @@ theorem empty (s : SavedOn V) (h : ∀ e ∈ s.trail, observation e = none) :
   have eq := silent s.trail h []
   exact ⟨eq,by rw [read,readings,eq,initial]⟩
 
-theorem lengthScan (es : List (EntryOn V)) (seen : List Attempt) (n : ℕ) (typed held : Bool) :
-    scan seen (es ++ [EntryOn.lengthReached n typed held]) =
-      scan seen es ++ if typed || held then [] else [.recordedMismatch] := by
+theorem lengthScan (es : List (EntryOn V)) (seen : List Attempt) (n : ℕ) (typed held : Bool)
+    (left : List LifecycleClick.LengthWork := []) (prev : Bool := false) :
+    scan seen (es ++ [EntryOn.lengthReached n typed held left prev]) =
+      scan seen es ++ if typed || held || LifecycleClick.oneLengthGrace left prev then [] else [.recordedMismatch] := by
   induction es generalizing seen with
-  | nil => cases typed <;> cases held <;> rfl
+  | nil => cases typed <;> cases held <;> cases h : LifecycleClick.oneLengthGrace left prev <;>
+    simp [scan,observation,keep,h]
   | cons e es ih =>
     rw [List.cons_append,scan,scan]
-    have quiet : (es ++ [EntryOn.lengthReached n typed held]).any reset = es.any reset := by simp [reset]
+    have quiet : (es ++ [EntryOn.lengthReached n typed held left prev]).any reset = es.any reset := by simp [reset]
     split
     · exact ih _
     · simp only [keep,quiet,ih]; split <;> rfl
@@ -87,10 +91,11 @@ theorem lengthScan (es : List (EntryOn V)) (seen : List Attempt) (n : ℕ) (type
       · exact ih _
       · simp only [keep,quiet,ih]; split <;> rfl
 
-theorem lengthReading (s : SavedOn V) (n : ℕ) (typed held : Bool) :
-    readings (LifecycleClick.appendPassive s (.lengthReached n typed held)) =
-      readings s ++ if typed || held then [] else [.recordedMismatch] :=
-  lengthScan s.trail [] n typed held
+theorem lengthReading (s : SavedOn V) (n : ℕ) (typed held : Bool)
+    (left : List LifecycleClick.LengthWork := []) (prev : Bool := false) :
+    readings (LifecycleClick.appendPassive s (.lengthReached n typed held left prev)) =
+      readings s ++ if typed || held || LifecycleClick.oneLengthGrace left prev then [] else [.recordedMismatch] :=
+  lengthScan s.trail [] n typed held left prev
 
 theorem returnScan (es : List (EntryOn V)) (seen : List Attempt) (ds : LifecycleClick.ReturnReasons)
     (held : Bool) : scan seen (es ++ [EntryOn.returned ds held]) =

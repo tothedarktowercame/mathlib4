@@ -13,8 +13,8 @@ Run selection with the saved chance and its preference before asking for a
 verdict. Only the selected row can supply
 the starting mission and only its saved entry can change. The provisional
 planned length limits one run and does not guarantee delivery. A mission
-returned without work supplies a mismatch. A length ending supplies one mismatch unless this click typed a row or
-recorded an attempt result. A missing pattern contributes nothing.
+returned without work supplies a mismatch. A length ending supplies one mismatch unless this click typed a row,
+installed a split, recorded an attempt result or left new usable work for the first time in a row. A missing pattern contributes nothing.
 Each move reads the plan's first choice at full length. Only hand-over
 uses the hole trial. A row needing a new pattern waits while other work
 goes on. LifecycleClick.choose, click and next are standalone comparisons,
@@ -189,20 +189,72 @@ def MoveOn.heldResult (m : MoveOn V) : Bool :=
   | .attemptFill _, some (.fill ..) | .attemptFill _, some (.notDone ..) => true
   | _, _ => false
 
-/-- A typing counts only when the step wrote its own adequate judgment.
-A fit, a refusal and a row typed on an earlier click do not count. -/
-def MoveOn.typed (m : MoveOn V) : Bool :=
-  match m.action, m.after.trail.getLast? with
-  | .typeHole .., some (.typing b ..) => b.observation.verdict == .adequate
-  | _, _ => false
+open LifecycleClick (EntryOn LengthWork oneLengthGrace needsWrite settled answered actions appendPassive)
 
-/-- Only the final store includes an ending. A length ending contributes
-one failure unless this click typed or saved an attempt result. -/
+/-- A review counts only if it appended an accepted split. A refusal
+can append a ledger entry too, but never installs the parts. -/
+def MoveOn.typed (m : MoveOn V) : Bool :=
+  match m.action with
+  | .typeHole .. => match m.after.trail.getLast? with
+    | some (.typing b ..) => b.observation.verdict == .adequate
+    | _ => false
+  | .splitBy .. => m.before.splits.length < m.after.splits.length &&
+      m.after.splits.getLast?.any (·.accepted)
+  | _ => false
+
+/-- Only the preceding ending matters. A positive answer starts again.
+A checkpoint or a missing pattern contributes no ending. -/
+def previousBare : List (EntryOn V) → Bool
+  | [] => false
+  | .lengthReached _ typed result .. :: _ => !typed && !result
+  | .returned .. :: _ | .operatorAnswer _ _ _ true _ :: _ => false
+  | _ :: es => previousBare es
+
+/-- Inspect new entries only, using the final view and save for usability.
+A batch can leave several fits or drafts. An old entry is never a new
+contribution merely because it remains on offer. -/
+def remaining (s : SavedOn V) (v : ViewOn V) : EntryOn V → List LengthWork
+  | .written i h ks =>
+    if h = v.textHash ∧ !needsWrite i h s.trail.reverse ∧
+        ∃ r ∈ s.mission.rows, r.hole.id = i ∧ r.hole.place.reading.contentHash = h ∧
+          ¬ settled s r ∧ (r.hole.typing = .untyped ∨ LifecycleSplit.canAsk v s r) then
+      (ks.filter fun k => Decidable.decide (k.1 ∈ v.library ∧ k.1.2 ∉ answered i h s)).map
+        fun k => .written i h k.1
+    else []
+  | .fitted f .fits =>
+    let k := (f.cited.name,f.cited.hash)
+    if f.cited.hash ∈ LifecycleClick.refused f.cited.row v.textHash s then []
+    else if f.positive ∧ f.cited.textHash = v.textHash ∧
+        LifecycleClick.mayJudge v s f.cited.hash f.judge ∧
+        Action.typeHole f.cited.row k ∈ actions v s then
+      [.fitted f.cited.row f.cited.textHash k]
+    else []
+  | .proposals i h ds =>
+    if h = v.textHash then
+      (ds.filter fun d => (LifecycleSplit.pending v s i).any (·.name == d.name)).map
+        fun d => .draft i h d.name
+    else []
+  | _ => []
+
+def MoveOn.created (m : MoveOn V) : List (EntryOn V) :=
+  match m.action, m.verdict with
+  | .fitRow _, .fit _ | .writePattern _, .supply _ | .askSplit _, .proposals _ =>
+    m.after.trail.drop m.before.trail.length
+  | _, _ => []
+
+def TraceOn.left (t : TraceOn V) :=
+  (t.moves.flatMap MoveOn.created).flatMap (remaining t.last t.view)
+
+def TraceOn.lengthEntry (t : TraceOn V) (n : ℕ) : EntryOn V :=
+  .lengthReached n (t.moves.any MoveOn.typed) (t.moves.any MoveOn.heldResult)
+    t.left (previousBare t.last.trail.reverse)
+
+/-- Only the final store includes an ending. -/
 def TraceOn.saved (t : TraceOn V) :=
   match t.ending with
   | .returned ds => LifecycleClick.appendReturn t.last ds (t.moves.any MoveOn.heldResult)
   | .lengthReached n => LifecycleClick.appendPassive t.last
-      (.lengthReached n (t.moves.any MoveOn.typed) (t.moves.any MoveOn.heldResult))
+      (t.lengthEntry n)
   | _ => t.last
 
 def drive (reply : ReplyOn V) : ℕ → SavedOn V → ViewOn V → (ps : Supply V := []) → TraceOn V
@@ -500,6 +552,31 @@ theorem drivePrefix (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     rename_i a p b _
     apply List.IsPrefix.trans (LifecycleClick.applyPrefix c s a (reply s c a))
     exact ih _ _ _
+
+theorem createdInTrail (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
+    (e : EntryOn V) (h : e ∈ (drive reply n s c ps).moves.flatMap MoveOn.created) :
+    e ∈ (drive reply n s c ps).last.trail := by
+  induction n generalizing s c ps with
+  | zero => simp [drive] at h
+  | succ n ih =>
+    cases pick : plan s c ps <;> simp only [drive,pick] at h ⊢ <;> try solve | simp at h
+    rename_i a p b
+    rw [List.flatMap_cons,List.mem_append] at h
+    rcases h with first|later
+    · have mem : e ∈ (step s c a (reply s c a) p b).after.trail := by
+        unfold MoveOn.created at first
+        split at first <;> try contradiction
+        all_goals exact List.mem_of_mem_drop first
+      have pre := drivePrefix reply n (step s c a (reply s c a) p b).after
+        (SituatedMove.step c s a (reply s c a)).2 (extend ps s c a (reply s c a))
+      exact pre.subset mem
+    · exact ih _ _ _ later
+
+theorem nothingLeft (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
+    (all : ∀ e ∈ (drive reply n s c ps).last.trail,
+      remaining (drive reply n s c ps).last (drive reply n s c ps).view e = []) :
+    (drive reply n s c ps).left = [] :=
+  List.flatMap_eq_nil_iff.mpr fun e he => all e (createdInTrail _ _ _ _ _ _ he)
 
 theorem savedPrefix (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
     s.trail <+: (drive reply n s c ps).saved.trail := by
@@ -932,9 +1009,9 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
   have pend (id : String) : LifecycleSplit.pending c (appendPassive s e) id = LifecycleSplit.pending c s id := by
     have eq : LifecycleSplit.reviewedName (appendPassive s e) id = LifecycleSplit.reviewedName s id := by
       funext name
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [LifecycleSplit.reviewedName,appendPassive]
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
-    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
+    rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
     simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleClick.passiveParts c s e quiet,LifecycleSplit.passiveParent s e quiet]
     rfl
@@ -1057,7 +1134,7 @@ theorem passiveMove (l : LifecycleFirstFit.Catalogue V)
       simp only [SituatedMove.lackingList,LifecycleSplit.passiveParent s e quiet,LifecycleClick.maySplit,fun d => LifecycleClick.passiveNarrow d s e quiet,fun d => LifecycleClick.passiveParts d s e quiet]
       rfl
     have saved : SituatedMove.given (appendPassive s e) r = SituatedMove.given s r := by
-      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [SituatedMove.given,appendPassive]
+      rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [SituatedMove.given,appendPassive]
     simp only [SituatedMove.why,lack,saved]
     rfl
   simp only [SituatedMove.reasons,why]
@@ -1111,36 +1188,82 @@ theorem returnPlan (ps : Supply V) :
 
 theorem lengthReads (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n) :
     SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last ++
-      if t.moves.any MoveOn.typed || t.moves.any MoveOn.heldResult then [] else [.recordedMismatch] := by
+      if t.moves.any MoveOn.typed || t.moves.any MoveOn.heldResult ||
+        oneLengthGrace t.left (previousBare t.last.trail.reverse) then [] else [.recordedMismatch] := by
   rw [TraceOn.saved,h]
-  exact SelectionFeasibility.lengthReading _ _ _ _
+  exact SelectionFeasibility.lengthReading _ _ _ _ _ _
 
 theorem lengthAfterWork (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
     (m : MoveOn V) (hm : m ∈ t.moves) (result : m.typed = true ∨ m.heldResult = true) :
     SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last := by
   rw [lengthReads _ _ h,if_pos, List.append_nil]
-  exact Bool.or_eq_true_iff.mpr (result.imp
-    (fun e => List.any_eq_true.mpr ⟨m,hm,e⟩) (fun e => List.any_eq_true.mpr ⟨m,hm,e⟩))
+  exact Bool.or_eq_true_iff.mpr (.inl (Bool.or_eq_true_iff.mpr (result.imp
+    (fun e => List.any_eq_true.mpr ⟨m,hm,e⟩) (fun e => List.any_eq_true.mpr ⟨m,hm,e⟩))))
 
 theorem beforeEnd (st : StoreOn V) (id : MissionId) (t : TraceOn V) (k : ℕ)
     (before : k < t.moves.length) : closeStore st id t k = st := by
   simp [closeStore,before.not_ge]
 
-/-- Asking, refusing a draft and reviewing a split add no typing or
-attempt result. A length ending with just these moves adds one failure. -/
 theorem lengthSplits (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
-    (only : ∀ m ∈ t.moves, (∃ i, m.action = .askSplit i) ∨ ∃ i name, m.action = .splitBy i name) :
+    (only : ∀ m ∈ t.moves, (∃ i, m.action = .askSplit i) ∨ ∃ i name, m.action = .splitBy i name)
+    (refused : ∀ m ∈ t.moves, m.typed = false)
+    (nothing : LifecycleClick.oneLengthGrace t.left (previousBare t.last.trail.reverse) = false) :
     SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last ++ [.recordedMismatch] := by
-  have none : t.moves.any MoveOn.typed = false ∧ t.moves.any MoveOn.heldResult = false := by
-    simp only [List.any_eq_false]
-    constructor <;> intro m hm <;> rcases only m hm with ⟨i,a⟩|⟨i,k,a⟩ <;>
-      simp [MoveOn.heldResult,MoveOn.typed,a]
-  rw [lengthReads _ _ h,none.1,none.2]
+  have none : t.moves.any MoveOn.heldResult = false := by
+    apply List.any_eq_false.mpr
+    intro m hm
+    rcases only m hm with ⟨i,a⟩|⟨i,k,a⟩ <;> simp [MoveOn.heldResult,a]
+  rw [lengthReads _ _ h,show t.moves.any MoveOn.typed = false from by simpa [List.any_eq_false] using refused,none,nothing]
   rfl
 
-theorem lengthPlan (s : SavedOn V) (c : ViewOn V) (n : ℕ) (typed held : Bool) (ps : Supply V) :
-    plan (appendPassive s (.lengthReached n typed held)) c ps = plan s c ps :=
-  passivePlan s c _ (.inr (.inl ⟨_,_,_,rfl⟩)) ps
+theorem secondCounts (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
+    (empty : t.moves.any MoveOn.typed = false) (quiet : t.moves.any MoveOn.heldResult = false)
+    (prior : previousBare t.last.trail.reverse = true) :
+    SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last ++ [.recordedMismatch] := by
+  rw [lengthReads _ _ h,empty,quiet,prior]
+  simp [oneLengthGrace]
+
+theorem leftoverFirst (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
+    (fresh : previousBare t.last.trail.reverse = false) (left : t.left ≠ []) :
+    SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last := by
+  rw [lengthReads _ _ h,fresh]
+  simp [oneLengthGrace,left]
+
+theorem nothingCounts (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n)
+    (empty : t.moves.any MoveOn.typed = false) (quiet : t.moves.any MoveOn.heldResult = false)
+    (left : t.left = []) :
+    SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last ++ [.recordedMismatch] := by
+  rw [lengthReads _ _ h,empty,quiet,left]
+  rfl
+
+theorem nextBare (t : TraceOn V) (n : ℕ) (h : t.ending = .lengthReached n) :
+    previousBare t.saved.trail.reverse = (!t.moves.any MoveOn.typed && !t.moves.any MoveOn.heldResult) := by
+  rw [TraceOn.saved,h]
+  simp [appendPassive,TraceOn.lengthEntry,previousBare]
+
+theorem oneInARow {es : List (EntryOn V)} (t u : TraceOn V) (n k : ℕ) (h : t.ending = .lengthReached n)
+    (h' : u.ending = .lengthReached k)
+    (a : t.moves.any MoveOn.typed = false) (b : t.moves.any MoveOn.heldResult = false)
+    (c : u.moves.any MoveOn.typed = false) (d : u.moves.any MoveOn.heldResult = false)
+    (trail : u.last.trail = t.saved.trail ++ es)
+    (quiet : ∀ e ∈ es, ∀ rest, previousBare (e :: rest) = previousBare rest) :
+    SelectionFeasibility.readings u.saved = SelectionFeasibility.readings u.last ++ [.recordedMismatch] := by
+  apply secondCounts _ _ h' c d
+  rw [trail,List.reverse_append]
+  have drop (xs : List (EntryOn V)) (ok : ∀ e ∈ xs, ∀ rest, previousBare (e :: rest) = previousBare rest) :
+      previousBare (xs ++ t.saved.trail.reverse) = previousBare t.saved.trail.reverse := by
+    induction xs with
+    | nil => rfl
+    | cons e xs ih =>
+      rw [List.cons_append,ok e (by simp)]
+      exact ih (fun x hx => ok x (by simp [hx]))
+  rw [drop _ (fun e he => quiet e (List.mem_reverse.mp he)),nextBare _ _ h,a,b]
+  rfl
+
+theorem lengthPlan (s : SavedOn V) (c : ViewOn V) (n : ℕ) (typed held : Bool) (ps : Supply V)
+    (left : List LengthWork := []) (prev : Bool := false) :
+    plan (appendPassive s (.lengthReached n typed held left prev)) c ps = plan s c ps :=
+  passivePlan s c _ (.inr (.inl ⟨_,_,_,_,_,rfl⟩)) ps
 
 end Return
 
@@ -2479,8 +2602,13 @@ theorem refusedFirst :
   dsimp only
   rw [store',d,t]
   exact ⟨rfl,rfl,rfl,rfl,by
-    simp [storeAt,closeStore,saveMoves,plannedLength,TraceOn.saved,MoveOn.typed,MoveOn.heldResult]
+    simp [storeAt,closeStore,saveMoves,plannedLength,TraceOn.saved,TraceOn.lengthEntry,MoveOn.typed,MoveOn.heldResult]
     rw [← one_div, next]
+    have made : (step (LifecycleClick.resume x none) (seen x) (.fitRow "initial") oldFit).created = [oldNote] := by
+      change ((step (LifecycleClick.resume x none) (seen x) (.fitRow "initial") oldFit).after.trail.drop _) = _
+      rw [f]
+      rfl
+    simp only [TraceOn.left,List.flatMap_cons,made]
     rfl⟩
 
 theorem afterLength :
@@ -2842,7 +2970,7 @@ theorem oldClick : store' i₁ oldReply "a" = some oldSave := by
     unfold MoveOn.typed
     rw [oldDecline]
     rfl
-  simp [storeAt,closeStore,saveMoves,plannedLength,stepTwo,Ending.advance,TraceOn.saved,typed,
+  simp [storeAt,closeStore,saveMoves,plannedLength,stepTwo,Ending.advance,TraceOn.saved,TraceOn.lengthEntry,typed,
     show fitStep.typed = false from rfl,show fitStep.heldResult = false from rfl,
     show (step (LifecycleClick.fitted x q) (seen x) typeStep.action declineTyping).heldResult = false from rfl,
     show (step declined (seen x) (.fitRow "initial") .nothing).heldResult = false from rfl,
@@ -2853,7 +2981,16 @@ theorem oldClick : store' i₁ oldReply "a" = some oldSave := by
     by simp [oldLast,state,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,row,LifecycleStart.start]]
-  rfl
+  have made : fitStep.created = [.fitted (note (pattern x) q) .fits] := by
+    change fitStep.after.trail.drop _ = _
+    rw [firstSteps.1,LifecycleClick.fittedOne]
+    rfl
+  have unused : (step (LifecycleClick.fitted x q) (seen x) typeStep.action declineTyping).created = [] := rfl
+  simp only [TraceOn.left,List.flatMap_cons,made,unused]
+  simp [MoveOn.created,remaining,previousBare,oldLast,declined,state,
+    LifecycleClick.refused,LifecycleClick.note,LifecycleClick.citation,LifecycleClick.judge,
+    LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
+    pattern,LifecycleClick.patternOn,seen,mismatch,step,row,oldSave,appendPassive]
 
 def moved : StartInput :=
   {x with text := {x.text with source := {x.text.source with path := "elsewhere"}, receiptHash := "new"}}

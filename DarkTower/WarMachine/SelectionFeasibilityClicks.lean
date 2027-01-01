@@ -41,6 +41,7 @@ theorem once (c : LifecycleClick.View) (v : Reply)
     (t : TraceOn Unit) (trace : drive v plannedLength (LifecycleClick.resume x none) c = t)
     (ends : t.ending = .lengthReached 4)
     (quiet : readings t.last = []) (pending : WholeClickDelivered.pending t.last = false)
+    (left : t.left = [])
     (noWork : ∀ a ∈ t.moves.map MoveOn.action, a = .fitRow "initial" ∨ a = .writePattern "initial") :
     let i := inputFor c i₁.saved
     let j := inputFor c (store' i v)
@@ -54,7 +55,7 @@ theorem once (c : LifecycleClick.View) (v : Reply)
     constructor <;> intro m hm <;> rcases noWork m.action (List.mem_map_of_mem hm) with a|a <;>
       simp [MoveOn.heldResult,MoveOn.typed,a]
   have rs : readings t.saved = [.recordedMismatch] := by
-    rw [lengthReads _ _ ends,quiet,nil.1,nil.2]; rfl
+    rw [lengthReads _ _ ends,quiet,nil.1,nil.2,left]; rfl
   have result := first c v
   dsimp only at result
   rw [trace] at result
@@ -76,8 +77,9 @@ theorem once (c : LifecycleClick.View) (v : Reply)
     rw [TraceOn.saved,ends]
     exact h.1
   have p : WholeClickDelivered.pending t.saved = false := by
-    rw [TraceOn.saved,ends,WholeClickDelivered.pending,LifecycleClick.passiveJudgments _ _
-      (.inr (.inl ⟨_,_,_,rfl⟩))]
+    simp only [TraceOn.saved,ends,TraceOn.lengthEntry,WholeClickDelivered.pending]
+    rw [LifecycleClick.passiveJudgments _ _
+      (.inr (.inl ⟨_,_,_,_,_,rfl⟩))]
     exact pending
   have fed : (inputFor c (Function.update i₁.saved "a" (some t.saved))).fed =
       {raw with feasible := failedChance} := by
@@ -104,6 +106,10 @@ theorem refusals :
   · rw [refusedRun.2.2.2.2]
     simp [WholeClickDelivered.pending,declinedState,LifecycleClick.state,LifecycleClick.judgments,
       show List.range 4 = [0,1,2,3] from rfl,declined]
+  · apply nothingLeft
+    rw [refusedRun.2.2.2.2]
+    simp [declinedState,LifecycleClick.state,show List.range 4 = [0,1,2,3] from rfl,
+      declined,remaining]
   · rw [refusedRun.1]
     simp
 
@@ -186,6 +192,9 @@ theorem emptyWrites :
   apply once _ _ _ rfl writing.2.1
   · rw [readings,writing.2.2]; rfl
   · rw [WholeClickDelivered.pending,writing.2.2]; rfl
+  · apply nothingLeft
+    rw [writing.2.2]
+    simp [asked,remaining]
   · rw [writing.1]; simp
 
 /-- The writer's words reach the operator. A return without an attempt
@@ -789,9 +798,16 @@ theorem outcome :
   rw [rejected 0 (by decide) 3,rejected 1 (by decide) 2,rejected 2 (by decide) 1,passStep 0,passStep 3]
   simp only [drive,done.1,done.2]
   refine ⟨rfl,trivial,?_,?_⟩ <;>
-    simp [storeAt,closeStore,TraceOn.saved,Ending.advance,holds,worked,
-      show SelectionMissionField.Example.a.id = "a" from rfl]
-  rfl
+    simp [storeAt,closeStore,TraceOn.saved,TraceOn.lengthEntry,TraceOn.left,MoveOn.created,MoveOn.typed,step,
+      action,Ending.advance,worked,show SelectionMissionField.Example.a.id = "a" from rfl]
+  · have prior : previousBare finish.trail.reverse = false := by
+      simp [finish,previousBare,before,rejection,step,action,pass,WholeClick.Example.TwoFacts.reply,
+        SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,start,op,WholeClick.Example.TwoFacts.initial,
+        other,row,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
+        LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision]
+    rw [prior]
+    exact congrArg (fun b => LifecycleClick.appendPassive finish (.lengthReached 4 false b)) holds
+  · exact congrArg (LifecycleClick.appendReturn finish ds) holds
 
 theorem values :
     readings finish = [.passingWitness] ∧ readings worked = [.passingWitness] ∧
@@ -867,6 +883,163 @@ theorem selectedAt (s : SavedOn Bool) (quiet : WholeClickDelivered.pending s = f
   rw [SelectionMissionReading.priorQ]
   exact e
 
+/- A supplied endpoint belief need not be interior. On this save a
+report of failure leaves the row at one. Once the receipt has been read,
+repeating it brings no new reading. The prior pass belongs to the other
+row. This is a counterexample to a bound on *all* uncounted endings,
+not a claim about reachability from the default half. -/
+namespace Endpoint
+open WholeClick.Example.TwoFacts (first)
+
+def rowOne := {first with belief := some (1:ℚ)}
+def rowDone := {LifecycleHoleContext.fill other with belief := some (9/10)}
+def stateAt (l : List (EntryOn Bool)) : SavedOn Bool :=
+  ⟨{WholeClick.Example.TwoFacts.initial.mission with rows := [rowOne,rowDone]},l,[]⟩
+def a := Action.attemptFill "initial"
+def v : VerdictOn Bool := .notDone "initial" q "worker" "blocked" "same"
+def tell : ReplyOn Bool := fun _ _ _ => v
+def fail : EntryOn Bool := .notDone "initial" q "worker" "blocked" "same" 1 1 [] x.text.contentHash
+def passEntry : EntryOn Bool := .fill "Show the other fact"
+  {LifecycleClick.evidence .passingWitness with holeId := "other"} (1/2) (9/10)
+def cycle : List (EntryOn Bool) := List.replicate 4 fail ++ [.lengthReached 4 false true]
+
+theorem openRow (l : List (EntryOn Bool)) : delivered (stateAt l) = false := by
+  simp [delivered,settled,stateAt,rowOne,first,rowDone,other,LifecycleHoleContext.fill,
+    WholeClick.Example.TwoFacts.initial,LifecycleClick.fresh,LifecycleClick.freshFor,
+    LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,row]
+
+theorem chosen (l : List (EntryOn Bool)) : plan (stateAt l) view [] = .act a [] [] := by
+  have one : actions view (stateAt l) = {a,.stop} := by
+    simp [actions,LifecycleClick.menu,settled,stateAt,rowOne,first,rowDone,other,LifecycleHoleContext.fill,
+      WholeClick.Example.TwoFacts.initial,LifecycleClick.fresh,LifecycleClick.freshFor,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,row,
+      LifecycleHoleWork.CanWork,canFill,Available,waitingNeed,met,assumed,List.idxOf_cons,a]
+    exact Finset.pair_comm _ _
+  have mem : "initial" ∈ SituatedHandOver.attempts view (stateAt l) :=
+    (SituatedHandOver.offered _ _ _).mpr ⟨by simp [one,a],
+      LifecycleClick.monotoneWin (by norm_num : (1:ℚ)/2 ≤ 1) LifecycleClick.winsHalf⟩
+  apply singlePlan _ _ _ _ (openRow l) one _ (.inr (.inr (fun h => by simp [h] at mem))) (.inr ⟨_,rfl,mem⟩)
+  · apply SituatedNextMove.noExtra
+    intro r hr
+    simp [stateAt] at hr
+    rcases hr with rfl|rfl
+    · rintro (h|h)
+      · cases h.1.2.2.1
+      · exact SituatedNextMove.oneFact _ _ _ (by simp [stateAt,WholeClick.Example.TwoFacts.initial,rowOne,first,row]) h
+    · rintro (h|h)
+      · cases h.1.2.2.1
+      · obtain ⟨_,e⟩ := h.1.2.2.2.1
+        contradiction
+
+  · intro k h
+    have m := (SituatedMove.needed _ _ _).mp h
+    simp [one,a] at m
+
+theorem onceMore (l : List (EntryOn Bool)) :
+    (step (stateAt l) view a v).after = stateAt (l ++ [fail]) := by
+  simp [step,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,a,v,fail,stateAt,
+    rowOne,first,rowDone,other,LifecycleHoleContext.fill,WholeClick.Example.TwoFacts.initial,
+    LifecycleClick.fresh,LifecycleClick.freshFor,canFill,Available,waitingNeed,met,assumed,List.idxOf_cons,
+    settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
+    Finset.subset_iff,row,LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,
+    LifecycleTurn.Examples.instrument]
+  norm_num
+
+theorem repeated (l : List (EntryOn Bool)) (n : ℕ) :
+    let t := drive tell n (stateAt l) view
+    t.moves.map MoveOn.action = List.replicate n a ∧
+    t.last = stateAt (l ++ List.replicate n fail) ∧ t.ending = .lengthReached n ∧
+    t.moves.any MoveOn.typed = false ∧ t.moves.any MoveOn.heldResult = decide (0 < n) ∧
+    t.moves.flatMap MoveOn.created = [] := by
+  induction n generalizing l with
+  | zero => simp [drive,openRow]
+  | succ n ih =>
+    have held : (step (stateAt l) view a v).heldResult = true := by
+      rw [MoveOn.heldResult,onceMore]
+      simp [a,stateAt,step]
+      rfl
+    rw [drive,chosen]
+    simp only [show tell (stateAt l) view a = v from rfl,onceMore,
+      show (SituatedMove.step view (stateAt l) a v).2 = view from rfl,
+      show extend [] (stateAt l) view a v = [] from rfl]
+    obtain ⟨moves,save,ending,typed,result,created⟩ := ih (l ++ [fail])
+    simp only [List.map_cons,moves,List.replicate_succ,save,ending,List.any_cons,typed,result,
+      List.flatMap_cons,created,held,Ending.advance,List.append_assoc,List.singleton_append]
+    exact ⟨rfl,trivial,trivial,rfl,rfl,rfl⟩
+
+def sequence (n : ℕ) := stateAt (passEntry :: fail :: (List.replicate n cycle).flatten)
+
+theorem chanceAgain (n : ℕ) : readings (sequence n) = [.passingWitness,.recordedMismatch] ∧
+    chance (read (sequence n)) = 2/3 := by
+  have silent (j : ℕ) : scan [.report "initial" "worker" "same",.fill "other"
+      (LifecycleClick.evidence .passingWitness).artifactRevision] (List.replicate j cycle).flatten = [] := by
+    induction j with
+    | zero => rfl
+    | succ j ih =>
+      rw [List.replicate_succ,List.flatten_cons]
+      exact ih
+  have quiet (j : ℕ) : ((List.replicate j cycle).flatten).any reset = false := by
+    induction j with
+    | zero => rfl
+    | succ j ih => rw [List.replicate_succ,List.flatten_cons,List.any_append,ih]; rfl
+  have seen : readings (sequence n) = [.passingWitness,.recordedMismatch] := by
+    simp [readings,sequence,stateAt,scan,observation,passEntry,fail,keep,reset,quiet,LifecycleClick.evidence]
+    exact silent n
+  exact ⟨seen,by rw [read,seen,← values.2.2.1]; exact values.2.2.2.2.1⟩
+
+theorem unbounded (n : ℕ) :
+    let s := sequence n
+    let t := drive tell 4 s view
+    click (input s) tell = .work (run (input s).fed) "a" (.act a [] []) t ∧
+    t.ending = .lengthReached 4 ∧ t.saved = sequence (n+1) ∧
+    store' (input s) tell "a" = some (sequence (n+1)) ∧
+    readings t.saved = readings s := by
+  let l := passEntry :: fail :: (List.replicate n cycle).flatten
+  have no : WholeClickDelivered.pending (sequence n) = false := by
+    simp [sequence,stateAt,WholeClickDelivered.pending,LifecycleClick.judgments,passEntry,fail,cycle]
+  have chosenNow : selected (run (input (sequence n)).fed) = some 1 := by
+    apply (selectedAt _ no (openRow l) (focusScore (3/5)) (by
+      rw [(chanceAgain n).2]; exact focusValue _ (by norm_num) (by norm_num))).trans
+    exact if_pos (focusWins _ le_rfl (by norm_num))
+  have p := pick (sequence n) chosenNow (by rw [fed _ no (openRow l)]; exact disposed3)
+    (LifecycleClick.refreshSame _ _ (by simp [sequence,stateAt,rowOne,first,rowDone,other,row,
+      LifecycleHoleContext.fill])) rfl
+  have d := repeated l 4
+  dsimp only at d
+  let t := drive tell 4 (stateAt l) view
+  have len : t.moves.length = 4 := by simpa using congrArg List.length d.1
+  have ending : t.saved = sequence (n+1) := by
+    unfold t
+    simp only [TraceOn.saved,d.2.2.1,TraceOn.lengthEntry,TraceOn.left]
+    rw [d.2.2.2.2.2,d.2.1,
+      d.2.2.2.1,d.2.2.2.2.1]
+    have prev : previousBare (stateAt (l ++ List.replicate 4 fail)).trail.reverse = false := by
+      simp only [stateAt,List.reverse_append]
+      change previousBare (fail :: fail :: fail :: fail :: l.reverse) = false
+      cases n with
+      | zero => rfl
+      | succ n => simp [l,List.replicate_succ',cycle,previousBare,fail]
+    rw [prev]
+    simp [sequence,stateAt,l,cycle,List.replicate_succ',LifecycleClick.appendPassive]
+  dsimp only
+  rw [click,p,show plan (sequence n) view [] = .act a [] [] from chosen l]
+  refine ⟨by
+    rw [WholeClick.complete,show startIssue (input (sequence n)) SelectionMissionField.Example.a.id = some .noList from rfl,
+      ← driveIssue tell plannedLength (sequence n) view]
+    rfl,d.2.2.1,ending,?_,by change readings t.saved = _; rw [ending,(chanceAgain (n+1)).1,(chanceAgain n).1]⟩
+  rw [store',click,p,show plan (sequence n) view [] = .act a [] [] from chosen l]
+  simp only [WholeClick.complete,storeAt,closeStore,show plannedLength = 4 from rfl,
+    show (drive tell 4 (sequence n) view).moves.length = 4 from len,le_refl,
+    if_true,List.take_of_length_le (show (drive tell 4 (sequence n) view).moves.length ≤ 4 from len.le),
+    show SelectionMissionField.Example.a.id = "a" from rfl,Function.update_self,
+    show (drive tell 4 (sequence n) view).ending = .lengthReached 4 from d.2.2.1]
+  apply congrArg some
+  rw [← ending,TraceOn.saved,TraceOn.saved]
+  dsimp only
+  rw [show t.ending = .lengthReached 4 from d.2.2.1]
+  rfl
+end Endpoint
+
 namespace Reject
 def unanswered : ReplyOn Bool := fun _ _ _ => .nothing
 def last := LifecycleClick.appendPassive (before 4) (.lengthReached 4 false false)
@@ -902,7 +1075,19 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
   have count := congrArg List.length h.1
   rw [List.length_map,List.length_replicate] at count
   have saved : (drive unanswered 4 (before 0) view).saved = last := by
-    rw [TraceOn.saved,h.2.2.1,h.2.1,h.2.2.2.1,h.2.2.2.2]; rfl
+    simp only [TraceOn.saved,h.2.2.1,TraceOn.lengthEntry]
+    rw [h.2.1,h.2.2.2.1,h.2.2.2.2]
+    have left (n k : ℕ) : (drive unanswered k (before n) view).moves.flatMap MoveOn.created = [] := by
+      induction k generalizing n with
+      | zero => rfl
+      | succ k ih =>
+        rw [drive,choose]
+        have next : (step (before n) view action .nothing).after = before (n+1) := by
+          simp [step,SituatedMove.step,LifecycleClick.unanswered,action,before,rejection,List.replicate_succ']
+        simp only [unanswered,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
+          show extend [] (before n) view action .nothing = [] from rfl,List.flatMap_cons,ih]
+        rfl
+    rw [TraceOn.left,left]; rfl
   have reads : readings last = [.recordedMismatch] := by
     rw [last,lengthReading,(empty (before 4) (by simp [before,rejection,observation])).1]
     rfl
@@ -914,6 +1099,7 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
   dsimp only
   rw [Function.update_self]
   rw [← saved,TraceOn.saved,TraceOn.saved,h.2.2.1]
+  rfl
 
 theorem twiceClick :
     let i := {input (before 0) with saved := store' (input (before 0)) unanswered}
@@ -1564,7 +1750,8 @@ theorem firstRun :
         [LifecycleClick.pattern x,alternative x] from rfl,drive,fourth.2.2]
     rfl
   have last : t.saved = ended := by
-    rw [eq,TraceOn.saved]
+    rw [eq]
+    simp only [TraceOn.saved,TraceOn.lengthEntry]
     have yes : (step inHand view (.typeHole "initial" (key (alternative x))) (retry x q)).typed = true := by
       unfold MoveOn.typed
       rw [typedStep.2]
@@ -1574,6 +1761,27 @@ theorem firstRun :
       rw [fourth.2.1]
       rfl
     simp only [List.any_cons,yes,held]
+    have new : (step afterFit view (.fitRow "initial") (altReply x q)).created = [altNote x q] := by
+      change (step afterFit view (.fitRow "initial") (altReply x q)).after.trail.drop afterFit.trail.length = _
+      rw [fits.2]
+      rfl
+    have old : (step (LifecycleClick.resume x none) view (.fitRow "initial") oldFit).created = [oldNote] := by
+      change (step (LifecycleClick.resume x none) view (.fitRow "initial") oldFit).after.trail.drop _ = _
+      rw [a]
+      rfl
+    have gone : remaining low view (altNote x q) = [] := by
+      have no : Action.typeHole "initial" (LifecycleClick.key (alternative x)) ∉ LifecycleClick.actions view low := by
+        simp [LifecycleClick.actions,LifecycleClick.menu,low,state,row,LifecycleHoleWork.CanWork]
+      rw [altNote,remaining]
+      split <;> try rfl
+      rw [if_neg]
+      exact fun h => no h.2.2.2
+    simp only [TraceOn.left,List.flatMap_cons,List.flatMap_nil,old,new,
+      show (step inHand view (.typeHole "initial" (key (alternative x))) (retry x q)).created = [] from rfl,
+      show (step typed view (.attemptFill "initial") bad).created = [] from rfl,List.append_nil,
+      List.cons_append,List.nil_append,gone]
+    have oldGone : remaining low view oldNote = [] := rfl
+    rw [oldGone]
     rfl
   refine ⟨work,by rw [eq]; rfl,by rw [eq],last,?_⟩
   funext id

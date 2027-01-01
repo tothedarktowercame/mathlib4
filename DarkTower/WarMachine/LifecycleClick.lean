@@ -317,9 +317,22 @@ inductive Cause where
 
 abbrev ReturnReasons := List (String × List Cause)
 
+/-- Work left at the end of this click. The text is the hash, so moving
+the file does not discard the work. For a draft the name is local to the row. -/
+inductive LengthWork where
+  | written (row textHash : String) (key : String × String)
+  | fitted (row textHash : String) (key : String × String)
+  | draft (row textHash name : String)
+  deriving DecidableEq
+
+/-- Provisional: one such ending in a row is free. The earlier ending
+counts for this test whether or not it supplied a failing reading. -/
+def oneLengthGrace (left : List LengthWork) (previous : Bool) :=
+  !left.isEmpty && !previous
+
 inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | returned (reasons : ReturnReasons) (heldResult : Bool)
-  | lengthReached (n : ℕ) (typed heldResult : Bool)
+  | lengthReached (n : ℕ) (typed heldResult : Bool) (left : List LengthWork := []) (previous : Bool := false)
   | operatorAnswer (index : ℕ) (words receipt : String) (canNow : Bool) (restored : List String)
   | conditions (list : JudgedList V)
   | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
@@ -372,7 +385,7 @@ def appendReturn (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) : Save
 /-- End-of-click bookkeeping is visible to selection, not to the plan or hole trial. -/
 def Passive (e : EntryOn V) : Prop :=
   (∃ ds held, e = .returned ds held) ∨
-  (∃ n typed held, e = .lengthReached n typed held) ∨ ∃ i w r b ids, e = .operatorAnswer i w r b ids
+  (∃ n typed held left prev, e = .lengthReached n typed held left prev) ∨ ∃ i w r b ids, e = .operatorAnswer i w r b ids
 
 def appendPassive (s : SavedOn V) (e : EntryOn V) : SavedOn V :=
   {s with trail := s.trail ++ [e]}
@@ -2252,34 +2265,34 @@ include h
 
 theorem passiveJudgments :
     judgments (appendPassive s e).trail = judgments s.trail := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,judgments]
 
 theorem passiveBelief (id : String) :
     typingBelief (appendPassive s e) id = typingBelief s id := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,typingBelief]
 
 theorem passiveRefused (id hash : String) :
     refused id hash (appendPassive s e) = refused id hash s := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,refused]
 
 theorem passiveNarrow (r : Row) :
     narrow c (appendPassive s e) r = narrow c s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,narrow,finish]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,narrow,finish]
 
 theorem passiveNeeds (id hash : String) :
     needsWrite id hash (appendPassive s e).trail.reverse = needsWrite id hash s.trail.reverse := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,needsWrite]
 
 theorem passiveFits (r : Row) :
     fitsInHand c (appendPassive s e) r = fitsInHand c s r := by
   unfold fitsInHand
   rw [passiveRefused _ _ h,passiveJudgments _ _ h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive]
 
 theorem passiveWorker (r : Row) :
     workerReady c (appendPassive s e) r ↔ workerReady c s r := by
   have history : reported c (appendPassive s e) r ↔ reported c s r := by
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;>
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;>
       cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t]
     all_goals simp [answerFor]
   simp only [workerReady,history]
@@ -2287,20 +2300,20 @@ theorem passiveWorker (r : Row) :
 
 theorem passiveClosed (id hash : String) (request : Request) :
     closed (appendPassive s e) id hash request ↔ closed s id hash request := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,closed]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,closed]
 
 theorem passiveParts (r : Row) :
     inHandParts c (appendPassive s e) r = inHandParts c s r := by
   unfold inHandParts
   rw [passiveFits c s e h]
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,owed,finish]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,owed,finish]
 
 theorem passiveOffers (r : Row) :
     offer c (appendPassive s e) r = offer c s r := by
   have full : fullInHand c (appendPassive s e) r ↔ fullInHand c s r := by
     unfold fullInHand
     rw [passiveFits c s e h]
-    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,owed,finish]
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,owed,finish]
   simp only [offer,passiveFits c s e h,passiveNeeds s e h,passiveClosed s e h,full]
 
 theorem passiveActions :
@@ -2311,7 +2324,7 @@ theorem passiveActions :
 
 theorem passiveHeld (id : String) (p : FittedPattern V) (q : String) :
     heldFit c (appendPassive s e) id p q ↔ heldFit c s id p q := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [heldFit,appendPassive,refused]
 
 end PassiveReaders
 
@@ -2761,7 +2774,8 @@ theorem lastFailure (s : SavedOn V) (i : ℕ) (q : HoleStatement) (o : HoleObser
     answerTarget s i = some (retryReasons s) := by simp [answerTarget,last,endAt]
 
 theorem lengthTarget (s : SavedOn V) (i n : ℕ) (typed held : Bool)
-    (h : s.trail[i]? = some (.lengthReached n typed held)) :
+    (left : List LengthWork) (previous : Bool)
+    (h : s.trail[i]? = some (.lengthReached n typed held left previous)) :
     answerTarget s i = some (retryReasons s) := by simp [answerTarget,h]
 
 theorem returnedTarget (s : SavedOn V) (i : ℕ) (ds : ReturnReasons) (held : Bool)

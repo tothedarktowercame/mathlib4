@@ -8,7 +8,7 @@ open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
 open LifecycleSplit
 open LifecycleSplit.Example (a b pattern reading)
 open LifecycleSplit.Example.Refusal (input view parent conditions listedStart narrowPattern words onList refusedOnList
-  offeredDraft writtenView q splitDraft proposal refusalOnList askOnList draftFits answer denied sent drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
+  offeredDraft writtenView q splitDraft proposal refusalOnList askOnList draftFits answer denied sent mark rejoined drafted accepted noFit wrote requestAgain batch pendingDraft ready validAnswer installed)
 open SelectionRunRecord (run selected dispose)
 noncomputable section
 
@@ -20,7 +20,7 @@ def laterInput : ClickInputOn Bool :=
   {startInput with saved := store' startInput reply, patterns := fun _ => [narrowPattern,narrowPattern,narrowPattern,narrowPattern]}
 
 def firstTrace := drive reply 4 listedStart view []
-def nextTrace := drive reply 4 sent.1 sent.2 [narrowPattern,q]
+def nextTrace := drive reply 4 rejoined sent.2 [narrowPattern,q]
 
 set_option maxHeartbeats 600000 in
 theorem firstFour : firstTrace.moves.map MoveOn.action = List.replicate 4 (.fitRow "initial") ∧
@@ -60,13 +60,41 @@ theorem lastFill : delivered filledB = true ∧
     LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.subset_iff,
     repeatedRevision,delivered,finish,absent,parentNow,joined,belief,LifecycleHoleContext.contextOf]
 
+theorem acceptedCounts :
+    (step drafted sent.2 review (.review answer)).typed = true ∧
+    (step drafted sent.2 review (.review {answer with assembly := "different"})).typed = false := by
+  have empty : drafted.splits = [] := by
+    rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,rejoined,wrote.2,
+      LifecycleSplit.Example.Refusal.noFit]
+    simp only [appendPassive]
+    rw [refusedOnList,applySplits _ _ _ _ (by simp [reviewMove]),onList,
+      applySplits _ _ _ _ (by simp [reviewMove])]
+    simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals]
+  constructor
+  · change (drafted.splits.length < accepted.splits.length && accepted.splits.getLast?.any (·.accepted)) = true
+    rw [entriesNow,empty]
+    rfl
+  · have eq : (step drafted sent.2 review (.review {answer with assembly := "different"})).after.splits =
+        drafted.splits := by
+      change (apply sent.2 drafted (.splitBy "initial" offeredDraft.name)
+        (.review {answer with assembly := "different"})).splits = _
+      simp [apply,reviewReply,pendingDraft,show ∃ r, r.hole.id = "initial" ∧ canAsk sent.2 drafted r from
+        ⟨parent,rfl,LifecycleSplit.Example.Refusal.ready⟩,Proposal.draft,answer,offeredDraft,
+        LifecycleSplit.Example.Refusal.proposal,LifecycleSplit.Example.plan]
+    change (drafted.splits.length < (step drafted sent.2 review (.review {answer with assembly := "different"})).after.splits.length && _) = false
+    rw [eq]
+    simp
+
+theorem nextQuestionAfterWrite : WholeClick.plan rejoined sent.2 [narrowPattern,q] = .act ask [] [] :=
+  (lengthPlan _ _ _ _ _ _ _ _).trans questionAgain
+
 theorem nextFour : nextTrace.moves.map MoveOn.action = [ask,review,tryA,tryB] ∧ nextTrace.last = filledB ∧
     nextTrace.ending = .delivered := by
-  have v : reply sent.1 sent.2 ask = .proposals [offeredDraft] := by
-    simp [reply,ask,hasWritten.2,refusalOnList.1]
-  simp only [nextTrace,drive,questionAgain,v,show (step sent.1 sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
-    show (SituatedMove.step sent.2 sent.1 ask (.proposals [offeredDraft])).2 = sent.2 from rfl,
-    show extend [narrowPattern,q] sent.1 sent.2 ask (.proposals [offeredDraft]) = [narrowPattern,q] from rfl,
+  have v : reply rejoined sent.2 ask = .proposals [offeredDraft] := by
+    simp [reply,ask,rejoined,rejoined,appendPassive,hasWritten.2,refusalOnList.1]
+  simp only [nextTrace,drive,nextQuestionAfterWrite,v,show (step rejoined sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
+    show (SituatedMove.step sent.2 rejoined ask (.proposals [offeredDraft])).2 = sent.2 from rfl,
+    show extend [narrowPattern,q] rejoined sent.2 ask (.proposals [offeredDraft]) = [narrowPattern,q] from rfl,
     reviewPlan,show reply drafted sent.2 review = .review answer from rfl,
     show (step drafted sent.2 review (.review answer)).after = accepted from rfl,
     show (SituatedMove.step sent.2 drafted review (.review answer)).2 = sent.2 from rfl,
@@ -103,17 +131,61 @@ theorem firstClick : WholeClick.click startInput reply =
   rw [WholeClick.click,starts]
   rfl
 
-def endedSave := appendPassive (repeated 3) (.lengthReached 4 false false)
+def endedSave := appendPassive (repeated 3) firstLength
+
+theorem firstWorkLeft : firstTrace.left = [.fitted "initial" view.textHash (key narrowPattern)] := by
+  have move (n : ℕ) : (SituatedMove.step view (repeated n) (.fitRow "initial") fit).1 = repeated (n+1) :=
+    fitAgain n
+  have made : (step listedStart view (.fitRow "initial") fit).created =
+      [.fitted (note narrowPattern "One fact") .fits] := by
+    change onList.trail.drop listedStart.trail.length = _
+    have on : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
+      simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+        answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
+    rw [on]; rfl
+  have dup (n : ℕ) (p : List (Option Action)) (b : List Action) :
+      (step (repeated n) view (.fitRow "initial") fit p b).created = [duplicateFit] := by
+    change (apply view (repeated n) (.fitRow "initial") fit).trail.drop (repeated n).trail.length = _
+    rw [fitAgain]
+    rw [repeated,repeated,List.replicate_succ',← List.append_assoc,List.drop_left]
+  have yes : Action.typeHole "initial" (key narrowPattern) ∈ actions view (repeated 3) := by
+    exact (reasonedTail _ [narrowPattern] ⟨[],rfl⟩ (fun _ h => .inl (List.eq_of_mem_replicate h))).2
+  have left : remaining (repeated 3) view (.fitted (note narrowPattern "One fact") .fits) =
+      [.fitted "initial" view.textHash (key narrowPattern)] := by
+    rw [remaining,if_neg (show (note narrowPattern "One fact").cited.hash ∉
+        refused (note narrowPattern "One fact").cited.row view.textHash (repeated 3) by
+      simp [refused,repeated,duplicateFit,onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+        answered,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples])]
+    rw [if_pos ⟨⟨rfl,rfl⟩,rfl,by simp [view,oneView,samples,repeated,duplicateFit,onList,listedStart,resumeOn,
+      conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,answered,refused,listedPattern,narrowPattern,patternOn,keys,note],yes⟩]
+    rfl
+  rw [TraceOn.left,firstFour.2.1,firstFour.2.2.1]
+  simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+    show (step listedStart view (.fitRow "initial") fit).after = repeated 0 from rfl,
+    show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
+    show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,
+    reasoned 0 _ (.inl rfl),reasoned 1 _ (.inr (.inl rfl)),reasoned 2 _ (.inr (.inr rfl)),
+    Nat.reduceAdd,List.cons_append,List.nil_append,
+    show ∀ s, reply s view (.fitRow "initial") = fit from fun _ => rfl,
+    show ∀ s a b, (step s view (.fitRow "initial") fit a b).after =
+      (SituatedMove.step view s (.fitRow "initial") fit).1 from fun _ _ _ => rfl,
+    show ∀ s, (SituatedMove.step view s (.fitRow "initial") fit).2 = view from fun _ => rfl,
+    show ∀ ps s, extend ps s view (.fitRow "initial") fit = ps ++ [narrowPattern] from fun _ _ => rfl,
+    move,List.flatMap_cons,List.flatMap_nil,made,dup,List.append_nil,left]
+  rfl
+
 
 theorem savedFirst : store' startInput reply = Function.update startInput.saved "a" (some endedSave) := by
   rw [store',firstClick]
   have four : firstTrace.moves.length = 4 := by simpa using congrArg List.length firstFour.1
   have ending : firstTrace.saved = endedSave := by
-    rw [TraceOn.saved,firstFour.2.2.2.2.1,firstFour.2.1,firstFour.2.2.2.2.2.1,firstFour.2.2.2.2.2.2.1]
-    rfl
+    simp only [TraceOn.saved,firstFour.2.2.2.2.1,TraceOn.lengthEntry,firstFour.2.1,firstFour.2.2.2.2.2.1,firstFour.2.2.2.2.2.2.1,firstWorkLeft]
+    simp [repeated,duplicateFit,onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+      answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples,endedSave,firstLength,previousBare]
   simp only [storeAt,closeStore,plannedLength,four,le_refl,if_true,List.take_of_length_le four.le]
   have e : ({firstTrace with listIssue := none} : TraceOn Bool).saved = endedSave := by
     rw [← ending,TraceOn.saved,TraceOn.saved]
+    rfl
   dsimp only at e
   rw [firstFour.2.2.2.2.1] at e ⊢
   dsimp only
@@ -124,17 +196,18 @@ theorem savedFirst : store' startInput reply = Function.update startInput.saved 
   rw [w]
   split <;> simp
 
-theorem continues : laterInput.fed = {freshRaw with feasible := WholeClick.Example.Changed.failedChance} := by
+theorem continues : laterInput.fed = freshRaw := by
   have st : laterInput.saved = Function.update startInput.saved "a" (some endedSave) := savedFirst
   have trail : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
     simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
       answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
-  have empty : SelectionFeasibility.fromSave (some endedSave) = WholeClick.Example.Changed.failedChance "a" := by
+  have empty : SelectionFeasibility.fromSave (some endedSave) = freshRaw.feasible "a" := by
     apply Subtype.ext
     have h := SelectionFeasibility.empty (repeated 3) (by simp [repeated,trail,duplicateFit,SelectionFeasibility.observation])
-    change SelectionFeasibility.chance (SelectionFeasibility.read endedSave) = 2/11
-    rw [SelectionFeasibility.read,endedSave,SelectionFeasibility.lengthReading,h.1]
-    exact SelectionFeasibility.mismatch
+    rw [show freshRaw.feasible "a" = SelectionFeasibility.fromSave (V := Unit) none from rfl, SelectionFeasibility.noSave]
+    change SelectionFeasibility.chance (SelectionFeasibility.read endedSave) = 2/3
+    rw [SelectionFeasibility.read,endedSave,firstLength,SelectionFeasibility.lengthReading _ _ _ _ _ _,h.1]
+    exact SelectionFeasibility.initial
   have openRow : delivered (repeated 3) = false := by
     change delivered onList = false
     have h := (noOffer refusedOnList view rfl clearFit (by simp [needsWrite,refusalOnList.1]) (by simp [refusalOnList.1])).2.1
@@ -142,7 +215,7 @@ theorem continues : laterInput.fed = {freshRaw with feasible := WholeClick.Examp
     rw [refusalOnList.2.1] at h
     exact h
   have no : WholeClickDelivered.pending endedSave = false := by
-    simp [WholeClickDelivered.pending,endedSave,appendPassive,repeated,trail,duplicateFit,judgments]
+    simp [WholeClickDelivered.pending,endedSave,appendPassive,repeated,trail,duplicateFit,judgments,firstLength]
   unfold ClickInputOn.fed WholeClickDelivered.feedOn
   rw [st]
   congr 1
@@ -156,19 +229,336 @@ theorem continues : laterInput.fed = {freshRaw with feasible := WholeClick.Examp
   · funext i
     by_cases h : i = "a"
     · subst i; exact empty
-    · simp [h,startInput,freshRaw,WholeClick.Example.raw,WholeClick.Example.Changed.failedChance]
+    · simp [h,startInput,freshRaw,WholeClick.Example.raw]
       apply Subtype.ext
       rfl
 
-/-- Four fit questions, no typing. The length reading affects selection. -/
-theorem nextClick : WholeClick.click laterInput reply = .noMission (run laterInput.fed) ∧
-    store' laterInput reply = laterInput.saved := by
-  apply WholeClick.noMission
-  rw [continues,pickedAfterFailure]
+def more (k : ℕ) := {endedSave with trail := endedSave.trail ++ List.replicate k duplicateFit}
+
+theorem nextPlan (k : ℕ) (ps : Supply Bool) (has : ∃ rest, ps = narrowPattern :: rest) :
+    plan (more k) view ps = .act (.fitRow "initial") [some (.fitRow "initial"),some ask] [] := by
+  have t : more k = {onList with trail := onList.trail ++
+      (List.replicate 3 duplicateFit ++ [firstLength] ++ List.replicate k duplicateFit)} := by
+    simp [more,endedSave,appendPassive,repeated,List.append_assoc]
+  rw [t]
+  refine (reasonedTail _ _ has ?_).1
+  intro e h
+  simp only [List.mem_append,List.mem_replicate,List.mem_singleton] at h
+  rcases h with (⟨_,x⟩|x)|⟨_,x⟩
+  · exact .inl x
+  · exact .inr x
+  · exact .inl x
 
 theorem nextQuestion : WholeClick.plan endedSave view [narrowPattern,narrowPattern,narrowPattern] =
     .act (.fitRow "initial") [some (.fitRow "initial"),some ask] [] :=
-  (lengthPlan _ _ _ _ _ _).trans (reasoned 3 _ (.inr (.inr rfl)))
+  nextPlan 0 _ ⟨_,rfl⟩
+
+theorem again (k : ℕ) : apply view (more k) (.fitRow "initial") fit = more (k+1) := by
+  have old : narrowPattern.patternHash ∈ answered "initial" view.textHash (more k) := by
+    have first : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
+      simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+        answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
+    rw [answered,List.mem_append]
+    right
+    apply List.mem_filterMap.mpr
+    refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp [more,endedSave,appendPassive,repeated,first],?_⟩
+    rfl
+  simp only [fit,apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
+  rw [refusedFitAgain _ _ _ _ old]
+  simp [more,List.replicate_succ',duplicateFit]
+
+def follow := drive reply 4 endedSave view [narrowPattern,narrowPattern,narrowPattern,narrowPattern]
+def secondSave := appendPassive (more 4) (.lengthReached 4 false false [] true)
+
+theorem repeats (k n : ℕ) (ps : Supply Bool) (has : ∃ rest, ps = narrowPattern :: rest) :
+    let t := drive reply n (more k) view ps
+    t.moves.map MoveOn.action = List.replicate n (.fitRow "initial") ∧
+    t.last = more (k+n) ∧ t.ending = .lengthReached n ∧
+    t.moves.any MoveOn.typed = false ∧ t.moves.any MoveOn.heldResult = false ∧
+    t.moves.flatMap MoveOn.created = List.replicate n duplicateFit := by
+  have openRow (j : ℕ) : delivered (more j) = false := by
+    change delivered onList = false
+    have h := (noOffer refusedOnList view rfl clearFit (by simp [needsWrite,refusalOnList.1]) (by simp [refusalOnList.1])).2.1
+    unfold delivered settled at h ⊢
+    rw [refusalOnList.2.1] at h
+    exact h
+  induction n generalizing k ps with
+  | zero =>
+    simp only [drive,openRow,Bool.false_eq_true,if_false]
+    repeat' constructor
+  | succ n ih =>
+    have made (p : List (Option Action)) (b : List Action) :
+        (step (more k) view (.fitRow "initial") fit p b).created = [duplicateFit] := by
+      change (apply view (more k) (.fitRow "initial") fit).trail.drop (more k).trail.length = _
+      rw [again,more,more,List.replicate_succ',← List.append_assoc,List.drop_left]
+    have nxt : ∃ rest, ps ++ [narrowPattern] = narrowPattern :: rest := by
+      obtain ⟨_,rfl⟩ := has
+      exact ⟨_,rfl⟩
+    have go : (SituatedMove.step view (more k) (.fitRow "initial") fit).1 = more (k+1) := again k
+    obtain ⟨m,s,e,a,b,c⟩ := ih (k+1) (ps ++ [narrowPattern]) nxt
+    simp only [drive,nextPlan k ps has,show reply (more k) view (.fitRow "initial") = fit from rfl,
+      show (SituatedMove.step view (more k) (.fitRow "initial") fit).2 = view from rfl,
+      show extend ps (more k) view (.fitRow "initial") fit = ps ++ [narrowPattern] from rfl,
+      show ∀ p b, (step (more k) view (.fitRow "initial") fit p b).after =
+        (SituatedMove.step view (more k) (.fitRow "initial") fit).1 from fun _ _ => rfl,
+      go,List.map_cons,m,s,e,List.any_cons,a,b,List.flatMap_cons,made,c,Ending.advance,
+      show k+1+n = k+(n+1) by omega,List.replicate_succ]
+    repeat' constructor
+
+theorem nextDecision : WholeClick.decide laterInput =
+    .work (run freshRaw) 1 mission input endedSave view
+      (.act (.fitRow "initial") [some (.fitRow "initial"),some ask] [])
+      [narrowPattern,narrowPattern,narrowPattern,narrowPattern] := by
+  have lookup : WholeClick.lookup laterInput 1 = some mission := by
+    simp [WholeClick.lookup,continues,disposed]
+    rfl
+  have resume : resumeOn input true (laterInput.saved "a") (some conditions) = endedSave := by
+    rw [show laterInput.saved "a" = some endedSave by simp [laterInput,savedFirst]]
+    change refresh input endedSave = endedSave
+    have rows : endedSave.mission.rows = [parent] := rowList.1 ▸ rowList.2.1
+    exact refreshSame _ _ (by rw [rows]; simp [parent,LifecycleStart.row])
+  unfold WholeClick.decide
+  dsimp only
+  simp only [continues,pickedFirst,lookup]
+  rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
+  rw [if_neg (show ¬ ((laterInput.text mission.id).source ≠ input.text.source ∨
+    (laterInput.text mission.id).contentHash ≠ input.text.source.sha256) by
+      simp [laterInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+  change (if (resumeOn input true (laterInput.saved "a") (some conditions)).mission.entry.id ≠ "a" then _
+    else DecisionOn.work (run freshRaw) 1 mission input (resumeOn input true (laterInput.saved "a") (some conditions))
+      view (plan (resumeOn input true (laterInput.saved "a") (some conditions)) view
+        [narrowPattern,narrowPattern,narrowPattern,narrowPattern]) _) = _
+  rw [resume,if_neg (not_not.mpr (show endedSave.mission.entry.id = "a" from rfl)),
+    show plan endedSave view [narrowPattern,narrowPattern,narrowPattern,narrowPattern] = _ from nextPlan 0 _ ⟨_,rfl⟩]
+  rfl
+
+theorem nextClick : WholeClick.click laterInput reply =
+    .work (run freshRaw) "a" (.act (.fitRow "initial") [some (.fitRow "initial"),some ask] [])
+      {follow with listIssue := some .alreadySaved} := by
+  have issue : startIssue laterInput "a" = some .alreadySaved := by
+    rw [startIssue,show laterInput.conditions "a" = some conditions from rfl,
+      show laterInput.saved "a" = some endedSave by simp [laterInput,savedFirst]]
+    rfl
+  rw [WholeClick.click,nextDecision,WholeClick.complete,show mission.id = "a" from rfl,issue]
+  rfl
+
+theorem secondFour : follow.moves.map MoveOn.action = List.replicate 4 (.fitRow "initial") ∧
+    follow.ending = .lengthReached 4 ∧ follow.saved = secondSave ∧
+    SelectionFeasibility.chance (SelectionFeasibility.read follow.saved) = 2/11 := by
+  have h := repeats 0 4 [narrowPattern,narrowPattern,narrowPattern,narrowPattern] ⟨_,rfl⟩
+  change follow.moves.map MoveOn.action = _ ∧ follow.last = _ ∧ follow.ending = _ ∧
+    follow.moves.any MoveOn.typed = _ ∧ follow.moves.any MoveOn.heldResult = _ ∧
+    follow.moves.flatMap MoveOn.created = _ at h
+  have done : follow.saved = secondSave := by
+    simp only [TraceOn.saved,h.2.2.1,TraceOn.lengthEntry,h.2.1,h.2.2.2.1,h.2.2.2.2.1,TraceOn.left,h.2.2.2.2.2]
+    rfl
+  refine ⟨h.1,h.2.2.1,done,?_⟩
+  have trail : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
+    simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+      answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
+  have silent := SelectionFeasibility.empty (more 4) (by
+    simp [more,endedSave,appendPassive,repeated,trail,duplicateFit,firstLength,SelectionFeasibility.observation,oneLengthGrace])
+  rw [done,SelectionFeasibility.read,secondSave,SelectionFeasibility.lengthReading _ _ _ _ _ _,silent.1]
+  exact SelectionFeasibility.mismatch
+
+def thirdInput : ClickInputOn Bool := {laterInput with saved := store' laterInput reply}
+
+theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (some secondSave) := by
+  have count : follow.moves.length = 4 := by simpa using congrArg List.length secondFour.1
+  have e : ({follow with listIssue := some .alreadySaved} : TraceOn Bool).saved = secondSave := by
+    rw [← secondFour.2.2.1,TraceOn.saved,TraceOn.saved]
+    dsimp only
+    rw [secondFour.2.1]
+    rfl
+  rw [thirdInput,store',nextClick]
+  simp only [storeAt,closeStore,plannedLength,count,le_refl,if_true,List.take_of_length_le count.le,
+    secondFour.2.1]
+  dsimp only at e
+  rw [secondFour.2.1] at e
+  rw [e]
+  have off : ∀ i, i ≠ "a" → saveMoves laterInput.saved "a" follow.moves i = startInput.saved i := by
+    intro i ne
+    have proof := savedLast reply 4 endedSave view laterInput.saved "a" [narrowPattern,narrowPattern,narrowPattern,narrowPattern]
+    change saveMoves laterInput.saved "a" follow.moves = _ at proof
+    rw [proof,show laterInput.saved = _ from savedFirst]
+    split <;> simp [ne]
+  funext id
+  by_cases same : id = "a"
+  · subst id; simp
+  · rw [Function.update_of_ne same,Function.update_of_ne same]
+    exact off id same
+
+theorem third : WholeClick.click thirdInput reply = .noMission (run thirdInput.fed) ∧
+    store' thirdInput reply = thirdInput.saved := by
+  apply WholeClick.noMission
+  have st := savedSecond
+  have empty : SelectionFeasibility.fromSave (some secondSave) = WholeClick.Example.Changed.failedChance "a" := by
+    apply Subtype.ext
+    change SelectionFeasibility.chance (SelectionFeasibility.read secondSave) = 2/11
+    rw [← secondFour.2.2.1]
+    exact secondFour.2.2.2
+  have trail : onList.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits] := by
+    simp [onList,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,apply,recordFit,
+      answered,refused,listedPattern,narrowPattern,patternOn,view,oneView,keys,note,samples]
+  have fed : thirdInput.fed = {freshRaw with feasible := WholeClick.Example.Changed.failedChance} := by
+    have openRow : delivered (more 4) = false := by
+      change delivered onList = false
+      have h := (noOffer refusedOnList view rfl clearFit (by simp [needsWrite,refusalOnList.1]) (by simp [refusalOnList.1])).2.1
+      unfold delivered settled at h ⊢
+      rw [refusalOnList.2.1] at h
+      exact h
+    have no : WholeClickDelivered.pending secondSave = false := by
+      simp [WholeClickDelivered.pending,secondSave,appendPassive,more,endedSave,repeated,trail,duplicateFit,judgments,firstLength]
+    unfold ClickInputOn.fed WholeClickDelivered.feedOn
+    rw [st]
+    congr 1
+    · simp [thirdInput,laterInput,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
+        SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
+        SelectionMissionField.Example.row,SelectionMissionField.Row.id,show delivered secondSave = false from openRow]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; simp [no,thirdInput,laterInput,startInput,freshRaw,WholeClick.Example.raw]
+      · simp [h,startInput,thirdInput,laterInput,freshRaw,WholeClick.Example.raw]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; exact empty
+      · simp [h,startInput,freshRaw,WholeClick.Example.raw,WholeClick.Example.Changed.failedChance]
+        apply Subtype.ext
+        rfl
+  rw [fed]
+  exact pickedAfterFailure
+
+namespace DeniedBatch
+def ds := [offeredDraft,{offeredDraft with name := "second"}]
+def reject : EntryOn Bool := .rejected ask .sharedPartIds (.proposals ds)
+def again (n : ℕ) := {rejoined with trail := rejoined.trail ++ List.replicate n reject}
+def v : ReplyOn Bool := fun _ _ _ => .proposals ds
+
+theorem asksAgain (n : ℕ) :
+    WholeClick.plan (again n) sent.2 [narrowPattern,q] = .act ask [] [] := by
+  have row : (again n).mission.rows = [parent] := by
+    change sent.1.mission.rows = _
+    rw [hasWritten.1,rowList.1,rowList.2.1]
+  have low' : typingBelief (again n) "initial" = 1/10 := by
+    have old : typingBelief sent.1 "initial" = 1/10 :=
+      (continued sent.1 sent.2 hasWritten.1 (by rw [wrote.1]; rfl) (.inl hasWritten.2)).2.2
+    simpa [typingBelief,again,rejoined,appendPassive,reject,mark] using old
+  have clear : fitsInHand sent.2 (again n) parent = [] := by
+    unfold fitsInHand
+    simp only [again,rejoined,appendPassive,hasWritten.2,refusalOnList.1,List.filterMap_cons,
+      List.filterMap_replicate,reject,mark,List.cons_append,List.nil_append]
+    rw [if_neg]
+    rintro ⟨p,h,_,good,_⟩
+    have hash : p.patternHash = narrowPattern.patternHash := congrArg (fun z => z.cited.hash) h
+    apply good
+    rw [hash]
+    simp [refused,narrowPattern,patternOn,view,oneView,LifecycleFirstFit.breadcrumb,
+      LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,parent,LifecycleStart.row,wrote.1,writtenView]
+
+  have noWrite : needsWrite "initial" sent.2.textHash (again n).trail.reverse = false := by
+    have h : ∀ (k : ℕ) (l : List (EntryOn Bool)), needsWrite "initial" sent.2.textHash (List.replicate k reject ++ l) =
+        needsWrite "initial" sent.2.textHash l := by
+      intro k l
+      induction k with
+      | zero => rfl
+      | succ n ih => rw [List.replicate_succ,List.cons_append]; exact ih
+    simp only [again,rejoined,appendPassive,List.reverse_append,List.reverse_replicate,h,
+      hasWritten.2,mark]
+    rw [wrote.1]
+    rfl
+  apply questionPlan (again n) sent.2 _ _ hasWritten.1 clear noWrite low' (by
+    simp [again,rejoined,appendPassive,hasWritten.2,refusalOnList.1,reject,mark])
+  have ready : askNow sent.2 (again n) parent := by
+    refine ⟨?_,?_,noWrite,?_⟩
+    · have h := (LifecycleSplit.Example.Refusal.requestResumed.1.resolve_right
+        (by simp [workerReady,canFill,parent,LifecycleStart.row]))
+      have narrowSame : narrow sent.2 (again n) parent = narrow sent.2 rejoined parent := by
+        unfold narrow
+        rw [show (again n).trail.reverse = List.replicate n reject ++ rejoined.trail.reverse by
+          simp [again,List.reverse_replicate]]
+        have take (f : EntryOn Bool → Bool) (ok : f reject = true) (k : ℕ) :
+            (List.replicate k reject ++ rejoined.trail.reverse).takeWhile f =
+              List.replicate k reject ++ rejoined.trail.reverse.takeWhile f := by
+          induction k with
+          | zero => rfl
+          | succ k ih =>
+            rw [List.replicate_succ,List.cons_append,List.takeWhile_cons,if_pos ok,ih]
+            rfl
+        dsimp only
+        rw [take _ (by rfl),List.reverse_append,List.reverse_replicate,List.filterMap_append]
+        simp only [List.filterMap_replicate,reject,List.append_nil]
+        rfl
+      refine .inl ⟨⟨h.1.1,h.1.2.1,h.1.2.2.1,h.1.2.2.2.1,.inl ?_⟩,h.2.1,?_⟩
+      · rw [narrowSame]
+        simp [narrow,rejoined,appendPassive,mark,hasWritten.2,hasWritten.1,refusalOnList.1,refusalOnList.2.1,
+          parent,LifecycleStart.row,LifecycleStart.start,narrowPattern,patternOn,view,wrote.1,writtenView,oneView,leavesOut,
+          LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,finish,LifecycleHoleContext.contextOf,
+          LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.Filled,Finset.disjoint_left]
+      · simpa [parentStatement,again,rejoined,appendPassive,mark,hasWritten.2,refusalOnList.1] using h.2.2
+    · simp [pending,again,rejoined,appendPassive,hasWritten.2,refusalOnList.1,reject,mark]
+    · simp [again,rejoined,appendPassive,hasWritten.2,refusalOnList.1,reject,mark]
+  rw [SituatedNextMove.extra,row]
+  simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,if_pos ready]
+  rfl
+
+theorem failed (n k : ℕ) :
+    let t := drive v k (again n) sent.2 [narrowPattern,q]
+    t.moves.map MoveOn.action = List.replicate k ask ∧
+    t.last = again (n+k) ∧ t.ending = .lengthReached k ∧
+    t.moves.any MoveOn.typed = false ∧ t.moves.any MoveOn.heldResult = false ∧
+    t.moves.flatMap MoveOn.created = List.replicate k reject := by
+  induction k generalizing n with
+  | zero =>
+    have openRow : delivered (again n) = false := by
+      obtain ⟨x,y,_⟩ := continued sent.1 sent.2 hasWritten.1 (by rw [wrote.1]; rfl) (.inl hasWritten.2)
+      exact (noOffer _ _ hasWritten.1 x y (by simp [wrote.2,LifecycleSplit.Example.Refusal.noFit,refusalOnList.1])).2.1
+    simp [drive,openRow]
+  | succ k ih =>
+    have step' : (step (again n) sent.2 ask (.proposals ds)).after = again (n+1) := by
+      have h : askReply sent.2 (again n) "initial" ds = reject := by
+        simp [askReply,draftBatch,draftIds,ds,offeredDraft,a,b,reject,ask]
+      change apply sent.2 (again n) (.askSplit "initial") (.proposals ds) = _
+      rw [apply,h]
+      simp [again,List.replicate_succ']
+    rw [drive,asksAgain]
+    simp only [show v (again n) sent.2 ask = .proposals ds from rfl,step',
+      show (SituatedMove.step sent.2 (again n) ask (.proposals ds)).2 = sent.2 from rfl,
+      show extend [narrowPattern,q] (again n) sent.2 ask (.proposals ds) = [narrowPattern,q] from rfl]
+    obtain ⟨moves,save,ending,typed,result,created⟩ := ih (n+1)
+    simp only [List.map_cons,moves,List.replicate_succ,save,ending,List.any_cons,typed,result,
+      List.flatMap_cons,created,Ending.advance]
+    rw [show n+1+k = n+(k+1) by omega]
+    refine ⟨rfl,rfl,trivial,rfl,rfl,?_⟩
+    change (step (again n) sent.2 ask (.proposals ds)).after.trail.drop (again n).trail.length ++ List.replicate k reject = _
+    rw [step']
+    rw [again,again,List.replicate_succ',← List.append_assoc,List.drop_left]
+    rfl
+
+theorem refusedTwice :
+    let t := drive v 4 rejoined sent.2 [narrowPattern,q]
+    t.moves.map MoveOn.action = List.replicate 4 ask ∧
+    t.ending = .lengthReached 4 ∧ SelectionFeasibility.readings t.saved = [.recordedMismatch] ∧
+    SelectionFeasibility.chance (SelectionFeasibility.read t.saved) = 2/11 := by
+  have eq : again 0 = rejoined := by simp [again]; rfl
+  have h := failed 0 4
+  dsimp only at h
+  rw [eq] at h
+  have silent : SelectionFeasibility.readings (again 4) = [] :=
+    (SelectionFeasibility.empty _ (by
+      simp [again,rejoined,appendPassive,mark,hasWritten.2,refusalOnList.1,
+        SelectionFeasibility.observation,oneLengthGrace,reject])).1
+  dsimp only
+  refine ⟨h.1,h.2.2.1,?_,?_⟩
+  · rw [lengthReads _ _ h.2.2.1,h.2.1,h.2.2.2.1,h.2.2.2.2.1,silent,TraceOn.left,h.2.2.2.2.2]
+    rfl
+  · rw [SelectionFeasibility.read,lengthReads _ _ h.2.2.1,h.2.1,h.2.2.2.1,h.2.2.2.2.1,silent,TraceOn.left,h.2.2.2.2.2]
+    exact SelectionFeasibility.mismatch
+
+end DeniedBatch
+
+theorem countedStops :
+    selected (run {freshRaw with feasible := WholeClick.Example.Changed.failedChance}) = none :=
+  pickedAfterFailure
 
 /- A negative division answer leaves the ordinary fit available. Only
 the fitter's separate negative answer opens the question to the writer. -/
@@ -220,7 +610,9 @@ theorem four :
     show extend [narrowPattern] done view (.fitRow "initial")
       (.noneFits "no other pattern" "author" view.textHash) = [narrowPattern] from rfl,
     openEnd,Bool.false_eq_true,if_false,Ending.advance,TraceOn.saved]
-  repeat' constructor
+  refine ⟨rfl,trivial,trivial,?_⟩
+  simp [TraceOn.lengthEntry,TraceOn.left,MoveOn.created,recorded,askedAgain,done,ask,whyNot,apply,refusalOnList.1,previousBare]
+  rfl
 
 theorem onClick :
     ¬ askNow view recorded parent ∧ LifecycleClick.closed recorded "initial" view.textHash .split ∧
@@ -264,20 +656,24 @@ theorem changedClick (z : LifecycleStart.StartInput) (h : z.text.contentHash ≠
 
 end NoDivision
 
-/-- The old continuation still runs from the save after a refusal and a
-write. It cannot be the continuation of this first click. -/
+/-- The first narrow fit remains available. The listed-order tie selects
+the request each time. This reply resubmits the same fit, so the second
+ending counts. The separate nextFour starts after a write. -/
 theorem twoClicks :
     firstTrace.moves.map MoveOn.action = List.replicate 4 (.fitRow "initial") ∧
     firstTrace.ending = .lengthReached 4 ∧ laterInput.saved "a" = some endedSave ∧
-    WholeClick.click laterInput reply = .noMission (run laterInput.fed) ∧
-    typingBelief endedSave "initial" = 1/2 ∧ nextTrace.ending = .delivered ∧
-    finish nextTrace.last = Finset.univ ∧
+    WholeClick.click laterInput reply =
+      .work (run freshRaw) "a" (.act (.fitRow "initial") [some (.fitRow "initial"),some ask] [])
+        {follow with listIssue := some .alreadySaved} ∧
+    typingBelief endedSave "initial" = 1/2 ∧ follow.ending = .lengthReached 4 ∧
+    SelectionFeasibility.chance (SelectionFeasibility.read follow.saved) = 2/11 ∧
+    nextTrace.ending = .delivered ∧ finish nextTrace.last = Finset.univ ∧
     nextTrace.last.mission.rows.map (·.hole.id) = ["initial","A","B"] := by
-  refine ⟨firstFour.1,firstFour.2.2.2.2.1,?_,nextClick.1,?_,nextFour.2.2,?_,?_⟩
+  refine ⟨firstFour.1,firstFour.2.2.2.2.1,?_,nextClick,?_,secondFour.2.1,secondFour.2.2.2,nextFour.2.2,?_,?_⟩
   · simp [laterInput,savedFirst]
   · simp [endedSave,appendPassive,repeated,onList,apply,recordFit,listedStart,resumeOn,conditions,JudgedList.issue,
       JudgedList.goals,typingBelief,duplicateFit,narrowPattern,patternOn,answered,refused,listedPattern,view,oneView,
-      keys,note,provisional,samples]
+      keys,note,provisional,samples,firstLength]
   · rw [nextFour.2.1]; exact lastFill.2.2
   · rw [nextFour.2.1]; exact lastFill.2.1
 
@@ -295,7 +691,7 @@ def workerReply : ReplyOn Bool := fun _ _ move => match move with
   | _ => .nothing
 
 def trace := drive workerReply 4 listedStart catalog []
-def savedCase := appendPassive asked (.lengthReached 4 true true)
+def savedCase := appendPassive asked (.lengthReached 4 true true [.draft "initial" catalog.textHash draft.name])
 def laterCase : ClickInputOn Bool :=
   {startCase with saved := store' startCase workerReply, patterns := fun _ => [both]}
 
@@ -333,7 +729,36 @@ theorem firstWork : trace.moves.map MoveOn.action =
     show workerReply afterReport catalog ask = .proposals [draft] from rfl,
     show (step afterReport catalog ask (.proposals [draft])).after = asked from rfl,
     show (SituatedMove.step catalog afterReport ask (.proposals [draft])).2 = catalog from rfl,
-    openRow,Bool.false_eq_true,if_false,Ending.advance,List.any_cons,typedOK,reportOK]
+    openRow,Bool.false_eq_true,if_false,Ending.advance]
+  have created : (step listedStart catalog (.fitRow "initial") fitBoth).created =
+      [.fitted (note both "Both facts") .fits] := by
+    change checked.trail.drop listedStart.trail.length = _
+    rw [fitSaved]
+    rfl
+  have submitted : (step afterReport catalog ask (.proposals [draft])).created =
+      [.proposals "initial" catalog.textHash [draft]] := by
+    change asked.trail.drop afterReport.trail.length = _
+    rw [draftSaved]
+    exact List.drop_left
+  have waiting : pending catalog asked "initial" = [draft] := by
+    rw [draftSaved]
+    exact pendingAfter batchOK
+  have gone : remaining asked catalog (.fitted (note both "Both facts") .fits) = [] := by
+    have none : Action.typeHole "initial" (key both) ∉ actions catalog asked := by
+      rw [actions,LifecycleClick.menu,draftSaved,reportOpens.1]
+      simp [LifecycleHoleWork.CanWork,hole,parent,LifecycleStart.row]
+    rw [remaining]
+    split <;> try rfl
+    rw [if_neg]
+    exact fun h => none h.2.2.2
+  have still : remaining asked catalog (.proposals "initial" catalog.textHash [draft]) =
+      [.draft "initial" catalog.textHash draft.name] := by
+    simp [remaining,waiting]
+  simp only [TraceOn.lengthEntry,TraceOn.left,List.any_cons,typedOK,reportOK,List.flatMap_cons,List.flatMap_nil,created,submitted,
+    show (step checked catalog (.typeHole "initial" (key both)) typeBoth).created = [] from rfl,
+    show (step typed catalog (.attemptFill "initial") report).created = [] from rfl,
+    List.cons_append,List.nil_append,List.append_nil,gone,still]
+  rw [savedCase,draftSaved,beforeAsk.1]
   exact ⟨rfl,trivial,trivial,rfl⟩
 
 theorem firstClickWork : WholeClick.click startCase workerReply =
@@ -380,7 +805,7 @@ theorem stopped : WholeClick.click laterCase workerReply = .noMission (run later
   have empty : SelectionFeasibility.fromSave (some savedCase) = WholeClick.Example.Changed.failedChance "a" := by
     apply Subtype.ext
     change SelectionFeasibility.chance (SelectionFeasibility.read savedCase) = 2/11
-    rw [SelectionFeasibility.read,savedCase,SelectionFeasibility.lengthReading,draftSaved]
+    rw [SelectionFeasibility.read,savedCase,SelectionFeasibility.lengthReading _ _ _ _ _ _,draftSaved]
     simp only [Bool.true_or,if_true,List.append_nil]
     rw [SelectionFeasibility.readings,beforeAsk.1]
     exact SelectionFeasibility.mismatch
@@ -416,7 +841,7 @@ theorem stopped : WholeClick.click laterCase workerReply = .noMission (run later
 
 theorem resumeChoice : WholeClick.plan savedCase catalog [both] =
     .act (.splitBy "initial" "divide") [] [] :=
-  (lengthPlan _ _ _ _ _ _).trans afterChoice.2
+  (lengthPlan _ _ _ _ _ _ _ _).trans afterChoice.2
 end Worker
 
 end

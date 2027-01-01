@@ -85,11 +85,11 @@ theorem shares_equal (q : ℚ) (hq : 0 ≤ q) (n : ℕ) (hn : n ≠ 0) :
 
 theorem passiveMentioned (s : SavedOn V) (e : EntryOn V) (h : Passive e) :
     (appendPassive s e).trail.flatMap mentioned = s.trail.flatMap mentioned := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,mentioned]
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,mentioned]
 
 theorem passiveParent (s : SavedOn V) (e : EntryOn V) (h : Passive e) (r : Row) :
     parentStatement (appendPassive s e) r = parentStatement s r := by
-  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> cases ht : s.trail <;>
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> cases ht : s.trail <;>
     simp [parentStatement,appendPassive,ht]
 
 theorem returnMentioned (s : SavedOn V) (ds : ReturnReasons) (heldResult : Bool) :
@@ -1211,6 +1211,119 @@ theorem noLater (a : Part V) (ha : a ∈ p.parts) (i : LifecycleHole.HoleId) (hi
     obtain ⟨named,lt⟩ := needsParts ok.1 a ha i hi
     exact bad.elim (fun h => h named) (fun h => lt.not_ge h)
   exact ⟨refuse,(rejected refuse).1⟩
+
+/-- Goals already used along this lineage. This is a proof device, not
+another field of the save. An installed part is typed. Its ancestors'
+goals cannot be used again on that branch. -/
+def ancestralGoals (l : Ledger V) (id : String) : Finset (Finset V) :=
+  ((l.splits.filter fun e => decide (ancestor l e.proposal.parent.hole.id id)).map
+    fun e => e.original.mission.wantOf e.proposal.parent.hole.id).toFinset
+
+theorem ancestorMem (l : Ledger V) (id : String) (g : Finset V) :
+    g ∈ ancestralGoals l id ↔ ∃ e ∈ l.splits, ancestor l e.proposal.parent.hole.id id ∧
+      e.original.mission.wantOf e.proposal.parent.hole.id = g := by
+  simp [ancestralGoals,and_assoc]
+
+theorem noAncestorRepeat {l : Ledger V} {p : Proposal V} (ok : Valid l p) (a : Part V)
+    (ha : a ∈ p.parts) : a.goal ∉ ancestralGoals l p.parent.hole.id := by
+  intro h
+  obtain ⟨e,he,path,eq⟩ := (ancestorMem _ _ _).mp h
+  exact (ok.parts a ha).2.2.2.2.2.2.2.2 e he path eq.symm
+
+theorem childAncestors {l : Ledger V} {p : Proposal V} (ok : accepts l p)
+    (a : Part V) (ha : a ∈ p.parts) :
+    insert (l.saved.mission.wantOf p.parent.hole.id) (ancestralGoals l p.parent.hole.id) ⊆
+      ancestralGoals (split l p) a.id := by
+  let t := split l p
+  let e : Entry V := ⟨l.saved,p,decide (accepts l p),
+    if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩
+  have ledger : t.splits = l.splits ++ [e] := splitEntries l p
+  have edge : ∃ b ∈ t.splits, b.accepted = true ∧ b.proposal.parent.hole.id = p.parent.hole.id ∧
+      a.id ∈ b.proposal.parts.map Part.id :=
+    ⟨e,by rw [ledger]; simp,decide_eq_true ok,rfl,List.mem_map_of_mem ha⟩
+  intro g hg
+  rw [Finset.mem_insert] at hg
+  apply (ancestorMem _ _ _).mpr
+  rcases hg with rfl|prior
+  · exact ⟨e,by rw [ledger]; simp,.single edge,rfl⟩
+  · obtain ⟨b,hb,path,eq⟩ := (ancestorMem _ _ _).mp prior
+    have old : ∀ {i j}, ancestor l i j → ancestor t i j := by
+      intro i j path
+      induction path with
+      | single h =>
+        obtain ⟨x,hx,rest⟩ := h
+        exact .single ⟨x,by rw [ledger]; exact List.mem_append_left _ hx,rest⟩
+      | tail _ h ih =>
+        obtain ⟨x,hx,rest⟩ := h
+        exact .tail ih ⟨x,by rw [ledger]; exact List.mem_append_left _ hx,rest⟩
+    exact ⟨b,by rw [ledger]; exact List.mem_append_left _ hb,.tail (old path) edge,eq⟩
+
+/-- Each accepted split consumes one branch and leaves strictly less
+capacity in all its children together. The base is the maximum possible
+number of distinct part goals plus one, a bound and not a run setting.
+The current goal is fresh along this path: true at a root and for every
+installed part by the no-ancestor test. -/
+def branchBudget (l : Ledger V) (id : String) :=
+  (Fintype.card (Finset V) + 1) ^ (Fintype.card (Finset V) - (ancestralGoals l id).card)
+
+theorem splitSpends {l : Ledger V} {p : Proposal V} (ok : accepts l p)
+    (fresh : l.saved.mission.wantOf p.parent.hole.id ∉ ancestralGoals l p.parent.hole.id) :
+    (p.parts.map fun a => branchBudget (split l p) a.id).sum < branchBudget l p.parent.hole.id := by
+  let k := Fintype.card (Finset V)
+  let d := (ancestralGoals l p.parent.hole.id).card
+  have size : p.parts.length ≤ k := by
+    have h := Finset.card_le_univ (p.parts.map Part.goal).toFinset
+    rw [List.toFinset_card_of_nodup ok.1.distinct,List.length_map] at h
+    exact h
+  have small : d+1 ≤ k := by
+    have h := Finset.card_le_univ (insert (l.saved.mission.wantOf p.parent.hole.id)
+      (ancestralGoals l p.parent.hole.id))
+    rw [Finset.card_insert_of_notMem fresh] at h
+    exact h
+  let w := (k+1) ^ (k-(d+1))
+  have children : (p.parts.map fun a => branchBudget (split l p) a.id).sum ≤
+      (p.parts.map fun _ => w).sum := by
+    apply List.sum_le_sum
+    intro a ha
+    apply Nat.pow_le_pow_right (by omega)
+    have h := Finset.card_le_card (childAncestors ok a ha)
+    rw [Finset.card_insert_of_notMem fresh] at h
+    exact Nat.sub_le_sub_left h _
+  have amount : (p.parts.map fun _ => w).sum = p.parts.length * w := by
+    induction p.parts with
+    | nil => simp
+    | cons a xs _ => simp [add_mul,add_comm]
+  rw [amount] at children
+  have pos : 0 < w := Nat.pow_pos (by omega)
+  change _ < (k+1) ^ (k-d)
+  rw [show k-d = (k-(d+1))+1 by omega,Nat.pow_succ,mul_comm]
+  exact children.trans_lt (Nat.mul_lt_mul_of_pos_right (by omega) pos)
+
+/-- A fresh row has one possible typing before its split capacity.
+Installed parts have no such extra typing. Count steps that spend
+either opportunity. The sum over all active branches can only shrink
+as other rows finish. The premises identify the branch replaced at
+each step and the remaining list after that step. -/
+theorem spentBound (n : ℕ) (rows : ℕ → List ℕ)
+    (steps : ∀ i < n, ∃ other children : List ℕ, ∃ parent : ℕ,
+      (rows i).sum = other.sum + parent ∧
+      (rows (i+1)).sum ≤ other.sum + children.sum ∧
+      (children.sum + 1 = parent ∨
+        ∃ (l : Ledger V) (p : Proposal V), accepts l p ∧
+          l.saved.mission.wantOf p.parent.hole.id ∉ ancestralGoals l p.parent.hole.id ∧
+          parent = branchBudget l p.parent.hole.id ∧
+          children = p.parts.map fun a => branchBudget (split l p) a.id)) :
+    n + (rows n).sum ≤ (rows 0).sum := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    have prev := ih (fun i hi => steps i (by omega))
+    obtain ⟨other,children,parent,h,b,work⟩ := steps n (by omega)
+    have lt : children.sum < parent := by
+      rcases work with eq | ⟨l,p,ok,fresh,rfl,rfl⟩
+      · omega
+      · exact splitSpends ok fresh
+    omega
 
 namespace Example
 
