@@ -28,11 +28,12 @@ variable {V : Type} [Fintype V] [DecidableEq V] {B : Type}
 
 /-- The reading and span conditions of PatternInput on the row in question. -/
 def Cited (text : String) (r : Row) (p : FittedPattern V) : Prop :=
-  r.hole.place.reading = p.reading ∧ r.hole.id = p.rowId ∧
+  r.hole.place.reading.contentHash = p.reading.contentHash ∧ r.hole.id = p.rowId ∧
   (∀ v hv, let span := p.cite v hv; span.startByte < span.endByte ∧ span.endByte ≤ text.utf8ByteSize) ∧
   p.fitter ≠ "" ∧ p.judge ≠ "" ∧ p.judge ≠ p.fitter
 
 /-- An open row can use cited inputs. Only the first typing requires untyped.
+A moved file keeps its old citations, including their original reading.
 The reader supplies the text named by the reading hash. Each pattern is
 checked against that text's UTF-8 bytes. -/
 def CitedFit (text : String) (ctx : Context V) (want : Finset V) (r : Row) (p : FittedPattern V) (v : Verdict) : Prop :=
@@ -69,7 +70,7 @@ theorem fromPatternInput {rs : List Row} {stated : Context V} {wantOf : Lifecycl
   obtain ⟨t,_,_,unique,scope,openRow,_⟩ := h.2.2.2.2.2
   have fit := h.fit hr id
   have eq := unique r hr id
-  exact ⟨eq.symm ▸ scope,eq.symm ▸ openRow,⟨h.1 r hr,id,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1⟩,
+  exact ⟨eq.symm ▸ scope,eq.symm ▸ openRow,⟨congrArg (·.contentHash) (h.1 r hr),id,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1⟩,
     accepted,fit.2.2.2.2.1,fit.joint⟩
 
 theorem openRow (x : StartInput) (c : Cited body (row x) p)

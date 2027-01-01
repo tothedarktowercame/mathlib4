@@ -2888,6 +2888,147 @@ theorem movedFile :
     apply SituatedNextMove.noTextList
     simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,oldSave,LifecycleClick.appendPassive,oldLast,declined]
 
+/- The approved fit is supplied with its original reading. The next click
+uses today's pin, types once and attempts the row without asking again. -/
+namespace MovedFit
+
+def saved := LifecycleClick.fitted moved q
+def current := LifecycleClick.resume x (some saved)
+def input := {atSave saved with patterns := fun _ => [pattern moved]}
+def response : Reply := fun _ _ act => match act with
+  | .typeHole .. => LifecycleClick.proposal moved q .adequate
+  | _ => v₂
+def known : List LifecycleClick.Entry := [.fitted (note (pattern moved) q) .fits]
+
+theorem resumed : current = state x .untyped (1/2) known := by
+  rw [current,saved,LifecycleClick.fittedOne]
+  simp [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.reanchor,
+    moved,x,input3,pin,fromRow,state,row,LifecycleStart.start,known]
+
+theorem canType :
+    LifecycleClick.heldFit (seen x) current "initial" (pattern moved) q ∧
+    LifecycleFirstFit.EligibleIndex (seen x).text current.mission
+      (LifecycleClick.judgments current.trail) (LifecycleClick.single (pattern moved))
+      (LifecycleClick.only (pattern moved)) (row x) := by
+  rw [resumed]
+  refine ⟨⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys,pattern,LifecycleClick.patternOn]⟩,
+    ⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [LifecycleClick.refused,state,known]⟩,?_⟩
+  have e := LifecycleClick.eligible moved known (by simp [LifecycleFirstFit.openQuestion,
+    LifecycleClick.judgments,known])
+  refine ⟨List.mem_singleton_self _,fun _ h _ => List.mem_singleton.mp h,rfl,?_,
+    fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,?_,e.fresh,?_⟩
+  · have c := e.fit.2.2.1
+    exact ⟨rfl,by simp [LifecycleHoleContext.Filled,row],
+      ⟨rfl,rfl,c.2.2⟩,rfl,by simp [LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+         LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start],
+      ⟨⟨(),by simp [LifecycleClick.single,LifecycleClick.only,pattern,LifecycleClick.patternOn]⟩,
+       trivial,trivial,trivial⟩⟩
+  · simp [LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start,LifecycleClick.single,
+      LifecycleClick.only,pattern,LifecycleClick.patternOn]
+  · intro t h _ ne
+    exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp h))).elim
+
+theorem firstMove : plan current (seen x) [pattern moved] = .act typeStep.action [] [] := by
+  have named := canType.1
+  have ok := canType.2
+  have one : LifecycleClick.offer (seen x) current (row x) =
+      [.typeHole "initial" (key (pattern moved))] := by
+    rw [LifecycleClick.offer,LifecycleClick.lastFit _ named ok [] (by rw [resumed]; rfl) (by simp)]
+    rfl
+  apply typePlan _ _ _ (pattern moved) ?_ _ (by simp) ⟨rfl,⟨q,named⟩,row x,ok⟩
+    (by apply SituatedNextMove.noTextList
+        simp [resumed,LifecycleClick.workerReady,LifecycleClick.canFill,row,
+          LifecycleSplit.parentStatement,state,known])
+  · rw [resumed]
+    exact LifecycleClick.freshOpen x ()
+  rw [resumed] at one ⊢
+  simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
+    LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    Finset.subset_iff,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
+    LifecycleHoleRows.Available] at one ⊢
+  exact (congrArg (fun z => insert Action.stop z.toFinset) one).trans (Finset.pair_comm _ _)
+
+def typed := state x (.typed q) (1/2) (known ++ [.typing (LifecycleClick.judge x q .adequate)])
+def done := state x (.filled q) (9/10) (typed.trail ++ [.fill q (evidence .passingWitness) (1/2) (9/10)])
+
+theorem worked :
+    (step current (seen x) typeStep.action (response current (seen x) typeStep.action)).after = typed ∧
+    plan typed (seen x) [pattern moved] = .act (.attemptFill "initial") [] [] ∧
+    (step typed (seen x) (.attemptFill "initial") v₂).after = done ∧ LifecycleClick.delivered done = true := by
+  refine ⟨?_,?_,?_,?_⟩
+  · change LifecycleClick.apply (seen x) current (.typeHole (row x).hole.id (key (pattern moved)))
+      (.typing (pattern moved) q "adequacy-review" .adequate) = _
+    rw [LifecycleClick.applyTyping _ _ _ _ canType.1 canType.2 (LifecycleClick.oneComparison canType.2)]
+    unfold LifecycleFirstFit.write
+    rw [resumed]
+    rfl
+  · have one : LifecycleClick.actions (seen x) typed = {.attemptFill "initial",.stop} :=
+      SituatedMove.Example.typedMenu _ _ _ _
+    apply fillPlan _ _ _ _ _ one rfl (oneFactPlan _ _ _ one)
+    simp [typed,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start]
+  · change LifecycleClick.apply (seen x) typed (.attemptFill "initial") v₂ = _
+    rw [← show LifecycleClick.click (seen x) typed v₂ =
+      LifecycleClick.apply (seen x) typed (.attemptFill "initial") v₂ from by
+        rw [LifecycleClick.click]
+        exact congrArg (fun a => LifecycleClick.apply (seen x) typed a v₂)
+          (LifecycleClick.fillChoice (seen x) x q (1/2) _ rfl).1]
+    rw [typed,v₂,LifecycleClick.fillClick]
+    norm_num [done,typed,LifecycleClick.update,LifecycleFirstStep.Defaults.provisional,
+      LifecycleTurn.Examples.instrument]
+    rfl
+  · simp [done,LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,state,row,LifecycleStart.start]
+
+theorem next :
+    let t := drive response plannedLength current (seen x) [pattern moved]
+    click input response = .work (run raw) "a" (.act typeStep.action [] []) t ∧
+    t.moves.map MoveOn.action = [typeStep.action,.attemptFill "initial"] ∧
+    t.last = done ∧ t.ending = .delivered ∧
+    t.last.trail.head? = some (.fitted (note (pattern moved) q) .fits) := by
+  have fed : input.fed = raw := by
+    simp [input,atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input3,i₁,
+      raw,show a.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,
+      saved,LifecycleClick.fittedOne,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start,
+      LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+    constructor <;> funext id <;> by_cases eq : id = "a" <;> simp [eq,WholeClickDelivered.pending,
+      LifecycleClick.judgments,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw,
+      SelectionFeasibility.fromSave,SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation]
+  have lookup : WholeClick.lookup input 1 = some a := by simp [WholeClick.lookup,fed,disposed3]; rfl
+  have d : decide input = .work (run raw) 1 a x current (seen x) (.act typeStep.action [] []) [pattern moved] := by
+    unfold decide
+    dsimp only
+    simp only [fed,result3.1.1,lookup]
+    rw [dif_neg (show a.kind ≠ .set [] by decide)]
+    rw [show a.pin = some pin from rfl]
+    dsimp only
+    rw [if_neg (show ¬ ((input.text a.id).source ≠ pin ∨ (input.text a.id).contentHash ≠ pin.sha256) from by
+      simp [input,atSave,input3])]
+    change (if current.mission.entry.id ≠ "a" then _ else
+      Decision.work (run raw) 1 a x current (seen x) (plan current (seen x) [pattern moved]) [pattern moved]) = _
+    rw [firstMove]
+    simp [resumed,state,LifecycleStart.start,x,fromRow,show a.id = "a" from rfl]
+  dsimp only
+  rw [click,d]
+  refine ⟨?_,?_⟩
+  · simp only [complete,show a.id = "a" from rfl,show startIssue input "a" = some .noList from rfl]
+    exact congrArg (ClickRecordOn.work _ _ _) (by rw [← driveIssue response plannedLength current (seen x) [pattern moved]])
+  · simp only [show plannedLength = 4 from rfl,drive,firstMove,worked.1,
+      show (SituatedMove.step (seen x) current typeStep.action (response current (seen x) typeStep.action)).2 =
+        seen x from rfl,show extend [pattern moved] current (seen x) typeStep.action
+        (response current (seen x) typeStep.action) = [pattern moved] from rfl,worked.2.1,
+      show response typed (seen x) (.attemptFill "initial") = v₂ from rfl,worked.2.2.1,
+      show (SituatedMove.step (seen x) typed (.attemptFill "initial") v₂).2 = seen x from rfl,
+      show extend [pattern moved] typed (seen x) (.attemptFill "initial") v₂ = [pattern moved] from rfl,
+      show plan done (seen x) [pattern moved] = .heldAlready from SituatedMove.held _ _ _ _ worked.2.2.2]
+    exact ⟨rfl,trivial,rfl,rfl⟩
+
+end MovedFit
+
 theorem typingChanged :
     let i := input₂ (store' i₁ oldReply)
     let s := LifecycleClick.resume y (i.saved "a")

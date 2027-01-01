@@ -125,7 +125,7 @@ theorem askParent {c : ViewOn V} {s : SavedOn V} {r : Row} (h : canAsk c s r)
   rcases h with h|h
   · obtain ⟨list,read,ok,goals⟩ := h.2.2
     rw [← h.1.2.1] at ok
-    exact ⟨fromList r list,⟨⟨r,h.2.1.1,.inr ⟨h.1.2.2.1,list,read,ok,goals,rfl⟩⟩,names⟩,rfl,rfl⟩
+    exact ⟨fromList r list,⟨⟨r,h.2.1.1,.inr ⟨h.1.2.2.1,list,read,ok,goals,r.hole.place.reading,rfl,rfl⟩⟩,names⟩,rfl,rfl⟩
 
   · exact ⟨r,⟨⟨r,h.1.1,.inl rfl⟩,names⟩,rfl,rfl⟩
 
@@ -534,7 +534,7 @@ theorem agreesWithSplit (ok : Valid l p) (s : LifecycleState) (eq : l.saved.miss
       obtain ⟨parent,here,matchRow⟩ := ok.available.1
       have e := List.inj_on_of_nodup_map ok.unique hr here.1 (h.trans (parentFields _ _ _ matchRow).1.symm)
       subst r
-      rcases matchRow with rfl|⟨_,_,_,_,_,sameParent⟩
+      rcases matchRow with rfl|⟨_,_,_,_,_,_,_,sameParent⟩
       · rfl
       · rw [sameParent]; rfl
     simp only [replace, h, if_true, List.map_map]
@@ -1361,7 +1361,7 @@ theorem listedParent : availableParent listedStart (fromList parent conditions) 
     simp [listedStart,resumeOn,ok]
   rw [atStart]
   refine ⟨⟨⟨parent,⟨by simp [LifecycleStart.start,parent],rfl⟩,.inr
-    ⟨rfl,conditions,?_,ok,?_,rfl⟩⟩,?_⟩,?_⟩
+    ⟨rfl,conditions,?_,ok,?_,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩,?_⟩
   · simp [parentStatement,parent,LifecycleStart.row,conditions]
   · simp [parent]
   · simp [namesPresent,LifecycleStart.start,LifecycleStart.row]
@@ -1460,7 +1460,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
         simp [conditions,JudgedList.issue,JudgedList.goals]
       rw [base]
       simp [listedStart,resumeOn,ok]
-    refine ⟨⟨parent,(askOnList.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).2.1.1,.inr ⟨rfl,conditions,?_,?_,?_,rfl⟩⟩,?_⟩
+    refine ⟨⟨parent,(askOnList.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).2.1.1,.inr ⟨rfl,conditions,?_,?_,?_,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
     · simp [parentStatement,refusalOnList.1,parent,LifecycleStart.row,conditions]
     · simp [conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
     · rw [eq]

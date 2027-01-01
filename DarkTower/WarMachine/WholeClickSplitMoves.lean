@@ -504,6 +504,93 @@ theorem readyParts : accepted.mission.rows = [child answer partA,child answer pa
     afterDraft.1,rowList.1,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,
     partA,partB]
 
+/- A review uses the submitted draft, including the old citation. Only
+the row's current place moved. The saved batch is the one being reviewed. -/
+namespace MovedDraft
+
+def moved : LifecycleStart.StartInput :=
+  {input with text := {input.text with source := {input.text.source with path := "elsewhere"}, receiptHash := "new"}}
+def row := LifecycleStart.row moved
+def resumed := LifecycleClick.resumeOn moved true (some drafted) (some conditions)
+
+theorem rows : resumed.mission.rows = [row] := by
+  change drafted.mission.rows.map (reanchor moved) = _
+  rw [afterDraft.1,rowList.1,rowList.2.1]
+  simp [parent,row,moved,input,LifecycleStart.row,LifecycleStart.Example.single,
+    LifecycleStart.Example.text,reanchor]
+
+theorem same : resumed.trail = drafted.trail ∧ resumed.splits = drafted.splits ∧
+    resumed.mission.wantOf = drafted.mission.wantOf := ⟨rfl,rfl,rfl⟩
+
+theorem onOffer :
+    pending sent.2 resumed "initial" = [offeredDraft] ∧ canAsk sent.2 resumed row := by
+  have p : pending sent.2 resumed "initial" = pending sent.2 drafted "initial" := by
+    have eq (a : Action) : prior resumed a = prior drafted a := refreshPrior moved drafted a
+    unfold pending
+    rw [same.1]
+    apply congrArg (fun f => drafted.trail.flatMap f)
+    funext e
+    cases e <;> try rfl
+    simp only
+    split <;> try rfl
+    apply List.filter_congr
+    intro t _
+    apply Bool.eq_iff_iff.mpr
+    simp [reviewedName,sharesMatch,same.1,same.2.1,eq]
+  refine ⟨p.trans pendingDraft,?_⟩
+  have h := LifecycleSplit.Example.Refusal.ready
+  have old : drafted.mission.rows = [parent] := by rw [afterDraft.1,rowList.1,rowList.2.1]
+  have clear : ¬ workerReady sent.2 drafted parent := by simp [workerReady,canFill,parent,LifecycleStart.row]
+  have listed := h.resolve_right clear
+  have listed' : listedAsk sent.2 resumed row := by
+    simp [listedAsk,maySplit,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,Available,
+      narrow,parentStatement,rows,old,same.1,same.2.2,row,parent,LifecycleStart.row,moved,
+      input,LifecycleStart.Example.single,LifecycleStart.Example.text] at listed ⊢
+    exact listed
+  exact .inl listed'
+
+theorem valid : accepts ⟨resumed⟩ answer := by
+  have old : drafted.mission.rows = [parent] := by rw [afterDraft.1,rowList.1,rowList.2.1]
+  refine ⟨{validAnswer.1 with available := ?_, unique := ?_,parts := ?_,fitted := ?_},
+    validAnswer.2.1,validAnswer.2.2⟩
+  · have h := (onOffer.2.resolve_right (by simp [workerReady,canFill,row,LifecycleStart.row])).2.2
+    have goals := h
+    obtain ⟨ls,statement,issue,eq⟩ := goals
+    have first : parentStatement resumed row = some conditions := by
+      simp [parentStatement,same.1,afterDraft.2,refusalOnList.1,row,LifecycleStart.row,moved,conditions]
+    rw [first] at statement
+    cases statement
+    refine ⟨⟨row,⟨by simp [rows],rfl⟩,.inr
+      ⟨rfl,conditions,first,issue,eq,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
+    simp [namesPresent,rows,row,LifecycleStart.row]
+  · simp [rows]
+  · have h := validAnswer.1.parts
+    simpa [used,ancestor,Ledger.splits,rows,old,same.1,same.2.1,same.2.2,row,parent,LifecycleStart.row,moved] using h
+  · have h := validAnswer.1.fitted
+    have a : LifecyclePlanBoundary.creditedRows resumed.mission = [] := by
+      simp [LifecyclePlanBoundary.creditedRows,rows,row,LifecycleStart.row,LifecycleHoleContext.Filled]
+    have b : LifecyclePlanBoundary.creditedRows drafted.mission = [] := by
+      simp [LifecyclePlanBoundary.creditedRows,old,parent,LifecycleStart.row,LifecycleHoleContext.Filled]
+    have facts : LifecycleFirstFit.facts resumed.mission = LifecycleFirstFit.facts drafted.mission := by
+      rw [LifecycleFirstFit.facts,LifecycleFirstFit.facts,a,b,same.2.2]
+      rfl
+    simpa only [Fitted,splitFit,citedAt,sourceText,refusalText,refusalOnList.1,same.1,same.2.2,facts] using h
+
+theorem reviewed :
+    let t := apply sent.2 resumed (.splitBy "initial" offeredDraft.name) (.review answer)
+    t = (split ⟨resumed⟩ answer).saved ∧
+    t.splits = resumed.splits ++ [⟨resumed,answer,true,[partA.posterior,partB.posterior]⟩] := by
+  have listed : listedSplit sent.2 answer := (batch.2.2.2.2 offeredDraft (by simp)).2.2.2.2.1
+  have eq : answer.draft = offeredDraft := rfl
+  have atRow : ∃ r, r.hole.id = "initial" ∧ canAsk sent.2 resumed r := ⟨row,rfl,onOffer.2⟩
+  simp [apply,reviewReply,onOffer.1,atRow,eq,listed,valid]
+  rw [show (split ⟨resumed⟩ answer).saved.splits = _ from splitEntries ⟨resumed⟩ answer]
+  simp [valid]
+  rfl
+
+end MovedDraft
+
 theorem entriesNow : accepted.splits = [⟨drafted,answer,true,[partA.posterior,partB.posterior]⟩] := by
   rw [installed,show (LifecycleSplit.split ⟨drafted⟩ answer).saved.splits = _ from splitEntries ⟨drafted⟩ answer]
   have noRecord : drafted.splits = [] := by

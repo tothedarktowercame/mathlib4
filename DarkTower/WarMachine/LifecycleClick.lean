@@ -1086,7 +1086,9 @@ theorem oneComparison [Subsingleton V] {s : SavedOn V} {p : FittedPattern V} {r 
 
 /-- A positive entry records the fit verdict. Check the present row and
 the named square with the existing eligibility test. The square itself
-comes from the caller, never from a saved function. -/
+comes from the caller, never from a saved function. Supply the original
+pattern with its original reading after a move. Its note still matches,
+and Cited compares the current row to the cited content hash. -/
 def fitsInHand (s : SavedOn V) (r : Row) : List (String × String) :=
   s.trail.filterMap fun
     | .fitted f .fits =>
@@ -1128,7 +1130,7 @@ theorem sameEligibility (s : SavedOn V) (r : Row) {p u : FittedPattern V} {q z :
       have h := cited.2.2.1 w.val (ap w.property)
       exact ⟨by rw [← (Prod.mk.inj (Prod.mk.inj e).2).1,← (Prod.mk.inj (Prod.mk.inj e).2).2]; exact h.1,
         by rw [← (Prod.mk.inj (Prod.mk.inj e).2).2]; exact h.2⟩
-    refine ⟨ok.listed,ok.unique,ok.untyped,⟨ok.fit.1,ok.fit.2.1,⟨cited.1.trans reading,
+    refine ⟨ok.listed,ok.unique,ok.untyped,⟨ok.fit.1,ok.fit.2.1,⟨cited.1.trans (congrArg (·.contentHash) reading),
       cited.2.1.trans row,?_,author ▸ cited.2.2.2.1,judge ▸ cited.2.2.2.2.1,
       by change u.judge ≠ u.fitter; rw [← judge,← author]; exact cited.2.2.2.2.2⟩,rfl,ok.fit.2.2.2.2.1,
       joint ok.fit.2.2.2.2.2⟩,ok.work,?_,?_,?_⟩
@@ -1752,11 +1754,16 @@ def fromList (r : Row) (list : JudgedList V) : Row :=
   let words := String.intercalate "\n" (list.conditions.map (·.words))
   {r with hole := {r.hole with typing := .typed words}, belief := some (r.belief.getD provisional.adequacy)}
 
+/-- A waiting draft retains the place it cited. A move of the same
+bytes changes only the reading of the untyped row. The draft must still
+match its span, statement, shares, needs, resolver and scope. -/
 def parentOn (s : SavedOn V) (r parent : Row) :=
   r = parent ∨
     (r.hole.typing = .untyped ∧ ∃ list, parentStatement s r = some list ∧
       list.issue r.hole.place.reading.contentHash = none ∧
-      list.goals = s.mission.wantOf r.hole.id ∧ parent = fromList r list)
+      list.goals = s.mission.wantOf r.hole.id ∧
+      ∃ old : MissionReading, old.contentHash = r.hole.place.reading.contentHash ∧
+        parent = fromList {r with hole := {r.hole with place := {r.hole.place with reading := old}}} list)
 
 def availableParent (s : SavedOn V) (parent : Row) :=
   (∃ r, Available s.mission.rows r ∧ parentOn s r parent) ∧ namesPresent s
@@ -1837,7 +1844,7 @@ def reviewedName (s : SavedOn V) (id name : String) :=
 
 theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) :
     r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
-  rcases h with rfl|⟨_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
+  rcases h with rfl|⟨_,_,_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
 
 theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
@@ -1852,7 +1859,7 @@ theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
       rw [same]
   rw [LifecycleClick.prior,found]
   have b := ok.prior
-  rcases matchRow with rfl|⟨_,_,_,_,_,same⟩
+  rcases matchRow with rfl|⟨_,_,_,_,_,_,_,same⟩
   · simp [b]
   · rw [same] at b
     simp [fromList] at b
@@ -4348,7 +4355,7 @@ theorem resetRefusal (s : SavedOn V) (id hash : String)
 theorem oldFitExcluded (c : ViewOn V) (s : SavedOn V) (r : Row) (p : FittedPattern V)
     (changed : r.hole.place.reading.contentHash ≠ p.reading.contentHash) :
     ¬ EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r :=
-  fun ok => changed (congrArg (·.contentHash) ok.fit.2.2.1.1)
+  fun ok => changed ok.fit.2.2.1.1
 
 theorem askChoice (c : View) (x : StartInput) (l : List Entry) (a : Action)
     (one : offer c (state x .untyped (1/2) l) (row x) = [a])
@@ -4879,7 +4886,7 @@ theorem available : EligibleIndex library.text startRows.mission (judgments star
   LifecycleFirstFit.transfer SituatedTypingChoice.Forecast.eligible.1 rfl
 
 theorem named : askable library startRows (row input).hole.id (cat.get a).1 := by
-  refine ⟨⟨available.fit.2.2.1.2.1.symm,congrArg (·.contentHash) available.fit.2.2.1.1.symm,?_⟩,?_⟩
+  refine ⟨⟨available.fit.2.2.1.2.1.symm,available.fit.2.2.1.1.symm,?_⟩,?_⟩
   · simp only [library,ViewOn.library,sampleKeys,keys]
     exact List.mem_map.mpr ⟨_,List.mem_map.mpr ⟨_,List.get_mem cat a,rfl⟩,rfl⟩
   · simp [answered,refused,startRows]
