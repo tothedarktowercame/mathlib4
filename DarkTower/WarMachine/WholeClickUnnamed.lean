@@ -243,7 +243,7 @@ def hand (i : ClickInput) (r : RunRecord) (t : Target) (row : Row String) : Deci
       if text.source ≠ pin ∨ text.contentHash ≠ pin.sha256 then .error r (.staleReading row.id)
       else
         let x := LifecycleStart.fromRow row text h
-        let s := LifecycleClick.resume x (i.saved row.id)
+        let s := WholeClick.working i (LifecycleClick.resume x (i.saved row.id))
         if s.mission.entry.id ≠ row.id then .error r (.wrongSavedId row.id)
         else .work r t row x s (i.view row.id) (WholeClick.plan s (i.view row.id) (i.patterns row.id)) (i.patterns row.id)
 
@@ -258,7 +258,7 @@ def decide (i : ClickInput) : Decision :=
       | none => .error r (.missingTarget t)
       | some row => hand z r t row
 
-def click (i : ClickInput) (v : WholeClick.Reply) := WholeClick.complete (decide i) v (WholeClick.startIssue i) i.frame
+def click (i : ClickInput) (v : WholeClick.Reply) := WholeClick.complete (decide i) v (WholeClick.startIssue i) i.frame i.costs
 def store' (i : ClickInput) (v : WholeClick.Reply) : WholeClick.Store :=
   WholeClick.storeAt i.saved (click i v) WholeClick.plannedLength
 
@@ -656,16 +656,16 @@ theorem step (i : ClickInput) (r : Raw) (t : Target) (row : Row String) (z : Lif
     (hr : (WholeClickDelivered.ready i).raw = r) (ht : selected (run r) = some t)
     (hl : lookup r t = some row) (h : row.kind ≠ .set []) (hp : row.pin = some pin)
     (hx : LifecycleStart.fromRow row (i.text row.id) h = z) (text : i.text row.id = ⟨pin,pin.sha256,"receipt"⟩)
-    (hs : LifecycleClick.resume z (i.saved row.id) = s) (id : s.mission.entry.id = row.id) :
+    (hs : WholeClick.working i (LifecycleClick.resume z (i.saved row.id)) = s) (id : s.mission.entry.id = row.id) :
     decide i = .work (run r) t row z s (i.view row.id) (WholeClick.plan s (i.view row.id) (i.patterns row.id)) (i.patterns row.id) := by
   unfold decide
   dsimp only
   rw [if_neg hu,hr,ht]
   simp only [hl, hand, dif_neg h, hp, show (WholeClickDelivered.ready i).text row.id = i.text row.id from rfl,
     show (WholeClickDelivered.ready i).saved row.id = i.saved row.id from rfl,
-    show (WholeClickDelivered.ready i).view row.id = i.view row.id from rfl, hx, hs, id]
-  simp [text]
-  exact ⟨rfl,rfl⟩
+    show (WholeClickDelivered.ready i).view row.id = i.view row.id from rfl, hx]
+  rw [if_neg (show ¬ ((i.text row.id).source ≠ pin ∨ (i.text row.id).contentHash ≠ pin.sha256) from by simp [text]),show WholeClick.working (WholeClickDelivered.ready i) (LifecycleClick.resume z (i.saved row.id)) = s from hs,if_neg (not_not.mpr id)]
+  rfl
 
 theorem fixture_click1 :
     click i1 replies = .work (run mixed) "a" (.act (.fitRow "initial") [] [])
@@ -702,7 +702,7 @@ def firstMove : ClickRecord → Option WholeClick.Move
   | .work _ _ _ t => t.moves.head?
   | _ => none
 
-theorem unnamed_today (i : ClickInput) (r : Raw) (frame : i.frame = none) (hu : ¬ ∀ x ∈ i.raw.roster, x.kind ≠ .none)
+theorem unnamed_today (i : ClickInput) (r : Raw) (frame : i.frame = none) (base : i.costs = LifecycleCostLearning.initial) (hu : ¬ ∀ x ∈ i.raw.roster, x.kind ≠ .none)
     (hr : (WholeClickDelivered.ready i).raw = r) (ht : selected (run r) = some 1)
     (hl : lookup r 1 = some b) (hs : i.saved "b" = none)
     (text : i.text "b" = ⟨pin,pin.sha256,"receipt"⟩)
@@ -716,7 +716,7 @@ theorem unnamed_today (i : ClickInput) (r : Raw) (frame : i.frame = none) (hu : 
     (LifecycleClick.first xb name).trail.length = 2 := by
   have t := LifecycleClick.run_two xb name
   have d := step i r 1 b xb (LifecycleClick.resume xb none) hu hr ht hl (by decide) rfl
-    (by rw [show b.id = "b" from rfl,text]; rfl) text (by rw [show b.id = "b" from rfl,hs]) rfl
+    (by rw [show b.id = "b" from rfl,text]; rfl) text (by rw [show b.id = "b" from rfl,hs,WholeClick.working,base]; rfl) rfl
   refine ⟨?_,(LifecycleStart.no_benefit_first_step xb rfl).2,?_⟩
   · have chosen : WholeClick.plan (LifecycleClick.resume xb none) (LifecycleClick.seen xb) (i.patterns b.id) =
         .act (.fitRow "initial") [] [] := WholeClick.freshPlan xb () _ _
@@ -724,7 +724,7 @@ theorem unnamed_today (i : ClickInput) (r : Raw) (frame : i.frame = none) (hu : 
     have eq : LifecycleClick.apply (LifecycleClick.seen xb) (LifecycleClick.resume xb none)
         (.fitRow "initial") (LifecycleClick.fitReply xb name) = LifecycleClick.fitted xb name := by
       rw [LifecycleClick.fitted,LifecycleClick.click,t.1.1]
-    simp only [WholeClick.complete,firstMove,frame,show WholeClick.plannedLength = 4 from rfl,
+    simp only [WholeClick.complete,firstMove,frame,base,show WholeClick.plannedLength = 4 from rfl,
       WholeClick.drive,chosen,naming,if_true,WholeClick.step,SituatedMove.step,eq]
     rfl
   · rw [t.2.1]; exact ⟨rfl,rfl,rfl⟩
@@ -735,14 +735,14 @@ theorem fixture_click3 : firstMove (click i3 naming) = some
     change WholeClickDelivered.feed i3.saved mixed = _
     rw [fixture_click2]
     exact congrArg (fun r : Raw => {r with budget := 120}) WholeClickDelivered.Example.feed3
-  exact (unnamed_today i3 after rfl (by intro h; exact h b (by simp [i3,i1,mixed,raw]) rfl) hr resultLast.1
+  exact (unnamed_today i3 after rfl rfl (by intro h; exact h b (by simp [i3,i1,mixed,raw]) rfl) hr resultLast.1
     (by simp [lookup,accounts.2.2]; rfl)
     (by rw [fixture_click2,WholeClickDelivered.Example.saved2,WholeClickDelivered.Example.saved1]
         simp [WholeClick.Example.i₁,WholeClick.Example.input3]) rfl rfl).1
 
 theorem only_b : firstMove (click alone naming) = some
     ⟨.fitRow "initial",LifecycleClick.fitReply xb name,LifecycleClick.resume xb none,LifecycleClick.fitted xb name,[],[],none⟩ :=
-  (unnamed_today alone onlyB rfl (by intro h; exact h b (by simp [alone,onlyB]) rfl)
+  (unnamed_today alone onlyB rfl rfl (by intro h; exact h b (by simp [alone,onlyB]) rfl)
     (by change WholeClickDelivered.feed (fun _ => none) onlyB = _; rw [WholeClickDelivered.feed_none]; rfl) resultLone.1 (by simp [lookup,accounts.2.1]; rfl) rfl rfl rfl).1
 
 end Example

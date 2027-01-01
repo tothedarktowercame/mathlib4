@@ -253,7 +253,7 @@ open SituatedTypingChoice.Forecast (cat Id trial3 model3)
 open LifecycleHoleContext (Filled held)
 
 def view : ViewOn (Fin 3) := ⟨text,input.text.contentHash,[]⟩
-def saved : SavedOn (Fin 3) := ⟨two,[],[]⟩
+def saved : SavedOn (Fin 3) := ⟨two,[],[],none⟩
 
 theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
     trial view cat saved (SituatedTypingChoice.Forecast.Q q h) (by decide : 2 ≤ 3) = trial3 q h := by
@@ -273,7 +273,7 @@ theorem agrees (q : ℝ) (h : 0 ≤ q ∧ q ≤ 1) :
 
 def one : Catalogue (Fin 3) := [(alt,.fits)]
 def partialMission : SavedOn (Fin 3) :=
-  ⟨{ two with stated := ⟨{1},fun _ _ => "Jobs clash."⟩ },[],[]⟩
+  ⟨{ two with stated := ⟨{1},fun _ _ => "Jobs clash."⟩ },[],[],none⟩
 
 theorem partialStart : initial one partialMission = ((({1},start),none,none),none) ∧
     wanted partialMission = {0,1} ∧

@@ -28,14 +28,14 @@ LifecycleSplit.needsParts supplies earlier names for valid splits. -/
 def needsOf (i : Fin p.parts.length) : Finset (Fin p.parts.length) :=
   Finset.univ.filter fun j => (p.parts.get j).id ∈ (p.parts.get i).needs
 
-def accepted := mass (needsOf p) (fun i => fillChance (p.parts.get i))
+def accepted := mass (needsOf p) (fun i => fillChance (p.parts.get i) s.current)
   (fun i => (p.parts.get i).goal) ∅
 
 def forecast (z : Finset V) :=
-  approval p * accepted p z + (1 - approval p) * refused c s p z
+  approval p * accepted s p z + (1 - approval p) * refused c s p z
 
 theorem acceptedFree (h : SituatedSplitRow.flatPart p) :
-    accepted p = SituatedSplitRow.accepted s p := by
+    accepted s p = SituatedSplitRow.accepted s p := by
   have empty (i : Fin p.parts.length) : needsOf p i = ∅ := by
     unfold needsOf
     rw [(h.2 _ (List.get_mem _ i)).1]
@@ -49,12 +49,12 @@ theorem forecastFree (h : SituatedSplitRow.flatPart p) :
   simp only [forecast, SituatedSplitRow.forecast, acceptedFree s p h]
 
 theorem forecastNonnegative (z : Finset V) : 0 ≤ forecast c s p z := by
-  have h (i : Fin p.parts.length) : 0 ≤ fillChance (p.parts.get i) ∧ fillChance (p.parts.get i) ≤ 1 := by
+  have h (i : Fin p.parts.length) : 0 ≤ fillChance (p.parts.get i) s.current ∧ fillChance (p.parts.get i) s.current ≤ 1 := by
     unfold fillChance
     split
     · exact SituatedSplitRow.bounds _
     · simp
-  have good : 0 ≤ accepted p z := by
+  have good : 0 ≤ accepted s p z := by
     unfold accepted mass
     apply Finset.sum_nonneg
     intro u _
@@ -70,7 +70,7 @@ theorem forecastNonnegative (z : Finset V) : 0 ≤ forecast c s p z := by
     (mul_nonneg (sub_nonneg.mpr (SituatedSplitRow.approvalBounds p).2) back)
 
 theorem forecastTotal : ∑ z, forecast c s p z = 1 := by
-  have good : ∑ z, accepted p z = 1 := by
+  have good : ∑ z, accepted s p z = 1 := by
     unfold accepted mass
     rw [Finset.sum_comm]
     simp only [Finset.sum_ite_eq', Finset.mem_univ, if_true]
@@ -162,12 +162,12 @@ theorem assembly :
     twoPasses
   rw [all, show (Finset.univ : Finset (Fin lemmaPlan.parts.length)) = {0,1} by decide +kernel,
       Finset.prod_pair (by decide +kernel)]
-  simp only [fillChance, if_pos yes.1, if_pos yes.2]
+  simp only [fillChance,LifecycleClick.liveWins, if_pos yes.1, if_pos yes.2]
   norm_num [prob, SituatedTypingChoice.Forecast.passing, SituatedHandOver.bound, post,
     LifecycleClick.update, LifecycleFirstStep.Defaults.provisional,
     LifecycleTurn.Examples.instrument, lemmaPlan, a, b]
 
-theorem noAssemblyAlone : accepted lemmaPlan {false} = 0 := by
+theorem noAssemblyAlone : accepted lemmaSave lemmaPlan {false} = 0 := by
   unfold accepted mass
   apply Finset.sum_eq_zero
   intro u _
@@ -224,7 +224,7 @@ theorem chainAssembly :
     fin_cases i <;> decide +kernel
   rw [all, show (Finset.univ : Finset (Fin chain.parts.length)) = {0,1,2} by decide +kernel,
       Finset.prod_insert (by decide +kernel), Finset.prod_pair (by decide +kernel)]
-  simp only [fillChance, if_pos (yes 0), if_pos (yes 1), if_pos (yes 2)]
+  simp only [fillChance,LifecycleClick.fixedWins, if_pos (yes 0), if_pos (yes 1), if_pos (yes 2)]
   norm_num [prob, SituatedTypingChoice.Forecast.passing, SituatedHandOver.bound, post,
     LifecycleClick.update, LifecycleFirstStep.Defaults.provisional,
     LifecycleTurn.Examples.instrument, chain]

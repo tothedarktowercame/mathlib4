@@ -649,14 +649,14 @@ theorem worksOn (i : WholeClick.ClickInput) (reply : WholeClick.Reply) (id : Str
               · rename_i key
                 cases work
                 exact ⟨t,row,pin,pick,found,rfl,has,not_ne_iff.mp (not_or.mp text).1,
-                  not_ne_iff.mp (not_or.mp text).2,h,not_ne_iff.mp key⟩
+                  not_ne_iff.mp (not_or.mp text).2,h,(WholeClick.workingId i _).symm.trans (not_ne_iff.mp key)⟩
   · rintro ⟨t,row,pin,pick,found,rfl,has,src,hash,h,key⟩
     unfold WholeClick.click WholeClick.decide
     dsimp only
     rw [pick]
     dsimp only
     rw [found]
-    simp only [dif_neg h,has,src,hash,ne_eq,not_true_eq_false,or_self,if_false,key]
+    simp only [dif_neg h,has,src,hash,ne_eq,not_true_eq_false,or_self,if_false,WholeClick.workingId,key]
     exact ⟨_,_,_,rfl⟩
 
 namespace BudgetExample
@@ -1998,7 +1998,7 @@ theorem yesWorks :
     have no : ¬ ((i.text r.id).source ≠ pin ∨ (i.text r.id).contentHash ≠ pin.sha256) :=
       not_or.mpr ⟨not_not.mpr rfl,not_not.mpr rfl⟩
     simp only [WholeClick.decide,winner,read,dif_neg kind,show r.pin = some pin from rfl,
-      if_neg no,if_neg (not_not.mpr atRow)]
+      if_neg no,WholeClick.working,show i.costs.seen = ∅ from rfl,if_true,if_neg (not_not.mpr atRow)]
   have valid : account i = some field := by
     simp only [account,dis,if_pos (And.intro (selectedAdmitted _ _ _ winner) ok),dec]
   have rest : next i ((initial fresh).erase "a") = (none,[]) := by
@@ -2259,7 +2259,7 @@ private theorem admittedB : account input = some rows := by
     show (input.text "b").source = pin from rfl,show (input.text "b").contentHash = pin.sha256 from rfl,
     show input.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
   have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
-  simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,show savedB.mission.entry.id = "b" from id,
+  simp only [WholeClick.workingId,LifecycleClick.resumeOn,LifecycleClick.refresh,show savedB.mission.entry.id = "b" from id,
     not_true_eq_false,if_false]
 
 private theorem offered : available input rows = {1} := by
@@ -2400,7 +2400,7 @@ private theorem finalChoice : WholeClickNaming.naming state answer = none := by
   let s := LifecycleClick.resume start (some (LifecycleClick.appendPassive savedB (.skim note)))
   rw [WholeClickNaming.naming,WholeClickNaming.decide,fixed,
     WholeClickUnnamed.Example.step state field 1 namedB start s notAll (still.trans fed)
-      WholeClickNaming.Example.picked find (by decide) rfl rfl rfl (by rw [show namedB.id = "b" from rfl,noteSaved.1])
+      WholeClickNaming.Example.picked find (by decide) rfl rfl rfl (by rw [show namedB.id = "b" from rfl,noteSaved.1]; rfl)
       (show savedB.mission.entry.id = "b" from id)]
   rfl
 
@@ -2435,7 +2435,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
       show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
       show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
     have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
-    simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
       show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
     rfl
   have link : trace.last.mission.entry.link = some (.inl answer.benefit) := by
@@ -2444,7 +2444,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
   have seen : EntryOn.skim note ∈ s.trail := by
     change EntryOn.skim note ∈ savedB.trail ++ [.skim note]
     simp
-  have saved : ∃ z, (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last)) "b" = some z ∧
+  have saved : ∃ z, (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some (WholeClick.persisted trace.last))) "b" = some z ∧
       z.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ z.trail := by
     split
     · exact ⟨_,noteSaved.1,namedClick.2.2.2,seen⟩
@@ -2455,7 +2455,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     split <;> exact link
   rw [store',click,asked]
   simp only [handoff,List.isEmpty_nil,if_true,WholeClick.click,chosen,WholeClick.complete,WholeClick.storeAt,
-    show state.frame = none from rfl]
+    show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl]
   rw [List.take_of_length_le (WholeClick.bounded reply _ s v ps).1,
     WholeClick.savedLast reply WholeClick.plannedLength s v state.saved namedB.id ps]
   simp only [WholeClick.closeStore,if_pos (WholeClick.bounded reply _ s v ps).1,show namedB.id = "b" from rfl]
@@ -2466,9 +2466,9 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     split <;> rfl
   change ∃ z, (match trace.ending with
     | .returned _ | .lengthReached _ => Function.update
-        (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last))
-        "b" (some ({trace with listIssue := WholeClick.startIssue state "b"} : WholeClick.TraceOn Unit).saved)
-    | _ => if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some trace.last)) "b" =
+        (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some (WholeClick.persisted trace.last)))
+        "b" (some (WholeClick.persisted ({trace with listIssue := WholeClick.startIssue state "b"} : WholeClick.TraceOn Unit).saved))
+    | _ => if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some (WholeClick.persisted trace.last))) "b" =
     some z ∧ z.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ z.trail
   rw [changeIssue]
   cases trace.ending <;> first
@@ -2501,7 +2501,7 @@ theorem namedWork :
       show (state.text "b").source = pin from rfl,show (state.text "b").contentHash = pin.sha256 from rfl,
       show state.conditions "b" = none from rfl,ne_eq,not_true_eq_false,or_self,if_false]
     have id := (WholeClickNaming.accepted _ _ _ _ WholeClickNaming.Example.positive).2.1
-    simp only [LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
+    simp only [WholeClick.working,show state.costs.seen = ∅ from rfl,if_true,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendPassive,
       show savedB.mission.entry.id = "b" from id,not_true_eq_false,if_false]
     rfl
   · change trace.last.mission.entry.link = _

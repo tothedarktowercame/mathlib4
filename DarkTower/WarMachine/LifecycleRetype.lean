@@ -371,7 +371,7 @@ theorem write (old : String) (i : ℕ) (h : candidate c s r p q)
     let result := LifecycleFirstFit.write h.2.2 (fun _ => q) receipt effective
     retype c s (record r old i p q) (.typing p q receipt d omitted words) =
       replace ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d
-        (missing s r.hole.id p) (LifecycleClick.partFacts a r.hole.id p omitted) words,s.splits⟩ r.hole.id := by
+        (missing s r.hole.id p) (LifecycleClick.partFacts a r.hole.id p omitted) words,s.splits,s.current⟩ r.hole.id := by
   dsimp only [retype,record]
   have named : heldFit c (withdraw s r.hole.id) (clear r.hole.id r).hole.id p q := by
     rw [(fields _ _).1]
@@ -481,7 +481,7 @@ theorem accepted (old : String) (i : ℕ) (ok : candidate c s r p q)
     let b := LifecycleFirstFit.breadcrumb (clear r.hole.id r) p (fun _ => q) receipt .adequate
     let t := replace ⟨(LifecycleFirstFit.write ok.2.2 (fun _ => q) receipt .adequate).1,
       s.trail ++ [.typing b ∅ .adequate (missing s r.hole.id p)
-        (LifecycleClick.partFacts (withdraw s r.hole.id) r.hole.id p ∅) ""],s.splits⟩ r.hole.id
+        (LifecycleClick.partFacts (withdraw s r.hole.id) r.hole.id p ∅) ""],s.splits,s.current⟩ r.hole.id
     have hrow : row' ∈ t.mission.rows := List.mem_map.mpr ⟨_,a.1,by simp [reset,clear,row']⟩
     have hash := ok.1.choose_spec.choose_spec.1.2.2.2.2.1
     have text := ok.2.1.1.2.1
@@ -1211,7 +1211,7 @@ theorem workLoses :
   have low := beliefs.2.2.1
   have no : ¬ LifecycleClick.beats failed "initial" := by
     intro win
-    exact SituatedHandOver.retryOut c failed "initial" low
+    exact SituatedHandOver.retryOut c failed (by rw [failed,diagnosed]; rfl) "initial" low
       ((SituatedHandOver.offered _ _ _).mpr ⟨alternativeReady.2.2.1,win⟩)
   refine ⟨?_,by rw [low,LifecycleClick.retryScore],no⟩
   apply Finset.eq_empty_iff_forall_notMem.mpr

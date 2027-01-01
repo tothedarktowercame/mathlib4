@@ -114,7 +114,7 @@ theorem delivered_never_chosen (i : WholeClick.ClickInputOn V) (v : WholeClick.R
 
 theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V) {r id a trace}
     (h : clickOn i v = .work r id a trace) (done : trace.ending = .delivered) :
-    storeOn i v id = (if trace.moves.isEmpty then i.saved id else some trace.last) ∧ ∀ u r' a' t',
+    storeOn i v id = (if trace.moves.isEmpty then i.saved id else some (WholeClick.persisted trace.last)) ∧ ∀ u r' a' t',
       clickOn {i with saved := storeOn i v} u ≠ .work r' id a' t' := by
   unfold clickOn WholeClick.click at h
   cases d : WholeClick.decide (readyOn i) with
@@ -122,20 +122,20 @@ theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V
   | work r t row x s c act ps =>
     rw [d] at h
     cases h
-    have bound := WholeClick.runBounds v WholeClick.plannedLength s c ps (readyOn i).frame
+    have bound := WholeClick.runBounds v WholeClick.plannedLength s c ps (readyOn i).frame (readyOn i).costs
     have hd := bound.2 done
-    let t := WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame
-    have saved : storeOn i v row.id = (if t.moves.isEmpty then i.saved row.id else some t.last) := by
+    let t := WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame (readyOn i).costs
+    have saved : storeOn i v row.id = (if t.moves.isEmpty then i.saved row.id else some (WholeClick.persisted t.last)) := by
       rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
-          List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps (readyOn i).frame]
-      have ending : (WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame).ending = .delivered := done
+          List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps (readyOn i).frame (readyOn i).costs]
+      have ending : (WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame (readyOn i).costs).ending = .delivered := done
       simp only [WholeClick.closeStore,if_pos bound.1,ending]
       unfold t
       split <;> first | rfl | exact Function.update_self _ _ _
     refine ⟨saved,fun u => ?_⟩
     split at saved
     · rename_i h
-      rw [WholeClick.emptyLast _ _ _ _ ps _ h,(WholeClick.chosen_is_layer1 _ d).2.2.2.2.1] at hd
+      rw [WholeClick.emptyLast _ _ _ _ ps _ _ h,(WholeClick.chosen_is_layer1 _ d).2.2.2.2.1,WholeClick.workingDelivered] at hd
       cases e : (readyOn i).saved row.id with
       | none =>
         rw [e] at hd
@@ -533,7 +533,87 @@ theorem selectedPeer : selected (run (ready peerNext).raw) = some 1 :=
 
 def xd := LifecycleStart.fromRow d (next.text "d") (by decide)
 
-theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (frame : i.frame = none)
+theorem freshWith (z : LifecycleStart.StartInput) (tab : LifecycleCostLearning.Counts) (ps : WholeClick.Supply Unit) :
+    WholeClick.plan (WholeClick.afterReceipt (LifecycleClick.resume z none) ⟨tab,∅,0,0⟩)
+      (LifecycleClick.seen z) ps = .act (.fitRow "initial") [] [] := by
+  apply WholeClick.askPlan _ _ _ "initial"
+  · simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleClick.resume,LifecycleClick.resumeOn,
+      LifecycleClick.fresh,LifecycleClick.freshFor,WholeClick.afterReceipt,LifecycleStart.start,LifecycleStart.row,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff]
+  · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.resume,
+      LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,WholeClick.afterReceipt,
+      LifecycleStart.start,LifecycleStart.row,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleClick.needsWrite,LifecycleClick.typingKeys,
+      LifecycleClick.fullInHand,LifecycleClick.fitsInHand,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff]
+    exact Finset.pair_comm _ _
+  · apply SituatedNextMove.noExtra
+    intro r _
+    rintro (h|h)
+    · have miss := h.1.2.2.2.2
+      simp [LifecycleClick.narrow,LifecycleClick.inHandParts,LifecycleSplit.singleMiss,
+        WholeClick.afterReceipt,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,
+        LifecycleClick.freshFor] at miss
+    · cases t : r.hole.typing <;> simp [LifecycleClick.workerReady,LifecycleClick.reported,
+        LifecycleClick.workerHistory,t,WholeClick.afterReceipt,LifecycleClick.resume,LifecycleClick.resumeOn,
+        LifecycleClick.fresh,LifecycleClick.freshFor] at h
+
+set_option maxHeartbeats 600000 in
+theorem freshAt (i : ClickInput) (z : Row String) (v : WholeClick.Reply)
+    (chosen : selected (run (ready i).raw) = some 1)
+    (lookup : WholeClick.lookup (ready i) 1 = some z)
+    (nonempty : z.kind ≠ .set []) (pinned : z.pin = some pin)
+    (text : (ready i).text z.id = ⟨pin,pin.sha256,"receipt"⟩)
+    (empty : (ready i).saved z.id = none) (noList : i.conditions z.id = none)
+    (view : i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z (i.text z.id) nonempty)) :
+    let start := LifecycleStart.fromRow z (i.text z.id) nonempty
+    let before := WholeClick.working i (LifecycleClick.resume start none)
+    let action := SituatedMove.Result.act (.fitRow "initial") [] []
+    click i v = .work (run (ready i).raw) z.id action
+      (WholeClick.drive v WholeClick.plannedLength before (i.view z.id) (i.patterns z.id) i.frame i.costs) := by
+  let start := LifecycleStart.fromRow z ⟨pin,pin.sha256,"receipt"⟩ nonempty
+  have decision : WholeClick.decide (ready i) = .work (run (ready i).raw) 1 z start
+      (WholeClick.working i (LifecycleClick.resume start none)) (i.view z.id) (.act (.fitRow "initial") [] []) (i.patterns z.id) := by
+    unfold WholeClick.decide
+    dsimp only
+    rw [ready,readyFed]
+    simp only [chosen, lookup, dif_neg nonempty, pinned, empty, text, ne_eq, not_true_eq_false, or_self, if_false]
+    rw [show (ready i).conditions z.id = none from noList]
+    have h : WholeClick.plan (WholeClick.working i (LifecycleClick.resume start none)) (LifecycleClick.seen start) (i.patterns z.id) = .act (.fitRow "initial") [] [] := by
+      unfold WholeClick.working
+      split
+      · exact WholeClick.freshPlan start () _ (i.patterns z.id)
+      exact freshWith start i.costs.counts _
+    have library : (ready i).view z.id = LifecycleClick.seen start := by
+      change i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z _ nonempty)
+      rw [← text]; exact view
+    change (if (WholeClick.working i (LifecycleClick.resume start none)).mission.entry.id ≠ z.id then
+      WholeClick.Decision.error (run (ready i).raw) (.wrongSavedId z.id)
+      else WholeClick.Decision.work (run (ready i).raw) 1 z start (WholeClick.working i (LifecycleClick.resume start none)) (i.view z.id)
+        (WholeClick.plan (WholeClick.working i (LifecycleClick.resume start none)) ((ready i).view z.id) (i.patterns z.id)) (i.patterns z.id)) = _
+    rw [library]
+    rw [show WholeClick.plan (WholeClick.working i (LifecycleClick.resume start none)) (LifecycleClick.seen start) (i.patterns z.id) = _ from h]
+    simp [WholeClick.working,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
+    split <;> rfl
+  rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
+  simp only [WholeClick.complete,WholeClick.startIssue,show (ready i).conditions z.id = none from noList]
+  have ok (n : ℕ) (s : LifecycleClick.Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit)
+      (tab : LifecycleCostLearning.Table) :
+      (WholeClick.drive v n s c ps i.frame tab).listIssue = some .noList := by
+    induction n generalizing s c ps tab with
+    | zero => rfl
+    | succ n ih =>
+      rw [WholeClick.drive]
+      split <;> try rfl
+      cases e : i.frame <;> dsimp only <;> rw [e] at ih
+      · exact ih _ _ _ _
+      · split <;> first | rfl | exact ih _ _ _ _
+  rw [← ok WholeClick.plannedLength (WholeClick.working i (LifecycleClick.resume start none)) (i.view z.id) (i.patterns z.id) i.costs]
+  rfl
+
+theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (frame : i.frame = none) (base : i.costs = LifecycleCostLearning.initial)
     (chosen : selected (run (ready i).raw) = some 1)
     (lookup : WholeClick.lookup (ready i) 1 = some z)
     (nonempty : z.kind ≠ .set []) (pinned : z.pin = some pin)
@@ -545,28 +625,9 @@ theorem freshSingle (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (fr
     let action := SituatedMove.Result.act (.fitRow "initial") [] []
     click i v = .work (run (ready i).raw) z.id action
       (WholeClick.drive v WholeClick.plannedLength before (i.view z.id) (i.patterns z.id)) := by
-  let start := LifecycleStart.fromRow z ⟨pin,pin.sha256,"receipt"⟩ nonempty
-  have decision : WholeClick.decide (ready i) = .work (run (ready i).raw) 1 z start
-      (LifecycleClick.resume start none) (i.view z.id) (.act (.fitRow "initial") [] []) (i.patterns z.id) := by
-    unfold WholeClick.decide
-    dsimp only
-    rw [ready,readyFed]
-    simp only [chosen, lookup, dif_neg nonempty, pinned, empty, text, ne_eq, not_true_eq_false, or_self, if_false]
-    rw [show (ready i).conditions z.id = none from noList]
-    have h := WholeClick.freshPlan start () (LifecycleClick.seen start) (i.patterns z.id)
-    have library : (ready i).view z.id = LifecycleClick.seen start := by
-      change i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z _ nonempty)
-      rw [← text]; exact view
-    change (if (LifecycleClick.resume start none).mission.entry.id ≠ z.id then
-      WholeClick.Decision.error (run (ready i).raw) (.wrongSavedId z.id)
-      else WholeClick.Decision.work (run (ready i).raw) 1 z start (LifecycleClick.resume start none) (i.view z.id)
-        (WholeClick.plan (LifecycleClick.resume start none) ((ready i).view z.id) (i.patterns z.id)) (i.patterns z.id)) = _
-    rw [library]
-    rw [show WholeClick.plan (LifecycleClick.resume start none) (LifecycleClick.seen start) (i.patterns z.id) = _ from h]
-    simp [LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleStart.start,start,LifecycleStart.fromRow,Row.id]
-  rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
-  simp only [WholeClick.complete,WholeClick.startIssue,show (ready i).frame = none from frame,show (ready i).conditions z.id = none from noList]
-  rw [← WholeClick.driveIssue v WholeClick.plannedLength (LifecycleClick.resume start none) (i.view z.id) (i.patterns z.id)]
+  have h := freshAt i z v chosen lookup nonempty pinned text empty noList view
+  simp only [WholeClick.working,frame,base,show LifecycleCostLearning.initial.seen = ∅ from rfl,if_true] at h
+  exact h
 
 theorem freshD (v : WholeClick.Reply) :
     click next v = .work (run (ready next).raw) "d" (.act (.fitRow "initial") [] [])
@@ -577,7 +638,7 @@ theorem freshD (v : WholeClick.Reply) :
   have noneD : (ready next).saved "d" = none := by
     change i₃.saved "d" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle next d v rfl selected4 lookup (by decide) rfl rfl noneD rfl rfl
+  exact freshSingle next d v rfl rfl selected4 lookup (by decide) rfl rfl noneD rfl rfl
 
 def xf := LifecycleStart.fromRow f (peerNext.text "f") (by decide)
 
@@ -590,7 +651,7 @@ theorem freshPeer (v : WholeClick.Reply) :
   have noneF : (ready peerNext).saved "f" = none := by
     change i₃.saved "f" = none
     simp [saved2,saved1,i₁,input3]
-  exact freshSingle peerNext f v rfl selectedPeer lookup (by decide) rfl rfl noneF rfl rfl
+  exact freshSingle peerNext f v rfl rfl selectedPeer lookup (by decide) rfl rfl noneF rfl rfl
 
 theorem costBefore (r : Raw) (pair : (pairs (menu r before)).map (fun z => (z.1.val,z.2)) = [(0,1)]) :
     work (menu r before) (code before) = 39 := by
@@ -656,7 +717,7 @@ theorem store4 : WholeClick.storeAt first4.saved (click first4 replies) 2 = i₂
   have eq : click first4 replies = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
       (WholeClick.drive replies WholeClick.plannedLength (LifecycleClick.resume x none) (fixtureView "a")) := by
     rw [← first]
-    exact freshSingle first4 a replies rfl (by rw [first]; exact preChoice) lookup (by decide) rfl rfl rfl rfl rfl
+    exact freshSingle first4 a replies rfl rfl (by rw [first]; exact preChoice) lookup (by decide) rfl rfl rfl rfl rfl
   have d := handoff (fun _ => none) rfl (LifecycleClick.resume x none) rfl rfl
   have c := fixture_click1.2
   unfold WholeClick.store' at c
@@ -721,9 +782,243 @@ theorem once :
     rw [clickOn,before]
     exact whole.1
   have h := delivered_next caseInput reply eq rfl
-  exact ⟨eq,h.1,h.2⟩
+  refine ⟨eq,h.1.trans ?_,h.2⟩
+  exact congrArg some (WholeClick.persistedEq m₂.after (by simp [m₂,m₁,WholeClick.Example.TwoFacts.initial]))
 
 end TwoFacts
 end Example
 end
 end DarkTower.WarMachine.WholeClickDelivered
+
+namespace DarkTower.WarMachine.WholeClickDelivered.Example.Measured
+open WholeClick.Example WholeClick.Example.Measured
+open SelectionMissionField.Example (pin a)
+open SelectionRunRecord
+open LifecycleCostLearning (Measurement Table Receipt)
+open LifecycleClick (Action)
+open scoped Classical
+noncomputable section
+
+def label (id : String) (cost : Measurement) : WholeClick.Frame Unit := fun _ _ a =>
+  match a with
+  | .fitRow _ => (id ++ "/fit",.whole .low)
+  | .typeHole .. => (id ++ "/type",.whole .low)
+  | _ => (id ++ "/attempt",cost)
+
+def respond (z : LifecycleStart.StartInput) : WholeClick.Reply := fun _ _ a =>
+  match a with
+  | .fitRow _ => LifecycleClick.fitReply z q
+  | .typeHole .. => LifecycleClick.proposal z q .adequate
+  | _ => v₂
+
+def opening (z : LifecycleStart.StartInput) (tab : Table) :=
+  if tab.seen = ∅ then LifecycleClick.resume z none
+  else WholeClick.afterReceipt (LifecycleClick.resume z none) tab
+
+def two (tab : Table) (id : String) :=
+  LifecycleCostLearning.carry tab [⟨id ++ "/fit",.fitRow,.whole .low⟩,
+    ⟨id ++ "/type",.typeHole,.whole .low⟩]
+
+def runPart (z : LifecycleStart.StartInput) (tab : Table) (id : String) (cost : Measurement) :=
+  WholeClick.drive (respond z) 4 (opening z tab) (LifecycleClick.seen z) []
+    (some (label id cost)) tab
+
+set_option maxHeartbeats 600000 in
+theorem asks (z : LifecycleStart.StartInput) (tab : Table) :
+    WholeClick.plan (opening z tab) (LifecycleClick.seen z) [] =
+      .act (.fitRow "initial") [] [] := by
+  unfold opening
+  split
+  · exact WholeClick.freshPlan z () _
+  exact freshWith z tab.counts []
+
+set_option maxHeartbeats 1200000 in
+theorem twoMoves (z : LifecycleStart.StartInput) (tab : Table) (id : String) (cost : Measurement) :
+    let t := runPart z tab id cost
+    t.moves.length = 3 ∧
+    (t.moves[2]?).map (fun m => m.before.current) = some (some (two tab id).counts) ∧
+    t.receipts = [⟨id ++ "/fit",.fitRow,.whole .low⟩,⟨id ++ "/type",.typeHole,.whole .low⟩,
+      ⟨id ++ "/attempt",.attemptFill,cost⟩] ∧
+    WholeClick.persisted t.last = LifecycleClick.second z q ∧
+    t.ending = (match cost with | .whole _ => .delivered | _ => .unmeasured cost) := by
+  let c := LifecycleClick.seen z
+  let first := opening z tab
+  let next := LifecycleCostLearning.update tab ⟨id ++ "/fit",.fitRow,.whole .low⟩
+  let s := WholeClick.afterReceipt (LifecycleClick.fitted z q) next
+  let t := WholeClick.afterReceipt (LifecycleClick.first z q) (two tab id)
+  have f : (WholeClick.step first c (.fitRow "initial") (LifecycleClick.fitReply z q)).after =
+      {LifecycleClick.fitted z q with current := first.current} := by
+    have named : LifecycleClick.listedPattern c "initial" (LifecycleClick.pattern z) := ⟨rfl,rfl,by simp [c,LifecycleClick.seen,LifecycleClick.keys]⟩
+    rw [LifecycleClick.fittedOne]
+    simp only [WholeClick.step,SituatedMove.step,LifecycleClick.fitReply,LifecycleClick.apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil,LifecycleClick.recordFit]
+    simp only [if_neg (show (LifecycleClick.pattern z).patternHash ∉ LifecycleClick.answered "initial" c.textHash first from
+      by unfold first opening; split <;> simp [WholeClick.afterReceipt,LifecycleClick.answered,LifecycleClick.refused,LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.fresh]),if_neg (not_not.mpr named)]
+    rw [show LifecycleClick.missing first "initial" (LifecycleClick.pattern z) = ∅ by unfold first opening; split <;> exact LifecycleClick.freshMissing z ()]
+    unfold first opening
+    split <;> rfl
+  have typed : WholeClick.plan s c [LifecycleClick.pattern z] =
+      .act (.typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern z))) [] [] :=
+    typeFitAtFor z _
+  have ok : (WholeClick.step s c (.typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern z)))
+      (LifecycleClick.proposal z q .adequate)).after = {LifecycleClick.first z q with current := s.current} :=
+    typeStepFor z _
+  have work : WholeClick.plan t c [LifecycleClick.pattern z] = .act (.attemptFill "initial") [] [] :=
+    attemptFitAtFor z _ _
+  have last : (WholeClick.step t c (.attemptFill "initial") v₂).after =
+      {LifecycleClick.second z q with current := t.current} := by
+    unfold t c WholeClick.afterReceipt WholeClick.step SituatedMove.step
+    rw [(LifecycleClick.run_two z q).2.1,(LifecycleClick.run_two z q).2.2.2.2.2.1]
+    simp [LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,
+      LifecycleHoleRows.Available,LifecycleClick.writeFill,LifecycleClick.evidence,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
+      LifecycleClick.update,LifecycleSplit.repeatedRevision,LifecycleClick.seenFill,v₂]
+    norm_num [LifecycleTurn.Examples.instrument]
+  dsimp only [runPart]
+  rw [show opening z tab = first from rfl,show LifecycleClick.seen z = c from rfl]
+  simp only [WholeClick.drive,show WholeClick.plan first c [] = .act (.fitRow "initial") [] [] from asks z tab,respond,WholeClick.measure,Option.bind_some,LifecycleCostLearning.column,
+    Option.map_some,Option.elim_some,Option.any_some,Receipt.level,Option.isNone_some,if_false,Bool.false_eq_true,
+    show label id cost first c (.fitRow "initial") = (id ++ "/fit",.whole .low) from rfl, f,
+    show (SituatedMove.step c first (.fitRow "initial") (LifecycleClick.fitReply z q)).2 = c from rfl,
+    show WholeClick.extend [] first c (.fitRow "initial") (LifecycleClick.fitReply z q) = [LifecycleClick.pattern z] from rfl]
+  rw [show WholeClick.afterReceipt {LifecycleClick.fitted z q with current := first.current} next = s from rfl,typed]
+  simp only [Option.map_some,
+    Option.elim_some,Option.any_some,Option.isNone_some,if_false,Bool.false_eq_true,
+    show label id cost s c (.typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern z))) = (id ++ "/type",.whole .low) from rfl,ok,
+    show (SituatedMove.step c s (.typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern z))) (LifecycleClick.proposal z q .adequate)).2 = c from rfl,
+    show WholeClick.extend [LifecycleClick.pattern z] s c (.typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern z))) (LifecycleClick.proposal z q .adequate) = [LifecycleClick.pattern z] from rfl]
+  rw [show WholeClick.afterReceipt {LifecycleClick.first z q with current := s.current} (LifecycleCostLearning.update next ⟨id ++ "/type",.typeHole,.whole .low⟩) = t from rfl,work]
+  simp only [Option.map_some,
+    Option.elim_some,Option.any_some,show label id cost t c (.attemptFill "initial") = (id ++ "/attempt",cost) from rfl,last,
+    show (SituatedMove.step c t (.attemptFill "initial") v₂).2 = c from rfl,
+    show WholeClick.extend [LifecycleClick.pattern z] t c (.attemptFill "initial") v₂ = [LifecycleClick.pattern z] from rfl]
+  cases cost <;> simp only [Option.isNone_some,Option.isNone_none,Bool.false_eq_true,if_false,if_true]
+  case whole k =>
+    rw [show WholeClick.plan (WholeClick.afterReceipt {LifecycleClick.second z q with current := t.current}
+      (LifecycleCostLearning.update (LifecycleCostLearning.update (LifecycleCostLearning.update tab
+        ⟨id ++ "/fit",.fitRow,.whole .low⟩) ⟨id ++ "/type",.typeHole,.whole .low⟩)
+        ⟨id ++ "/attempt",.attemptFill,.whole k⟩)) c [LifecycleClick.pattern z] = .heldAlready from
+        SituatedMove.held _ _ _ _ (LifecycleClick.run_two z q).2.2.2.2.2.2]
+    dsimp only
+    exact ⟨rfl,rfl,rfl,WholeClick.persistedEq _ (WholeClick.currentSecond z q),rfl⟩
+  all_goals simp [WholeClick.TraceOn.receipts,WholeClick.persisted,WholeClick.Ending.advance]
+  all_goals repeat' first | exact (WholeClick.persistedEq _ (WholeClick.currentSecond z q)) | constructor
+
+def one : WholeClick.ClickInput := {first4 with frame := some (label "a" (.whole .high))}
+def more := WholeClick.carryTo (ready one) (respond x) (some (label "d" (.incomplete .medium)))
+def firstTable := LifecycleCostLearning.carry (two LifecycleCostLearning.initial "a")
+  [⟨"a/attempt",.attemptFill,.whole .high⟩]
+
+theorem actualFirst :
+    click one (respond x) = .work (run raw4) "a" (.act (.fitRow "initial") [] [])
+      (runPart x LifecycleCostLearning.initial "a" (.whole .high)) := by
+  have rawEq : (ready one).raw = raw4 := by
+    simp [ready,readyOn,one,first4,i₁,input3,feed_noneOn,raw4,raw]
+  have atOne : WholeClick.lookup (ready one) 1 = some a := by
+    simp [WholeClick.lookup,ready,readyFed,show (readyOn one).raw = raw4 from rawEq,waiting]
+    rfl
+  have h := freshAt one a (respond x) (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
+  rw [rawEq] at h
+  exact h
+
+theorem firstSaved : more.saved = next.saved ∧ more.costs = firstTable := by
+  let t := runPart x LifecycleCostLearning.initial "a" (.whole .high)
+  have h := twoMoves x LifecycleCostLearning.initial "a" (.whole .high)
+  dsimp only at h
+  have e := actualFirst
+  change WholeClick.click (ready one) (respond x) = _ at e
+  unfold more WholeClick.carryTo WholeClick.machineAt
+  rw [e]
+  have last : t.moves.length = 3 := h.1
+  have finish : t.ending = .delivered := h.2.2.2.2
+  constructor
+  · have hs := WholeClick.savedLast (respond x) 4 (opening x LifecycleCostLearning.initial)
+      (LifecycleClick.seen x) i₁.saved "a" [] (some (label "a" (.whole .high))) LifecycleCostLearning.initial
+    change WholeClick.saveMoves i₁.saved "a" t.moves = _ at hs
+    have ne : t.moves.isEmpty = false := by cases m : t.moves <;> simp [m] at last ⊢
+    rw [show (ready one).saved = i₁.saved from rfl,WholeClick.storeAt,WholeClick.closeStore,
+      show WholeClick.plannedLength = 4 from rfl,List.take_of_length_le (show t.moves.length ≤ 4 by omega)]
+    have test : (runPart x LifecycleCostLearning.initial "a" (.whole .high)).moves.length ≤ 4 := by rw [h.1]; decide
+    rw [if_pos test,h.2.2.2.2,hs]
+    change (if t.moves.isEmpty then _ else _) = _
+    rw [if_neg (by simp [ne])]
+    change Function.update i₁.saved "a" (some (WholeClick.persisted t.last)) = _
+    rw [show WholeClick.persisted t.last = _ from h.2.2.2.1]
+    change _ = i₃.saved
+    rw [saved2,saved1,Function.update_idem]
+  · change LifecycleCostLearning.carry LifecycleCostLearning.initial (t.receiptsAt 4) = _
+    rw [WholeClick.finalCosts _ _ _ (by omega),WholeClick.TraceOn.costs,h.2.2.1]
+    rfl
+
+theorem secondClick :
+    click more (respond xd) = .work (run (ready next).raw) "d" (.act (.fitRow "initial") [] [])
+      (runPart xd firstTable "d" (.incomplete .medium)) := by
+  have rawEq : (ready more).raw = (ready next).raw := by
+    change feed more.saved raw4 = feed next.saved raw4
+    rw [firstSaved.1]
+  have atOne : WholeClick.lookup (ready more) 1 = some d := by
+    simp [WholeClick.lookup,rawEq,released.2]
+    rfl
+  have noneD : (ready more).saved "d" = none := by
+    change more.saved "d" = none
+    rw [firstSaved.1]
+    change i₃.saved "d" = none
+    simp [saved2,saved1,i₁,input3]
+  have h := freshAt more d (respond xd) (by rw [rawEq]; exact selected4) atOne (by decide) rfl rfl noneD rfl rfl
+  rw [rawEq] at h
+  change click more (respond xd) = .work _ _ _ (runPart xd more.costs "d" (.incomplete .medium)) at h
+  rw [firstSaved.2] at h
+  exact h
+
+
+def afterSecond := WholeClick.carryTo (ready more) (respond xd) none
+
+theorem counted :
+    afterSecond.costs.counts.conc .high .attemptFill = LifecycleCostLearning.seed.conc .high .attemptFill + 1 ∧
+    afterSecond.costs.counts.conc .medium .attemptFill = LifecycleCostLearning.seed.conc .medium .attemptFill ∧
+    afterSecond.costs.partialCount = 1 ∧ afterSecond.costs.unknown = 0 := by
+  have h := twoMoves xd firstTable "d" (.incomplete .medium)
+  dsimp only at h
+  have runD := secondClick
+  change WholeClick.click (ready more) (respond xd) = _ at runD
+  have endTable : afterSecond.costs =
+      LifecycleCostLearning.carry firstTable
+        [⟨"d/fit",.fitRow,.whole .low⟩,⟨"d/type",.typeHole,.whole .low⟩,⟨"d/attempt",.attemptFill,.incomplete .medium⟩] := by
+    unfold afterSecond WholeClick.carryTo WholeClick.machineAt
+    rw [runD]
+    change LifecycleCostLearning.carry more.costs ((runPart xd firstTable "d" (.incomplete .medium)).receiptsAt 4) = _
+    rw [firstSaved.2,WholeClick.finalCosts _ _ _ (by rw [h.1]; decide),WholeClick.TraceOn.costs,h.2.2.1]
+    rfl
+  rw [endTable]
+  simp [firstTable,two,LifecycleCostLearning.carry,LifecycleCostLearning.update,LifecycleCostLearning.initial,
+    LifecycleCostLearning.add]
+
+theorem secondScores :
+    let t := runPart xd firstTable "d" (.incomplete .medium)
+    let s := WholeClick.afterReceipt (LifecycleClick.first xd q) (two firstTable "d")
+    let m : Finset Action := {.attemptFill "initial",.stop}
+    (t.moves[2]?).map (fun a => a.before.current) = some s.current ∧
+    LifecycleClick.holeScore s m ⟨.attemptFill "initial",Finset.mem_insert_self _ _⟩ =
+      ↑(LifecycleFirstStep.typeG + (26/231 : ℝ) * Real.log 2) ∧
+    LifecycleClick.holeScore s m ⟨.stop,Finset.mem_insert_of_mem (Finset.mem_singleton_self _)⟩ =
+      ↑(LifecycleFirstStep.stopG + Real.log 2 / 42) := by
+  refine ⟨(twoMoves _ _ _ _).2.1,?_⟩
+  let tab := two firstTable "d"
+  have same (a : LifecycleCostLearning.Kind) (h : a = .attemptFill ∨ a = .stop) :
+      LifecycleCostLearning.forecast tab.counts a = LifecycleCostLearning.forecast (LifecycleCostLearning.Example.after ["1"]).counts a := by
+    have eq : (fun k => tab.counts.conc k a) = fun k => (LifecycleCostLearning.Example.after ["1"]).counts.conc k a := by
+      funext k
+      rcases h with rfl|rfl <;> simp [tab,two,firstTable,LifecycleCostLearning.Example.after,LifecycleCostLearning.Example.high,LifecycleCostLearning.carry,LifecycleCostLearning.update,LifecycleCostLearning.initial,LifecycleCostLearning.add]
+    unfold LifecycleCostLearning.forecast
+    congr 1
+    funext k
+    rw [congrFun eq k,show (∑ j, tab.counts.conc j a) = _ from congrArg (fun f => ∑ j, f j) eq]
+  have b := LifecycleCostLearning.Example.scores tab
+  rw [same _ (.inl rfl),same _ (.inr rfl)] at b
+  have charge := LifecycleCostLearning.Example.charged ["1"] 1 (by intro k; cases k <;> decide)
+  rw [charge.1,charge.2,show ((5/21 : ℝ) + ↑(1:ℕ)) / (10+↑(1:ℕ)) = 26/231 by norm_num] at b
+  dsimp only [LifecycleClick.holeScore]
+  rw [show LifecycleClick.prior (WholeClick.afterReceipt (LifecycleClick.first xd q) (two firstTable "d"))
+    (.attemptFill "initial") = 1/2 by rw [(LifecycleClick.run_two xd q).2.1]; rfl]
+  exact ⟨b.1,b.2.2⟩
+end
+end DarkTower.WarMachine.WholeClickDelivered.Example.Measured

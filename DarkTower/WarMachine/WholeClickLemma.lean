@@ -75,7 +75,7 @@ def typedTrail : List (EntryOn Bool) :=
   [.fitted (note full sentence) .fits (some ∅),
    .typing (LifecycleFirstFit.breadcrumb parent full (fun _ => sentence) "type" .adequate)]
 
-theorem typedSave : typed = ⟨{initial.mission with rows := [row], wantOf := Function.update initial.mission.wantOf "initial" {true}},typedTrail,[]⟩ := by
+theorem typedSave : typed = ⟨{initial.mission with rows := [row], wantOf := Function.update initial.mission.wantOf "initial" {true}},typedTrail,[],none⟩ := by
   have named : heldFit view checked "initial" full sentence := by
     rw [fitted]
     refine ⟨⟨rfl,rfl,by simp [view,key]⟩,⟨full.judge,.fits,some ∅,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
@@ -215,11 +215,28 @@ theorem askedSave : asked = {low with trail := firstLog ++ panel} := by
   rw [asked,question,apply,askReply,if_pos ⟨hole,rfl,batchFirst⟩,reportedSave.2.1]
   rfl
 
+theorem lowCurrent : low.current = none := by
+  rw [low,applyCurrent,typed,applyCurrent,checked,applyCurrent]
+  rfl
+
+theorem savedCurrent : saved.current = none := by
+  change asked.current = none
+  rw [asked,applyCurrent,lowCurrent]
+
+theorem restoredCurrent : restoredSave.current = none := by
+  unfold restoredSave LifecycleClick.answer
+  split
+  · split <;> exact savedCurrent
+  · exact savedCurrent
+
+theorem installedCurrent : installed.current = none := by
+  rw [installed,applyCurrent,again,applyCurrent,restoredCurrent]
+
 theorem reopened : restoredSave.mission.rows = [row] ∧ restoredSave.trail = firstLog ++ panel ++ [mark,continued] ∧
     prior restoredSave attempt = 1/2 ∧ pending view restoredSave "initial" = [] := by
   obtain ⟨rows,trail,goal,log,facts⟩ := reportedSave
   simp [restoredSave,saved,askedSave,firstLog,panel,mark,continued,LifecycleClick.answer,answerTarget,
-    retryReasons,restore,resetRow,restoredIds,appendPassive,putsBack,beats,prior,attempt,beforeFailures,
+    lowCurrent,retryReasons,restore,resetRow,restoredIds,appendPassive,putsBack,beats,prior,attempt,beforeFailures,
     closesFailures,failurePrior,canFill,Available,waitingNeed,settled,rows,goal,log,facts,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,
     LifecycleHoleContext.Filled,Finset.subset_iff,typedTrail,reportedEntry,reviewedName,pending,
@@ -280,7 +297,7 @@ def rightPart := child proposal last
 theorem table : installed.mission.rows = [left,rightPart] ∧
     installed.mission.wantOf "B" = {false} ∧ installed.mission.wantOf "A" = {true} ∧
     installed.mission.stated.holds = ∅ ∧ installed.splits =
-    [⟨again,proposal,true,[lem.posterior,last.posterior]⟩] ∧ installed.trail = secondLog := by
+    [⟨{again with current := none},proposal,true,[lem.posterior,last.posterior]⟩] ∧ installed.trail = secondLog := by
   have ok := againReview.1
   have no : ¬ LifecycleSplit.complete (install again proposal) proposal := by
     simp [LifecycleSplit.complete,install,replace,proposal,lem,last,a,b,child,settled,goals,againSave.1,reportedSave.1,
@@ -466,7 +483,7 @@ theorem tryChoice : plan typed view [full] = .act attempt [] [] := by
   rw [typedSave]
   simp [canAsk,listedAsk,workerReady,reported,workerHistory,row,hole,parent,LifecycleStart.row,
     typedTrail,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
-theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m : actions view s = {.attemptFill "initial",.stop})
+theorem singleSplit (s : SavedOn Bool) (base : s.current = none) (x : SituatedSplitRow.Candidate Bool) (m : actions view s = {.attemptFill "initial",.stop})
       (openRow : delivered s = false) (belief : prior s (.attemptFill "initial") = 1/10)
       (entries : SituatedNextMove.extra view s = [x]) (ready : SituatedSplitRow.readyEntry s x) :
       WholeClick.plan s view [full] = .act (SituatedNextMove.splitAction x) [] [] := by
@@ -484,14 +501,14 @@ theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m 
       simp [m]
       intro h
       subst i
-      exact fun win => SituatedHandOver.retryOut view s _ belief
+      exact fun win => SituatedHandOver.retryOut view s base _ belief
         ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [m],win⟩)
     · ext i; simp [SituatedFitRow.offered,m]
 
 theorem lowChoice : plan low view [full] = .act question [] [] := by
   have info := ordinary low hole reportedSave.1 rfl rfl rfl reportedSave.2.2.1 reportedSave.2.2.2.2
   have lowPrior : prior low attempt = 1/10 := by rw [attempt,prior,reportedSave.1]; rfl
-  apply singleSplit _ (.inl "initial") info.2.1 info.1 lowPrior _ trivial
+  apply singleSplit _ lowCurrent (.inl "initial") info.2.1 info.1 lowPrior _ trivial
   rw [SituatedNextMove.extra,reportedSave.1]
   simp [firstReport]
   rfl
@@ -533,7 +550,7 @@ theorem splitChoice : plan again view [full] = .act propose [] [] := by
   have info := ordinary again hole (by rw [againSave.1]; exact reportedSave.1) rfl rfl rfl
     (by rw [againSave.1]; exact reportedSave.2.2.1) (by rw [againSave.1]; exact reportedSave.2.2.2.2)
   have lowPrior : prior again attempt = 1/10 := by rw [attempt,prior,againSave.1,reportedSave.1]; rfl
-  apply singleSplit _ (.inr draft) info.2.1 info.1 lowPrior _ (by change sharesMatch again draft; simpa [sharesMatch,prior,againSave.1] using (batchFirst.2.2.2.2 draft (by simp)).2.2.2.2.2.shares)
+  apply singleSplit _ (by rw [again,applyCurrent,restoredCurrent]) (.inr draft) info.2.1 info.1 lowPrior _ (by change sharesMatch again draft; simpa [sharesMatch,prior,againSave.1] using (batchFirst.2.2.2.2 draft (by simp)).2.2.2.2.2.shares)
   have notNow : ¬askNow view again hole := fun x => List.cons_ne_nil _ _ (againReview.2.1.symm.trans x.2.1)
   have free : needsWrite hole.hole.id view.textHash again.trail.reverse = false := by
     simp [againSave.2.2,secondLog,firstLog,panel,mark,continued,typedTrail,reportedEntry,needsWrite]
@@ -565,7 +582,7 @@ theorem partChoices : plan installed view [full] = .act fillLemma [] [] ∧
   have before : actions view installed = {fillLemma,fillLast,.stop} := by
     have can : canFill installed rightPart "A" := by
       have win : beats installed "B" := by
-        rw [beats,prior,table.1]
+        rw [beats,installedCurrent,prior,table.1]
         change wins lem.posterior
         rw [reviewedBeliefs.2.2.1]
         exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 11/12) winsHalf
@@ -613,7 +630,7 @@ theorem partChoices : plan installed view [full] = .act fillLemma [] [] ∧
   have y : prior installed fillLast = 2/3 := by rw [fillLast,prior,table.1]; exact reviewedBeliefs.2.2.2
   have z : prior proved fillLast = 2/3 := by rw [fillLast,prior,withProof.1]; exact reviewedBeliefs.2.2.2
   constructor
-  · refine noEntries _ _ _ ?_ ?_ ?_ fillLemma (by simp [before]) ⟨_,rfl⟩ ?_
+  · refine noEntries _ _ _ ?_ ?_ ?_ fillLemma (by simp [before]) ⟨_,rfl⟩ installedCurrent ?_
     · simp [delivered,settled,table.1,table.2.1,table.2.2.1,table.2.2.2.1,left,rightPart,child,lem,last,a,b,proposal,hole,parent,LifecycleStart.row,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
         LifecycleHoleContext.Filled,Finset.subset_iff]
@@ -640,7 +657,7 @@ theorem partChoices : plan installed view [full] = .act fillLemma [] [] ∧
       · rw [y]
         exact attemptOrder
       · exact monotoneWin (by norm_num : (1:ℚ)/2 ≤ 11/12) winsHalf
-  · refine noEntries _ _ _ ?_ ?_ ?_ fillLast (by simp [after]) ⟨_,rfl⟩ ?_
+  · refine noEntries _ _ _ ?_ ?_ ?_ fillLast (by simp [after]) ⟨_,rfl⟩ (by rw [proved,applyCurrent,installedCurrent]) ?_
     · simp [delivered,settled,withProof.1,withProof.2.1,withProof.2.2.1,table.2.1,table.2.2.1,withLemma,
         LifecycleHoleContext.fill,left,rightPart,child,lem,last,a,b,proposal,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
@@ -758,6 +775,7 @@ theorem startDecision :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((startCase.text mission.id).source ≠ input.text.source ∨
       (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+    simp only [working,show startCase.costs.seen = ∅ from rfl,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
       (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -782,10 +800,10 @@ theorem savedFirstWork : store' startCase reply = Function.update startCase.save
   dsimp only
   rw [e]
   have w : saveMoves startCase.saved "a" trace.moves =
-      if trace.moves.isEmpty then startCase.saved else Function.update startCase.saved "a" (some trace.last) :=
+      if trace.moves.isEmpty then startCase.saved else Function.update startCase.saved "a" (some (persisted trace.last)) :=
     savedLast reply 4 initial view startCase.saved "a" []
   rw [w]
-  split <;> simp
+  split <;> simp [persistedEq saved savedCurrent]
 
 theorem inputFor (caseOn : ClickInputOn Bool) (t : SavedOn Bool)
     (raw : caseOn.raw = freshRaw) (st : caseOn.saved = Function.update startCase.saved "a" (some t))
@@ -946,6 +964,7 @@ theorem nextDecision : WholeClick.decide nextCase =
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.contextOf,
       LifecycleHoleContext.Filled,Finset.subset_iff,initial,fresh,LifecycleStart.start,LifecycleStart.row,
       row,hole,parent,typedTrail,input,LifecycleStart.Example.single]
+  simp only [working,show nextCase.costs.seen = ∅ from rfl,if_true]
   rw [current,if_neg (not_not.mpr (show restoredSave.mission.entry.id = mission.id from id))]
   change DecisionOn.work (run nextCase.fed) 1 mission input restoredSave view (plan restoredSave view [full]) [full] = _
   rw [retryChoice]
@@ -963,7 +982,7 @@ theorem nextClick : WholeClick.click nextCase reply =
   rw [store',done]
   have four : nextTrace.moves.length = 4 := by simpa using congrArg List.length nextWork.1
   have w : saveMoves nextCase.saved "a" nextTrace.moves =
-      if nextTrace.moves.isEmpty then nextCase.saved else Function.update nextCase.saved "a" (some nextTrace.last) :=
+      if nextTrace.moves.isEmpty then nextCase.saved else Function.update nextCase.saved "a" (some (persisted nextTrace.last)) :=
     savedLast reply 4 restoredSave view nextCase.saved "a" [full]
   simp only [storeAt,closeStore,plannedLength,four,le_refl,if_true,List.take_of_length_le four.le,
     nextWork.2.2,w,nextWork.2.1]
@@ -971,7 +990,10 @@ theorem nextClick : WholeClick.click nextCase reply =
   · rename_i h
     rw [List.isEmpty_iff] at h
     rw [h] at four; contradiction
-  · exact Function.update_self _ _ _
+  · have h : nextTrace.last.current = none :=
+      SelectionFeasibility.Clicks.WithoutResult.currentDrive reply 4 restoredSave view [full] restoredCurrent
+    rw [nextWork.2.1] at h
+    rw [persistedEq _ h,Function.update_self]
 namespace Excess
 
 def mainPattern := patternOn input (0 : Fin 3)
@@ -1015,7 +1037,7 @@ theorem startShape : failure.mission.rows = [hole] ∧ failure.mission.wantOf "i
   have typedOK : typedOn =
       ⟨{base.mission with rows := [row], wantOf := Function.update base.mission.wantOf "initial" {0}},
         [.fitted (note mainPattern sentence) .fits (some ∅),
-        .typing (LifecycleFirstFit.breadcrumb parent mainPattern (fun _ => sentence) "type" .adequate)],[]⟩ := by
+        .typing (LifecycleFirstFit.breadcrumb parent mainPattern (fun _ => sentence) "type" .adequate)],[],none⟩ := by
     change apply catalogue fittedOn (.typeHole parent.hole.id (key mainPattern))
       (.typing mainPattern sentence "type" .adequate) = _
     rw [applyTyping catalogue _ _ _ named ok covers]
@@ -1075,7 +1097,7 @@ theorem next : plan rejected catalogue supply = .act question [] [] := by
     simp [menu]
     intro h
     subst i
-    exact fun win => SituatedHandOver.retryOut catalogue rejected _ (by rw [prior,rows]; rfl)
+    exact fun win => SituatedHandOver.retryOut catalogue rejected (by rw [rejected,applyCurrent,failure,applyCurrent,typedOn,applyCurrent,fittedOn,applyCurrent]; rfl) _ (by rw [prior,rows]; rfl)
       ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [menu],win⟩)
   · rw [SituatedNextMove.extra,rows]
     simp [active]
@@ -1133,7 +1155,7 @@ theorem cannotRepeat (q : Proposal Bool) (same : q.parent.hole.id = "A")
     part.goal ≠ {true} := by
   have ancestor : {true} ∈ ancestralGoals ⟨stepMiss⟩ "A" := by
     rw [ancestorMem]
-    let e : LifecycleSplit.Entry Bool := ⟨again,proposal,true,[lem.posterior,last.posterior]⟩
+    let e : LifecycleSplit.Entry Bool := ⟨{again with current := none},proposal,true,[lem.posterior,last.posterior]⟩
     refine ⟨e,by rw [Ledger.splits,lastReport.2.2,table.2.2.2.2.1]; simp [e],?_,?_⟩
     · exact Relation.TransGen.single ⟨e,by rw [Ledger.splits,lastReport.2.2,table.2.2.2.2.1]; simp [e],
         rfl,rfl,by simp [e,proposal,lem,last,a,b]⟩

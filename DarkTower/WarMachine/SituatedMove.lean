@@ -1,5 +1,5 @@
 import DarkTower.WarMachine.SituatedNoReturn
-import DarkTower.WarMachine.LifecycleClick
+import DarkTower.WarMachine.LifecycleCostLearning
 
 /-! # One planned move
 
@@ -603,29 +603,36 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
-theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
-    (clear : given (LifecycleClick.state x (.typed q) (1/10) trail) (row x) = [])
-    (quiet : ∀ r ∈ (LifecycleClick.state x (.typed q) (1/10) trail).mission.rows,
-      ¬ LifecycleClick.reported (v x) (LifecycleClick.state x (.typed q) (1/10) trail) r) :
-    decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
+theorem lowPlanAt (current : Option LifecycleCostLearning.Counts) (worse : LifecycleCostLearning.score (current.getD LifecycleCostLearning.seed) .stop
+       LifecycleFirstStep.Defaults.provisional.adequacy .returnToOperator <
+      LifecycleCostLearning.score (current.getD LifecycleCostLearning.seed) .attemptFill (1/10) .attempt) (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
+    (clear : given ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) (row x) = [])
+    (quiet : ∀ r ∈ ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}).mission.rows,
+      ¬ LifecycleClick.reported (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) r) :
+    decideMove (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) ps ht =
       .returned [("initial",[.notBetter])] := by
-  have menu : actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = {.attemptFill "initial",.stop} := by
-    exact typedMenu _ _ _ _
-  have low : LifecycleClick.prior (LifecycleClick.state x (.typed q) (1/10) trail) (.attemptFill "initial") = 1/10 := by
+  have menu : actions (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) = {.attemptFill "initial",.stop} := by
+    simp [actions,LifecycleClick.menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start,
+      CanWork,canFill,LifecycleHoleRows.Available]
+    exact Finset.pair_comm _ _
+  have low : LifecycleClick.prior ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) (.attemptFill "initial") = 1/10 := by
     rfl
-  have stop : ¬ beats (LifecycleClick.state x (.typed q) (1/10) trail) "initial" := by
-    intro h
-    exact SituatedHandOver.retryOut (v x) _ _ low ((SituatedHandOver.offered _ _ _).mpr ⟨by rw [menu]; simp,h⟩)
-  have out : delivered (LifecycleClick.state x (.typed q) (1/10) trail) = false := by
+  have stop : ¬ beats ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) "initial" := by
+    rw [beats,LifecycleClick.beats,low]
+    cases current with
+    | none => exact LifecycleClick.losesRetry
+    | some _ => exact not_lt_of_ge worse.le
+  have out : delivered ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) = false := by
     simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.state,row,start]
-  have no : names (v x) (LifecycleClick.state x (.typed q) (1/10) trail) = [] :=
-    by cases e : names (v x) (LifecycleClick.state x (.typed q) (1/10) trail) with
+  have no : names (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) = [] :=
+    by cases e : names (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) with
        | nil => rfl
        | cons k ks => have m := (needed _ _ k).mp (by rw [e]; simp); rcases k with ⟨id,k⟩; rw [menu] at m; simp at m
-  have table : catalogue (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps = .inr [] := by rw [catalogue,no]; rfl
+  have table : catalogue (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) ps = .inr [] := by rw [catalogue,no]; rfl
   rw [resolved _ _ _ _ out table]
-  have whyBad : reasons (LifecycleClick.state x (.typed q) (1/10) trail) = [("initial",[.notBetter])] := by
+  have whyBad : reasons ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) = [("initial",[.notBetter])] := by
     simp [LifecycleClick.state,row,start] at stop
     simp [given,LifecycleClick.state,row,start] at clear
     simp [reasons,why,given,lackingList,LifecycleClick.maySplit,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
@@ -633,8 +640,8 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
       LifecycleHoleRows.Available,waitingNeed,stop]
     exact clear
   rw [← whyBad]
-  have noWork : ∀ a ∈ actions (v x) (LifecycleClick.state x (.typed q) (1/10) trail), a ≠ .stop →
-      a ∉ holeTies (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ∧ a ∉ writes (v x) (LifecycleClick.state x (.typed q) (1/10) trail) := by
+  have noWork : ∀ a ∈ actions (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}), a ≠ .stop →
+      a ∉ holeTies (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) ∧ a ∉ writes (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) := by
     intro a ha ne
     rw [menu] at ha
     have eq : a = .attemptFill "initial" := by simpa [ne] using ha
@@ -642,24 +649,27 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
     refine ⟨?_,by unfold writes; split <;> simp⟩
     intro mem
     obtain ⟨u,hu,eq⟩ := Finset.mem_image.mp mem
-    let idle := (⟨Action.stop,SituatedNextMove.idle (v x) (LifecycleClick.state x (.typed q) (1/10) trail)⟩ :
-      ↥(SituatedNextMove.holeMenu (v x) (LifecycleClick.state x (.typed q) (1/10) trail)))
+    let idle := (⟨Action.stop,SituatedNextMove.idle (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current})⟩ :
+      ↥(SituatedNextMove.holeMenu (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current})))
     have least := (Finset.mem_filter.mp hu).2 idle
     rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at least
-    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work (v x) (LifecycleClick.state x (.typed q) (1/10) trail)) =
+    rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work (v x) ({LifecycleClick.state x (.typed q) (1/10) trail with current := current})) =
       LifecycleClick.idle _ _ from Subtype.ext rfl] at least
-    rw [LifecycleClick.directG,LifecycleClick.directG,eq,low] at least
-    rw [show (fun _ => LifecycleClick.channel (.attemptFill "initial")) = LifecycleTurnEFE.attemptPolicy from rfl,
-      LifecycleClick.retryScore] at least
-    change (↑LifecycleClick.retryG : EReal) ≤
-      (LifecycleClick.direct (LifecycleClick.prior (LifecycleClick.state x (.typed q) (1/10) trail) .stop)).expectedFreeEnergy
-        LifecycleFirstStep.obs LifecycleTurnEFE.returnPolicy 0 at least
-    rw [SituatedHandOver.stopScore,EReal.coe_le_coe_iff] at least
-    exact (not_le_of_gt LifecycleClick.retryOrder) least
+    have value : u.val = .attemptFill "initial" := eq
+    simp only [LifecycleClick.holeScore,value,low] at least
+    exact (not_le_of_gt worse) least
   exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by
     apply SituatedNextMove.noExtra
     intro r hr
     exact SituatedNextMove.singleFact _ _ _ (quiet r hr) (by simp [LifecycleClick.state] at hr; subst r; exact .inl (by simp)))
+
+theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
+    (clear : given (LifecycleClick.state x (.typed q) (1/10) trail) (row x) = [])
+    (quiet : ∀ r ∈ (LifecycleClick.state x (.typed q) (1/10) trail).mission.rows,
+      ¬ LifecycleClick.reported (v x) (LifecycleClick.state x (.typed q) (1/10) trail) r) :
+    decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
+      .returned [("initial",[.notBetter])] := by
+  exact lowPlanAt x q ht none (LifecycleCostLearning.Example.retryBelow LifecycleCostLearning.initial rfl) trail ps clear quiet
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by
@@ -765,7 +775,7 @@ def root := {a1 "r" with belief := some (1/10)}
 def mid := {a9 "r" with hole := {(a9 "r").hole with typing := .filled "middle"}}
 def last := {mid with hole := {mid.hole with id := "C", typing := .filled "last"}, needs := some ["A9"]}
 def chain : SavedOn (Fin 3) :=
-  ⟨{(LifecycleClick.NeedsExample.startState "r").mission with rows := [root,mid,last]},[],[]⟩
+  ⟨{(LifecycleClick.NeedsExample.startState "r").mission with rows := [root,mid,last]},[],[],none⟩
 
 theorem noneCredited (r : Row) (hr : r ∈ chain.mission.rows) : ¬ credited chain.mission r := by
   intro h
@@ -841,12 +851,9 @@ theorem chainReturn (ht : 2 ≤ T) :
     rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at least
     rw [show (⟨idle.val,(Finset.mem_filter.mp idle.property).1⟩ : LifecycleClick.Work view chain) =
       LifecycleClick.idle _ _ from Subtype.ext rfl] at least
-    have score := LifecycleClick.directG view chain ⟨u.val,(Finset.mem_filter.mp u.property).1⟩
-    have bound := score.symm.trans_le least
-    rw [eq,show LifecycleClick.prior chain (.attemptFill "A1") = 1/10 from rfl] at bound
-    rw [LifecycleClick.directG] at bound
-    exact (not_le_of_gt (EReal.coe_lt_coe_iff.mpr LifecycleClick.retryOrder))
-      (LifecycleClick.retryScore.symm.trans_le (bound.trans_eq (SituatedHandOver.stopScore chain)))
+    simp only [LifecycleClick.holeScore,eq,show LifecycleClick.prior chain (.attemptFill "A1") = 1/10 from rfl] at least
+    have worse := LifecycleCostLearning.Example.retryBelow LifecycleCostLearning.initial rfl
+    exact (not_le_of_gt worse) least
 end Chain
 end Example
 end

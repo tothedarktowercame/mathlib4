@@ -148,7 +148,7 @@ private theorem restoreId (s : SavedOn V) :
 theorem splitPosition (l : LifecycleSplit.Ledger V) (p : LifecycleSplit.Proposal V) :
     let t := (LifecycleSplit.split l p).saved
     t.trail = l.saved.trail ∧
-    t.splits = l.saved.splits ++ [⟨l.saved,p,decide (LifecycleSplit.accepts l p),
+    t.splits = l.saved.splits ++ [⟨{l.saved with current := none},p,decide (LifecycleSplit.accepts l p),
       if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share⟩] := by
   unfold LifecycleSplit.split
   dsimp only
@@ -167,7 +167,7 @@ theorem appendDivision (m : String) (ts : List (EntryOn V × Nat)) (ds : List (S
     rw [ih _ (fun x hx => h x (by simp [hx]))]
     simp only [List.append_assoc]
 
-theorem appendSplit (s : SavedOn V) (d : SplitEntry V) (h : d.original = s) :
+theorem appendSplitAt (s : SavedOn V) (d : SplitEntry V) (h : d.original.trail = s.trail) :
     events {s with splits := s.splits ++ [d]} =
       events s ++ splitStep s.mission.entry.id (d,s.splits.length) := by
   simp only [events,List.zipIdx_append,List.zipIdx_cons,List.zipIdx_nil,zero_add]
@@ -175,6 +175,11 @@ theorem appendSplit (s : SavedOn V) (d : SplitEntry V) (h : d.original = s) :
   intro e he
   rw [h]
   exact (List.mem_zipIdx' he).1
+
+theorem appendSplit (s : SavedOn V) (d : SplitEntry V) (h : d.original = s) :
+    events {s with splits := s.splits ++ [d]} =
+      events s ++ splitStep s.mission.entry.id (d,s.splits.length) :=
+  appendSplitAt s d (congrArg SavedOn.trail h)
 
 /-- Existing positions must be inside the old trail, as on append-only
 histories. A supplied future position can change order when the trail grows. -/
@@ -594,7 +599,7 @@ theorem afterSplit (s : SavedOn V) (d : SplitEntry V) (h : d.original = s) :
 including when restoration brings back more than one parent. -/
 theorem splitRead (l : LifecycleSplit.Ledger V) (p : LifecycleSplit.Proposal V) :
     let t := (LifecycleSplit.split l p).saved
-    let d : SplitEntry V := ⟨l.saved,p,decide (LifecycleSplit.accepts l p),
+    let d : SplitEntry V := ⟨{l.saved with current := none},p,decide (LifecycleSplit.accepts l p),
       if p.review.isSome then p.parts.map LifecycleSplit.Part.posterior else p.parts.map LifecycleSplit.Part.share⟩
     let es := splitStep l.saved.mission.entry.id (d,l.saved.splits.length)
     (read t).uses = (read l.saved).uses ++ es.filterMap claim ∧
@@ -611,7 +616,7 @@ theorem splitRead (l : LifecycleSplit.Ledger V) (p : LifecycleSplit.Proposal V) 
   dsimp only at pos
   unfold events
   rw [pos.1,pos.2,id]
-  exact appendSplit l.saved _ rfl
+  exact appendSplitAt l.saved _ rfl
 
 theorem fitAlone (s : SavedOn V) (f : LifecycleClick.FitNote V) (v : DarkTower.AIF.CascadeBuild.Verdict)
     (h : ∀ d ∈ s.splits, d.original.trail.length ≤ s.trail.length) :

@@ -208,7 +208,11 @@ theorem liveMenu : SituatedMove.catalogue view refused [] = .inr [] ∧ delivere
   have facts : refused.mission.stated.holds = ∅ := by rw [budgetRefusal.2.1]; exact afterMiss.2.2.1
   have log : refused.trail = [report,rejection] := by rw [budgetRefusal.2.1,afterMiss.2.2.2.1]; rfl
   have win : ¬beats refused "L" := by
-    rw [beats,prior,rows]
+    rw [beats,prior,rows,show refused.current = none by
+      unfold refused missing; rw [WholeClick.applyCurrent,WholeClick.applyCurrent,outerSave,split,if_pos outerOK]
+      dsimp only
+      rw [WholeClick.restoreCurrent]
+      rfl]
     exact losesRetry
   have menu : actions view refused = {.attemptFill "L",.stop} := by
     simp [contextOf,actions,LifecycleClick.menu,settled,rows,goal,facts,outerTable.2.1,outerTable.2.2.1,low,child,outer,proposal,
@@ -254,7 +258,7 @@ theorem table : two.mission.rows = [child inner first,child inner inference,rout
     two.mission.wantOf "L" = {1} ∧ two.mission.wantOf "T" = {0} ∧
     two.mission.stated.holds = ∅ ∧ two.trail = [report] ∧
     two.splits = [⟨initial.saved,outer,true,[lemmaRow.posterior,result.posterior]⟩,
-      ⟨missing,inner,true,[first.posterior,inference.posterior]⟩] := by
+      ⟨{missing with current := none},inner,true,[first.posterior,inference.posterior]⟩] := by
   have m := splitOpen _ _ innerOK (by
     intro h
     obtain ⟨r,hr,_,_,ready⟩ := h first (by simp [inner,proposal])

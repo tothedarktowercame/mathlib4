@@ -393,11 +393,10 @@ theorem offered (i : String) :
   · exact fun h => Finset.mem_biUnion.mpr ⟨_,h,by simp⟩
 
 theorem comparison (i : String) (h : Action.attemptFill i ∈ actions c s) :
-    beats s i ↔ LifecycleClick.G c s ⟨_,h⟩ < LifecycleClick.G c s (LifecycleClick.idle c s) := by
-  rw [LifecycleClick.directG, LifecycleClick.directG]
-  rfl
+    beats s i ↔ LifecycleClick.holeScore s (actions c s) ⟨_,h⟩ < LifecycleClick.holeScore s (actions c s) (LifecycleClick.idle c s) :=
+  LifecycleClick.holeComparison s i _ _ _ rfl rfl
 
-theorem best_not_stop (h : (attempts c s).Nonempty) : (LifecycleClick.best c s).val ≠ .stop := by
+theorem best_not_stop (old : s.current = none) (h : (attempts c s).Nonempty) : (LifecycleClick.best c s).val ≠ .stop := by
   obtain ⟨i,hi⟩ := h
   obtain ⟨mem,win⟩ := (offered c s i).mp hi
   intro eq
@@ -405,21 +404,23 @@ theorem best_not_stop (h : (attempts c s).Nonempty) : (LifecycleClick.best c s).
   have least : LifecycleClick.G c s (LifecycleClick.best c s) ≤ LifecycleClick.G c s ⟨_,mem⟩ :=
     (LifecycleClick.minimum c s).choose_spec _
   rw [same] at least
-  exact (not_lt_of_ge least) ((comparison c s i mem).mp win)
+  rw [LifecycleClick.directG,LifecycleClick.directG] at least
+  rw [beats,LifecycleClick.beats,old] at win
+  exact (not_lt_of_ge least) win
 
 theorem stopScore : (direct (prior s .stop)).expectedFreeEnergy obs returnPolicy 0 = ↑stopG := by
   rw [show prior s .stop = 1/2 from rfl, LifecycleClick.half,
     ← (LifecycleFirstStep.scores LifecycleStart.Example.single).2, LifecycleFirstStep.projection]
   rfl
 
-theorem retryOut (i : String) (h : prior s (.attemptFill i) = 1/10) : i ∉ attempts c s := by
-  rw [offered, beats, LifecycleClick.beats, h]
+theorem retryOut (old : s.current = none) (i : String) (h : prior s (.attemptFill i) = 1/10) : i ∉ attempts c s := by
+  rw [offered, beats, LifecycleClick.beats, old,h]
   exact fun a => LifecycleClick.losesRetry a.2
 
 theorem halfIn (i : String) (h : Action.attemptFill i ∈ actions c s)
     (b : prior s (.attemptFill i) = 1/2) : i ∈ attempts c s := by
   rw [offered, beats, LifecycleClick.beats, b]
-  exact ⟨h, LifecycleClick.winsHalf⟩
+  exact ⟨h, LifecycleClick.liveHalf _⟩
 
 theorem excluded (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
@@ -472,12 +473,12 @@ theorem unchanged (h : p.phase ≠ .justHanded ∨ attempts c s = ∅ ∧ p.squa
   rcases h with h|⟨a,b⟩
   · simp [forecast,predict,h]
   · simp [forecast,predict,a,b,units,context]; split <;> simp [mass,massBy,weight,emptyEndpoint]
-theorem failed (h : ∀ i, Action.attemptFill i ∈ actions c s →
+theorem failed (old : s.current = none) (h : ∀ i, Action.attemptFill i ∈ actions c s →
     prior s (.attemptFill i) = 1/10) (none : p.squares = ∅) :
     (forecast c fits s).mass p x z = if z = x then 1 else 0 := by
   apply unchanged c fits s p x z
   exact .inr ⟨Finset.eq_empty_iff_forall_notMem.mpr fun i hi =>
-    retryOut c s i (h i ((offered c s i).mp hi).1) hi, none⟩
+    retryOut c s old i (h i ((offered c s i).mp hi).1) hi, none⟩
 
 theorem single (h : p.phase = .justHanded) (none : attempts c s = ∅)
     (i : SituatedMissionTrial.I fits) (oneSquare : p.squares = {i}) (freeRows : free s) :
@@ -548,7 +549,7 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       exact ha.trans hb.symm
   simp only [prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
 
-theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup)
     (given : s.mission.stated.holds = t.mission.stated.holds)
@@ -560,7 +561,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have ids : attempts c s = attempts c t := by
     ext i
-    rw [offered,offered,beats,beats,LifecycleClick.beats,LifecycleClick.beats,beliefs]
+    rw [offered,offered,beats,beats,LifecycleClick.beats,LifecycleClick.beats,beliefs,cost]
     simp [actions,LifecycleClick.menu,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.settled,same,perm.mem_iff]
     change (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds at held
@@ -611,7 +612,7 @@ def typedRow (b : ℚ) := { other with
   belief := some b }
 def mixed (b : ℚ) : SavedOn (Fin 3) :=
   ⟨{ two with rows := [row input,typedRow b]
-              wantOf := fun i => if i = "initial" then {2} else {1} },[],[]⟩
+              wantOf := fun i => if i = "initial" then {2} else {1} },[],[],none⟩
 def oneFit : LifecycleFirstFit.Catalogue (Fin 3) := [(alt,.fits)]
 abbrev k : SituatedMissionTrial.I oneFit := ⟨0,by decide⟩
 theorem openRow : SituatedMissionTrial.eligible view oneFit (mixed (9/10)) k (row input) := by
@@ -639,7 +640,7 @@ theorem offeredRow (b : ℚ) (win : beats (mixed b) "other") : attempts view (mi
 theorem failedHand (z : Finset (Fin 3)) :
     (forecast view oneFit (mixed (1/10))).mass (step .handOver start) ∅ z =
       if z = ∅ then 1 else 0 := by
-  apply failed _ _ _ _ _ _ _ rfl
+  apply failed _ _ _ _ _ _ rfl _ rfl
   intro i hi
   rw [(menuRow _ _).mp hi, scalar]
 
@@ -649,7 +650,7 @@ def twoFailed : SavedOn (Fin 3) :=
   ⟨{ (mixed (1/10)).mission with
       rows := [row input,typedRow (1/10),another]
       wantOf := fun i => if i = "another" then {0} else (mixed (1/10)).mission.wantOf i },
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[],none⟩
 
 def twoView : ViewOn (Fin 3) := { view with entries := LifecycleClick.samples [LifecycleClick.key alt] }
 
@@ -672,7 +673,7 @@ theorem twoRetries :
       LifecycleHoleRows.Available,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,
       twoFailed,another,mixed,typedRow,other,row,two,mission,ctx0,Finset.subset_iff]
     grind
-  refine ⟨menu, ?_, fun z => failed _ _ _ _ _ _ ?_ rfl⟩
+  refine ⟨menu, ?_, fun z => failed _ _ _ _ _ _ rfl ?_ rfl⟩
   · have offers := LifecycleClick.offers twoView twoFailed (row input) (fit.work "")
       (by simp [twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,LifecycleClick.settled,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff])
@@ -696,10 +697,8 @@ theorem high : beats (mixed (9/10)) "other" := by
 theorem highIn (i : String) (h : Action.attemptFill i ∈ actions c s)
     (b : prior s (.attemptFill i) = 9/10) : i ∈ attempts c s := by
   refine (offered c s i).mpr ⟨h,?_⟩
-  have win := high
-  rw [beats,LifecycleClick.beats,scalar] at win
   rw [beats,LifecycleClick.beats,b]
-  exact win
+  exact LifecycleClick.liveMonotone _ (by norm_num) (LifecycleClick.liveHalf _)
 
 theorem mixedFree (b : ℚ) : free (mixed b) := by simp [free,mixed,typedRow,other,row]
 

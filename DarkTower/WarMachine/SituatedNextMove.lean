@@ -5,8 +5,9 @@ import DarkTower.WarMachine.SituatedFitRow
 
 Read the first move of SituatedFitRow.trial. Provisionally each choice plans
 afresh at the full supplied length, rather than the remaining run length.
-Hand-over uses LifecycleClick.trialOn with only
-attempts and stop. A pattern write waits outside both trials: a row without
+Hand-over uses LifecycleClick.holeScore with only attempts and stop.
+Each action has its own cost likelihood in LifecycleCostLearning.score.
+The shared trialOn is the fixed-cost comparison only. A pattern write waits outside both trials: a row without
 a pattern waits while other work goes on. The first row, then the first
 fit in its trail order, wins a tie, with hand-over last. This order is
 provisional pending entry 7. The hand-over forecast is provisional on 16f.
@@ -272,7 +273,7 @@ theorem planOffered (hand : InHand c fits s) {a : Action}
       cases eq
       exact Finset.mem_union_right _ (List.mem_toFinset.mpr (List.mem_map_of_mem (List.mem_toFinset.mp i.property)))
 
-theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
     (given : s.mission.stated.holds = t.mission.stated.holds)
     (trail : s.trail = t.trail)
@@ -282,13 +283,13 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     winners c fits s ht first = winners c fits t ht second := by
   have ids : requests c s = requests c t := by
     simp [requests,SituatedFitRow.sameMenu c s t perm same held trail waiting credit]
-  have eq := SituatedFitRow.order c fits s ht t perm same held trail given waiting credit first second unique
+  have eq := SituatedFitRow.order c fits s ht t perm same held trail cost given waiting credit first second unique
   unfold winners
   rw [extraEq]
   by_cases empty : extra c t = []
   case neg =>
     rw [if_neg empty,if_neg empty]
-    have ext := SituatedSplitRow.order c s fits ht t perm same held given trail waiting credit unique first second (extra c t)
+    have ext := SituatedSplitRow.order c s fits ht t cost perm same held given trail waiting credit unique first second (extra c t)
     unfold SituatedSplitRow.trial at ext ⊢
     rw [ids] at ext ⊢
     rw [eq_of_heq ext]
@@ -314,17 +315,38 @@ theorem idle : Action.stop ∈ holeMenu c s := by simp [holeMenu,actions,Lifecyc
 
 def holeTies :=
   (Finset.univ.filter fun a : ↥(holeMenu c s) =>
-    ∀ b : ↥(holeMenu c s), LifecycleClick.scoreOn s (holeMenu c s) a ≤
-      LifecycleClick.scoreOn s (holeMenu c s) b).image Subtype.val
+    ∀ b : ↥(holeMenu c s), LifecycleClick.holeScore s (holeMenu c s) a ≤
+      LifecycleClick.holeScore s (holeMenu c s) b).image Subtype.val
 
 theorem holeNonempty : (holeTies c s).Nonempty := by
   letI : Nonempty ↥(holeMenu c s) := ⟨⟨_,idle c s⟩⟩
   obtain ⟨a,_,h⟩ := Finset.exists_min_image Finset.univ
-    (LifecycleClick.scoreOn s (holeMenu c s)) Finset.univ_nonempty
+    (LifecycleClick.holeScore s (holeMenu c s)) Finset.univ_nonempty
   exact ⟨a.val,Finset.mem_image.mpr ⟨a,Finset.mem_filter.mpr
     ⟨Finset.mem_univ _,fun b => h b (Finset.mem_univ _)⟩,rfl⟩⟩
 
 theorem sameScore (a : ↥(holeMenu c s)) :
+    LifecycleClick.holeScore s (holeMenu c s) a =
+      LifecycleClick.holeScore s (actions c s) ⟨a.val,(Finset.mem_filter.mp a.property).1⟩ := rfl
+
+theorem startingScore (a : ↥(holeMenu c s)) (base : s.current = none) :
+    LifecycleClick.holeScore s (holeMenu c s) a =
+      LifecycleClick.G c s ⟨a.val,(Finset.mem_filter.mp a.property).1⟩ +
+      (Real.log 2 / 42 : ℝ) := by
+  rw [LifecycleClick.directG]
+  rcases (Finset.mem_filter.mp a.property).2 with stop|⟨i,fill⟩
+  · rw [LifecycleClick.holeScore,stop,base]
+    exact (LifecycleCostLearning.stopCost _).trans (by dsimp only [Option.getD]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
+  · rw [LifecycleClick.holeScore,fill,base]
+    exact (LifecycleCostLearning.attemptCost _ _).trans (by dsimp only [Option.getD]; rw [LifecycleCostLearning.Example.startExtra]; rfl)
+
+theorem startingOrder (a b : ↥(holeMenu c s)) (base : s.current = none) :
+    LifecycleClick.holeScore s _ a ≤ LifecycleClick.holeScore s _ b ↔
+      LifecycleClick.G c s ⟨a.val,(Finset.mem_filter.mp a.property).1⟩ ≤
+      LifecycleClick.G c s ⟨b.val,(Finset.mem_filter.mp b.property).1⟩ := by
+  rw [startingScore c s a base,startingScore c s b base,LifecycleCostLearning.shiftOrder]
+
+theorem fixedScore (a : ↥(holeMenu c s)) :
     LifecycleClick.scoreOn s (holeMenu c s) a =
       LifecycleClick.G c s ⟨a.val,(Finset.mem_filter.mp a.property).1⟩ := by
   simp [LifecycleClick.G,LifecycleClick.scoreOn,Trial.expectedFreeEnergy,
@@ -335,8 +357,8 @@ theorem sameScore (a : ↥(holeMenu c s)) :
     LifecycleClick.forecast,initialBeliefAsBelief,Trial.beliefUnder]
   rfl
 
-theorem holeSelected (a : ↥(holeMenu c s))
-    (h : ∀ b, LifecycleClick.scoreOn s (holeMenu c s) a ≤ LifecycleClick.scoreOn s (holeMenu c s) b) :
+theorem holeSelected (a : ↥(holeMenu c s)) (base : s.current = none)
+    (h : ∀ b, LifecycleClick.holeScore s (holeMenu c s) a ≤ LifecycleClick.holeScore s (holeMenu c s) b) :
     let t := LifecycleClick.trialOn s (holeMenu c s)
     t.Selects LifecycleFirstStep.obs t.betaPrior 0 Nat.one_pos a := by
   let t := LifecycleClick.trialOn s (holeMenu c s)
@@ -361,7 +383,9 @@ theorem holeSelected (a : ↥(holeMenu c s))
   rw [sub_eq_add_neg, sub_eq_add_neg]
   apply add_le_add_left
   apply EReal.neg_le_neg_iff.mpr
-  exact mul_le_mul_of_nonneg_left (h b)
+  have h₀ := (startingOrder c s a b base).mp (h b)
+  rw [← fixedScore c s a,← fixedScore c s b] at h₀
+  exact mul_le_mul_of_nonneg_left h₀
     (EReal.coe_nonneg.mpr (PolicyPrecision.policyPrecision_pos _).le)
 
 theorem noAttempt (h : Action.stop ∈ holeTies c s) : SituatedHandOver.attempts c s = ∅ := by
@@ -642,7 +666,7 @@ theorem oldChoice (hand : InHand c fits s) (h : ∀ r ∈ s.mission.rows, ¬ Lif
       more.map splitAction
     let m := menu.filter fun a => a = .stop ∨ ∃ i, a = .attemptFill i
     let holes := (Finset.univ.filter fun a : ↥m =>
-      ∀ b : ↥m, LifecycleClick.scoreOn s m a ≤ LifecycleClick.scoreOn s m b).image Subtype.val
+      ∀ b : ↥m, LifecycleClick.holeScore s m a ≤ LifecycleClick.holeScore s m b).image Subtype.val
     let writing := if ∃ a ∈ menu, (∃ i, a = .fitRow i) ∨ ∃ i k, a = .typeHole i k then ∅
       else menu.filter fun a => ∃ i, a = .writePattern i
     let last := (first order holes).getD .stop
@@ -810,7 +834,7 @@ theorem oneFit (hand : InHand c fits s) (i : SituatedMissionTrial.I fits)
       simp [noRequests] at h
     · rw [one j]; rfl
 
-theorem holeOrder (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+theorem holeOrder (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
@@ -820,7 +844,7 @@ theorem holeOrder (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   have priors := SituatedHandOver.permPrior s t perm unique
   unfold holeTies
   rw [show holeMenu c s = holeMenu c t by simp [holeMenu,menu]]
-  simp only [LifecycleClick.scoreOn,LifecycleClick.trialOn,LifecycleClick.forecast,priors]
+  simp only [LifecycleClick.holeScore,priors,cost]
 
 namespace Example
 open SituatedFitRow.Example
@@ -905,7 +929,7 @@ def want (id : String) : Finset F := if id = "A" then {0,1} else {2,3}
 def report (id : String) : EntryOn F := .notDone id id "agent" "needs work" id (9/10) (1/2) [] "hash"
 def startSave : SavedOn F :=
   let t := LifecycleClick.fresh LifecycleStart.Example.single (0 : F)
-  ⟨{t.mission with rows := [a,b], wantOf := want},[report "A",report "B"],[]⟩
+  ⟨{t.mission with rows := [a,b], wantOf := want},[report "A",report "B"],[],none⟩
 def part (id : String) (x : F) (share : ℚ) (needs : List String := []) : LifecycleSplit.Part F :=
   ⟨id,id,.agent "agent",{x},share,none,none,none,needs⟩
 def draft (r : Row) (ps : List (LifecycleSplit.Part F)) : Proposal F :=

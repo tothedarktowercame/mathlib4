@@ -266,7 +266,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
   grind
 
 include perm same held trail in
-theorem order (given : s.mission.stated.holds = t.mission.stated.holds) (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
+theorem order (cost : s.current = t.current) (given : s.mission.stated.holds = t.mission.stated.holds) (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
     (first : InHand c fits s) (second : InHand c fits t)
     (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
@@ -297,14 +297,14 @@ theorem order (given : s.mission.stated.holds = t.mission.stated.holds) (waiting
     split
     · simp only [SituatedMissionTrial.trial,SituatedMissionTrial.model,SituatedMissionTrial.Provisional.pref,
         SituatedMissionTrial.Provisional.habit,good,
-        SituatedHandOver.forecast,y,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
+        SituatedHandOver.forecast,y,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,cost,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
     · have h : allowed c fits s r = allowed c fits t r := by
         funext a b
         apply propext
         unfold allowed
         rw [elig]
         simp only [yields,y,same]
-      simp only [expanded,buildTrial,prediction,h,yields,y,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
+      simp only [expanded,buildTrial,prediction,h,yields,y,chanceOf,requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail,attempts,SituatedHandOver.beats,LifecycleClick.beats,cost,menu,held,wants,rates,beliefs,SituatedHandOver.contextEq tab]
       simp only [same]
   unfold trial
   rw [ids,both]
@@ -409,7 +409,7 @@ theorem freshPlans {T : ℕ} (ht : 2 ≤ T) (π : Policy (Move (Entry noneYet R)
 def catalogue : Catalogue (Fin 3) := [(alt,.fits)]
 def mixed : SavedOn (Fin 3) :=
   ⟨{two with wantOf := fun i => if i = "initial" then {2} else {1}},
-    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[]⟩
+    [.fitted (LifecycleClick.note alt "Separate jobs") .fits (some ∅)],[],none⟩
 
 theorem mixedEligible : EligibleIndex text mixed.mission (judgments mixed.trail) (LifecycleClick.single alt)
     (LifecycleClick.only alt) (row input) := by

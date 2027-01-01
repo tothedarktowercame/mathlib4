@@ -422,13 +422,15 @@ theorem jointTable (z : Fct) :
       simp [freshWork,k,items,item,draft,Proposal.draft,proposal,lem,last,a,b]
       aesop
     have wk : SituatedSplitRow.work ∅ k k = {"B","A"} := by simp [SituatedSplitRow.work,ids]
-    have rates : partRate k "B" = 61/70 ∧ partRate k "A" = 163/190 := by
+    have rates : partRate asked k "B" = 61/70 ∧ partRate asked k "A" = 163/190 := by
       have j : fillChance (draft.parts.get ⟨0,by decide⟩) = 61/70 ∧
           fillChance (draft.parts.get ⟨1,by decide⟩) = 163/190 := by
-        simp only [fillChance,if_pos twoPasses.1,if_pos twoPasses.2]
+        have a0 : LifecycleClick.liveWins none (post (draft.parts.get ⟨0,by decide⟩)) := twoPasses.1
+        have a1 : LifecycleClick.liveWins none (post (draft.parts.get ⟨1,by decide⟩)) := twoPasses.2
+        simp only [fillChance,if_pos a0,if_pos a1]
         norm_num [prob,passing,bound,post,update,provisional,LifecycleTurn.Examples.instrument,
           draft,Proposal.draft,proposal,lem,last,a,b]
-      simp [partRate,k,items,item,draft,Proposal.draft,proposal,lem,last,a,b]
+      simp [partRate,show asked.current = none by rw [asked,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]; rfl,k,items,item,draft,Proposal.draft,proposal,lem,last,a,b]
       exact j
     have table : installAll asked k.toList = install asked draft := by simp [installAll,k,items,item]
     let out := fun u : Finset K => result asked (install asked draft)
@@ -440,7 +442,7 @@ theorem jointTable (z : Fct) :
     have both : out slots = {true,false} := by simpa [out,k,slots] using outcomes slots (.inr (.inr (.inr rfl)))
     unfold branch
     rw [table,wk]
-    let q := Sum.elim (fun i => if i ∈ freshWork k then partRate k i else SituatedHandOver.rate asked i)
+    let q := Sum.elim (fun i => if i ∈ freshWork k then partRate asked k i else SituatedHandOver.rate asked i)
       (SituatedSplitRow.q asked [] oneSet)
     change massBy q _ out z = _
     have n : (.inl "B" : K) ≠ .inl "A" := by simp
@@ -524,7 +526,7 @@ theorem jointChoice (t : SavedOn Bool) (none : SituatedHandOver.attempts view t 
 theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
     (same : t.mission = asked.mission)
     (log : t.trail = asked.trail ∨ t.trail = asked.trail ++ [duplicateFit])
-    (splitLog : t.splits = asked.splits) :
+    (splitLog : t.splits = asked.splits) (cost : t.current = asked.current) :
     plan t view ps = .act (.fitRow "initial") [] [] := by
   have h := onlyFit t ps (by rw [same,savedDraft.1,firstNote]) (by
     right
@@ -584,13 +586,13 @@ theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
     apply Finset.sum_congr rfl
     intro u hu
     have ok : ∀ i ∈ ((SituatedSplitRow.work ∅ (items item) yes).image Sum.inl : Finset K),
-        Sum.elim (fun i => if i ∈ freshWork yes then partRate yes i else SituatedHandOver.rate t i)
+        Sum.elim (fun i => if i ∈ freshWork yes then partRate t yes i else SituatedHandOver.rate t i)
           (SituatedSplitRow.q t [] oneSet) i =
-        Sum.elim (fun i => if i ∈ freshWork yes then partRate yes i else SituatedHandOver.rate asked i)
+        Sum.elim (fun i => if i ∈ freshWork yes then partRate asked yes i else SituatedHandOver.rate asked i)
           (SituatedSplitRow.q asked [] oneSet) i := by
       intro i hi
       obtain ⟨j,_,rfl⟩ := Finset.mem_image.mp hi
-      simp [SituatedHandOver.rate,prior,same]
+      simp [SituatedHandOver.rate,prior,same,partRate,cost]
     simp only [SituatedHandOver.weight]
     rw [Finset.prod_congr rfl (fun i h => ok i ((Finset.mem_powerset.mp hu) h)),
       Finset.prod_congr rfl (fun i h => congrArg (fun v => 1 - v) (ok i (Finset.mem_sdiff.mp h).1))]
@@ -612,6 +614,7 @@ theorem starts : WholeClick.decide startInput =
   rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
   rw [if_neg (show ¬ ((startInput.text mission.id).source ≠ input.text.source ∨
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,if_true]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]
@@ -657,9 +660,9 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
     rw [againSave]
     exact (onlyFit asked [narrowPattern] (by rw [savedDraft.1,firstNote]) (.inr (.inl (by rw [savedDraft.1])))).2.1
   have first : plan asked view [narrowPattern] = .act (.fitRow "initial") [] [] :=
-    nextFit _ _ rfl (.inl rfl) rfl
+    nextFit _ _ rfl (.inl rfl) rfl rfl
   have second : plan retry view [narrowPattern,narrowPattern] = .act (.fitRow "initial") [] [] :=
-    nextFit _ _ (by rw [retrySave]) (.inr (by rw [retrySave])) (by rw [retrySave])
+    nextFit _ _ (by rw [retrySave]) (.inr (by rw [retrySave])) (by rw [retrySave]) (by rw [retrySave])
   simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
@@ -721,10 +724,13 @@ theorem savedFirst : store' startInput reply = Function.update startInput.saved 
   dsimp only
   rw [e]
   have w : saveMoves startInput.saved "a" firstTrace.moves =
-      if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some firstTrace.last) :=
+      if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some (persisted firstTrace.last)) :=
     savedLast reply 4 listedStart view startInput.saved "a" []
   rw [w]
-  split <;> simp
+  split <;> simp [persistedEq endedSave (show endedSave.current = none by
+    change again.current = none
+    rw [again,WholeClick.applyCurrent,retry,WholeClick.applyCurrent,asked,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+    rfl)]
 
 
 theorem remains : delivered endedSave = false ∧ pending view endedSave "initial" = [draft] ∧

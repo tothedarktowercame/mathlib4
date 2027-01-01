@@ -138,6 +138,7 @@ theorem starts : WholeClick.decide startInput =
   rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
   rw [if_neg (show ¬ ((startInput.text mission.id).source ≠ input.text.source ∨
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+  simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,if_true]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]
@@ -244,10 +245,15 @@ theorem savedFirst : store' startInput reply = Function.update startInput.saved 
   dsimp only
   rw [e]
   have w : saveMoves startInput.saved "a" firstTrace.moves =
-      if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some firstTrace.last) :=
+      if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some (persisted firstTrace.last)) :=
     savedLast reply 4 listedStart view startInput.saved "a" []
   rw [w]
-  split <;> simp
+  split <;> simp [persistedEq endedSave (show endedSave.current = none by
+    change afterDrafting.current = none
+    rw [afterDrafting,applyCurrent]
+    change askedOnce.current = none
+    rw [askedOnce,applyCurrent,onList,applyCurrent]
+    rfl)]
 
 theorem continues : laterInput.fed = freshRaw := by
   have st : laterInput.saved = Function.update startInput.saved "a" (some endedSave) := savedFirst
@@ -495,6 +501,7 @@ theorem ownStore :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((caseInput.text mission.id).source ≠ input.text.source ∨
       (caseInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [caseInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+    simp only [WholeClick.working,show caseInput.costs.seen = ∅ from rfl,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (caseInput.text mission.id) _)
       (caseInput.fact mission.id) (caseInput.saved mission.id) (caseInput.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -537,7 +544,9 @@ theorem ownStore :
     {t with listIssue := some .noList} 4 "a" = _
   rw [List.take_of_length_le length,save]
   simp only [closeStore,TraceOn.saved]
-  cases t.ending <;> simp [show t.moves.length ≤ 4 from length] <;> rfl
+  have base : t.last.current = none := SelectionFeasibility.Clicks.WithoutResult.currentDrive _ _ _ _ _ rfl
+  cases t.ending <;> simp [show t.moves.length ≤ 4 from length,persistedReturn _ _ _ base,persistedPassive _ _ base]
+  all_goals first | exact persistedEq _ base | rfl
 end NoList
 
 namespace NoDivision
@@ -951,7 +960,7 @@ theorem installedHere : installedNew = (split ⟨shut⟩ proofReply).saved := by
   simp [installedNew,review,apply,reviewReply,ready.1,proposed,show ∃ r, r.hole.id = "initial" ∧ canAsk v shut r from
     ⟨parent,rfl,available⟩,eq,listed,reviewOK]
 
-theorem entriesNow : installedNew.splits = [⟨shut,proofReply,true,[partA.posterior,partB.posterior]⟩] := by
+theorem entriesNow : installedNew.splits = [⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior]⟩] := by
   rw [installedHere,split,if_pos reviewOK,restoreSplits,
     show (Ledger.mk shut).splits = [] from noRecord,decide_eq_true reviewOK]
   rfl
@@ -1060,6 +1069,13 @@ theorem choices :
     all_goals
       have entry := fromTrail _ _ _ h
       simp [last,trails.2,trails.1,proposedTrail,endMark] at entry
+  have base : installedNew.current = none := by
+    rw [installedNew,applyCurrent,shut,applyCurrent,requested,applyCurrent]
+    change afterDrafting.current = none
+    rw [afterDrafting,applyCurrent]
+    change askedOnce.current = none
+    rw [askedOnce,applyCurrent,onList,applyCurrent]
+    rfl
   constructor
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
@@ -1070,7 +1086,7 @@ theorem choices :
       simp at hr
       rcases hr with rfl|rfl
       · rw [show (child proofReply partA).hole.id = "A" by rfl,readyParts.2.1]; simp
-      · rw [show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryA (by simp [one]) ⟨_,rfl⟩ ?_
+      · rw [show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryA (by simp [one]) ⟨_,rfl⟩ base ?_
     · simp [delivered,readyParts.1,child,partA,partB,a,b,settled,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,readyParts.2.1,readyParts.2.2.1,readyParts.2.2.2]
@@ -1092,7 +1108,7 @@ theorem choices :
       simp at hr
       rcases hr with rfl|rfl
       · rw [firstFill.2.1,show passedA.hole.id = "A" by rfl,readyParts.2.1]; simp
-      · rw [firstFill.2.1,show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ ?_
+      · rw [firstFill.2.1,show (child proofReply partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ (by rw [firstA,applyCurrent]; exact base) ?_
     · simp [delivered,firstFill.1,child,partA,partB,a,b,settled,passedA,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleHoleContext.fill,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,firstFill.2.1,readyParts.2.1,readyParts.2.2.1,firstFill.2.2.1]
@@ -1184,13 +1200,20 @@ theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (s
     secondFour.2.2.1
   change (match ({follow with listIssue := some .alreadySaved} : TraceOn Bool).ending with
     | .returned _ | .lengthReached _ => Function.update (saveMoves laterInput.saved "a" follow.moves) "a"
-      (some ({follow with listIssue := some .alreadySaved} : TraceOn Bool).saved)
+      (some (persisted ({follow with listIssue := some .alreadySaved} : TraceOn Bool).saved))
     | _ => _) = _
   rw [m,eq]
   dsimp only
   funext i
   by_cases h : i = "a"
-  · subst i; simp
+  · subst i
+    have ok : follow.last.current = none := SelectionFeasibility.Clicks.WithoutResult.currentDrive _ _ _ _ _ (by
+      change afterDrafting.current = none
+      rw [afterDrafting,applyCurrent]
+      change askedOnce.current = none
+      rw [askedOnce,applyCurrent,onList,applyCurrent]
+      rfl)
+    simp [persistedEq follow.saved (by rw [TraceOn.saved,secondFour.2.2.1]; exact ok)]
   · rw [Function.update_of_ne h,Function.update_of_ne h,untouched _ _ _ h]
     simp [laterInput,savedFirst,h]
 
@@ -1468,6 +1491,7 @@ theorem startDecision :
     rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
     rw [if_neg (show ¬ ((startCase.text mission.id).source ≠ input.text.source ∨
       (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+    simp only [WholeClick.working,show startCase.costs.seen = ∅ from rfl,if_true]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
       (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -1492,10 +1516,13 @@ theorem savedFirstWork : store' startCase workerReply = Function.update startCas
   dsimp only
   rw [e]
   have w : saveMoves startCase.saved "a" trace.moves =
-      if trace.moves.isEmpty then startCase.saved else Function.update startCase.saved "a" (some trace.last) :=
+      if trace.moves.isEmpty then startCase.saved else Function.update startCase.saved "a" (some (persisted trace.last)) :=
     savedLast workerReply 4 listedStart catalog startCase.saved "a" []
   rw [w]
-  split <;> simp
+  split <;> simp [persistedEq savedCase (show savedCase.current = none by
+    change asked.current = none
+    rw [asked,applyCurrent,afterReport,applyCurrent,typed,applyCurrent,applyCurrent]
+    rfl)]
 
 theorem stopped : WholeClick.click laterCase workerReply = .noMission (run laterCase.fed) ∧
     store' laterCase workerReply = laterCase.saved := by
@@ -1595,7 +1622,13 @@ theorem afterDiagnosis :
   have stored : store' startCase faultRun "a" = some t.saved := by
     rw [store',work]
     rw [traceEq]
-    rfl
+    have base : t.saved.current = none := by
+      rw [TraceOn.saved,traceEq]
+      change (apply catalog faulty ask .nothing).current = none
+      rw [applyCurrent,faulty,applyCurrent,typed,applyCurrent,applyCurrent]
+      rfl
+    rw [show t.saved = _ from congrArg TraceOn.saved traceEq] at base
+    exact congrArg some (persistedEq _ base)
   have reading : SelectionFeasibility.readings t.saved = [.recordedMismatch] := by
     have length : t.ending = .lengthReached 4 := by rw [traceEq]
     have typedOK : (step checked catalog (.typeHole "initial" (key both)) typeBoth).typed = true := by

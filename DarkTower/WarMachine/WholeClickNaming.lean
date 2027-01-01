@@ -239,7 +239,7 @@ theorem first :
     (by intro h; exact h b (by simp [before,i3,WholeClickUnnamed.Example.i1,mixed,WholeClick.Example.raw]) rfl)
     fed WholeClickUnnamed.Example.resultLast.1
     (by simp [WholeClickUnnamed.lookup,WholeClickUnnamed.Example.accounts.2.2]; rfl)
-    (by decide) rfl rfl rfl (by rw [show b.id = "b" from rfl,absent "b" (by decide)]) rfl]
+    (by decide) rfl rfl rfl (by rw [show b.id = "b" from rfl,absent "b" (by decide)]; rfl) rfl]
   simp [show b.id = "b" from rfl,before]
 
 def savedB := (act xb (LifecycleClick.resume xb none) view answer).1
@@ -375,7 +375,7 @@ theorem second :
   have id : savedB.mission.entry.id = "b" := (accepted _ _ _ _ positive).2.1
   rw [decide, WholeClickUnnamed.Example.step (ready next) field 1 namedB start
     (LifecycleClick.resume start (some savedB)) no secondField picked lookup
-    (by decide) rfl rfl rfl (by rw [show (ready next).saved namedB.id = some savedB from namedClick.2.2.1])
+    (by decide) rfl rfl rfl (by rw [show (ready next).saved namedB.id = some savedB from namedClick.2.2.1]; rfl)
     id]
   simp [show namedB.id = "b" from rfl,ready,next,before,start]
 

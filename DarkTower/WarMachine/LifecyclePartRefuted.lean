@@ -991,6 +991,7 @@ theorem assumedB : assumed once routedC = ["B"] := by
     a4,b4,child,filled4,fill,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,g]
   norm_num [beats,prior,afterFill,List.find?_cons,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,filled4,fill,child,outer4,a4,b4,Part.posterior,Example.reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument]
+  exact liveHalf _
 
 theorem noC (t : SavedOn Four) (rows : t.mission.rows =
     [filled4 outer4 a4 (9/10),child outer4 b4,keptC]) (ag : t.mission.wantOf "A" = {0,1,2})
@@ -1143,7 +1144,7 @@ theorem withdrawn : let w := write afterC record (impossible "B")
 end Counterexample
 
 
-def innerEntry : Entry F := ⟨one.saved,Nested.inner,true,[x.posterior,y.posterior]⟩
+def innerEntry : Entry F := ⟨{one.saved with current := none},Nested.inner,true,[x.posterior,y.posterior]⟩
 def outerEntry : Entry F := ⟨Nested.start.saved,outer,true,[a.posterior,b.posterior]⟩
 def innerBack := (write two.saved innerEntry (impossible "Y")).1
 
@@ -2388,7 +2389,7 @@ def t := install passed outer4
 def cR := route outer4 cDone
 def r := child outer4 b4
 def z := child outer4 a4
-def e : Entry Four := ⟨passed,outer4,true,outer4.parts.map Part.posterior⟩
+def e : Entry Four := ⟨{passed with current := none},outer4,true,outer4.parts.map Part.posterior⟩
 theorem rows : t.mission.rows = [z,r,cR] := by
   simp [t,install,replace,initial.1,outer4,Nested.outer4,cDone,c4,Cases.Counterexample.c4,root,Nested.root,Example.whole,LifecycleStart.row,z,r,cR]
 theorem noC : ¬ credited t.mission cR := by

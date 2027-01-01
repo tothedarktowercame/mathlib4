@@ -724,6 +724,12 @@ theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPatte
     simp [SituatedSplitRow.flatPart,proposed,offeredDraft,Example.Refusal.proposal,fromList,parent,LifecycleStart.row,a,b]
   simp only [SituatedSplitRow.chanceFor,item,SituatedSplitRow.forecast,SituatedSplitRow.Example.refusedIdle _ _ _ none,
     SituatedSplitRow.Example.refusedIdle _ _ _ SituatedSplitRow.Example.noParent.1,SituatedSplitRow.accepted,if_pos flat,if_pos ok] at h ⊢
+  rw [show afterDrafting.current = Option.none from by
+    unfold afterDrafting
+    rw [WholeClick.applyCurrent]
+    change askedOnce.current = _
+    rw [askedOnce,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+    rfl]
   exact h
 
 theorem questionPlan (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool)
@@ -881,6 +887,12 @@ theorem reviewPlan : WholeClick.plan drafted sent.2 [narrowPattern,q] = .act rev
     simp [SituatedSplitRow.flatPart,offeredDraft,Example.Refusal.proposal,fromList,parent,LifecycleStart.row,a,b]
   simp only [SituatedSplitRow.chanceFor,SituatedSplitRow.forecast,SituatedSplitRow.Example.refusedIdle _ _ _ none,
     SituatedSplitRow.Example.refusedIdle _ _ _ SituatedSplitRow.Example.noParent.1,SituatedSplitRow.accepted,if_pos flat,if_pos easy] at forecast ⊢
+  rw [show drafted.current = Option.none from by
+    unfold drafted
+    rw [WholeClick.applyCurrent]
+    change Example.Refusal.denied.current = _
+    rw [Example.Refusal.denied,WholeClick.applyCurrent,refusedOnList,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+    rfl]
   exact forecast
 
 theorem attemptOrder : (direct (27/28)).expectedFreeEnergy LifecycleFirstStep.obs LifecycleTurnEFE.attemptPolicy 0 <
@@ -921,6 +933,7 @@ theorem noEntries (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (openR
     (menu : ∀ a ∈ actions v s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k) ∧ (∀ i, a ≠ .writePattern i))
     (free : ∀ r ∈ s.mission.rows, ¬ canAsk v s r)
     (which : Action) (mem : which ∈ actions v s) (active : ∃ i, which = .attemptFill i)
+    (base : s.current = none)
     (least : ∀ a ∈ actions v s, a ≠ which →
       ∀ p : Work v s, ∀ b : Work v s, p.val = which → b.val = a → G v s p < G v s b) :
     WholeClick.plan s v ps = .act which [] [] := by
@@ -954,7 +967,7 @@ theorem noEntries (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (openR
       simp only [SituatedNextMove.holeMenu,Finset.mem_filter,mem,true_and]
       exact .inr active
     have win := h' ⟨_,here⟩
-    rw [SituatedNextMove.sameScore,SituatedNextMove.sameScore] at win
+    rw [SituatedNextMove.startingOrder _ _ _ _ base] at win
     by_contra ne
     exact not_lt_of_ge win (least _ m ne _ _ rfl rfl)
   obtain ⟨a,ha⟩ := SituatedNextMove.holeNonempty v s
@@ -1090,7 +1103,7 @@ theorem valid : accepts ⟨resumed⟩ answer := by
 theorem reviewed :
     let t := apply sent.2 resumed (.splitBy "initial" offeredDraft.name) (.review answer)
     t = (split ⟨resumed⟩ answer).saved ∧
-    t.splits = resumed.splits ++ [⟨resumed,answer,true,[partA.posterior,partB.posterior]⟩] := by
+    t.splits = resumed.splits ++ [⟨{resumed with current := none},answer,true,[partA.posterior,partB.posterior]⟩] := by
   have listed : listedSplit sent.2 answer := (batch.2.2.2.2 offeredDraft (by simp)).2.2.2.2.1
   have eq : answer.draft = offeredDraft := rfl
   have atRow : ∃ r, r.hole.id = "initial" ∧ canAsk sent.2 resumed r := ⟨row,rfl,onOffer.2⟩
@@ -1101,7 +1114,7 @@ theorem reviewed :
 
 end MovedDraft
 
-theorem entriesNow : accepted.splits = [⟨drafted,answer,true,[partA.posterior,partB.posterior]⟩] := by
+theorem entriesNow : accepted.splits = [⟨{drafted with current := none},answer,true,[partA.posterior,partB.posterior]⟩] := by
   rw [installed,show (LifecycleSplit.split ⟨drafted⟩ answer).saved.splits = _ from splitEntries ⟨drafted⟩ answer]
   have noRecord : drafted.splits = [] := by
     rw [drafted,apply,askReply,if_pos ⟨parent,rfl,batch⟩,rejoined,wrote.2,LifecycleSplit.Example.Refusal.noFit]
@@ -1200,6 +1213,11 @@ theorem choices :
     all_goals
       have entry := fromTrail _ _ _ h
       simp [last,afterDraft.2,refusalOnList.1,mark] at entry
+  have base : accepted.current = none := by
+    rw [accepted,WholeClick.applyCurrent,drafted,WholeClick.applyCurrent]
+    change Example.Refusal.denied.current = _
+    rw [Example.Refusal.denied,WholeClick.applyCurrent,refusedOnList,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+    rfl
   constructor
   · refine noEntries _ _ _ ?_ ?_ (by
       intro r hr
@@ -1210,11 +1228,12 @@ theorem choices :
       simp at hr
       rcases hr with rfl|rfl
       · rw [show (child answer partA).hole.id = "A" by rfl,readyParts.2.1]; simp
-      · rw [show (child answer partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryA (by simp [one]) ⟨_,rfl⟩ ?_
+      · rw [show (child answer partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryA (by simp [one]) ⟨_,rfl⟩ ?_ ?_
     · simp [delivered,readyParts.1,child,partA,partB,a,b,settled,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,readyParts.2.1,readyParts.2.2.1,readyParts.2.2.2]
     · intro k h; simp [one] at h; rcases h with rfl|rfl|rfl <;> simp [tryA,tryB]
+    · exact base
     · intro k h ne p t hp ht
       rw [directG,directG,hp,ht,x]
       simp [one] at h
@@ -1232,11 +1251,12 @@ theorem choices :
       simp at hr
       rcases hr with rfl|rfl
       · rw [firstFill.2.1,show passedA.hole.id = "A" by rfl,readyParts.2.1]; simp
-      · rw [firstFill.2.1,show (child answer partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ ?_
+      · rw [firstFill.2.1,show (child answer partB).hole.id = "B" by rfl,readyParts.2.2.1]; simp) tryB (by simp [two]) ⟨_,rfl⟩ ?_ ?_
     · simp [delivered,firstFill.1,child,partA,partB,a,b,settled,passedA,answer,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleHoleContext.fill,
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,firstFill.2.1,readyParts.2.1,readyParts.2.2.1,firstFill.2.2.1]
     · intro k h; simp [two] at h; rcases h with rfl|rfl <;> simp [tryB]
+    · rw [filledA,WholeClick.applyCurrent]; exact base
     · intro k h ne p t hp ht
       rw [directG,directG,hp,ht,z]
       simp [two] at h
@@ -1272,7 +1292,7 @@ theorem typedSaved : typed =
       rows := [{hole with belief := some (1/2)}],
       wantOf := Function.update listedStart.mission.wantOf "initial" Finset.univ},
       checked.trail ++ [.typing (LifecycleFirstFit.breadcrumb parent both (fun _ => "Both facts") "receipt" .adequate)],
-      []⟩ := by
+      [],none⟩ := by
   have named : heldFit catalog checked "initial" both "Both facts" := by
     rw [fitSaved]
     refine ⟨⟨rfl,rfl,by simp [catalog,key]⟩,⟨both.judge,.fits,some ∅,by simp,⟨rfl,rfl⟩,rfl⟩,by simp [refused]⟩
@@ -1554,7 +1574,7 @@ theorem tryChoice : WholeClick.plan typed catalog [both] = .act (.attemptFill "i
     simp [canAsk,listedAsk,workerReady,reported,workerHistory,hole,parent,LifecycleStart.row,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
 
-theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m : actions catalog s = {.attemptFill "initial",.stop})
+theorem singleSplit (s : SavedOn Bool) (base : s.current = none) (x : SituatedSplitRow.Candidate Bool) (m : actions catalog s = {.attemptFill "initial",.stop})
       (openRow : delivered s = false) (belief : prior s (.attemptFill "initial") = 1/10)
       (entries : SituatedNextMove.extra catalog s = [x]) (ready : SituatedSplitRow.readyEntry s x) :
       WholeClick.plan s catalog [both] = .act (SituatedNextMove.splitAction x) [] [] := by
@@ -1572,7 +1592,7 @@ theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m 
       simp [m]
       intro h
       subst i
-      exact fun win => SituatedHandOver.retryOut catalog s _ belief
+      exact fun win => SituatedHandOver.retryOut catalog s base _ belief
         ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [m],win⟩)
     · ext i; simp [SituatedFitRow.offered,m]
 
@@ -1589,14 +1609,17 @@ theorem afterChoice : WholeClick.plan afterReport catalog [both] = .act ask [] [
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1,
       LifecycleHoleWork.CanWork,canFill,Available]
     exact Finset.pair_comm _ _
+  have base : afterReport.current = none := by
+    rw [afterReport,WholeClick.applyCurrent,typed,WholeClick.applyCurrent,WholeClick.applyCurrent]
+    rfl
   constructor
-  · apply singleSplit _ (.inl "initial") menu empty reportOpens.2.1 _ trivial
+  · apply singleSplit _ base (.inl "initial") menu empty reportOpens.2.1 _ trivial
     rw [SituatedNextMove.extra,row]; simp [reportOpens.2.2.1]; rfl
   · have eq : actions catalog asked = actions catalog afterReport := by
       rw [draftSaved]
       simp [actions,LifecycleClick.menu,row,hole,parent,LifecycleStart.row,LifecycleHoleWork.CanWork,canFill,Available]
       rfl
-    apply singleSplit _ (.inr draft) (eq.trans menu) (by rw [draftSaved]; exact empty) (by rw [draftSaved]; exact reportOpens.2.1) _
+    apply singleSplit _ (by rw [asked,WholeClick.applyCurrent]; exact base) (.inr draft) (eq.trans menu) (by rw [draftSaved]; exact empty) (by rw [draftSaved]; exact reportOpens.2.1) _
       (batchOK.2.2.2.2 _ (by simp)).2.2.2.2.2.shares
     have pending := pendingAfter batchOK
     rw [draftSaved,SituatedNextMove.extra]
@@ -1657,7 +1680,7 @@ theorem faultChoice : WholeClick.plan faulty catalog [both] = .act ask [] [] := 
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1,
       LifecycleHoleWork.CanWork,canFill,Available]
     exact Finset.pair_comm _ _
-  apply singleSplit _ (.inl "initial") menu empty diagnosed.2.1 _ trivial
+  apply singleSplit _ (by rw [faulty,WholeClick.applyCurrent,typed,WholeClick.applyCurrent,WholeClick.applyCurrent]; rfl) (.inl "initial") menu empty diagnosed.2.1 _ trivial
   rw [SituatedNextMove.extra,diagnosed.1]
   simp [diagnosed.2.2.2.2.1]
   rfl

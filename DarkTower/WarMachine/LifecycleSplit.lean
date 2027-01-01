@@ -219,7 +219,7 @@ theorem splitOpen (l : Ledger V) (p : Proposal V) {n : ℕ} (ok : accepts l p n)
     (earlier : ∀ e ∈ l.splits, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
     (split l p n).saved.mission = (install l.saved p).mission := by
   rw [split,if_pos ok]
-  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p n),
+  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨{l.saved with current := none},p,decide (accepts l p n),
        if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
   have step (es : List (Entry V)) (h : ∀ e ∈ es, e.accepted = true → ¬ complete (install l.saved p) e.proposal) :
       es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s = s := by
@@ -240,7 +240,7 @@ theorem splitOpen (l : Ledger V) (p : Proposal V) {n : ℕ} (ok : accepts l p n)
   · rw [List.mem_singleton.mp new]; exact fun _ => openParts
 
 theorem splitEntries (l : Ledger V) (p : Proposal V) (n : ℕ := spareNames) :
-    (split l p n).splits = l.splits ++ [⟨l.saved,p,decide (accepts l p n),
+    (split l p n).splits = l.splits ++ [⟨{l.saved with current := none},p,decide (accepts l p n),
        if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩] := by
   rw [split]
   dsimp only [Ledger.splits]
@@ -821,7 +821,7 @@ theorem citedSplit (ok : accepts l p) :
   obtain ⟨r,review,_,vote,_⟩ := ok.2.1
   obtain ⟨_,_,_,_,span⟩ := cited.one
   refine ⟨q,v,fit,cited,author ▸ span.2.2.1.2.2.2.2.2,r,review,?_,
-    ⟨l.saved,p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior
+    ⟨{l.saved with current := none},p,decide (accepts l p),if p.review.isSome then p.parts.map Part.posterior
       else p.parts.map Part.share⟩,?_,rfl,decide_eq_true ok⟩
   · rw [vote.2.2.2,patternName,fit]; rfl
   · rw [splitEntries]; exact List.mem_append_right _ (List.mem_singleton_self _)
@@ -907,7 +907,7 @@ theorem builtIdle (ok : accepts l p) (a : Part V) (ha : a ∈ p.parts)
   obtain ⟨t,mem,eq,sc,_⟩ := splitPart ok a ha
   have unique : UniqueIds (split l p).saved.mission.rows := by
     rw [split,if_pos ok]
-    let t : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+    let t : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨{l.saved with current := none},p,decide (accepts l p),
       if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
     exact (restoreStable t (install_unique ok.1)).2.2
   have no := filledIdle view _ t mem unique (by simpa [Filled,eq,sc] using done)
@@ -1111,7 +1111,7 @@ theorem namesAfter (ok : accepts l p) (old : namesPresent l.saved)
     namesPresent (split l p).saved := by
   rw [splitEntries] at needs
   rw [split,if_pos ok]
-  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨l.saved,p,decide (accepts l p),
+  let s : SavedOn V := {install l.saved p with splits := l.splits ++ [⟨{l.saved with current := none},p,decide (accepts l p),
        if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩]}
   have aux (es : List (Entry V)) (incl : es ⊆ s.splits) :
       let t := es.foldr (fun e t => if e.accepted then restored t e.proposal else t) s
@@ -1403,7 +1403,7 @@ theorem childAncestors {l : Ledger V} {p : Proposal V} {n : ℕ} (ok : accepts l
     insert (l.saved.mission.wantOf p.parent.hole.id) (ancestralGoals l p.parent.hole.id) ⊆
       ancestralGoals (split l p n) a.id := by
   let t := split l p n
-  let e : Entry V := ⟨l.saved,p,decide (accepts l p n),
+  let e : Entry V := ⟨{l.saved with current := none},p,decide (accepts l p n),
     if p.review.isSome then p.parts.map Part.posterior else p.parts.map Part.share⟩
   have ledger : t.splits = l.splits ++ [e] := splitEntries l p n
   have edge : ∃ b ∈ t.splits, b.accepted = true ∧ b.proposal.parent.hole.id = p.parent.hole.id ∧
@@ -2518,6 +2518,7 @@ theorem beforeLemma : finish parts = ∅ ∧ assumed parts (child proposal final
     simp [beats,prior,table.1,child,proposal,b,final,a,Part.posterior,reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
+    exact liveHalf _
   have assume : assumed parts (child proposal final) = ["B"] := by
     have notYet : ¬met parts "B" := by
       rintro ⟨r,hr,id,ready⟩

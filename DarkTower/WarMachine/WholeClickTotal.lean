@@ -172,7 +172,7 @@ theorem no_error (i : ClickInput) (h : Consistent i) (v : Reply) :
     if_neg (not_or.mpr ⟨not_not.mpr fresh.1, not_not.mpr fresh.2⟩)]
   split
   · rename_i bad
-    exact (bad same).elim
+    exact (bad ((WholeClick.workingId (ready i) _).trans same)).elim
   exact .inr ⟨_,_,rfl⟩
 
 private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v : Verdict) :
@@ -205,11 +205,11 @@ private theorem apply_id (c : LifecycleClick.View) (s : Saved) (a : Action) (v :
   unfold LifecycleSplit.restoreCompleted
   rw [keep]; rfl
 
-theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) (frame : Option (WholeClick.Frame Unit) := none) :
-    let t := drive v n s c ps frame
+theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit := []) (frame : Option (WholeClick.Frame Unit) := none) (tab : LifecycleCostLearning.Table := LifecycleCostLearning.initial) :
+    let t := drive v n s c ps frame tab
     t.last.mission.entry.id = s.mission.entry.id ∧
     ∀ m ∈ t.moves, m.before.mission.entry.id = s.mission.entry.id ∧ m.after.mission.entry.id = s.mission.entry.id := by
-  induction n generalizing s c ps with
+  induction n generalizing s c ps tab with
   | zero => exact ⟨rfl,by simp [drive]⟩
   | succ n ih =>
     rw [drive]
@@ -217,7 +217,7 @@ theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps
     rename_i a p b _
     let m := WholeClick.step s c a (v s c a) p b
     have same : m.after.mission.entry.id = s.mission.entry.id := apply_id _ _ _ _
-    have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict)
+
     cases frame <;> dsimp only
     case' some =>
       split
@@ -225,7 +225,16 @@ theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps
         rw [List.mem_singleton] at hu
         subst u
         exact ⟨rfl,same⟩
-    all_goals refine ⟨rest.1.trans same,fun u hu => ?_⟩
+    case' none =>
+      have rest := ih m.after (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) tab
+      refine ⟨rest.1.trans same,fun u hu => ?_⟩
+      rcases List.mem_cons.mp hu with rfl|hu
+      · exact ⟨rfl,same⟩
+      exact ⟨(rest.2 u hu).1.trans same,(rest.2 u hu).2.trans same⟩
+    rename_i f _
+    let next := (WholeClick.measure (some f) s c a).elim tab (LifecycleCostLearning.update tab)
+    have rest := ih (WholeClick.afterReceipt m.after next) (SituatedMove.step c s a m.verdict).2 (WholeClick.extend ps s c a m.verdict) next
+    refine ⟨rest.1.trans same,fun u hu => ?_⟩
     all_goals rcases List.mem_cons.mp hu with rfl|hu
     all_goals first | exact ⟨rfl,same⟩ | exact ⟨(rest.2 u hu).1.trans same,(rest.2 u hu).2.trans same⟩
 
@@ -239,16 +248,16 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
   | work r t row x s c a ps =>
     have w := WholeClick.chosen_is_layer1 _ d
     have same : s.mission.entry.id = row.id := by
-      rw [w.2.2.2.2.1, ← w.2.2.2.1]
+      rw [w.2.2.2.2.1, WholeClick.workingId, ← w.2.2.2.1]
       exact resume_id (ready i) (feed_kept i h) x
-    let run := drive v WholeClick.plannedLength s c ps i.frame
+    let run := drive v WholeClick.plannedLength s c ps i.frame i.costs
     change WholeClick.closeStore (WholeClick.saveMoves i.saved row.id (run.moves.take WholeClick.plannedLength))
       row.id run WholeClick.plannedLength id = some z → _
-    have eq := (trace_id v WholeClick.plannedLength s c ps i.frame).1.trans same
+    have eq := (trace_id v WholeClick.plannedLength s c ps i.frame i.costs).1.trans same
     have saved : run.saved.mission.entry.id = row.id := by
       unfold WholeClick.TraceOn.saved
       split <;> exact eq
-    rw [List.take_of_length_le (WholeClick.runBounds v _ _ _ ps i.frame).1,WholeClick.savedLast v _ s c _ _ ps i.frame]
+    rw [List.take_of_length_le (WholeClick.runBounds v _ _ _ ps i.frame i.costs).1,WholeClick.savedLast v _ s c _ _ ps i.frame i.costs]
     have last : ∀ t : Saved, t.mission.entry.id = row.id →
         Function.update i.saved row.id (some t) id = some z → z.mission.entry.id = id := by
       intro t ok
@@ -260,7 +269,7 @@ theorem consistent_kept (i : ClickInput) (h : Consistent i) (v : Reply) :
         exact ok
       · rw [Function.update_of_ne e]; exact h.2 id z
     have intermediate :
-        (if run.moves.isEmpty then i.saved else Function.update i.saved row.id (some run.last)) id =
+        (if run.moves.isEmpty then i.saved else Function.update i.saved row.id (some (WholeClick.persisted run.last))) id =
           some z → z.mission.entry.id = id := by
       split
       · exact h.2 id z
