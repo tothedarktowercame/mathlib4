@@ -404,9 +404,12 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
   have requests : SituatedFitRow.requests view t = {"initial"} := by ext i; simp [SituatedFitRow.offered,m]
   have fresh : SituatedSplitRow.typingChance t "initial" = SituatedHandOver.added := by
     apply SituatedSplitRow.fresh
-    simp [trail]
-    intro b a d j k w h
-    rcases quiet _ h with h|h <;> cases h
+    · simp [trail]
+      intro q o p b ids a h
+      rcases quiet _ h with h|h <;> cases h
+    · simp [trail]
+      intro b a d j k w h
+      rcases quiet _ h with h|h <;> cases h
   exact narrowChoice view t narrowPattern ps cat openRow none fresh blank extra requests order
 
 theorem reasoned (n : ℕ) (ps : WholeClick.Supply Bool) :
@@ -587,8 +590,7 @@ theorem afterWrite : WholeClick.plan afterWriting.1 afterWriting.2 [narrowPatter
   apply narrowChoice _ _ narrowPattern _ _ m.2.1 _ _ m.2.2 extra _ order
   · simp [SituatedMove.catalogue,SituatedMove.names,order,SituatedMove.naming,ask,SituatedMove.scan]
   · ext i; simp [SituatedHandOver.offered,menu]
-  · apply SituatedSplitRow.fresh
-    simp [wrotePart.2,negative,firstNote]
+  · apply SituatedSplitRow.fresh <;> simp [wrotePart.2,negative,firstNote]
   · ext i; simp [SituatedFitRow.offered,menu,show narrowPattern.rowId = "initial" from rfl]
 
 theorem readyBatch : draftBatch afterWriting.2 afterWriting.1 parent [proposed] := by
@@ -683,7 +685,7 @@ theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPatte
     rw [show parent.hole.id = "initial" from rfl,pendingHere]
     rfl
   have q : SituatedSplitRow.typingChance afterDrafting "initial" = 1/4 := by
-    rw [SituatedSplitRow.fresh _ _ (by simp [proposedTrail])]
+    rw [SituatedSplitRow.fresh _ _ (by simp [proposedTrail]) (by simp [proposedTrail])]
     norm_num [SituatedHandOver.added,SituatedTypingChoice.Forecast.chance,SituatedTypingChoice.Forecast.passing,
       SituatedTypingChoice.Forecast.adequateValue,provisional,LifecycleTurn.Examples.instrument]
   have wanted : SituatedMissionTrial.wanted afterDrafting = Finset.univ := by
@@ -1562,20 +1564,7 @@ theorem tryChoice : WholeClick.plan typed catalog [both] = .act (.attemptFill "i
     simp [canAsk,listedAsk,workerReady,reported,workerHistory,maySplit,hole,parent,LifecycleStart.row,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
 
-theorem afterChoice : WholeClick.plan afterReport catalog [both] = .act ask [] [] ∧
-    WholeClick.plan asked catalog [both] = .act (.splitBy "initial" "divide") [] [] := by
-  have row := reportOpens.1
-  have empty : delivered afterReport = false := by
-    rw [delivered,row]
-    simp [settled,row, hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
-      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1]
-  have menu : actions catalog afterReport = {.attemptFill "initial",.stop} := by
-    rw [actions,LifecycleClick.menu,row]
-    simp [settled,row,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
-      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1,
-      LifecycleHoleWork.CanWork,canFill,Available]
-    exact Finset.pair_comm _ _
-  have choose (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m : actions catalog s = {.attemptFill "initial",.stop})
+theorem singleSplit (s : SavedOn Bool) (x : SituatedSplitRow.Candidate Bool) (m : actions catalog s = {.attemptFill "initial",.stop})
       (openRow : delivered s = false) (belief : prior s (.attemptFill "initial") = 1/10)
       (entries : SituatedNextMove.extra catalog s = [x]) (ready : SituatedSplitRow.readyEntry s x) :
       WholeClick.plan s catalog [both] = .act (SituatedNextMove.splitAction x) [] [] := by
@@ -1596,14 +1585,28 @@ theorem afterChoice : WholeClick.plan afterReport catalog [both] = .act ask [] [
       exact fun win => SituatedHandOver.retryOut catalog s _ belief
         ((SituatedHandOver.offered _ _ _).mpr ⟨by simp [m],win⟩)
     · ext i; simp [SituatedFitRow.offered,m]
+
+theorem afterChoice : WholeClick.plan afterReport catalog [both] = .act ask [] [] ∧
+    WholeClick.plan asked catalog [both] = .act (.splitBy "initial" "divide") [] [] := by
+  have row := reportOpens.1
+  have empty : delivered afterReport = false := by
+    rw [delivered,row]
+    simp [settled,row, hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1]
+  have menu : actions catalog afterReport = {.attemptFill "initial",.stop} := by
+    rw [actions,LifecycleClick.menu,row]
+    simp [settled,row,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1,
+      LifecycleHoleWork.CanWork,canFill,Available]
+    exact Finset.pair_comm _ _
   constructor
-  · apply choose _ (.inl "initial") menu empty reportOpens.2.1 _ trivial
+  · apply singleSplit _ (.inl "initial") menu empty reportOpens.2.1 _ trivial
     rw [SituatedNextMove.extra,row]; simp [reportOpens.2.2.1]; rfl
   · have eq : actions catalog asked = actions catalog afterReport := by
       rw [draftSaved]
       simp [actions,LifecycleClick.menu,row,hole,parent,LifecycleStart.row,LifecycleHoleWork.CanWork,canFill,Available]
       rfl
-    apply choose _ (.inr draft) (eq.trans menu) (by rw [draftSaved]; exact empty) (by rw [draftSaved]; exact reportOpens.2.1) _
+    apply singleSplit _ (.inr draft) (eq.trans menu) (by rw [draftSaved]; exact empty) (by rw [draftSaved]; exact reportOpens.2.1) _
       (batchOK.2.2.2.2 _ (by simp)).2.2.2.2.2.shares
     have pending := pendingAfter batchOK
     rw [draftSaved,SituatedNextMove.extra]
@@ -1620,6 +1623,54 @@ theorem afterChoice : WholeClick.plan afterReport catalog [both] = .act ask [] [
       simpa [needsWrite] using clear
     simp only [row,List.flatMap_cons,List.flatMap_nil,List.append_nil,if_neg no,if_pos (And.intro active clearNew)]
     exact congrArg (List.map Sum.inr) pending
+
+def faultNote : Diagnosis := ⟨.statement,"judge","receipt 2","The claim joins two independent facts."⟩
+def faultReply : VerdictOn Bool := .fill "Both facts" (evidence .recordedMismatch) []
+  (some {diagnosis := some faultNote})
+def faulty := apply catalog typed (.attemptFill "initial") faultReply
+
+theorem diagnosed :
+    faulty.mission.rows = [hole] ∧ prior faulty (.attemptFill "initial") = 1/10 ∧
+    typingBelief typed "initial" = 9/10 ∧ typingBelief faulty "initial" = 1/2 ∧
+    askNow catalog faulty hole ∧ sourceText faulty hole catalog.text (.reason 3) = some faultNote.words := by
+  rw [faulty,typedSaved,fitSaved]
+  simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,typingBelief,both,
+    LifecycleSplit.Example.pattern,writeFill,prior,askNow,
+    canAsk,listedAsk,workerReady,reported,workerHistory,sourceText,maySplit,canFill,Available,waitingNeed,
+    pending,LifecycleClick.closed,needsWrite,settled,finish,LifecycleHoleContext.contextOf,
+    LifecycleStart.start,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,catalog,view,
+    oneView,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+    LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.breadcrumb,
+    LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,evidence,LifecycleTurn.Examples.obs,JudgeIndependent,
+    provisional,LifecycleTurn.Examples.instrument,update,repeatedRevision]
+  norm_num
+
+theorem faultChoice : WholeClick.plan faulty catalog [both] = .act ask [] [] := by
+  have same : faulty.mission = afterReport.mission := by
+    rw [faulty,afterReport,typedSaved,fitSaved]
+    simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,report,writeFill,
+      canFill,Available,waitingNeed,settled,LifecycleHoleContext.contextOf,listedStart,resumeOn,
+      conditions,JudgedList.issue,JudgedList.goals,hole,parent,LifecycleStart.row,
+      LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.Filled,Finset.subset_iff,evidence,LifecycleTurn.Examples.obs,JudgeIndependent,
+      provisional,LifecycleTurn.Examples.instrument,update,repeatedRevision]
+  have goals := congrArg (·.wantOf) same
+  have facts := congrArg (·.stated) same
+  have empty : delivered faulty = false := by
+    rw [delivered,diagnosed.1]
+    simp [settled,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,diagnosed.1,goals,facts,beforeAsk.2.1,beforeAsk.2.2.1]
+  have menu : actions catalog faulty = {.attemptFill "initial",.stop} := by
+    rw [actions,LifecycleClick.menu,diagnosed.1]
+    simp [settled,diagnosed.1,goals,facts,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1,
+      LifecycleHoleWork.CanWork,canFill,Available]
+    exact Finset.pair_comm _ _
+  apply singleSplit _ (.inl "initial") menu empty diagnosed.2.1 _ trivial
+  rw [SituatedNextMove.extra,diagnosed.1]
+  simp [diagnosed.2.2.2.2.1]
+  rfl
 
 end Worker
 end

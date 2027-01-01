@@ -1395,8 +1395,9 @@ theorem firstWork : trace.moves.map MoveOn.action =
   rw [savedCase,draftSaved,beforeAsk.1]
   exact ⟨rfl,trivial,trivial,rfl⟩
 
-theorem firstClickWork : WholeClick.click startCase workerReply =
-    .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {trace with listIssue := none} := by
+theorem startDecision :
+    WholeClick.decide startCase =
+      .work (run freshRaw) 1 mission input listedStart catalog (.act (.fitRow "initial") [] []) [] := by
   have fed : startCase.fed = freshRaw := rfl
   have lookup : WholeClick.lookup startCase 1 = some mission := by
     simp [WholeClick.lookup,fed,disposed]
@@ -1415,6 +1416,11 @@ theorem firstClickWork : WholeClick.click startCase workerReply =
 
     change DecisionOn.work (run freshRaw) 1 mission input listedStart catalog (WholeClick.plan listedStart catalog []) [] = _
     rw [firstChoice]
+  exact decision
+
+theorem firstClickWork : WholeClick.click startCase workerReply =
+    .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {trace with listIssue := none} := by
+  have decision := startDecision
   rw [WholeClick.click, decision]
   rfl
 
@@ -1476,6 +1482,82 @@ theorem stopped : WholeClick.click laterCase workerReply = .noMission (run later
 theorem resumeChoice : WholeClick.plan savedCase catalog [both] =
     .act (.splitBy "initial" "divide") [] [] :=
   (lengthPlan _ _ _ _ _ _ _ _).trans afterChoice.2
+def faultRun : ReplyOn Bool := fun _ _ move => match move with
+  | .fitRow _ => fitBoth
+  | .typeHole .. => typeBoth
+  | .attemptFill _ => faultReply
+  | _ => .nothing
+
+theorem afterDiagnosis :
+    let t := drive faultRun 4 listedStart catalog []
+    WholeClick.click startCase faultRun =
+      .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {t with listIssue := none} ∧
+    t.moves.map MoveOn.action =
+      [.fitRow "initial",.typeHole "initial" (key both),.attemptFill "initial",ask] ∧
+    (store' startCase faultRun "a").map SelectionFeasibility.readings = some [.recordedMismatch] ∧
+    (store' startCase faultRun "a").map (fun s => SelectionFeasibility.chance (SelectionFeasibility.read s)) =
+      some (2/11) := by
+  let t := drive faultRun 4 listedStart catalog []
+  have work : WholeClick.click startCase faultRun =
+      .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {t with listIssue := none} := by
+    rw [WholeClick.click,startDecision]; rfl
+  have openRow : delivered (apply catalog faulty ask .nothing) = false := by
+    have goals : faulty.mission.wantOf "initial" = Finset.univ ∧ faulty.mission.stated.holds = ∅ := by
+      rw [faulty,typedSaved,fitSaved]
+      simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,writeFill,canFill,Available,
+        waitingNeed,hole,parent,LifecycleStart.row,evidence,LifecycleTurn.Examples.obs,JudgeIndependent,
+        provisional,LifecycleTurn.Examples.instrument,listedStart,resumeOn,conditions,JudgedList.issue,
+        JudgedList.goals,LifecycleStart.start]
+    change delivered {faulty with trail := _} = false
+    simp [delivered,settled,diagnosed.1,goals,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+  have traceEq : t =
+      ⟨[step listedStart catalog (.fitRow "initial") fitBoth, step checked catalog (.typeHole "initial" (key both)) typeBoth,
+        step typed catalog (.attemptFill "initial") faultReply, step faulty catalog ask .nothing],
+        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both]⟩ := by
+    simp only [t,drive,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+      show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
+      show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,
+      show extend [] listedStart catalog (.fitRow "initial") fitBoth = [both] from rfl,typeChoice,
+      show faultRun checked catalog (.typeHole "initial" (key both)) = typeBoth from rfl,
+      show (step checked catalog (.typeHole "initial" (key both)) typeBoth).after = typed from rfl,
+      show (SituatedMove.step catalog checked (.typeHole "initial" (key both)) typeBoth).2 = catalog from rfl,
+      show extend [both] checked catalog (.typeHole "initial" (key both)) typeBoth = [both] from rfl,tryChoice,
+      show faultRun typed catalog (.attemptFill "initial") = faultReply from rfl,
+      show (step typed catalog (.attemptFill "initial") faultReply).after = faulty from rfl,
+      show (SituatedMove.step catalog typed (.attemptFill "initial") faultReply).2 = catalog from rfl,
+      show extend [both] typed catalog (.attemptFill "initial") faultReply = [both] from rfl,faultChoice,
+      show faultRun faulty catalog ask = .nothing from rfl,
+      show (step faulty catalog ask .nothing).after = apply catalog faulty ask .nothing from rfl,
+      openRow,Bool.false_eq_true,if_false,Ending.advance]
+    rfl
+  have moves : t.moves.map MoveOn.action =
+      [.fitRow "initial",.typeHole "initial" (key both),.attemptFill "initial",ask] := by
+    rw [traceEq]; rfl
+  have stored : store' startCase faultRun "a" = some t.saved := by
+    rw [store',work]
+    rw [traceEq]
+    rfl
+  have reading : SelectionFeasibility.readings t.saved = [.recordedMismatch] := by
+    have length : t.ending = .lengthReached 4 := by rw [traceEq]
+    have typedOK : (step checked catalog (.typeHole "initial" (key both)) typeBoth).typed = true := by
+      unfold MoveOn.typed
+      rw [show (step checked catalog (.typeHole "initial" (key both)) typeBoth).after = typed from rfl,typedSaved]
+      rfl
+    rw [lengthAfterWork t 4 length (step checked catalog (.typeHole "initial" (key both)) typeBoth)
+      (by rw [traceEq]; simp) (.inl typedOK),traceEq]
+    change SelectionFeasibility.readings (apply catalog faulty ask .nothing) = _
+    rw [faulty,typedSaved,fitSaved]
+    simp [SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation,
+      SelectionFeasibility.keep,SelectionFeasibility.reset,apply,ask,faultReply,faultNote,LifecycleClick.validReview,
+      finalVerdict,auditOf,writeFill,canFill,Available,waitingNeed,hole,parent,LifecycleStart.row,evidence,
+      LifecycleTurn.Examples.obs,JudgeIndependent,provisional,LifecycleTurn.Examples.instrument]
+  dsimp only
+  rw [stored]
+  have chance : SelectionFeasibility.chance (SelectionFeasibility.read t.saved) = 2/11 := by
+    rw [SelectionFeasibility.read,reading,SelectionFeasibility.mismatch]
+  exact ⟨work,moves,congrArg some reading,congrArg some chance⟩
+
 end Worker
 
 end

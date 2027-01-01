@@ -237,7 +237,7 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     · exact same
     split
     · exact same
-    · rename_i o _ _ _ t found
+    · rename_i o _ review _ _ t found
       split
       · rename_i ok
         have e := ok.1.1.1
@@ -245,7 +245,7 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
         have eq := List.mem_singleton.mp e
         have typed := ok.2.1
         rw [eq] at typed
-        cases o.value <;> simp [oneRow,writeFill,rows,eq,id,scope,empty,typed,fresh]
+        cases (LifecycleClick.finalVerdict o review).value <;> simp [oneRow,writeFill,rows,eq,id,scope,empty,typed,fresh]
       · exact same
   · split
     · exact same
@@ -841,8 +841,7 @@ theorem steps :
   have none : SituatedHandOver.attempts view fitted = ∅ := by ext i; simp [SituatedHandOver.offered,m]
   have request : SituatedFitRow.requests view fitted = {"initial"} := by ext i; simp [SituatedFitRow.offered,m]
   have fresh : SituatedSplitRow.typingChance fitted "initial" = SituatedHandOver.added := by
-    apply SituatedSplitRow.fresh
-    simp [eq]
+    apply SituatedSplitRow.fresh <;> simp [eq]
   refine ⟨eq,?_,held,ok⟩
   exact SplitExample.narrowChoice view fitted p [p] cat openRow none fresh
     blank extra request order

@@ -421,7 +421,7 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
     · exact same
     split
     · exact same
-    · rename_i i q o ids _ _ t find
+    · rename_i i q o ids review _ _ t find
       split
       · rename_i good
         have write (f : Row) (e : EntryOn V)
@@ -431,17 +431,18 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
           refine changeOne _ ?_ fixed
           intro r
           by_cases eq : r.hole.id = f.hole.id <;> simp [eq]
+        let final := finalVerdict o review
         have before : Stable s.splits s.mission.rows
-            (writeFill s {t with hole := (if o.value = .passingWitness then {t.hole with typing := .filled q} else t.hole), belief := some (update (t.belief.getD provisional.adequacy) o.value)}
-              (.fill q o (t.belief.getD provisional.adequacy) (update (t.belief.getD provisional.adequacy) o.value) ids)).mission.rows := by
+            (writeFill s {t with hole := (if final.value = .passingWitness then {t.hole with typing := .filled q} else t.hole), belief := some (update (t.belief.getD provisional.adequacy) final.value)}
+              (.fill q final (t.belief.getD provisional.adequacy) (update (t.belief.getD provisional.adequacy) final.value) ids (auditOf s t o review))).mission.rows := by
           apply write
           intro r hr q hc
           by_cases eq : r.hole.id = t.hole.id
           · have e := List.inj_on_of_nodup_map ok hr good.1.1.1 eq
             subst r
             simp [claim,good.2.1] at hc
-            cases o.value <;> simp [claim,good.2.1,hc]
-          · cases o.value <;> simpa [eq] using hc
+            cases final.value <;> simp [claim,good.2.1,hc]
+          · cases final.value <;> simpa [eq] using hc
         split
         · rename_i h
           rw [if_pos h] at before
@@ -488,7 +489,7 @@ theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i 
           writeFill s { r with hole, belief := some next } (.fill q o b next ids)
         else {s with trail := s.trail ++ [.rejected (.attemptFill i)
           (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)]} := by
-  simp only [apply,LifecycleSplit.noRepeated _ _ _ empty,fresh,Bool.false_eq_true,or_false,and_false,if_false]
+  simp only [apply,LifecycleSplit.noRepeated _ _ _ empty,fresh,Bool.false_eq_true,or_false,and_false,if_false,ordinaryVerdict,ordinaryAudit,and_true]
   cases s.mission.rows.find? (fun r => r.hole.id == i) with
   | none => rfl
   | some r =>

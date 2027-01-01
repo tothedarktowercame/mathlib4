@@ -2,7 +2,14 @@ import DarkTower.WarMachine.LifecycleFirstFit
 import DarkTower.WarMachine.SituatedTypingChoice
 
 /-!
-One click on a chosen mission.Work and its revision arrive after choice,
+One click on a chosen mission. A fill can carry a judge's diagnosis
+and one worker argument with a second verdict. The final verdict replaces
+the first before the single update. The trail preserves both, with no
+learning of reliability yet. This extends the saved click beyond
+LifecycleTurn.fill_outcome_typingBelief_unchanged for statement fault.
+The ordinary trial's outcome rule is separate. A diagnosed split part
+without a typing entry starts at the same provisional adequacy prior.
+Work and its revision arrive after choice,
 so the repeat guard runs on the answer. It checks all saved results, including
 those before an operator reset or a change of text. Rejected replies remain
 in the trail but do not update a belief or close a row.
@@ -178,6 +185,28 @@ inductive Request where
   | write | split
   deriving DecidableEq, Repr
 
+inductive Fault where
+  | work | statement
+  deriving DecidableEq
+
+structure Diagnosis where
+  fault : Fault
+  judge : String
+  receipt : String
+  words : String
+
+/-- The worker's argument is not an observation. A second verdict is
+optional, but can appear only with an argument. -/
+structure FillReview where
+  rebuttal : Option (String × Option HoleObservation) := none
+  diagnosis : Option Diagnosis := none
+
+structure FillAudit where
+  first : HoleObservation
+  review : FillReview
+  textHash : String
+  typingAfter : Option ℚ
+
 inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   /-- The caller supplies the judge's words with the receipt. An outside
   check compares them with that receipt. The words do not enter a score. -/
@@ -187,6 +216,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   | noneFits (tension fitter textHash : String)
   | supply (moves : List (MoveFor V))
   | fill (statement : HoleStatement) (o : HoleObservation) (assumptions : List String := [])
+      (review : Option FillReview := none)
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
   | review (proposal : LifecycleSplit.Proposal V)
@@ -267,6 +297,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | noneFits (tension fitter textHash : String)
   | supply (cited : List Citation)
   | fill (statement : String) (o : HoleObservation) (assumptions : List String := [])
+      (review : Option FillReview := none)
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String) (assumptions : List String := [])
   | proposals (drafts : List (LifecycleSplit.Proposal V))
   | review (proposal : LifecycleSplit.Proposal V)
@@ -343,6 +374,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
       (found covered : Finset V := ∅) (words : String := "")
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
+      (audit : Option FillAudit := none)
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String)
       (prior posterior : ℚ) (assumptions : List String := []) (textHash : String := "")
   | noAnswer (request : Request) (row textHash who words : String)
@@ -425,10 +457,15 @@ def typingBelief (s : SavedOn V) (i : String) : ℚ :=
       if b.before.id = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
           b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) then
         some b.posteriorAdequate else none
+    | .fill q o _ _ _ (some audit) =>
+      if o.holeId = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
+          audit.textHash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) then
+        audit.typingAfter else none
     | _ => none).getD provisional.adequacy
 
 /-- On one reading the original row-only lookup gives the same answer. -/
 theorem oneReading (s : SavedOn V) (i : String)
+    (ordinary : ∀ q o p b ids audit, EntryOn.fill q o p b ids (some audit) ∉ s.trail)
     (same : ∀ b ∈ judgments s.trail, b.before.id = i →
       ∃ r ∈ s.mission.rows, r.hole.id = i ∧ r.hole.place.reading.contentHash = b.observation.evidence.artifactRevision) :
     typingBelief s i = (s.trail.reverse.findSome? fun
@@ -441,6 +478,10 @@ theorem oneReading (s : SavedOn V) (i : String)
           if b.before.id = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
               b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) then
             some b.posteriorAdequate else none
+        | .fill q o _ _ _ (some audit) =>
+          if o.holeId = i ∧ s.mission.rows.any (fun r => r.hole.id == i &&
+              audit.textHash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) then
+            audit.typingAfter else none
         | _ => none) = (l.findSome? fun
         | .typing b .. => if b.before.id = i then some b.posteriorAdequate else none
         | _ => none) := by
@@ -450,14 +491,20 @@ theorem oneReading (s : SavedOn V) (i : String)
       have tail := ih fun a ha => seen a (List.mem_cons_of_mem _ ha)
       have mem := seen e (List.mem_cons_self)
       cases e <;> try exact tail
-      rename_i b omitted said found covered words
-      by_cases id : b.before.id = i
-      · obtain ⟨r,hr,ri,hash⟩ := same b (List.mem_filterMap.mpr ⟨_,mem,rfl⟩) id
-        have hit : s.mission.rows.any (fun r => r.hole.id == i &&
-            b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) = true :=
-          List.any_eq_true.mpr ⟨r,hr,by simp [ri,hash]⟩
-        simp only [List.findSome?_cons,id,hit,and_self,if_true]
-      · simp only [List.findSome?_cons,id,false_and,if_false,tail]
+      case typing =>
+        rename_i b omitted said found covered words
+        by_cases id : b.before.id = i
+        · obtain ⟨r,hr,ri,hash⟩ := same b (List.mem_filterMap.mpr ⟨_,mem,rfl⟩) id
+          have hit : s.mission.rows.any (fun r => r.hole.id == i &&
+              b.observation.evidence.artifactRevision == r.hole.place.reading.contentHash) = true :=
+            List.any_eq_true.mpr ⟨r,hr,by simp [ri,hash]⟩
+          simp only [List.findSome?_cons,id,hit,and_self,if_true]
+        · simp only [List.findSome?_cons,id,false_and,if_false,tail]
+      case fill =>
+        rename_i q o p b ids audit
+        cases audit with
+        | none => exact tail
+        | some a => exact (ordinary _ _ _ _ _ _ mem).elim
   rw [eq _ (fun _ h => List.mem_reverse.mp h)]
 
 theorem typingOrder (s t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
@@ -468,7 +515,12 @@ theorem typingOrder (s t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows
       t.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) := by
     apply Bool.eq_iff_iff.mpr
     simp only [List.any_eq_true,perm.mem_iff]
-  simp only [typingBelief,trail,rows]
+  have typedRows (hash q : String) :
+      s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) =
+      t.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.any_eq_true,perm.mem_iff]
+  simp only [typingBelief,trail,rows,typedRows]
 
 /-- The selected mission starts with one row and no held facts. -/
 abbrev freshFor (x : StartInput) (goal : Finset V) : SavedOn V :=
@@ -703,7 +755,26 @@ theorem refreshFields :
       rcases same r hr id with h|h
       · rw [reanchorTyped _ _ h]; exact ⟨id,eq⟩
       · rw [reanchorHash _ _ h]; exact ⟨(reanchorFields x r).1.trans id,eq⟩
-  simp only [typingBelief,show (refresh x s).trail = s.trail from rfl,rows]
+  have typedRows (hash q : String) :
+      (refresh x s).mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) =
+      s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [refresh,List.any_eq_true,List.mem_map,Bool.and_eq_true,beq_iff_eq]
+    constructor
+    · rintro ⟨_,⟨r,hr,rfl⟩,⟨id,eq⟩,typed⟩
+      rw [(reanchorFields x r).1] at id
+      rw [(reanchorFields x r).2.1] at typed
+      rcases same r hr id with h|h
+      · rw [reanchorTyped _ _ h] at eq
+        exact ⟨r,hr,⟨id,eq⟩,typed⟩
+      · rw [reanchorHash _ _ h] at eq
+        exact ⟨r,hr,⟨id,eq⟩,typed⟩
+    · rintro ⟨r,hr,⟨id,eq⟩,typed⟩
+      refine ⟨reanchor x r,⟨r,hr,rfl⟩,?_⟩
+      rcases same r hr id with h|h
+      · rw [reanchorTyped _ _ h]; exact ⟨⟨id,eq⟩,typed⟩
+      · rw [reanchorHash _ _ h]; exact ⟨⟨(reanchorFields x r).1.trans id,eq⟩,(reanchorFields x r).2.1.trans typed⟩
+  simp only [typingBelief,show (refresh x s).trail = s.trail from rfl,rows,typedRows]
 
 theorem refreshTyped (h : ∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) :
     refresh x s = s := by
@@ -871,13 +942,18 @@ def workerHistory (s : SavedOn V) (r : Row) : List (EntryOn V) :=
       | _ => true
     recent.reverse.filter fun
       | .notDone id statement .. => id == r.hole.id && statement == q
-      | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
+      | .fill statement o _ _ _ audit => o.holeId == r.hole.id && statement == q &&
+          (o.value == .recordedMismatch || audit.isSome)
       | e => answerFor s r.hole.id e
   | _ => s.trail.filter (answerFor s r.hole.id)
 
 def reported (c : ViewOn V) (s : SavedOn V) (r : Row) :=
-  ∃ id q w reason receipt b next ids,
-    EntryOn.notDone id q w reason receipt b next ids c.textHash ∈ workerHistory s r
+  (∃ id q w reason receipt b next ids,
+    EntryOn.notDone id q w reason receipt b next ids c.textHash ∈ workerHistory s r) ∨
+    ∃ q o b next ids audit d,
+      EntryOn.fill q o b next ids (some audit) ∈ workerHistory s r ∧
+        o.value = .recordedMismatch ∧ audit.textHash = c.textHash ∧
+        audit.review.diagnosis = some d ∧ d.fault = .statement
 
 /-- A worker's report opens the split question on this version only.
 The typed parent supplies its own statement and current belief. -/
@@ -1756,7 +1832,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
   | .conditions _ => []
   | .proposals id _ _ => [id]
   | .typing b .. => [b.before.id, b.after.id, b.observation.evidence.holeId]
-  | .fill _ o _ _ ids => o.holeId :: ids
+  | .fill _ o _ _ ids _ => o.holeId :: ids
   | .notDone id _ _ _ _ _ _ ids _ => id :: ids
   | .noAnswer _ id .. | .noneFits id .. | .written id .. => [id]
   | .fitted f _ => [f.cited.row]
@@ -1766,7 +1842,7 @@ def mentioned : EntryOn V → List LifecycleHole.HoleId
      | .typing p .. | .unjudged p .. => [p.row]
      | .fit f .. => [f.cited.row]
      | .batch fs => fs.map fun z => z.1.cited.row
-     | .fill _ o ids => o.holeId :: ids
+     | .fill _ o ids _ => o.holeId :: ids
      | .notDone id _ _ _ _ ids => id :: ids
      | .supply ps => ps.map Citation.row
      | _ => [])
@@ -1815,6 +1891,11 @@ def sourceText (s : SavedOn V) (r : Row) (text : String) : SplitSource → Optio
     | _ => none
   | .reason i =>
     match s.trail[i]? with
+    | some (.fill q o _ _ _ (some audit)) =>
+      if o.holeId = r.hole.id ∧ r.hole.typing = .typed q ∧ o.value = .recordedMismatch ∧
+          audit.textHash = r.hole.place.reading.contentHash then
+        audit.review.diagnosis.bind fun d => if d.fault = .statement then some d.words else none
+      else none
     | some (.notDone id _ _ reason _ _ _ _ pin) =>
       if id = r.hole.id ∧ pin ≠ "" ∧ pin = r.hole.place.reading.contentHash then some reason else none
     | _ => none
@@ -2271,7 +2352,7 @@ def describe : VerdictOn V → Answer V
   | .noAnswer who words => .noAnswer who words
   | .noneFits t f h => .noneFits t f h
   | .supply moves => supplied moves
-  | .fill q o ids => .fill q o ids
+  | .fill q o ids review => .fill q o ids review
   | .notDone id q worker reason receipt ids => .notDone id q worker reason receipt ids
   | .proposals drafts => .proposals drafts
   | .review p => .review p
@@ -2438,6 +2519,48 @@ history, including entries before a reset. -/
     | .notDone row _ w _ pin .. => row == id && w == worker && pin == receipt
     | _ => false
 
+/-- A rebuttal can change only the verdict on the same work. The same
+judge must still pass the ordinary independent evidence test. -/
+def finalVerdict (o : HoleObservation) (review : Option FillReview) :=
+  ((review.bind (·.rebuttal)).bind Prod.snd).getD o
+
+def validReview (o : HoleObservation) : Option FillReview → Prop
+  | none => True
+  | some review =>
+    let final := finalVerdict o (some review)
+    o.value = .recordedMismatch ∧
+    final.holeId = o.holeId ∧ final.artifactRevision = o.artifactRevision ∧
+    final.author = o.author ∧ final.judge = o.judge ∧
+    JudgeIndependent final ∧ final.instrument = provisional.instrument ∧
+    ∀ d, review.diagnosis = some d → final.value = .recordedMismatch ∧ d.judge = o.judge ∧
+      d.judge ≠ o.author ∧ d.receipt ≠ ""
+
+@[simp] theorem ordinaryVerdict (o : HoleObservation) :
+    finalVerdict o none = o ∧ validReview o none := ⟨rfl,trivial⟩
+
+def auditOf (s : SavedOn V) (r : Row) (o : HoleObservation) (review : Option FillReview) :=
+  review.map fun check =>
+    let typing := check.diagnosis.bind fun d =>
+      if d.fault = .statement then some (update (typingBelief s r.hole.id) .recordedMismatch) else none
+    FillAudit.mk o check r.hole.place.reading.contentHash typing
+
+@[simp] theorem ordinaryAudit (s : SavedOn V) (r : Row) (o : HoleObservation) :
+    auditOf s r o none = none := rfl
+
+/-- The second reading replaces the first. Without a second reading the
+argument changes neither the verdict nor its use in the update. -/
+theorem argumentOnly (o : HoleObservation) (words : String) :
+    finalVerdict o (some {rebuttal := some (words,none)}) = o := rfl
+
+theorem onRebuttal (o second : HoleObservation) (words : String) (d : Option Diagnosis) :
+    finalVerdict o (some ⟨some (words,some second),d⟩) = second := rfl
+
+theorem typingOnFault (s : SavedOn V) (r : Row) (o : HoleObservation) (check : FillReview)
+    (d : Diagnosis) (fault : check.diagnosis = some d) :
+    (auditOf s r o (some check)).bind FillAudit.typingAfter =
+      if d.fault = .statement then some (update (typingBelief s r.hole.id) .recordedMismatch) else none := by
+  simp [auditOf,fault]
+
 def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   let reject := fun (reason : Rejection) (answer : Answer V) => { s with trail := s.trail ++ [.rejected a reason answer] }
   let find := fun i => s.mission.rows.find? (fun r => r.hole.id == i)
@@ -2464,19 +2587,20 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
     {s with trail := s.trail ++ [.noAnswer .split id c.textHash who words]}
   | .writePattern id, .supply moves =>
     {s with trail := s.trail ++ supplyTrail c s id moves}
-  | .attemptFill i, .fill q o ids =>
-    if o.holeId = i ∧ (repeatedRevision s i o ∨ seenFill s i q o.artifactRevision) then reject .reusedRevision (.fill q o ids)
+  | .attemptFill i, .fill q o ids review =>
+    if o.holeId = i ∧ (repeatedRevision s i o ∨ seenFill s i q o.artifactRevision) then reject .reusedRevision (.fill q o ids review)
     else match find i with
-    | none => reject .wrongRow (.fill q o ids)
+    | none => reject .wrongRow (.fill q o ids review)
     | some r =>
       if canFill s r i ∧ r.hole.typing = .typed q ∧
-          o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r then
+          o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r ∧ validReview o review then
+        let final := finalVerdict o review
         let b := r.belief.getD provisional.adequacy
-        let next := update b o.value
-        let hole := if o.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
-        let written := writeFill s { r with hole, belief := some next } (.fill q o b next ids)
-        if o.value = .passingWitness then restoreCompleted written else written
-      else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)
+        let next := update b final.value
+        let hole := if final.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
+        let written := writeFill s { r with hole, belief := some next } (.fill q final b next ids (auditOf s r o review))
+        if final.value = .passingWitness then restoreCompleted written else written
+      else reject (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids review)
   | .attemptFill i, .notDone id q worker reason receipt ids =>
     if id = i ∧ seenReport s i worker receipt then reject .reusedReceipt (describe v)
     else match find i with
@@ -2646,6 +2770,14 @@ theorem repeatFill (s : SavedOn V) (i q : String) (o : HoleObservation) (ids : L
       {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids)]} := by
   simp only [apply,id,old,or_true,and_self,if_true]
 
+/-- A new verdict, even with an argument attached, cannot evade the
+trail check. The entire submission is retained in the rejection. -/
+theorem repeatWithReview (s : SavedOn V) (i q : String) (o : HoleObservation) (ids : List String)
+    (review : Option FillReview) (id : o.holeId = i) (old : seenFill s i q o.artifactRevision = true) :
+    apply c s (.attemptFill i) (.fill q o ids review) =
+      {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids review)]} := by
+  simp only [apply,id,old,or_true,and_self,if_true]
+
 theorem repeatReport (s : SavedOn V) (i q worker reason receipt : String) (ids : List String)
     (old : seenReport s i worker receipt = true) :
     apply c s (.attemptFill i) (.notDone i q worker reason receipt ids) =
@@ -2663,6 +2795,7 @@ theorem unanswered (s : SavedOn V) (i : String) :
       {s with trail := s.trail ++ [.rejected (.attemptFill i) .wrongAction .nothing]} := rfl
 
 theorem historyWithoutReports (s : SavedOn V) (r : Row)
+    (plain : ∀ q o p b ids audit, EntryOn.fill q o p b ids (some audit) ∉ s.trail)
     (none : ∀ id q w reason receipt b next ids pin, EntryOn.notDone id q w reason receipt b next ids pin ∉ s.trail) :
     workerHistory s r = match r.hole.typing with
     | .typed q =>
@@ -2680,7 +2813,11 @@ theorem historyWithoutReports (s : SavedOn V) (r : Row)
   intro e mem
   have old := List.mem_reverse.mp ((List.takeWhile_prefix _).subset (List.mem_reverse.mp mem))
   cases e <;> try rfl
-  exact (none _ _ _ _ _ _ _ _ _ old).elim
+  · rename_i q o b d ids audit
+    cases audit with
+    | none => simp
+    | some a => exact (plain _ _ _ _ _ _ old).elim
+  · exact (none _ _ _ _ _ _ _ _ _ old).elim
 
 theorem wroteNotDone (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
     (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
@@ -2718,7 +2855,7 @@ theorem sameFailure (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason
     (apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))).mission =
     (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).mission := by
   rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding freshReport]
-  simp only [apply,freshFill,Bool.false_eq_true,or_false]
+  simp only [apply,freshFill,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
   simp [found,openRow,typed,id,judge,instrument,failed,freshRevision]
   rfl
 
@@ -3304,7 +3441,7 @@ theorem wrongAssumptions (s : SavedOn V) (r : Row) (q : HoleStatement) (o : Hole
     (fresh : ¬ repeatedRevision s r.hole.id o) (bad : ids ≠ assumed s r) :
     apply c s (.attemptFill r.hole.id) (.fill q o ids) =
       {s with trail := s.trail ++ [.rejected (.attemptFill r.hole.id) .invalidFill (.fill q o ids)]} := by
-  simp only [apply,freshFill,Bool.false_eq_true,or_false]
+  simp only [apply,freshFill,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
   simp [found,row,bad,fresh]
 
 theorem applyTypingWith {s : SavedOn V} {p : FittedPattern V} {r : Row}
@@ -4144,7 +4281,7 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
     · exact before
     split
     · exact before
-    · rename_i o ids _ _ t find
+    · rename_i o ids review _ _ t find
       split
       · rename_i good
         have keep (es : List (SplitEntry V)) (b : SavedOn V) (old : due b x) :
@@ -4171,13 +4308,13 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
           rcases before with old|⟨u,hu,sc,w⟩
           · exact .inl old
           · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
-            · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
-            · cases o.value <;> simp [writeFill] <;> split <;> simp_all
+            · cases (finalVerdict o review).value <;> simp [good.1.1.2] <;> split <;> simp [sc]
+            · cases (finalVerdict o review).value <;> simp [writeFill] <;> split <;> simp_all
         · rcases before with old|⟨u,hu,sc,w⟩
           · exact .inl old
           · refine .inr ⟨_,List.mem_map_of_mem hu,?_,?_⟩
-            · cases o.value <;> simp [good.1.1.2] <;> split <;> simp [sc]
-            · cases o.value <;> simp [writeFill] <;> split <;> simp_all
+            · cases (finalVerdict o review).value <;> simp [good.1.1.2] <;> split <;> simp [sc]
+            · cases (finalVerdict o review).value <;> simp [writeFill] <;> split <;> simp_all
       · exact before
   · split
     · exact before
@@ -4608,7 +4745,7 @@ theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v :
       state x (if v = .passingWitness then .filled q else .typed q) (update (1/2) v)
         (l ++ [.fill q (evidence v) (1/2) (update (1/2) v)]) := by
   rw [click, (fillChoice c _ _ _ _ rfl).1]
-  simp only [apply,fresh,Bool.false_eq_true,or_false]
+  simp only [apply,fresh,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
   cases v <;> simp [state, row, canFill, Available, writeFill, evidence, JudgeIndependent,
     provisional, LifecycleTurn.Examples.obs, show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
@@ -5809,7 +5946,7 @@ theorem matchingAnswer (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleOb
     let b := r.belief.getD provisional.adequacy
     (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).trail =
       s.trail ++ [.fill q o b (update b o.value) (assumed s r)] := by
-  simp only [apply,freshFill,Bool.false_eq_true,or_false]
+  simp only [apply,freshFill,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
   simp [found,openRow,typed,id,judge,instrument,writeFill,fresh]
   split <;> simp
 

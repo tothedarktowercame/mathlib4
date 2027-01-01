@@ -92,6 +92,8 @@ abbrev requestChance (s : SavedOn V) (i : String) := SituatedHandOver.requestCha
 abbrev requestBounds (s : SavedOn V) (i : String) := SituatedHandOver.requestBounds s i
 
 theorem freshRequestChance (i : String)
+    (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
+      o.holeId = i → a.typingAfter = none)
     (h : ∀ b omitted said found covered words, LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
     requestChance s i = added := by
   unfold requestChance SituatedHandOver.requestChance LifecycleClick.typingBelief
@@ -99,8 +101,19 @@ theorem freshRequestChance (i : String)
   · norm_num [added,bound,LifecycleFirstStep.Defaults.provisional]
   intro a ha
   cases a <;> try rfl
-  rename_i b omitted said found covered words
-  exact if_neg (fun m => h b omitted said found covered words (List.mem_reverse.mp ha) m.1)
+  case typing =>
+    rename_i b omitted said found covered words
+    exact if_neg (fun m => h b omitted said found covered words (List.mem_reverse.mp ha) m.1)
+  case fill =>
+    rename_i q o p b ids audit
+    cases audit with
+    | none => rfl
+    | some a =>
+      dsimp only
+      split
+      · rename_i ok
+        exact noFault _ _ _ _ _ _ (List.mem_reverse.mp ha) ok.1
+      · rfl
 
 theorem restartedRequest (i : String) (h : LifecycleClick.typingBelief s i = LifecycleFirstStep.Defaults.provisional.adequacy) :
     requestChance s i = 1/4 := by
@@ -118,7 +131,10 @@ theorem chanceBounds (i : Entry fits rs) : 0 ≤ chanceOf fits s rs i ∧ chance
 def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
   (yields fits s rs) (chanceOf fits s rs) (SituatedHandOver.rateBounds s) (chanceBounds fits s rs)
 
-theorem freshPrediction (named : ∀ i : I fits, ∀ b omitted said found covered words,
+theorem freshPrediction
+    (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
+      a.typingAfter = none)
+    (named : ∀ i : I fits, ∀ b omitted said found covered words,
     LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ (fits.get i).1.rowId)
     (h : ∀ i ∈ rs, ∀ b omitted said found covered words,
     LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
@@ -128,8 +144,8 @@ theorem freshPrediction (named : ∀ i : I fits, ∀ b omitted said found covere
   have eq : chanceOf fits s rs = fun _ => added := by
     funext i
     cases i with
-    | inl i => exact freshRequestChance s _ (named i)
-    | inr i => exact freshRequestChance s i.val (h _ i.property)
+    | inl i => exact freshRequestChance s _ (fun _ _ _ _ _ _ mem _ => noFault _ _ _ _ _ _ mem) (named i)
+    | inr i => exact freshRequestChance s i.val (fun _ _ _ _ _ _ mem _ => noFault _ _ _ _ _ _ mem) (h _ i.property)
   unfold prediction
   generalize chanceBounds fits s rs = hb
   revert hb

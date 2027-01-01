@@ -2426,4 +2426,145 @@ end Checkpoint
 end
 end Answer
 
+namespace DiagnosisExamples
+noncomputable section
+open LifecycleClick (FillReview Fault evidence seen first pattern typingBelief workerHistory)
+open LifecycleStart (row)
+
+def fail : LifecycleTurn.HoleObservation := LifecycleClick.evidence .recordedMismatch
+def pass : LifecycleTurn.HoleObservation := {fail with value := .passingWitness}
+def claim (fault : Fault) : FillReview :=
+  {diagnosis := some ⟨fault, "judge", "second receipt", "The wrong thing was checked."⟩}
+def argument (o : LifecycleTurn.HoleObservation) : FillReview :=
+  {rebuttal := some ("Please check the replay.", some o)}
+def answer (review : FillReview) : LifecycleClick.Verdict := .fill q fail [] (some review)
+def reply (review : FillReview) : Reply := fun _ _ a => match a with
+  | .fitRow _ => v₀
+  | .typeHole .. => v₁
+  | _ => answer review
+
+def attempt (check : FillReview) := step (first x q) (seen x) (.attemptFill "initial") (answer check)
+def result (check : FillReview) := (attempt check).after
+def low (check : FillReview) := LifecycleClick.appendReturn (result check) reason true
+def typedRow := {row x with hole := {(row x).hole with typing := .typed q}}
+
+def entry (check : FillReview) : EntryOn Unit :=
+  .fill q fail (1/2) (1/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)
+
+theorem failedState (check : FillReview) (ok : LifecycleClick.validReview fail (some check))
+    (final : LifecycleClick.finalVerdict fail (some check) = fail) (no : check.diagnosis = none ∨
+      ∃ d, check.diagnosis = some d ∧ d.fault = .work) :
+    result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]) := by
+  rw [result,attempt,(LifecycleClick.run_two x q).2.1]
+  have clear : LifecycleClick.validReview (LifecycleClick.evidence .recordedMismatch) (some check) := ok
+  have same : LifecycleClick.finalVerdict (LifecycleClick.evidence .recordedMismatch) (some check) =
+      LifecycleClick.evidence .recordedMismatch := final
+  simp only [step,SituatedMove.step,LifecycleClick.apply,answer,fail,clear,same,and_true]
+  simp [entry,fail,
+    LifecycleClick.auditOf,LifecycleClick.writeFill,LifecycleClick.state,LifecycleClick.canFill,
+    LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
+    LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+    LifecycleSplit.repeatedRevision,LifecycleClick.update,LifecycleTurn.Examples.instrument]
+  norm_num
+  rcases no with h|⟨d,h,work⟩
+  · simp [h]
+  · simp [h,work]
+
+theorem failed (check : FillReview)
+    (same : result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check])) :
+    WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x]⟩ ∧
+    store' i₁ (reply check) "a" = some (low check) ∧
+    LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧ chance (read (low check)) = 2/11 := by
+  have held : (attempt check).heldResult = true := by
+    rw [MoveOn.heldResult,show (attempt check).after = result check from rfl,same,(LifecycleClick.run_two x q).2.1]
+    rfl
+  have one : readings (low check) = [.recordedMismatch] := by
+    rw [low,same,(LifecycleClick.run_two x q).2.1]; rfl
+  have next : plan (result check) (seen x) [pattern x] = .returned reason := by
+    rw [same]
+    apply SituatedMove.Example.lowPlan x q (show 2 ≤ plannedLength by decide) _ _
+    rw [(LifecycleClick.run_two x q).2.1]
+    rfl
+  have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x]⟩ := by
+    rw [firstMoves _ rfl rfl]
+    simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
+      attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
+      seen x from rfl,show extend [pattern x] (first x q) (seen x) (.attemptFill "initial") (answer check) =
+      [pattern x] from rfl,show (attempt check).after = result check from rfl,next]
+    rfl
+  refine ⟨eq,?_,by rw [same]; rfl,by rw [read,one,mismatch]⟩
+  rw [store',eq]
+  simp [storeAt,closeStore,plannedLength,TraceOn.saved,low,held,
+    show fitStep.heldResult = false from rfl,show typeStep.heldResult = false from rfl]
+
+theorem workFault :
+    let check := claim .work
+    store' i₁ (reply check) "a" = some (low check) ∧
+    LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧
+    typingBelief (result check) "initial" = 9/10 ∧ chance (read (low check)) = 2/11 := by
+  have same := failedState (claim .work)
+    (by simp [claim,fail,LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.evidence,
+      LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional]) rfl
+    (.inr ⟨_,rfl,rfl⟩)
+  have h := failed (claim .work) same
+  exact ⟨h.2.1,h.2.2.1,by rw [same,(LifecycleClick.run_two x q).2.1]; rfl,h.2.2.2⟩
+
+theorem failedAgain :
+    let check := argument fail
+    store' i₁ (reply check) "a" = some (low check) ∧
+    LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧
+    chance (read (low check)) = 2/11 ∧
+    workerHistory (low check) typedRow =
+      [.fill q fail (1/2) (1/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)] := by
+  have same := failedState (argument fail)
+    (by simp [argument,fail,LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.evidence,
+      LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional]) rfl
+    (.inl rfl)
+  have h := failed (argument fail) same
+  exact ⟨h.2.1,h.2.2.1,h.2.2.2,by rw [low,same,(LifecycleClick.run_two x q).2.1]; rfl⟩
+
+theorem passInstead :
+    let check := argument pass
+    let s := result check
+    store' i₁ (reply check) "a" = some s ∧ LifecycleClick.delivered s = true ∧
+    LifecycleClick.prior s (.attemptFill "initial") = 9/10 ∧ readings s = [.passingWitness] ∧ chance (read s) = 18/19 := by
+  let check := argument pass
+  have passed : result check = LifecycleClick.state x (.filled q) (9/10)
+      ((first x q).trail ++ [.fill q pass (1/2) (9/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)]) := by
+    rw [result,attempt,(LifecycleClick.run_two x q).2.1]
+    simp [step,SituatedMove.step,LifecycleClick.apply,answer,check,argument,pass,fail,
+      LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.writeFill,LifecycleClick.state,
+      LifecycleClick.canFill,LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
+      LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleSplit.repeatedRevision,LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,
+      LifecycleClick.update,LifecycleTurn.Examples.instrument]
+    norm_num
+  have done : LifecycleClick.delivered (result check) = true := by
+    rw [passed]
+    simp [LifecycleClick.state,LifecycleClick.delivered,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start]
+  have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x]⟩ := by
+    rw [firstMoves _ rfl rfl]
+    simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
+      attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
+      seen x from rfl,show extend [pattern x] (first x q) (seen x) (.attemptFill "initial") (answer check) =
+      [pattern x] from rfl,show (attempt check).after = result check from rfl,
+      show plan (result check) (seen x) [pattern x] = .heldAlready from SituatedMove.held _ _ _ _ done]
+    rfl
+  dsimp only
+  refine ⟨?_,done,?_,?_,?_⟩
+  · rw [store',eq]
+    simp [storeAt,closeStore,saveMoves,plannedLength,attempt,result,check]
+  · rw [passed,(LifecycleClick.run_two x q).2.1]; rfl
+  · rw [passed,(LifecycleClick.run_two x q).2.1]; rfl
+  · rw [read,show readings (result check) = [.passingWitness] from by
+      rw [passed,(LifecycleClick.run_two x q).2.1]; rfl,change,initial]
+    norm_num [channel,CascadeEFE.finiteKernel,likelihood,show State.part ≠ State.nothing by decide,
+      LifecycleTurn.instrumentLikelihood,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.instrument]
+end
+end DiagnosisExamples
 end DarkTower.WarMachine.SelectionFeasibility.Clicks
