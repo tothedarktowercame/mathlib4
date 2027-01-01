@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.WholeClickDelivered
+import DarkTower.WarMachine.WholeClickSplit
 
 /-! A passing click followed by a previously failed mission. The second
 mission was waiting for the first one. The example uses its own earlier
@@ -340,3 +341,233 @@ theorem nextReadings :
 
 end
 end DarkTower.WarMachine.WholeClickLearning
+
+namespace DarkTower.WarMachine.WholeClickLearning.Audit
+open WholeClick LifecyclePreferenceTable
+open LifecycleTurn (ObservationValue)
+open LifecycleClick (EntryOn VerdictOn evidence seen)
+open WholeClick.Example (x q bad tried attemptFit)
+open scoped Classical
+noncomputable section
+
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+/-- The single-entry case has the same reading as the old last-entry
+rule, including a rejected reply following an older fill. -/
+theorem singleEntry (m : MoveOn V) (e : EntryOn V)
+    (trail : m.after.trail = m.before.trail ++ [e]) :
+    m.outcome = match m.action, m.after.trail.getLast? with
+      | .attemptFill _, some (.fill _ o ..) => some o.value
+      | _, _ => none := by
+  simp [MoveOn.outcome,trail]
+  rfl
+
+/-- A measured verdict uses its own receipt exactly once, including a
+guarded failure. The separate judgment supplies no second observation. -/
+theorem counted (m : MoveOn V) (id : String) (o : ObservationValue)
+    (action : m.action = .attemptFill id)
+    (receipt : m.receipt = some ⟨"trial",.attemptFill,.whole .high⟩)
+    (result : m.outcome = some o) :
+    let b := m.learn initial
+    b.lower.history.map (fun e => (e.1,e.2.1,e.2.2.1)) =
+      [("trial",(some o,.high),o == .recordedMismatch)] ∧
+    failures b = (if o = .recordedMismatch then 1 else 0) ∧
+    passes b = (if o = .passingWitness then 1 else 0) ∧
+    "trial" ∈ b.lower.seen ∧ m.learn b = b := by
+  let r : LifecycleCostLearning.Receipt := ⟨"trial",.attemptFill,.whole .high⟩
+  have eq (b : Book) : m.learn b = observe b (some r) true false (some (some o,.high)) := by
+    simp only [MoveOn.learn,action,receipt,result]
+    rfl
+  dsimp only
+  rw [eq,eq,moveOnce]
+  cases o <;> simp [observe,r,initial,LifecycleGuardedPreference.ready,
+    LifecycleGuardedPreference.update,LifecycleCostLearning.Receipt.level,failures,passes,seenCount,
+    LifecycleGuardedPreference.Provisional.B,LifecycleGuardedPreference.Provisional.moves,
+    LifecycleGuardedPreference.settings]
+
+def bid : VerdictOn Unit := .withReading bad 0 (evidence .recordedMismatch)
+
+theorem auditMiss :
+    let t := drive (fun _ _ _ => bid) 1 (LifecycleClick.first x q) (seen x) []
+      (some (fun _ _ _ => ("trial",.whole .high)))
+    let b := t.learnAt initial 1
+    t.receipts = [⟨"trial",.attemptFill,.whole .high⟩] ∧
+    t.last.trail = (LifecycleClick.first x q).trail ++ [.fill q (evidence .recordedMismatch) (1/2) (1/10),
+      .partRefuted ⟨0,evidence .recordedMismatch,some .noStandingSplit,none,[],[],[],[],[],[],[],[]⟩] ∧
+    b.lower.history.map (fun e => (e.1,e.2.1,e.2.2.1)) =
+      [("trial",(some .recordedMismatch,.high),true)] ∧
+    failures b = 1 ∧ "trial" ∈ b.lower.seen ∧ t.learnAt b 1 = b := by
+  intro t b
+  let m : Move := {step (LifecycleClick.first x q) (seen x) (.attemptFill "initial") bid with
+    receipt := some ⟨"trial",.attemptFill,.whole .high⟩}
+  have ok : m.after = LifecycleSplit.Refuted.recorded tried "initial" 0 (evidence .recordedMismatch) := by
+    change LifecycleClick.apply _ _ _ _ = _
+    rw [bid,bad,LifecycleClick.apply]
+    have h : LifecycleClick.apply (seen x) (LifecycleClick.first x q) (.attemptFill "initial") bad = tried := by
+      rw [tried,LifecycleClick.click,(LifecycleClick.run_two x q).2.2.2.2.1.1]
+    rw [bad] at h
+    rw [h,show LifecycleClick.failedAttempt tried "initial" = true from by
+      rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+      rfl]
+    rfl
+  have trail : m.after.trail = m.before.trail ++ [.fill q (evidence .recordedMismatch) (1/2) (1/10),
+      .partRefuted ⟨0,evidence .recordedMismatch,some .noStandingSplit,none,[],[],[],[],[],[],[],[]⟩] := by
+    rw [ok,tried,bad,(LifecycleClick.run_failed_fill x q).1,show m.before = LifecycleClick.first x q from rfl,
+      (LifecycleClick.run_two x q).2.1]
+    rfl
+  have result : m.outcome = some .recordedMismatch := by
+    simp [MoveOn.outcome,show MoveOn.action m = .attemptFill "initial" from rfl,trail]
+    rfl
+  have h := counted m "initial" .recordedMismatch rfl rfl result
+  dsimp only at h
+  have cell : (m.learn initial).lower.history.map (fun e => (e.1,e.2.1,e.2.2.1)) =
+      [("trial",(some .recordedMismatch,.high),true)] := h.1
+  have one : failures (m.learn initial) = 1 := by simpa using h.2.1
+  have facts : t.moves = [m] ∧ t.last.trail = m.after.trail ∧ t.wait = none ∧
+      (t.ending = .delivered ∨ t.ending = .lengthReached 1) := by
+    unfold t
+    rw [drive,attemptFit]
+    simp only [drive,Option.any_some,Option.elim_some,
+      show (measure (some (fun _ _ _ => ("trial",.whole .high))) (LifecycleClick.first x q)
+        (seen x) (.attemptFill "initial")) = some ⟨"trial",.attemptFill,.whole .high⟩ from rfl,
+      LifecycleCostLearning.Receipt.level,Option.isNone_some,Bool.false_eq_true,if_false]
+    refine ⟨rfl,rfl,trivial,?_⟩
+    split <;> simp [Ending.advance]
+  have read (a : Book) : t.learnAt a 1 = m.learn a := by
+    rcases facts.2.2.2 with done|done <;> simp [TraceOn.learnAt,TraceOn.learnWait,facts.1,done]
+  have first : b = m.learn initial := read initial
+  refine ⟨by rw [TraceOn.receipts,facts.1,facts.2.2.1]; rfl, facts.2.1.trans trail,?_,?_,?_,?_⟩
+  · rw [first]; exact cell
+  · rw [first]; exact one
+  · rw [first]; exact h.2.2.2.1
+  · rw [read,first]; exact h.2.2.2.2
+
+theorem rejected :
+    let m : Move := {step tried (seen x) (.attemptFill "initial") bad with
+      receipt := some ⟨"trial",.attemptFill,.whole .high⟩}
+    m.before.trail.getLast? = some (.fill q (evidence .recordedMismatch) (1/2) (1/10)) ∧
+    m.after.trail = m.before.trail ++ [.rejected (.attemptFill "initial") .reusedRevision
+      (.fill q (evidence .recordedMismatch))] ∧
+    m.outcome = none ∧ (m.learn initial).lower.history = [] ∧
+    "trial" ∈ (m.learn initial).lower.seen := by
+  dsimp only
+  have r := LifecycleClick.repeatFill (seen x) tried "initial" q (evidence .recordedMismatch) [] rfl (by
+    rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+    rfl)
+  have old : tried.trail.getLast? = some (.fill q (evidence .recordedMismatch) (1/2) (1/10)) := by
+    rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+    rfl
+  simp [step,SituatedMove.step,bad,r,old,MoveOn.outcome,MoveOn.learn,observe,initial,
+    LifecycleGuardedPreference.ready,LifecycleCostLearning.Receipt.level]
+
+def review : LifecycleClick.FillReview :=
+  ⟨some ("The witness was overlooked",some (evidence .passingWitness)),none⟩
+
+theorem replacement :
+    let m : Move := {step (LifecycleClick.first x q) (seen x) (.attemptFill "initial")
+      (.fill q (evidence .recordedMismatch) [] (some review)) with
+      receipt := some ⟨"trial",.attemptFill,.whole .high⟩}
+    m.outcome = some .passingWitness ∧ passes (m.learn initial) = 1 ∧
+    failures (m.learn initial) = 0 ∧ m.learn (m.learn initial) = m.learn initial := by
+  intro m
+  have outcome : m.outcome = some .passingWitness := by
+    unfold m MoveOn.outcome step SituatedMove.step
+    simp only [(LifecycleClick.run_two x q).2.1,LifecycleClick.apply]
+    simp [LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,LifecycleHoleRows.Available,
+      LifecycleClick.writeFill,evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
+      LifecycleTurn.Examples.obs,LifecycleClick.validReview,LifecycleClick.finalVerdict,review,
+      LifecycleClick.update,LifecycleSplit.repeatedRevision,LifecycleClick.seenFill]
+  have h := counted m "initial" .passingWitness rfl rfl outcome
+  exact ⟨outcome,h.2.2.1,h.2.1,h.2.2.2.2⟩
+
+end
+end DarkTower.WarMachine.WholeClickLearning.Audit
+
+namespace DarkTower.WarMachine.WholeClickLearning.Audit
+open WholeClick LifecyclePreferenceTable
+open LifecycleClick hiding answer
+open LifecycleSplit LifecycleSplit.Refuted
+open LifecycleTurn LifecycleFirstStep.Defaults
+open WholeClick.SplitExample (tryB partB partA passedA proofReply endMark proposedTrail)
+open WholeClick.SplitExample.Continue
+open LifecycleSplit.Example (a b reading)
+open LifecycleSplit.Example.Refusal (answer offeredDraft parent)
+open scoped Classical
+noncomputable section
+
+def mismatch := {evidence .recordedMismatch with holeId := "B",artifactRevision := "worker-B"}
+def diagnosis := {evidence .recordedMismatch with holeId := "B",artifactRevision := "judge-B"}
+def attempt : VerdictOn Bool := .fill partB.statement mismatch
+def written := apply v firstA tryB attempt
+
+theorem failedPart :
+    written = writeFill firstA {child proofReply partB with belief := some (2/3)}
+      (.fill partB.statement mismatch (18/19) (2/3)) := by
+  simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,written,tryB,apply,writeFill,attempt,
+    firstFill.1,firstFill.2.2.2,entriesNow,child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,
+    canFill,LifecycleHoleRows.Available,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,
+    JudgeIndependent,mismatch,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,update,
+    provisional,LifecycleTurn.Examples.instrument,repeatedRevision]
+  norm_num
+
+theorem approved :
+    let m : MoveOn Bool := {step firstA v tryB (.withReading attempt 0 diagnosis) with
+      receipt := some ⟨"trial",.attemptFill,.whole .high⟩}
+    let book := m.learn LifecyclePreferenceTable.initial
+    (m.after.trail.getLast?.map fun e => match e with
+      | .partRefuted n => n.reason.isNone
+      | _ => false) = some true ∧
+    m.outcome = some .recordedMismatch ∧
+    book.lower.history.map (fun e => (e.1,e.2.1,e.2.2.1)) =
+      [("trial",(some .recordedMismatch,.high),true)] ∧
+    failures book = 1 ∧ "trial" ∈ book.lower.seen ∧ m.learn book = book := by
+  intro m book
+  have work : failedAttempt written "B" = true := by
+    rw [failedPart]
+    simp [writeFill,failedAttempt,mismatch]
+    rfl
+  have next : m.after = recorded written "B" 0 diagnosis := by
+    change apply v firstA tryB (.withReading attempt 0 diagnosis) = _
+    rw [tryB,attempt,apply]
+    change (if failedAttempt written "B" then _ else _) = _
+    rw [if_pos work]
+    rfl
+  have law : written.trail = firstA.trail ++ [.fill partB.statement mismatch (18/19) (2/3)] := by
+    rw [failedPart]
+    rfl
+  have result : m.outcome = some .recordedMismatch := by
+    obtain ⟨n,h,_,_⟩ := writtenNote written "B" 0 diagnosis
+    simp [MoveOn.outcome,show MoveOn.action m = .attemptFill "B" from rfl, next,h,law,
+      show m.before = firstA from rfl,mismatch]
+    rfl
+  have counts := counted m "B" .recordedMismatch rfl rfl result
+  dsimp only at counts
+  refine ⟨?_,result,counts.1,counts.2.1,counts.2.2.2.1,counts.2.2.2.2⟩
+  let e : LifecycleSplit.Entry Bool := ⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior],false⟩
+  have splits : written.splits = [e] := by
+    rw [failedPart]
+    exact firstFill.2.2.2.trans entriesNow
+  have ok : refusal written e diagnosis = none := by
+    have rows : written.mission.rows = [passedA,{child proofReply partB with belief := some (2/3)}] := by
+      rw [failedPart,writeFill,firstFill.1]
+      rfl
+    have openB : ¬settled written {child proofReply partB with belief := some (2/3)} := by
+      simp [settled,rows,show written.mission.wantOf = installedNew.mission.wantOf from by rw [failedPart];exact firstFill.2.1,
+        show written.mission.stated.holds = ∅ from by rw [failedPart];exact firstFill.2.2.1,
+        readyParts.2.1,readyParts.2.2.1,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecyclePlanBoundary.freeCredit,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,
+        passedA,child,partA,partB,a,b,LifecycleHoleContext.fill,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row]
+    have openRow : openPart written e "B" :=
+      ⟨partB,by simp [e,proofReply,answer,partB],rfl,_,by rw [rows];simp,rfl,rfl,openB⟩
+    unfold refusal
+    simp only [show diagnosis.holeId = "B" from rfl,openRow,not_true_eq_false,if_false]
+    simp [standing,rows,splits,e,absent,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,
+      passedA,child,partA,partB,a,b,LifecycleHoleContext.fill,diagnosis,JudgeIndependent,usedReading,
+      repeatedRevision,law,finalTrail,trails.2,trails.1,proposedTrail,endMark,mismatch,evidence,
+      LifecycleSplit.Example.ballot,reading,LifecycleTurn.Examples.obs,provisional]
+    rintro _ _ _ _ _ _ (⟨_,rfl,_⟩|⟨_,rfl,_⟩) <;> simp
+  rw [next,recorded,if_neg (by decide : ¬diagnosis.holeId ≠ "B"),splits]
+  simp [retire,write,ok]
+
+end
+end DarkTower.WarMachine.WholeClickLearning.Audit

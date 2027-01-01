@@ -389,11 +389,12 @@ open LifecyclePreferenceTable (Book)
 open CTauClassPreference (EndingClass)
 open LifecycleTurn (ObservationValue)
 
-/-- Only the accepted entry contains the verdict after review. The
-proposal, failure of the worker to finish and refusal of a reply have
-no such observation. The old label on the fill is not its cost. -/
+/-- The first new entry of an attempt is its accepted fill, worker
+report or rejection. Read the final verdict on that fill even when
+a separate part judgment follows. Restoration preserves the trail.
+The old label on the fill is not its cost. -/
 def MoveOn.outcome (m : MoveOn V) : Option ObservationValue :=
-  match m.action, m.after.trail.getLast? with
+  match m.action, m.after.trail[m.before.trail.length]? with
   | .attemptFill _, some (.fill _ o ..) => some o.value
   | _, _ => none
 
@@ -2783,7 +2784,7 @@ theorem measuredRun (fill wait : Measurement) :
           LifecyclePreferenceTable.observe two (some ⟨"attempt",.attemptFill,.whole k⟩) true false
             (some (some .recordedMismatch,k)) := by
       unfold MoveOn.learn MoveOn.outcome
-      rw [tried,bad,(LifecycleClick.run_failed_fill x q).1]
+      rw [tried,bad,(LifecycleClick.run_failed_fill x q).1,thirdState,(LifecycleClick.run_two x q).2.1]
       rfl
     rw [onAttempt]
     rw [show afterReceipt {tried with current := thirdState.current} (LifecycleCostLearning.update (LifecycleCostLearning.update (LifecycleCostLearning.update LifecycleCostLearning.initial ⟨"fit",.fitRow,.whole .medium⟩) ⟨"type",.typeHole,.whole .high⟩) ⟨"attempt",.attemptFill,.whole k⟩)

@@ -994,7 +994,9 @@ theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (
     subst cost
     simp only [List.foldl_cons,List.foldl_nil,read₁,read₂]
     unfold WholeClick.MoveOn.learn WholeClick.MoveOn.outcome
-    rw [show m₃.after = _ from last,(LifecycleClick.run_two z q).2.2.2.2.2.1]
+    rw [show m₃.after = _ from last,show m₃.before = t from rfl]
+    unfold t WholeClick.afterReceipt
+    rw [(LifecycleClick.run_two z q).2.2.2.2.2.1,(LifecycleClick.run_two z q).2.1]
     rfl
 
 theorem twoMoves (z : LifecycleStart.StartInput) (tab : Table) (id : String) (cost : Measurement) :
