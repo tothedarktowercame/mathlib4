@@ -238,7 +238,9 @@ theorem pickPos (d : B (picks p)) (y z : Finset V)
   simp only [pickDist,SituatedSplitRow.prediction] at hp
   split at hp
   · exact preserves _ _ _ _ _ _ _ _ _ _ hp
-  · by_contra bad
+  · split at hp
+    · exact SituatedSplitRow.jointPreserves _ _ _ _ _ _ _ _ hp
+    by_contra bad
     apply lt_irrefl (0:ℝ)
     apply hp.trans_le
     apply le_of_eq
@@ -267,13 +269,13 @@ theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅)
   rw [Finset.image_singleton,SituatedHandOver.one]
   rfl
 
-theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (z : Finset V) :
+theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s) (z : Finset V) :
     predictionAfter (pickDist v s p) (divideOne p) z =
       SituatedSplitRow.chanceFor v s (.inl p.rowId) z := by
   simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
-    divideOne,CascadeBuild.step,start,none]
+    divideOne,CascadeBuild.step,start,none,SituatedSplitRow.simple,free,SituatedSplitRow.choices,SituatedSplitRow.active]
   have eq : (default : ↥({Sum.inl p.rowId} : Finset (Candidate V))) =
       ⟨.inl p.rowId,by simp⟩ := Subsingleton.elim _ _
   rw [if_pos eq]
@@ -306,7 +308,7 @@ theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (z : Finset V) :
     · rfl
   · simp
 
-theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅)
+theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
     (w : Finset V) :
     endCost w (predictionAfter (pickDist v s p) (askOne p)) =
@@ -321,11 +323,11 @@ theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅)
   have d : predictionAfter (pickDist v s p) (divideOne p) =
       SituatedTypingChoice.Forecast.mix (1/4) ∅ goal := by
     funext z
-    rw [splitDist v s p none]
+    rw [splitDist v s p none free]
     simp only [SituatedSplitRow.chanceFor,SituatedHandOver.added,SituatedTypingChoice.Forecast.fresh,goal]
   rw [a,d]
 
-theorem asking (no : SituatedHandOver.attempts v s = ∅)
+theorem asking (no : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
     (fixed : LifecycleClick.finish s = ∅)
     :
@@ -340,7 +342,7 @@ theorem asking (no : SituatedHandOver.attempts v s = ∅)
     rcases two p i with rfl|rfl
     · simp [g,pickOK,SituatedSplitRow.allowed,askOne]
     · simp [g,pickOK,SituatedSplitRow.allowed,divideOne,SituatedSplitRow.readyEntry]
-  have costs := sameQuestion v s p no fresh (SituatedMissionTrial.wanted s)
+  have costs := sameQuestion v s p no free fresh (SituatedMissionTrial.wanted s)
   have noHand := comparison ht s g d (askOne p) empty (one _)
     (ScoreOrder ht s g d (pickIdle v s p no) (pickPos v s p) _)
   have claim (i : picks p) := tiedAt d (pickIdle v s p no) s g empty one
@@ -372,7 +374,7 @@ theorem asking (no : SituatedHandOver.attempts v s = ∅)
 
 theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr (([] : LifecycleFirstFit.Catalogue V)))
     (openRow : LifecycleClick.delivered s = false)
-    (no : SituatedHandOver.attempts v s = ∅)
+    (no : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
     (fixed : LifecycleClick.finish s = ∅)
     (extra : SituatedNextMove.extra v s = [Sum.inl p.rowId])
@@ -384,7 +386,7 @@ theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr
   let ht : 2 ≤ 4 := by decide
   let l := ([] : LifecycleFirstFit.Catalogue V)
   let hand := SituatedMove.inHand v s ps l cat
-  have best := asking v s p no fresh fixed
+  have best := asking v s p no free fresh fixed
   have win : SituatedNextMove.winners v l s ht hand =
       {some (.fitRow p.rowId),some (.askSplit p.rowId)} := by
     rw [SituatedNextMove.winners,if_neg (by simp [extra])]
@@ -531,7 +533,9 @@ theorem posDist (p : B (options item)) (y z : Fct)
   simp only [planDist,SituatedSplitRow.prediction] at hp
   split at hp
   · exact preserves _ _ _ _ _ _ _ _ _ _ hp
-  · by_contra bad
+  · split at hp
+    · exact SituatedSplitRow.jointPreserves _ _ _ _ _ _ _ _ hp
+    by_contra bad
     apply lt_irrefl (0:ℝ)
     apply hp.trans_le
     apply le_of_eq
@@ -579,7 +583,7 @@ theorem requestFull (none : SituatedHandOver.attempts v s = ∅)
   simp [q,facts]
   split_ifs <;> ring
 
-theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (z : Fct) :
+theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedSplitRow.simple s (items item)) (z : Fct) :
     predictionAfter (planDist v s item) (choice item) z =
       SituatedSplitRow.chanceFor v s item z := by
   simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
@@ -588,6 +592,8 @@ theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (z : Fct) :
     choice,CascadeBuild.step,start,none,items]
   have eq : (default : ↥(items item)) = ⟨item,by simp [items]⟩ := Subsingleton.elim _ _
   rw [if_pos eq]
+  rw [if_pos (show SituatedSplitRow.simple s _ from by
+    simpa [SituatedSplitRow.choices,SituatedSplitRow.active,items,eq,Finset.filter_singleton] using free)]
   let ix := ({i ∈ ({item} : Finset (Candidate Bool)).attach | Sum.inr i ∈
       ({Sum.inr ⟨item,by simp [items]⟩} : Finset (options item))})
   have one (i j : ↥ix) : i = j := by
@@ -694,11 +700,12 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
     (wants : SituatedMissionTrial.wanted s = Finset.univ)
     (facts : s.mission.wantOf "initial" = {true,false})
     (q : SituatedSplitRow.typingChance s "initial" = 9/100)
+    (free : SituatedSplitRow.simple s (items item))
     (cost : endCost Finset.univ (SituatedSplitRow.chanceFor v s item) < -(3/5)) :
     WholeClick.plan s v ps = .act (SituatedNextMove.splitAction item) [] [] := by
   have cmp : endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (choice item)) <
       endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (request item)) := by
-    rw [wants,show predictionAfter (planDist v s item) (choice item) = _ from funext (choiceDist _ _ _ none)]
+    rw [wants,show predictionAfter (planDist v s item) (choice item) = _ from funext (choiceDist _ _ _ none free)]
     exact cost.trans (requestCost _ (requestDist v s item none q facts))
   exact pickedBy v s item ps cat openRow none entriesNow ordinary rowName ready fixed
     (choice item) (request item) (entries item) cmp

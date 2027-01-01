@@ -415,7 +415,7 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
     · simp [trail]
       intro b a d j k w h
       rcases quiet _ h with h|h <;> cases h
-  exact narrowChoice view t narrowPattern ps cat openRow none fresh blank extra requests order
+  exact narrowChoice view t narrowPattern ps cat openRow none (by simp [SituatedHandOver.free,rows,parent,LifecycleStart.row]) fresh blank extra requests order
 
 theorem reasoned (n : ℕ) (ps : WholeClick.Supply Bool) :
     WholeClick.plan (repeated n) view ps = .act ask [some ask,some (.fitRow "initial")] [] :=
@@ -592,7 +592,7 @@ theorem afterWrite : WholeClick.plan afterWriting.1 afterWriting.2 [narrowPatter
     simp [wrotePart.2,negative,firstNote,parent,LifecycleStart.row,canFill,LifecycleHoleWork.CanWork,Available,
       listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,needsWrite,SituatedNextMove.beforeFit,
       SituatedNextMove.splitAction,ask]
-  apply narrowChoice _ _ narrowPattern _ _ m.2.1 _ _ m.2.2 extra _ order
+  apply narrowChoice _ _ narrowPattern _ _ m.2.1 _ (by simp [SituatedHandOver.free,rows,parent,LifecycleStart.row]) _ m.2.2 extra _ order
   · simp [SituatedMove.catalogue,SituatedMove.names,order,SituatedMove.naming,ask,SituatedMove.scan]
   · ext i; simp [SituatedHandOver.offered,menu]
   · apply SituatedSplitRow.fresh <;> simp [wrotePart.2,negative,firstNote]
@@ -710,10 +710,17 @@ theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPatte
   rw [wanted]
   apply lowerRequest _ _ (requestFull _ _ _ none q (by rw [same,rowList.2.2]))
   intro z
-  rw [choiceDist _ _ _ none]
+  have free : SituatedSplitRow.simple afterDrafting (items item) := by
+    simp [SituatedSplitRow.simple,SituatedHandOver.free,rows,items,item,proposed,offeredDraft,Example.Refusal.proposal,
+      SituatedSplitRow.flatPart,fromList,parent,LifecycleStart.row,a,b]
+  rw [choiceDist _ _ _ none free]
   have h := SituatedSplitRow.Example.masses _ SituatedSplitRow.Example.noParent.1 z
-  simp only [SituatedSplitRow.chanceFor,item,SituatedSplitRow.forecast,SituatedSplitRow.refused,
-    SituatedSplitRow.fallback,none,SituatedSplitRow.Example.noParent.1,Finset.notMem_empty,if_false] at h ⊢
+  have flat : SituatedSplitRow.flatPart SituatedSplitRow.Example.named := by
+    simp [SituatedSplitRow.flatPart,SituatedSplitRow.Example.named,SituatedSplitRow.Example.r,LifecycleStart.row,a,b]
+  have ok : SituatedSplitRow.flatPart proposed := by
+    simp [SituatedSplitRow.flatPart,proposed,offeredDraft,Example.Refusal.proposal,fromList,parent,LifecycleStart.row,a,b]
+  simp only [SituatedSplitRow.chanceFor,item,SituatedSplitRow.forecast,SituatedSplitRow.Example.refusedIdle _ _ _ none,
+    SituatedSplitRow.Example.refusedIdle _ _ _ SituatedSplitRow.Example.noParent.1,SituatedSplitRow.accepted,if_pos flat,if_pos ok] at h ⊢
   exact h
 
 theorem questionPlan (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool)
@@ -740,6 +747,7 @@ theorem questionPlan (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool)
     norm_num [SituatedTypingChoice.Forecast.chance,SituatedTypingChoice.Forecast.adequateValue,
       SituatedTypingChoice.Forecast.passing,SituatedHandOver.bound]
   apply picked v s (.inl "initial") ps cat openRow none extra ordinary rfl trivial fixed wants facts q
+    (by simp [SituatedSplitRow.simple,SituatedHandOver.free,items,eq,rowList.1,rowList.2.1,parent,LifecycleStart.row])
   have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
   unfold endCost SituatedNoReturn.visibleCost
   rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),Finset.sum_pair (by decide +kernel)]
@@ -859,11 +867,17 @@ theorem reviewPlan : WholeClick.plan drafted sent.2 [narrowPattern,q] = .act rev
     norm_num [offeredDraft,a,b,SituatedSplitRow.parent,before,parent,fromList,LifecycleStart.row]
     simp
   apply picked sent.2 drafted (.inr offeredDraft) _ cat openRow none extra ordinary rfl ok fixed wants facts low
+    (by simp [SituatedSplitRow.simple,SituatedHandOver.free,items,afterDraft.1,rowList.1,rowList.2.1,offeredDraft,
+      Example.Refusal.proposal,SituatedSplitRow.flatPart,fromList,parent,LifecycleStart.row,a,b])
   apply splitCost
   intro z
   have forecast := SituatedSplitRow.Example.masses _ SituatedSplitRow.Example.noParent.1 z
-  simp only [SituatedSplitRow.chanceFor,SituatedSplitRow.forecast,SituatedSplitRow.refused,
-    SituatedSplitRow.fallback,none,SituatedSplitRow.Example.noParent.1,Finset.notMem_empty,if_false] at forecast ⊢
+  have flat : SituatedSplitRow.flatPart SituatedSplitRow.Example.named := by
+    simp [SituatedSplitRow.flatPart,SituatedSplitRow.Example.named,SituatedSplitRow.Example.r,LifecycleStart.row,a,b]
+  have easy : SituatedSplitRow.flatPart offeredDraft := by
+    simp [SituatedSplitRow.flatPart,offeredDraft,Example.Refusal.proposal,fromList,parent,LifecycleStart.row,a,b]
+  simp only [SituatedSplitRow.chanceFor,SituatedSplitRow.forecast,SituatedSplitRow.Example.refusedIdle _ _ _ none,
+    SituatedSplitRow.Example.refusedIdle _ _ _ SituatedSplitRow.Example.noParent.1,SituatedSplitRow.accepted,if_pos flat,if_pos easy] at forecast ⊢
   exact forecast
 
 theorem attemptOrder : (direct (27/28)).expectedFreeEnergy LifecycleFirstStep.obs LifecycleTurnEFE.attemptPolicy 0 <

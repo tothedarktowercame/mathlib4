@@ -95,6 +95,96 @@ theorem cover [Fintype V] (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) (i : K) (hi : i �
 end Products
 
 variable {V A : Type} [Fintype V] [DecidableEq V] [DecidableEq A]
+/-- Draw the same passes as mass, then compute the endpoint once. -/
+def massBy {K : Type} [DecidableEq K] (q : K → ℝ) (d : Finset K)
+    (out : Finset K → Finset V) (z : Finset V) :=
+  ∑ u ∈ d.powerset, if z = out u then weight q d u else 0
+
+theorem massByTotal {K : Type} [DecidableEq K] (q : K → ℝ) (d : Finset K)
+    (out : Finset K → Finset V) : ∑ z, massBy q d out z = 1 := by
+  unfold massBy
+  rw [Finset.sum_comm]
+  simp [total]
+
+omit [Fintype V] in
+theorem massByPositive {K : Type} [DecidableEq K] (q : K → ℝ) (d : Finset K)
+    (out : Finset K → Finset V) (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) (z : Finset V) :
+    0 ≤ massBy q d out z := by
+  refine Finset.sum_nonneg fun u _ => ?_
+  split
+  · exact nonnegative q d h u
+  · exact le_rfl
+
+omit [Fintype V] in
+theorem massByPreserves {K : Type} [DecidableEq K] (q : K → ℝ) (d : Finset K)
+    (out : Finset K → Finset V) (x z : Finset V) (h : ∀ u, x ⊆ out u)
+    (pos : 0 < massBy q d out z) : x ⊆ z := by
+  by_contra no
+  apply lt_irrefl (0:ℝ)
+  apply pos.trans_le
+  apply le_of_eq
+  apply Finset.sum_eq_zero
+  intro u _
+  exact if_neg (fun eq => no ((h u).trans (Finset.Subset.refl _ |>.trans (le_of_eq eq.symm))))
+
+open LifecycleHoleRows (Row)
+open LifecycleClick (finish)
+open LifecycleHoleContext (fill)
+
+/-- A success on an existing row makes the same fill as work on that row.
+An added typing forecasts the later fill of its named row. Only the goal
+of a successful typing changes. A filled row already in the table stays. -/
+def mark (r : Row) (hit : Finset String) (extra : String → Option (Finset V)) :=
+  if (extra r.hole.id).isSome then
+    {r with hole := {r.hole with typing := .filled (r.hole.fillClaim.getD "")}}
+  else if r.hole.id ∈ hit then fill r else r
+
+def written (s : SavedOn V) (hit : Finset String) (extra : String → Option (Finset V)) : SavedOn V :=
+  {s with mission := {s.mission with
+    rows := s.mission.rows.map fun r => mark r hit extra
+    wantOf := fun i => (extra i).getD (s.mission.wantOf i)}}
+
+def result (s t : SavedOn V) (hit : Finset String) (extra : String → Option (Finset V)) (x : Finset V) :=
+  x ∪ (finish (written t hit extra) \ finish s)
+
+/-- The independent case includes a need secured by an existing, self-contained
+fill. Such a source remains present when a different row is worked. -/
+def free (s : SavedOn V) := ∀ r ∈ s.mission.rows, ∀ i ∈ r.needs.getD [],
+  ∃ t ∈ s.mission.rows, t.hole.id = i ∧ LifecycleHoleContext.Filled t ∧ t.needs.getD [] = []
+
+theorem noNeeds (s : SavedOn V) (h : ∀ r ∈ s.mission.rows, r.needs.getD [] = []) : free s := by
+  intro r hr
+  simp [h r hr]
+
+/-- Only the rows, goal function and stated facts enter the credit check. -/
+def SameTable (s t : SavedOn V) :=
+  s.mission.rows.Perm t.mission.rows ∧ s.mission.wantOf = t.mission.wantOf ∧
+  s.mission.stated.holds = t.mission.stated.holds
+
+theorem SameTable.facts {s t : SavedOn V} (h : SameTable s t) : finish s = finish t := by
+  ext v
+  rw [finish,finish,LifecycleFirstFit.factsHeld,LifecycleFirstFit.factsHeld]
+  simp only [h.1.mem_iff,h.2.1,h.2.2,LifecyclePlanBoundary.creditPerm _ _ h.1 h.2.1 h.2.2]
+
+theorem SameTable.writes {s t : SavedOn V} (h : SameTable s t) (u : Finset String)
+    (e : String → Option (Finset V)) : SameTable (written s u e) (written t u e) :=
+  ⟨h.1.map _,by simp [written,h.2.1],h.2.2⟩
+
+theorem SameTable.resultEq {s t s' t' : SavedOn V} (h : SameTable s t) (h' : SameTable s' t')
+    (u : Finset String) (e : String → Option (Finset V)) (x : Finset V) :
+    result s s' u e x = result t t' u e x := by
+  rw [result,result,h.facts,(h'.writes u e).facts]
+
+theorem SameTable.freeEq {s t : SavedOn V} (h : SameTable s t) : free s ↔ free t := by
+  simp only [free,h.1.mem_iff]
+
+theorem idleResult (s : SavedOn V) (x : Finset V) :
+    result s s ∅ (fun _ => none) x = x := by
+  have eq : written s ∅ (fun _ => none) = s := by
+    rcases s with ⟨⟨entry,rows,st,goals⟩,trail,splits⟩
+    simp [written,mark]
+  simp [result,eq]
+
 def units (rows : Finset String) (p : Partial A Empty) : Finset (String ⊕ A) :=
   rows.image Sum.inl ∪ p.squares.image Sum.inr
 def predict (rows : Finset String) (goal : String → Finset V) (rate : String → ℝ)

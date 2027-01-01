@@ -1,10 +1,14 @@
 import DarkTower.WarMachine.SituatedFitRow
+import DarkTower.WarMachine.SituatedNeedsProduct
 import DarkTower.WarMachine.LifecycleSplit
 
 /-! # Named split forecasts (provisional on V-LEAN-78 and V-LEAN-80)
 
 A proposal stands for one entry, with one adequacy reading. The parts are
-independent and still to be worked. Feasibility passes come before fills.
+credited by LifecyclePlanBoundary.credited. Item 78(a) models each chance
+as conditional on its needs being done, independent given that condition.
+This counts a common cause of two passes twice. Feasibility comes first.
+A built part is already filled on acceptance and has no further draw.
 This forecasts later work, without testing a parent statement or enacting a
 split. A fit request reads the saved typing belief just as a typing does.
 -/
@@ -47,35 +51,66 @@ theorem approvalBounds : 0 ≤ approval p ∧ approval p ≤ 1 := by
 
 def parent := p.parent.hole.id
 def fallback := if parent p ∈ attempts c s then {parent p} else (∅ : Finset String)
-def refused := mass s.mission.wantOf (rate s) (fallback c s p) ∅
-def accepted := mass (fun i => (p.parts.get i).goal) (fun i => fillChance (p.parts.get i)) Finset.univ ∅
-def forecast (z : Finset V) :=
-  approval p * accepted p z + (1 - approval p) * refused c s p z
+open SituatedHandOver (massBy massByTotal massByPositive result SameTable)
+open LifecycleSplit (install)
 
-theorem nonneg (z : Finset V) : 0 ≤ forecast c s p z := by
-  have pos {K : Type} [DecidableEq K] (y : K → Finset V) (q : K → ℝ) (d : Finset K)
-      (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) : 0 ≤ mass y q d ∅ z := by
-    apply Finset.sum_nonneg
-    intro u _
-    split
-    · exact SituatedHandOver.nonnegative q d h u
-    · exact le_rfl
-  refine add_nonneg (mul_nonneg (approvalBounds p).1 (pos _ _ _ ?_))
-    (mul_nonneg (sub_nonneg.mpr (approvalBounds p).2) (pos _ _ _ (SituatedHandOver.rateBounds s)))
-  intro i
+def flatPart (p : Proposal V) :=
+  p.parent.needs.getD [] = [] ∧ ∀ a ∈ p.parts, a.needs = [] ∧ a.built = none
+
+def freshParts (p : Proposal V) :=
+  (Finset.univ : Finset (Fin p.parts.length)).filter fun i => (p.parts.get i).built.isNone
+
+omit [Fintype V] [DecidableEq V] in
+theorem freshBounds (a : LifecycleSplit.Part V) : 0 ≤ fillChance a ∧ fillChance a ≤ 1 := by
   unfold fillChance
   split
   · exact bounds _
   · simp
 
+def accepted :=
+  if flatPart p then
+    mass (fun i => (p.parts.get i).goal) (fun i => fillChance (p.parts.get i)) Finset.univ ∅
+  else massBy (fun i => fillChance (p.parts.get i)) (freshParts p)
+    (fun u => result s (install s p) (u.image fun i => (p.parts.get i).id) (fun _ => none) ∅)
+
+def refused :=
+  if SituatedHandOver.free s then mass s.mission.wantOf (rate s) (fallback c s p) ∅
+  else massBy (rate s) (fallback c s p) (fun u => result s s u (fun _ => none) ∅)
+
+/-- A proposal in isolation. For simultaneous hand-over, prediction draws
+its approval and the outside work together before looking at credit. -/
+def forecast (z : Finset V) :=
+  approval p * accepted s p z + (1 - approval p) * refused c s p z
+
+theorem nonneg (z : Finset V) : 0 ≤ forecast c s p z := by
+  have pos {K : Type} [DecidableEq K] (y : K → Finset V) (q : K → ℝ) (d : Finset K)
+      (h : ∀ i, 0 ≤ q i ∧ q i ≤ 1) : 0 ≤ mass y q d ∅ z := by
+    exact massByPositive q d (fun u => ∅ ∪ u.biUnion y) h z
+  refine add_nonneg (mul_nonneg (approvalBounds p).1 ?_)
+    (mul_nonneg (sub_nonneg.mpr (approvalBounds p).2) ?_)
+  · unfold accepted
+    split
+    · exact pos _ _ _ (fun _ => freshBounds _)
+    · exact massByPositive _ _ _ (fun _ => freshBounds _) _
+  · unfold refused
+    split
+    · exact pos _ _ _ (SituatedHandOver.rateBounds s)
+    · exact massByPositive _ _ _ (SituatedHandOver.rateBounds s) _
+
 theorem total : ∑ z, forecast c s p z = 1 := by
   have sum {K : Type} [DecidableEq K] (y : K → Finset V) (q : K → ℝ) (d : Finset K) :
-      ∑ z, mass y q d ∅ z = 1 := by
-    unfold mass
-    rw [Finset.sum_comm]
-    simp only [Finset.sum_ite_eq',Finset.mem_univ,if_true]
-    exact SituatedHandOver.total q d
-  simp only [forecast,Finset.sum_add_distrib,← Finset.mul_sum,accepted,refused,sum]
+      ∑ z, mass y q d ∅ z = 1 := massByTotal q d (fun u => ∅ ∪ u.biUnion y)
+  have a : ∑ z, accepted s p z = 1 := by
+    unfold accepted
+    split
+    · exact sum _ _ _
+    · exact massByTotal _ _ _
+  have b : ∑ z, refused c s p z = 1 := by
+    unfold refused
+    split
+    · exact sum _ _ _
+    · exact massByTotal _ _ _
+  simp only [forecast,Finset.sum_add_distrib,← Finset.mul_sum,a,b]
   ring
 
 open LifecycleTurn LifecycleTurnModel LifecycleTurnEFE PolicyHorizon PolicyRollout
@@ -93,7 +128,8 @@ theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
 /-- The shares come from this row, regardless of its typing. -/
 abbrev sharesMatch := LifecycleSplit.sharesMatch s p
 
-theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a)) :
+theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a))
+    (free : flatPart p) :
     forecast c s p = refused c s p := by
   have zero {K : Type} [DecidableEq K] (y : K → Finset V) (q : K → ℝ) (d : Finset K)
       (off : ∀ i ∈ d, q i = 0) (z : Finset V) :
@@ -133,9 +169,12 @@ theorem below (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ wins (post a)) :
     rw [le_div_iff₀ (by linarith)]
     nlinarith [mul_nonneg ah.1 (sub_nonneg.mpr ah.2)]
   funext z
-  rw [forecast,accepted,refused,zero,zero]
+  have no : fallback c s p = ∅ := if_neg decline
+  have empty : refused c s p z = if z = ∅ then 1 else 0 := by
+    unfold refused
+    split <;> simp [no,mass,massBy,weight,SituatedHandOver.idleResult]
+  rw [forecast,accepted,if_pos free,empty,zero]
   · ring
-  · simp [fallback,decline]
   · intro i _
     exact if_neg (h _ (List.get_mem _ _))
 
@@ -200,27 +239,154 @@ theorem replaces (d : Partial (Entry fits rs ps) Empty) (i : ↥ps) (h : Sum.inr
     rowId i.val ∉ remaining c s fits rs ps d :=
   fun m => (Finset.mem_sdiff.mp m).2 (Finset.mem_image_of_mem _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _,h⟩))
 
-/-- Use one draw per active proposal. An ordinary hand-over starts from the
-union of their gains, and acts only on the remaining rows and ordinary entries. -/
+/-- Actual approvals install their parts, including the inherited needs.
+A declined split leaves its parent available for ordinary work. The
+question itself stands for one typing and a later fill, as before. -/
+def success : Candidate V → ℝ
+  | .inl _ => added
+  | .inr p => approval p
+
+theorem successBounds (k : Candidate V) : 0 ≤ success k ∧ success k ≤ 1 := by
+  cases k with
+  | inl i => norm_num [success,added,SituatedTypingChoice.Forecast.fresh]
+  | inr p => exact approvalBounds p
+
+def simple (s : SavedOn V) (ks : Finset (Candidate V)) :=
+  SituatedHandOver.free s ∧ ∀ k ∈ ks, match k with
+    | .inl _ => True
+    | .inr p => flatPart p
+
+def installAll (s : SavedOn V) (ks : List (Candidate V)) :=
+  ks.foldl (fun t k => match k with
+    | .inl _ => t
+    | .inr p => install t p) s
+
+theorem installSame {s t : SavedOn V} (h : SameTable s t) (ks : List (Candidate V)) :
+    SameTable (installAll s ks) (installAll t ks) := by
+  induction ks generalizing s t with
+  | nil => exact h
+  | cons k ks ih =>
+    cases k with
+    | inl i => exact ih h
+    | inr p =>
+      apply ih
+      refine ⟨?_,?_,h.2.2⟩
+      · exact h.1.flatMap (fun _ _ => List.Perm.refl _)
+      · funext i
+        simp [install,LifecycleSplit.goals,h.2.1]
+
+def freshWork (ks : Finset (Candidate V)) :=
+  ks.biUnion fun k => match k with
+    | .inl _ => ∅
+    | .inr p => (p.parts.toFinset.filter fun a => a.built.isNone).image LifecycleSplit.Part.id
+
+/-- Fresh slots take the supplied part's conditional chance directly. No
+lookup by row position or second pass for a built part. -/
+def partRate (ks : Finset (Candidate V)) (i : String) : ℝ :=
+  let parts := ks.toList.flatMap fun k => match k with
+    | .inl _ => []
+    | .inr p => p.parts
+  ((parts.find? fun a => a.id == i).map fillChance).getD 0
+
+theorem partBounds (ks : Finset (Candidate V)) (i : String) :
+    0 ≤ partRate ks i ∧ partRate ks i ≤ 1 := by
+  unfold partRate
+  dsimp only
+  cases List.find? _ _ with
+  | none => simp
+  | some a => exact freshBounds a
+
+def selectedRows (ks : Finset (Candidate V)) :=
+  ks.biUnion fun k => match k with
+    | .inl i => {i}
+    | .inr _ => ∅
+
+def work (rows : Finset String) (ks yes : Finset (Candidate V)) :=
+  (rows \ (yes.image rowId ∪ selectedRows ks)) ∪ freshWork yes
+
+def grants (s : SavedOn V) (yes : Finset (Candidate V)) (u : Finset (Base fits rs)) (i : String) :=
+  if i ∈ selectedRows yes then some (s.mission.wantOf i)
+  else (u.toList.find? fun j => SituatedFitRow.owner fits rs j == i).map (SituatedFitRow.yields fits s rs)
+
+def branch (s : SavedOn V) (rows : Finset String) (ordinary : Finset (Base fits rs))
+    (ks yes : Finset (Candidate V)) (x : Finset V) :=
+  let t := installAll s yes.toList
+  massBy (Sum.elim (fun i => if i ∈ freshWork yes then partRate yes i else rate s i) (q s fits rs))
+    ((work rows ks yes).image Sum.inl ∪ ordinary.image Sum.inr)
+    (fun u => result s t (u.biUnion fun k => Sum.elim (fun i => {i}) (fun _ => ∅) k)
+      (grants fits rs s yes (u.biUnion fun k => Sum.elim (fun _ => ∅) (fun j => {j}) k)) x)
+
+def joint (s : SavedOn V) (rows : Finset String) (ordinary : Finset (Base fits rs))
+    (ks : Finset (Candidate V)) (x z : Finset V) :=
+  ∑ yes ∈ ks.powerset, weight success ks yes * branch fits rs s rows ordinary ks yes x z
+
+theorem jointPositive (rows : Finset String) (o : Finset (Base fits rs))
+    (ks : Finset (Candidate V)) (x z : Finset V) : 0 ≤ joint fits rs s rows o ks x z := by
+  refine Finset.sum_nonneg fun yes _ => mul_nonneg (SituatedHandOver.nonnegative _ _ successBounds _) ?_
+  apply massByPositive
+  rintro (i|i)
+  · simp only [Sum.elim_inl]
+    split
+    · exact partBounds _ _
+    · exact SituatedHandOver.rateBounds _ _
+  · exact qBounds s fits rs i
+
+theorem jointTotal (rows : Finset String) (o : Finset (Base fits rs))
+    (ks : Finset (Candidate V)) (x : Finset V) : ∑ z, joint fits rs s rows o ks x z = 1 := by
+  unfold joint
+  rw [Finset.sum_comm]
+  simp only [← Finset.mul_sum,branch,massByTotal,mul_one]
+  exact SituatedHandOver.total _ _
+
+theorem jointPreserves (rows : Finset String) (o : Finset (Base fits rs))
+    (ks : Finset (Candidate V)) (x z : Finset V)
+    (pos : 0 < joint fits rs s rows o ks x z) : x ⊆ z := by
+  by_contra no
+  apply lt_irrefl (0:ℝ)
+  apply pos.trans_le
+  apply le_of_eq
+  refine Finset.sum_eq_zero fun yes _ => mul_eq_zero_of_right _ ?_
+  apply le_antisymm _ (by
+    apply massByPositive
+    rintro (i|i)
+    · simp only [Sum.elim_inl]
+      split
+      · exact partBounds _ _
+      · exact SituatedHandOver.rateBounds _ _
+    · exact qBounds s fits rs i)
+  apply le_of_not_gt
+  exact fun h => no (SituatedHandOver.massByPreserves _ _ _ _ _ (fun _ => Finset.subset_union_left) h)
+
+def choices (d : Partial (Entry fits rs ps) Empty) :=
+  (active fits rs ps d).image (fun i => i.val)
+
+/-- Without a need or a built part the original independent union applies.
+Otherwise the draws share one table, including outside rows and their fills. -/
 def prediction : EndPrediction V (Entry fits rs ps) Empty where
   mass d x z :=
     let a := active fits rs ps d
     let m := ordinary s fits rs (remaining c s fits rs ps d)
     let b := project fits rs ps d
     if a = ∅ ∨ d.phase ≠ .justHanded then m.mass b x z else
+    if ¬simple s (choices fits rs ps d) then
+      joint fits rs s (attempts c s) b.squares (choices fits rs ps d) x z else
       ∑ y : ↥a → Finset V, (∏ i, chanceFor c s i.val.val (y i)) *
         m.mass b (x ∪ Finset.univ.biUnion y) z
   nonneg d x z := by
     dsimp only
     split
     · exact EndPrediction.nonneg _ _ _ _
-    · exact Finset.sum_nonneg fun y _ =>
+    · split
+      · exact jointPositive _ _ _ _ _ _ _ _
+      exact Finset.sum_nonneg fun y _ =>
         mul_nonneg (Finset.prod_nonneg fun i _ => chancePositive c s _ _) (EndPrediction.nonneg _ _ _ _)
   rowsum d x := by
     dsimp only
     split
     · exact EndPrediction.rowsum _ _ _
-    · rw [Finset.sum_comm]
+    · split
+      · exact jointTotal _ _ _ _ _ _ _
+      rw [Finset.sum_comm]
       simp only [← Finset.mul_sum,EndPrediction.rowsum,mul_one]
       rw [← Fintype.prod_sum (fun (i : ↥(active fits rs ps d)) z => chanceFor c s i.val.val z)]
       simp [chanceTotal]
@@ -279,6 +445,7 @@ theorem proposalOrder (hand : SituatedFitRow.InHand c fits s) (l k : List (Candi
 
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
+    (given : s.mission.stated.holds = t.mission.stated.holds)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r)
@@ -294,10 +461,15 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   have beliefs := SituatedHandOver.permPrior s t perm unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail]
+  have tables : SameTable s t := ⟨perm,same,given⟩
   have dist : chanceFor c s = chanceFor c t := by
     funext i z
     cases i <;> simp only [chanceFor,forecast,refused,fallback,attempts,SituatedHandOver.beats,
-      LifecycleClick.beats,menu,beliefs,rates,same]
+      LifecycleClick.beats,menu,beliefs,rates,same,tables.freeEq,accepted]
+    · rename_i p
+      have inside : SameTable (install s p) (install t p) := installSame tables [.inr p]
+      simp only [tables.resultEq tables,tables.resultEq inside]
+
   have allowedEq : readyEntry s = readyEntry t := by
     funext i
     cases i <;> simp only [readyEntry,sharesMatch,LifecycleSplit.sharesMatch,beliefs]
@@ -305,6 +477,16 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     funext i
     simp only [SituatedHandOver.yields,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]
     rfl
+  have together (r : Finset String) : joint fits r s = joint fits r t := by
+    funext rows o ks x z
+    unfold joint
+    apply Finset.sum_congr rfl
+    intro yes _
+    have ts := installSame tables yes.toList
+    have grant : grants fits r s yes = grants fits r t yes := by
+      funext u i
+      simp only [grants,same,SituatedFitRow.yields,y]
+    simp only [branch,grant,rates,q,chanceEq,tables.resultEq ts]
   have both (r : Finset String) :
       SituatedFitRow.buildTrial s (prediction c s fits r l.toFinset) (allowed c s fits r l.toFinset) ht =
       SituatedFitRow.buildTrial t (prediction c t fits r l.toFinset) (allowed c t fits r l.toFinset) ht := by
@@ -312,7 +494,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       funext a b
       apply propext
       simp only [allowed,elig,allowedEq,yields,SituatedFitRow.yields,y,same]
-    simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,dist,
+    simp only [SituatedFitRow.buildTrial,held,wants,good,prediction,ordinary,remaining,dist,simple,tables.freeEq,together,
       attempts,SituatedHandOver.beats,LifecycleClick.beats,menu,beliefs,rates,same,q,chanceEq,SituatedFitRow.yields,y]
   unfold trial
   rw [ids,both]
@@ -363,17 +545,20 @@ theorem twoPasses : wins (post (named.parts.get ⟨0,by decide⟩)) ∧ wins (po
   have yes : wins (1/2) := LifecycleClick.winsHalf
   exact ⟨monotoneWin (by decide +kernel) yes,monotoneWin (by decide +kernel) yes⟩
 
+theorem refusedIdle (c : ViewOn V) (s : SavedOn V) (p : Proposal V) (h : attempts c s = ∅)
+    (z : Finset V) : refused c s p z = if z = ∅ then 1 else 0 := by
+  unfold refused
+  split <;> simp [fallback,h,mass,massBy,SituatedHandOver.idleResult,weight]
+
 theorem masses (s : SavedOn Bool) (h : attempts view s = ∅) (z : Finset Bool) :
     forecast view s named z = (if z = ∅ then 46943/60000 else 0) +
       (if z = {true} then 549/20000 else 0) + (if z = {false} then 489/20000 else 0) +
       (if z = {true,false} then 9943/60000 else 0) := by
   have eq : (Finset.univ : Finset (Fin named.parts.length)) = {⟨0,by decide⟩,⟨1,by decide⟩} := by decide +kernel
   unfold forecast approval accepted
-  rw [eq,Finset.prod_pair (by decide +kernel),
+  rw [if_pos (by simp [flatPart,named,r,row,a,b]),eq,Finset.prod_pair (by decide +kernel),
     SituatedHandOver.pairMass _ _ _ _ _ _ (by decide +kernel)]
-  simp only [refused,fallback,h,Finset.notMem_empty,if_false,mass,Finset.powerset_empty,
-    Finset.sum_singleton,weight,Finset.prod_empty,Finset.biUnion_empty,Finset.empty_union,
-    fillChance,if_pos twoPasses.1,if_pos twoPasses.2]
+  simp only [refusedIdle _ _ _ h,fillChance,if_pos twoPasses.1,if_pos twoPasses.2]
   norm_num [prob,passing,LifecycleFirstStep.Defaults.proposalAdequacy,provisional,bound,post,update,LifecycleTurn.Examples.instrument,named,a,b]
   split_ifs <;> ring
 

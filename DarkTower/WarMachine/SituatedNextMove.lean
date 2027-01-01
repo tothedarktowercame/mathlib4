@@ -271,6 +271,7 @@ theorem planOffered (hand : InHand c fits s) {a : Action}
 
 theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : finish s = finish t)
+    (given : s.mission.stated.holds = t.mission.stated.holds)
     (trail : s.trail = t.trail)
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) (first : InHand c fits s) (second : InHand c fits t)
@@ -284,7 +285,7 @@ theorem order (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
   by_cases empty : extra c t = []
   case neg =>
     rw [if_neg empty,if_neg empty]
-    have ext := SituatedSplitRow.order c s fits ht t perm same held trail waiting credit unique first second (extra c t)
+    have ext := SituatedSplitRow.order c s fits ht t perm same held given trail waiting credit unique first second (extra c t)
     unfold SituatedSplitRow.trial at ext ⊢
     rw [ids] at ext ⊢
     rw [eq_of_heq ext]

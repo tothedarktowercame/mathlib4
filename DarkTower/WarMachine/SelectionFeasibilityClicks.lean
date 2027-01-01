@@ -926,7 +926,8 @@ theorem chosen (l : List (EntryOn Bool)) (extra : SituatedNextMove.extra view (s
     rw [Finset.mem_singleton]
     exact ⟨fun h => by have m := ((SituatedHandOver.offered _ _ _).mp h).1; simpa [one,a] using m,
       fun h => h ▸ mem⟩
-  apply (reportedPlan _ _ _ _ _ (openRow l) (.inl one) work extra).2
+  apply (reportedPlan _ _ _ _ _ (openRow l) (.inl one) work extra (by
+    simp [SituatedHandOver.free,stateAt,rowOne,first,rowDone,other,LifecycleHoleContext.fill,row,Filled])).2
   apply endpointChoice _ _ _ rfl rfl
   · simp [LifecycleClick.finish,stateAt,rowOne,first,rowDone,other,LifecycleHoleContext.fill,
       WholeClick.Example.TwoFacts.initial,LifecycleClick.fresh,LifecycleClick.freshFor,

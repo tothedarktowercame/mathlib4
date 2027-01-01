@@ -966,7 +966,9 @@ theorem onlySplit (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (item : Situate
     simp only [d,SituatedSplitRow.prediction] at hp
     split at hp
     · exact preserves _ _ _ _ _ _ _ _ _ _ hp
-    · by_contra bad
+    · split at hp
+      · exact SituatedSplitRow.jointPreserves _ _ _ _ _ _ _ _ hp
+      by_contra bad
       apply lt_irrefl (0:ℝ)
       apply hp.trans_le
       apply Finset.sum_nonpos
@@ -1138,7 +1140,7 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
     (menu : LifecycleClick.actions v s = {.attemptFill live,.stop} ∨
       ∃ i, LifecycleClick.actions v s = {.attemptFill i,.attemptFill live,.stop})
     (work : SituatedHandOver.attempts v s = {live})
-    (entriesNow : SituatedNextMove.extra v s = [.inl row]) :
+    (entriesNow : SituatedNextMove.extra v s = [.inl row]) (free : SituatedHandOver.free s) :
     let a := questionCost s row live
     (a.1 < a.2 → plan s v ps = .act (.askSplit row) [] []) ∧
     (a.2 < a.1 → plan s v ps = .act (.attemptFill live) [] []) := by
@@ -1214,6 +1216,10 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
     unfold d SituatedSplitRow.prediction
     dsimp only
     rw [if_neg (not_or.mpr ⟨show e ≠ ∅ from Finset.nonempty_iff_ne_empty.mp ⟨j,mem⟩,by simp [b,DarkTower.AIF.CascadeBuild.step,start]⟩)]
+    have simple : SituatedSplitRow.simple s (SituatedSplitRow.choices [] ∅ ps' b) := by
+      simp [SituatedSplitRow.simple,free,SituatedSplitRow.choices,SituatedSplitRow.active,b,
+        DarkTower.AIF.CascadeBuild.step,start,i,ps',item]
+    rw [if_neg (not_not.mpr simple)]
     change ∑ y : ↥e → Finset V, _ = _
     let f := fun y : ↥e → Finset V => (∏ k, SituatedSplitRow.chanceFor v s k.val.val (y k)) *
       m (LifecycleClick.finish s ∪ Finset.univ.biUnion y) z
@@ -1503,7 +1509,17 @@ theorem passiveWinners (l : LifecycleFirstFit.Catalogue V)
       apply propext
       simp only [SituatedSplitRow.allowed,SituatedMissionTrial.eligible,LifecycleClick.passiveJudgments s e quiet]
       rfl
-    simp only [SituatedFitRow.buildTrial,held,good,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,
+    have tab : SituatedHandOver.SameTable (appendPassive s e) s := ⟨List.Perm.refl _,rfl,rfl⟩
+    have sameJoint : SituatedSplitRow.joint l rs (appendPassive s e) = SituatedSplitRow.joint l rs s := by
+      funext rows o ks x z
+      unfold SituatedSplitRow.joint
+      apply Finset.sum_congr rfl
+      intro yes _
+      have ts := SituatedSplitRow.installSame tab yes.toList
+      simp only [SituatedSplitRow.branch,SituatedSplitRow.q,SituatedSplitRow.typingChance,
+        SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.passiveBelief s e quiet,tab.resultEq ts]
+      rfl
+    simp only [SituatedFitRow.buildTrial,held,good,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,sameJoint,
       SituatedSplitRow.remaining,dist,atts,SituatedSplitRow.q,SituatedSplitRow.typingChance,
       SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.passiveBelief s e quiet]
     rfl
@@ -2264,7 +2280,7 @@ theorem retryAtHalf :
     norm_num
   rw [eq]
   refine ⟨rfl,?_,?_⟩
-  · refine (reportedPlan _ _ _ "initial" "initial" ?_ (.inl (SituatedMove.Example.typedMenu _ _ _ _)) ?_ ?_).2 ?_
+  · refine (reportedPlan _ _ _ "initial" "initial" ?_ (.inl (SituatedMove.Example.typedMenu _ _ _ _)) ?_ ?_ (by simp [SituatedHandOver.free,state,row])).2 ?_
     · simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,state,row,LifecycleStart.start]
@@ -2849,7 +2865,7 @@ theorem otherWork :
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
     canFill,Available,waitingNeed,met,assumed,LifecycleClick.beats,LifecycleClick.prior,
     LifecycleFirstStep.Defaults.provisional,loss,List.idxOf_cons]
-  refine (reportedPlan _ _ _ "other" "initial" ?_ (.inr ⟨"other",?_⟩) ?_ ?_).1 ?_
+  refine (reportedPlan _ _ _ "other" "initial" ?_ (.inr ⟨"other",?_⟩) ?_ ?_ (by simp [SituatedHandOver.free])).1 ?_
   · simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff]
   · simp [actions,LifecycleClick.menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       held,Filled,Finset.subset_iff,LifecycleHoleWork.CanWork,canFill,Available,waitingNeed]

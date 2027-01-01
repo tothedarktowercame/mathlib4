@@ -526,7 +526,7 @@ theorem retryChoice : plan restoredSave view [full] = .act attempt [] [] := by
     rw [SituatedNextMove.extra,reopened.1]
     simp [yes]
     rfl
-  apply (reportedPlan _ _ _ "initial" "initial" info.1 (.inl info.2.1) live extras).2
+  apply (reportedPlan _ _ _ "initial" "initial" info.1 (.inl info.2.1) live extras (by simp [SituatedHandOver.free,reopened.1,row,hole,parent,LifecycleStart.row])).2
   exact halfChoice _ _ _ info.2.2.1 (info.2.2.2.trans goal.symm) rfl (by rw [goal];simp) reopened.2.2.1
 
 theorem splitChoice : plan again view [full] = .act propose [] [] := by

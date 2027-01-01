@@ -929,7 +929,9 @@ theorem expandedNoHand (h : SituatedFitRow.InHand c fits s)
     simp only [q,SituatedSplitRow.prediction] at hp
     split at hp
     · exact preserves _ _ _ _ _ _ _ _ _ _ hp
-    · by_contra bad
+    · split at hp
+      · exact SituatedSplitRow.jointPreserves _ _ _ _ _ _ _ _ hp
+      by_contra bad
       apply lt_irrefl (0:ℝ)
       apply hp.trans_le
       apply le_of_eq

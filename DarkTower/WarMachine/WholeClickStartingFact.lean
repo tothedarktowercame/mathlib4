@@ -870,7 +870,7 @@ theorem steps :
   have fresh : SituatedSplitRow.typingChance fitted "initial" = SituatedHandOver.added := by
     apply SituatedSplitRow.fresh <;> simp [eq]
   refine ⟨eq,?_,held,ok⟩
-  exact SplitExample.narrowChoice view fitted p [p] cat openRow none fresh
+  exact SplitExample.narrowChoice view fitted p [p] cat openRow none (by simp [SituatedHandOver.free,rows,LifecycleStart.row]) fresh
     blank extra request order
 
 def refusedState := apply view fitted typeAction refusal
