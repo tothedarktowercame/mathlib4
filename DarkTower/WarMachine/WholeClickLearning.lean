@@ -300,11 +300,11 @@ theorem second : WholeClick.click following replies = .noMission (run following.
 
 local instance : Nonempty LifecycleTurnModel.SliceObservation := ⟨(none,.low)⟩
 
-/-- The measured stop goes into the waiting cell. The upper reading
+/-- The measured stop records a guarded wait. The upper reading
 is unchanged. There is no new observation about d's feasibility. -/
 theorem waitCount :
     withWait.preferences.lower.history = following.preferences.lower.history ++
-      [("between",(none,.low),false,drift B withWait.preferences.lower.counts)] ∧
+      [("between",(none,.low),true,drift B withWait.preferences.lower.counts)] ∧
     withWait.saved = following.saved := by
   refine ⟨?_,rfl⟩
   change (pause.learnWait following.preferences).lower.history = _
@@ -315,8 +315,8 @@ theorem waitCount :
     simp [afterPass,closeClick,observe,pass,wait,WholeClickDelivered.Example.Measured.beforeAttempt,
       WholeClickDelivered.Example.Measured.beforeFit,initial,ready,LifecycleCostLearning.Receipt.level,update]
   have step := observed following.preferences wait .low none false true unseen rfl
-  have clear : (none,LifecycleTurn.CostBucket.low) ∉ B.guarded := by simp [B,moves,settings]
-  simp only [clear,decide_false] at step
+  have clear : (none,LifecycleTurn.CostBucket.low) ∈ B.guarded := by simp [B,moves,settings]
+  simp only [clear,decide_true] at step
   unfold withWait
   simp only [WholeClick.TraceOn.learnWait,waitReading.2.2,waitReading.2.1]
   exact step.2.1
@@ -681,3 +681,115 @@ theorem noteDiff :
 
 end
 end DarkTower.WarMachine.WholeClickLearning.Skim
+
+namespace DarkTower.WarMachine.WholeClickLearning.Wait
+open WholeClick.Example (x q replies reason typeStep fitStep firstSteps)
+open LifecyclePreferenceTable
+open LifecycleCostLearning (Receipt)
+open scoped Classical
+noncomputable section
+
+/-- An actual measured stop on the failed row, with the initial tables. -/
+def quiet : WholeClick.Trace :=
+  WholeClick.drive replies 1 WholeClick.Example.tried (LifecycleClick.seen x) []
+    (some (fun _ _ _ => ("between",.whole .low))) LifecycleCostLearning.initial initial
+
+def book := quiet.learnWait initial
+def costs := quiet.costs LifecycleCostLearning.initial
+def reading := project costs.counts book
+
+theorem cheapWait :
+    quiet.moves = [] ∧ quiet.wait = some wait ∧ quiet.ending = .returned reason ∧
+    costs = LifecycleCostLearning.update LifecycleCostLearning.initial wait ∧
+    book = observe initial (some wait) false true (some (none,.low)) ∧
+    wait.id ∈ book.lower.seen ∧ waits book = 1 ∧ book.lower.counts = initial.lower.counts ∧
+    reading = ⟨costs.counts,none⟩ := by
+  have fresh : wait.id ∉ initial.lower.seen := by simp [initial,LifecycleGuardedPreference.ready]
+  have entry := waitEntry initial wait .low fresh rfl
+  have only := waitsOnly [some wait] costs.counts
+  have eq : quiet.moves = [] ∧ quiet.wait = some wait ∧ quiet.ending = .returned reason := by
+    rw [quiet,WholeClick.drive,WholeClick.Example.failedPlan]
+    exact ⟨rfl,rfl,rfl⟩
+  have measured : costs = LifecycleCostLearning.update LifecycleCostLearning.initial wait := by
+    simp [costs,WholeClick.TraceOn.costs,WholeClick.TraceOn.receipts,eq.1,eq.2.1,LifecycleCostLearning.carry]
+  have saved : book = observe initial (some wait) false true (some (none,.low)) := by
+    simp [book,WholeClick.TraceOn.learnWait,eq.2.2,eq.2.1,wait,Receipt.level]
+  refine ⟨eq.1,eq.2.1,eq.2.2,measured,saved,?_,?_,?_,?_⟩
+  · rw [saved]; exact entry.1
+  · rw [saved]; exact entry.2.2.2
+  · rw [saved]; exact entry.2.2.1
+  · rw [reading,saved]; exact only.2.2.2
+
+theorem costShift :
+    LifecycleCostLearning.extra (LifecycleCostLearning.forecast costs.counts .attemptFill) = Real.log 2 / 42 ∧
+    LifecycleCostLearning.extra (LifecycleCostLearning.forecast costs.counts .stop) = 5 * Real.log 2 / 231 := by
+  rw [cheapWait.2.2.2.1]
+  change let c := LifecycleCostLearning.add LifecycleCostLearning.seed .stop .low
+         LifecycleCostLearning.extra (LifecycleCostLearning.forecast c .attemptFill) = _ ∧
+         LifecycleCostLearning.extra (LifecycleCostLearning.forecast c .stop) = _
+  dsimp only
+  constructor
+  · rw [LifecycleCostLearning.otherColumn _ _ _ _ (by decide)]
+    exact LifecycleCostLearning.Example.startExtra _
+  · unfold LifecycleCostLearning.extra
+    simp [LifecycleCostLearning.forecast,LifecycleCostLearning.add,LifecycleCostLearning.seed,
+      LifecycleCostLearning.settings,LifecycleFirstStep.Defaults.provisional,
+      LifecycleHoleAttemptCost.lowPoint, show Fintype.card LifecycleTurn.CostBucket = 4 by decide,
+      show (Finset.univ : Finset LifecycleTurn.CostBucket) = {.low,.medium,.high,.overBudget} by decide]
+    norm_num
+    ring
+
+theorem freshScores :
+    let s := {LifecycleClick.first x q with current := some reading}
+    let m : Finset LifecycleClick.Action := {.attemptFill "initial",.stop}
+    LifecycleClick.holeScore s m ⟨.attemptFill "initial",Finset.mem_insert_self _ _⟩ =
+      ↑(LifecycleFirstStep.typeG + Real.log 2 / 42) ∧
+    LifecycleClick.holeScore s m ⟨.stop,Finset.mem_insert_of_mem (Finset.mem_singleton_self _)⟩ =
+      ↑(LifecycleFirstStep.stopG + 5 * Real.log 2 / 231) ∧
+    WholeClick.plan s (LifecycleClick.seen x) [LifecycleClick.pattern x] =
+      .act (.attemptFill "initial") [] [] := by
+  have scores := LifecycleCostLearning.Example.scores costs
+  rw [costShift.1,costShift.2] at scores
+  have prior : LifecycleClick.prior {LifecycleClick.first x q with current := some reading}
+      (.attemptFill "initial") = 1/2 := by rw [(LifecycleClick.run_two x q).2.1]; rfl
+  dsimp only [LifecycleClick.holeScore]
+  rw [prior,cheapWait.2.2.2.2.2.2.2.2]
+  exact ⟨scores.1,scores.2.2,WholeClick.Example.attemptFitAtFor x _ _ rfl⟩
+
+/-- Prepared return after the two real fit and typing steps. This tests
+the ending readers on the same trace, without assuming a choice to return. -/
+def progress : WholeClick.Trace :=
+  ⟨[fitStep,typeStep],typeStep.after,LifecycleClick.seen x,.returned reason,some .noList,[],none⟩
+
+theorem typedReturn :
+    progress.endingClass .focus = none ∧
+    SelectionFeasibility.readings progress.saved = [.recordedMismatch] ∧
+    SelectionFeasibility.chance (SelectionFeasibility.read progress.saved) = 2/11 := by
+  have openRow : LifecycleClick.delivered progress.last = false := by
+    change LifecycleClick.delivered typeStep.after = false
+    rw [firstSteps.2,(LifecycleClick.run_two x q).2.1]
+    simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start]
+  have typed : progress.moves.any WholeClick.MoveOn.typed = true := by
+    have step : WholeClick.MoveOn.typed typeStep = true := by
+      unfold WholeClick.MoveOn.typed
+      rw [show typeStep.action = .typeHole "initial" (LifecycleClick.key (LifecycleClick.pattern x)) from rfl,
+        firstSteps.2,(LifecycleClick.run_two x q).2.1]
+      simp [LifecycleClick.state,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,
+        LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
+    simp [progress,step]
+  have noResult : progress.moves.any WholeClick.MoveOn.heldResult = false := by
+    rfl
+  have h := WholeClick.progressReturn progress .focus reason rfl openRow typed noResult
+  have silent : SelectionFeasibility.readings progress.last = [] := by
+    change SelectionFeasibility.readings typeStep.after = []
+    rw [firstSteps.2,(LifecycleClick.run_two x q).2.1]
+    rfl
+  rw [silent] at h
+  refine ⟨h.1,h.2.1,?_⟩
+  rw [SelectionFeasibility.read,h.2.1]
+  exact SelectionFeasibility.mismatch
+
+end
+end DarkTower.WarMachine.WholeClickLearning.Wait

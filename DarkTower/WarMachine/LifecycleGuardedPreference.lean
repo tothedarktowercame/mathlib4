@@ -218,8 +218,8 @@ theorem single (t : Table R g) (e : Option (R × O)) (x : ↥g.guarded) (s : Lea
 
 /- The extra outcome is the rejected BriefingAnswer verdict. It has no
 forecast mass in the current selection model. The same weight as getting
-nowhere is provisional. The lower guard set is left open: both readings
-are displayed below. All fixed weights are today's shares at strength 10. -/
+nowhere is provisional. The working table B guards a mismatch and no result at
+every cost level. A is the fully learned comparison. All fixed weights are today's shares at strength 10. -/
 namespace Provisional
 open LifecyclePreferenceLearning (upper lower)
 
@@ -231,7 +231,7 @@ def extendedBase : Counts (Option EndingClass) where
 def extended := settings extendedBase {none,some .stopTheLine}
 def moves (guarded : Finset SliceObservation) := settings lower guarded
 def A := moves ∅
-def B := moves (Finset.univ.filter fun x => x.1 = some .recordedMismatch)
+def B := moves (Finset.univ.filter fun x => x.1 = some .recordedMismatch ∨ x.1 = none)
 end Provisional
 
 open Provisional
@@ -283,7 +283,7 @@ theorem guardedFailure (c : Counts (Learned selection)) :
 
 theorem readings (c : Counts (Learned B)) (k : LifecycleTurn.CostBucket) :
     learn B c (some .recordedMismatch,k) = c ∧
-    (none,k) ∉ guarded B ∧ (none,k) ∉ guarded A ∧ (some .recordedMismatch,k) ∉ guarded A := by
+    (none,k) ∈ guarded B ∧ (none,k) ∉ guarded A ∧ (some .recordedMismatch,k) ∉ guarded A := by
   simp [learn,guarded,A,B,moves,settings]
 
 omit [Fintype O] [Nonempty O] in
@@ -296,9 +296,14 @@ theorem repeats (x : O) (h : x ∈ guarded g) (n : ℕ) :
 
 theorem noResult (c : Counts (Learned A)) (d : Counts (Learned B)) (k : LifecycleTurn.CostBucket) :
     weights A (learn A c (none,k)) = LifecyclePreferenceLearning.add (weights A c) (none,k) ∧
-    weights B (learn B d (none,k)) = LifecyclePreferenceLearning.add (weights B d) (none,k) :=
+    weights B (learn B d (none,k)) = weights B d :=
   ⟨learnedStep A c ⟨(none,k),(readings d k).2.2.1⟩,
-   learnedStep B d ⟨(none,k),(readings d k).2.1⟩⟩
+   by rw [learn,dif_pos (show (none,k) ∈ B.guarded from (readings d k).2.1)]⟩
+
+theorem passing (c : Counts (Learned B)) (k : LifecycleTurn.CostBucket) :
+    weights B (learn B c (some .passingWitness,k)) =
+      LifecyclePreferenceLearning.add (weights B c) (some .passingWitness,k) :=
+  learnedStep B c ⟨_,by simp [B,moves,settings]⟩
 
 theorem unguarded (c : Counts (Learned A)) (x : SliceObservation) :
     weights A (learn A c x) = LifecyclePreferenceLearning.add (weights A c) x :=

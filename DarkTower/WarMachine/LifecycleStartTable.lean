@@ -673,26 +673,26 @@ section Wait
 open DarkTower.AIF.Carriers CascadeEFE
 open LifecyclePreferenceLearning (lower strength total hole)
 local instance : Nonempty SliceObservation := ⟨(none,.low)⟩
-open LifecycleGuardedPreference.Provisional (A B)
-
 def idle : SliceObservation := (none,.low)
+/-- The earlier unguarded preference, used for the comparison below. -/
 def waited := hole (LifecyclePreferenceLearning.add lower idle)
 def rise := Real.log ((strength + 1) / strength)
 def reward := Real.log ((lower.conc idle () + 1) / lower.conc idle ())
 
 set_option maxHeartbeats 500000 in
-/-- The guarded book admits a measured wait and the next comparison
-uses its new preference. -/
+/-- The guarded book records the wait. The next comparison keeps the
+starting preference. -/
 theorem waitReadout :
     let book := LifecyclePreferenceTable.observe LifecyclePreferenceTable.initial
       (some ⟨"wait",.stop,.whole .low⟩) false true (some idle)
-    (LifecyclePreferenceTable.project LifecycleCostLearning.seed book).preference = waited := by
+    (LifecyclePreferenceTable.project LifecycleCostLearning.seed book).preference = provisional.preference := by
   dsimp only
-  rw [LifecyclePreferenceTable.presentReadout _ _ (by decide)]
-  change hole (LifecycleGuardedPreference.weights B
-    (LifecycleGuardedPreference.learn B (LifecycleGuardedPreference.seed B) (none,.low))) = waited
-  rw [(LifecycleGuardedPreference.noResult (LifecycleGuardedPreference.seed A)
-    (LifecycleGuardedPreference.seed B) .low).2,LifecycleGuardedPreference.starting]
+  have h := (LifecyclePreferenceTable.waitsOnly
+    [some ⟨"wait",.stop,.whole .low⟩] LifecycleCostLearning.seed).2.2.2
+  change LifecyclePreferenceTable.project LifecycleCostLearning.seed
+    (LifecyclePreferenceTable.observe LifecyclePreferenceTable.initial
+      (some ⟨"wait",.stop,.whole .low⟩) false true (some idle)) = _ at h
+  rw [h]
   rfl
 
 theorem waitPrice (q : ProbabilityKernel Unit SliceObservation)

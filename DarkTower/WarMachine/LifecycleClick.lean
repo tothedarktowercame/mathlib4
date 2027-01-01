@@ -1011,7 +1011,7 @@ def beats (s : SavedOn V) (i : String) := liveWins s.current (prior s (.attemptF
 theorem startWin (b : ℚ) : liveWins (some LifecyclePreferenceTable.startReadout) b ↔ wins b :=
   LifecycleCostLearning.startWins b
 
-/-- A learned wait can make even a half-belief attempt lose. -/
+/-- With no learned pass, the half-belief attempt wins for every cost table. -/
 theorem liveHalf (t : Option LifecyclePreferenceTable.Readout)
     (base : (t.getD LifecyclePreferenceTable.startReadout).learned = none) : liveWins t (1/2) := by
   cases t with

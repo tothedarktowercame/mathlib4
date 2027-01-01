@@ -165,7 +165,7 @@ def afterReceipt (s : SavedOn V) (tab : LifecycleCostLearning.Table)
   {s with current := some (LifecyclePreferenceTable.project tab.counts b)}
 
 theorem workingPreference (i : ClickInputOn V) (s : SavedOn V)
-    (live : i.preferences.lower.history.all (fun e => e.2.1.1 == some .recordedMismatch) = false) :
+    (live : i.preferences.lower.history.all (fun e => e.2.1.1 != some .passingWitness) = false) :
     (working i s).current =
       some (LifecyclePreferenceTable.project i.costs.counts i.preferences) := by
   unfold working
@@ -821,9 +821,11 @@ def TraceOn.learnAt (t : TraceOn V) (b : Book) (k : ℕ) :=
 
 /-- Use the target class of SelectionRunRecord.ending on delivery.
 The acceptance token here is the mission's own delivery. A return or
-length without a result has the negative reading of observation. A
-failed attempt gives that reading too, unless there was progress.
-No class is supplied for partial work, a missing pattern or no pick. -/
+length ending without a result, adequate typing or accepted split counts
+as getting nowhere. Length also allows the existing grace for usable work.
+A failure without a pass counts as getting nowhere. Partial progress,
+a missing pattern and no pick supply no class. The mission's own return
+reading still depends on heldResult alone. -/
 def TraceOn.endingClass (t : TraceOn V) (rel : R20Step.TargetRelation) : Option EndingClass :=
   let target := CTauClassPreference.scorerClass rel
   if LifecycleClick.delivered t.last then
@@ -833,11 +835,32 @@ def TraceOn.endingClass (t : TraceOn V) (rel : R20Step.TargetRelation) : Option 
     let failed := t.moves.any fun m =>
       m.heldResult && m.outcome != some .passingWitness
     let empty := match t.ending with
-      | .returned _ => !(t.moves.any MoveOn.heldResult)
+      | .returned _ => !(t.moves.any MoveOn.heldResult) && !(t.moves.any MoveOn.typed)
       | .lengthReached _ => !(t.moves.any MoveOn.heldResult) &&
           !(t.moves.any MoveOn.typed) && !(LifecycleClick.oneLengthGrace t.left (previousBare t.last.trail.reverse))
       | _ => false
     if !good && (failed || empty) then some .stopTheLine else none
+
+/-- The upper preference and the mission's belief ask different questions.
+A typing or installed split suffices for progress in the first. The saved
+return still supplies a mismatch when no attempt result was held. -/
+theorem progressReturn (t : TraceOn V) (rel : R20Step.TargetRelation) (ds : LifecycleClick.ReturnReasons)
+    (ending : t.ending = .returned ds) (openRow : LifecycleClick.delivered t.last = false)
+    (progress : t.moves.any MoveOn.typed = true) (quiet : t.moves.any MoveOn.heldResult = false) :
+    t.endingClass rel = none ∧
+    SelectionFeasibility.readings t.saved = SelectionFeasibility.readings t.last ++ [.recordedMismatch] ∧
+    SelectionFeasibility.chance (SelectionFeasibility.read t.saved) <
+      SelectionFeasibility.chance (SelectionFeasibility.read t.last) := by
+  have failed : (t.moves.any fun m => m.heldResult && m.outcome != some .passingWitness) = false := by
+    apply List.any_eq_false.mpr
+    intro m hm
+    simp [List.any_eq_false.mp quiet m hm]
+  refine ⟨?_,?_,?_⟩
+  · simp [TraceOn.endingClass,openRow,failed,ending,quiet,progress]
+  · rw [TraceOn.saved,ending,quiet]
+    exact SelectionFeasibility.returned _ _ false
+  · rw [TraceOn.saved,ending,quiet]
+    exact SelectionFeasibility.noAttempt _ _
 
 def ClickRecordOn.endingClass (r : ClickRecordOn V) (raw : Raw) : Option EndingClass :=
   match r with

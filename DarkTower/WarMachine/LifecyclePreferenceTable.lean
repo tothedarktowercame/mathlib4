@@ -92,7 +92,7 @@ structure Readout where
   learned : Option (LifecyclePreferenceLearning.Counts (Learned B)) := none
 
 def project (costs : LifecycleCostLearning.Counts) (b : Book) : Readout :=
-  ⟨costs,if b.lower.history.all (fun e => e.2.1.1 == some .recordedMismatch) then none else some b.lower.counts⟩
+  ⟨costs,if b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) then none else some b.lower.counts⟩
 
 def Readout.preference (t : Readout) :=
   match t.learned with
@@ -106,7 +106,7 @@ theorem startingReadout (c : LifecycleCostLearning.Counts) :
   start.2.symm
 
 theorem presentReadout (c : LifecycleCostLearning.Counts) (b : Book)
-    (h : b.lower.history.all (fun e => e.2.1.1 == some .recordedMismatch) = false) :
+    (h : b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) = false) :
     (project c b).preference = lowerC b := by
   simp [project,h,Readout.preference,lowerC]
 
@@ -202,6 +202,54 @@ def passes (b : Book) := seenCount B b.lower (fun x => x.1 == some .passingWitne
 def failures (b : Book) := seenCount B b.lower (fun x => x.1 == some .recordedMismatch)
 def waits (b : Book) := seenCount B b.lower (fun x => x.1.isNone)
 def endings (b : Book) (d : EndingClass) := seenCount selection b.upper (· == d)
+
+/-- The measured wait is a record entry, with a receipt and drift,
+even though its fixed weight leaves the learned counts alone. -/
+theorem waitEntry (b : Book) (r : Receipt) (k : LifecycleTurn.CostBucket)
+    (new : r.id ∉ b.lower.seen) (whole : r.level = some k) :
+    let t := observe b (some r) false true (some (none,k))
+    r.id ∈ t.lower.seen ∧
+    t.lower.history = b.lower.history ++ [(r.id,(none,k),true,drift B b.lower.counts)] ∧
+    t.lower.counts = b.lower.counts ∧ waits t = waits b + 1 := by
+  have guard : (none,k) ∈ B.guarded := by simp [B,moves,settings]
+  have step := observed b r k none false true new whole
+  dsimp only at step
+  have same := step.2.2 guard
+  simp only [same,guard,decide_true] at step
+  refine ⟨step.1,step.2.1,same,?_⟩
+  simp [waits,seenCount,step.2.1]
+
+/-- Waits alone from the initial book leave both the actual lower table
+and its working projection at the starting preference. -/
+theorem waitsOnly (rs : List (Option Receipt)) (costs : LifecycleCostLearning.Counts) :
+    let b := rs.foldl (fun t r => observe t r false true
+      ((r.bind Receipt.level).map fun k => (none,k))) initial
+    b.lower.counts = initial.lower.counts ∧
+    b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) = true ∧
+    lowerC b = LifecycleFirstStep.Defaults.provisional.preference ∧
+    project costs b = ⟨costs,none⟩ := by
+  induction rs using List.reverseRecOn with
+  | nil => exact ⟨rfl,rfl,start.2,rfl⟩
+  | append_singleton rs r ih =>
+    rw [List.foldl_append,List.foldl_cons,List.foldl_nil]
+    dsimp only at ih ⊢
+    generalize rs.foldl (fun t r => observe t r false true
+      ((r.bind Receipt.level).map fun k => (none,k))) initial = b at ih ⊢
+    have same : (observe b r false true ((r.bind Receipt.level).map fun k => (none,k))).lower.counts =
+        initial.lower.counts ∧
+        (observe b r false true ((r.bind Receipt.level).map fun k => (none,k))).lower.history.all
+          (fun e => e.2.1.1 != some .passingWitness) = true := by
+      cases r with
+      | none => exact ⟨ih.1,ih.2.1⟩
+      | some r =>
+        by_cases seen : r.id ∈ b.lower.seen
+        · simp [observe,seen,ih.1,ih.2.1]
+        cases h : r.level with
+        | none => simp [observe,seen,h,ih.1,ih.2.1]
+        | some k =>
+          have w := waitEntry b r k seen h
+          simp [h,w.2.1,w.2.2.1,ih.1,ih.2.1]
+    exact ⟨same.1,same.2,by rw [lowerC,same.1]; exact start.2,by rw [project,same.2]; rfl⟩
 
 end
 end DarkTower.WarMachine.LifecyclePreferenceTable

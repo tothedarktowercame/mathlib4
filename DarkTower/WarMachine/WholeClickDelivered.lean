@@ -1126,7 +1126,7 @@ theorem afterPass :
       LifecycleGuardedPreference.ready,Receipt.level]
   unfold LifecyclePreferenceTable.project
   rw [observed.1,observed.2]
-  have present : (book.lower.history.all fun e => e.2.1.1 == some .recordedMismatch) = false := by
+  have present : (book.lower.history.all fun e => e.2.1.1 != some .passingWitness) = false := by
     simp [book,beforeAttempt,beforeFit,LifecyclePreferenceTable.observe,receipt,Receipt.level,
       LifecyclePreferenceTable.initial,LifecycleGuardedPreference.ready,LifecycleGuardedPreference.update]
   rw [present,if_neg (by decide : ¬ false = true)]
