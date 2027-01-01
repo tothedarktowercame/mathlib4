@@ -323,30 +323,23 @@ section PartialFit
 open SituatedSplitRow (Candidate)
 variable (v : ViewOn V) (s : SavedOn V) (p : LifecyclePatternInput.FittedPattern V)
 
-abbrev picks := SituatedSplitRow.Entry (LifecycleClick.single p) {p.rowId} {Sum.inl p.rowId}
-def typeOne : picks p := .inl (.inl (LifecycleClick.only p))
+abbrev picks := SituatedSplitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} {Sum.inl p.rowId}
 def askOne : picks p := .inl (.inr ⟨p.rowId,by simp⟩)
 def divideOne : picks p := .inr ⟨.inl p.rowId,by simp⟩
-def pickDist := SituatedSplitRow.prediction v s (LifecycleClick.single p) {p.rowId} {Sum.inl p.rowId}
-def pickOK := SituatedSplitRow.allowed v s (LifecycleClick.single p) {p.rowId} {Sum.inl p.rowId}
+def pickDist := SituatedSplitRow.prediction v s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} {Sum.inl p.rowId}
+def pickOK := SituatedSplitRow.allowed v s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} {Sum.inl p.rowId}
 
-theorem three (k : picks p) : k = typeOne p ∨ k = askOne p ∨ k = divideOne p := by
+theorem two (k : picks p) : k = askOne p ∨ k = divideOne p := by
   rcases k with (i|⟨r,h⟩)|⟨j,h⟩
-  · have eq : i = LifecycleClick.only p := by
-      apply Fin.ext
-      have hi := i.isLt
-      change i.val < 1 at hi
-      change i.val = 0
-      omega
-    exact .inl (congrArg (fun z => Sum.inl (Sum.inl z)) eq)
-  · simp only [Finset.mem_singleton] at h; subst r; exact .inr (.inl rfl)
-  · simp only [Finset.mem_singleton] at h; subst j; exact .inr (.inr rfl)
+  · exact Fin.elim0 i
+  · simp only [Finset.mem_singleton] at h; subst r; exact .inl rfl
+  · simp only [Finset.mem_singleton] at h; subst j; exact .inr rfl
 
 theorem oneRowOnly (sq : Finset (picks p)) (ok : pickOK v s p sq ∅) :
     ∀ i ∈ sq, ∀ j ∈ sq, i = j := by
   intro i hi j hj
   apply SituatedSplitRow.onePerRow _ _ _ _ _ ok hi hj
-  rcases three p i with rfl|rfl|rfl <;> rcases three p j with rfl|rfl|rfl <;> rfl
+  rcases two p i with rfl|rfl <;> rcases two p j with rfl|rfl <;> rfl
 
 theorem pickIdle (none : SituatedHandOver.attempts v s = ∅)
     (d : B (picks p)) (y z : Finset V)
@@ -370,9 +363,9 @@ theorem pickPos (d : B (picks p)) (y z : Finset V)
     apply le_of_eq
     apply Finset.sum_eq_zero
     intro gains _
-    have zero : (SituatedSplitRow.ordinary s (LifecycleClick.single p) {p.rowId}
-        (SituatedSplitRow.remaining v s (LifecycleClick.single p) {p.rowId} {Sum.inl p.rowId} d)).mass
-        (SituatedSplitRow.project (LifecycleClick.single p) {p.rowId} {Sum.inl p.rowId} d)
+    have zero : (SituatedSplitRow.ordinary s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId}
+        (SituatedSplitRow.remaining v s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} {Sum.inl p.rowId} d)).mass
+        (SituatedSplitRow.project (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} {Sum.inl p.rowId} d)
         (y ∪ Finset.univ.biUnion gains) z = 0 := by
       apply le_antisymm _ (EndPrediction.nonneg _ _ _ _)
       apply le_of_not_gt
@@ -381,15 +374,15 @@ theorem pickPos (d : B (picks p)) (y z : Finset V)
     rw [zero,mul_zero]
 
 theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅)
-    (k : SituatedFitRow.Entry (LifecycleClick.single p) {p.rowId}) (z : Finset V) :
+    (k : SituatedFitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId}) (z : Finset V) :
     predictionAfter (pickDist v s p) (.inl k) z =
     SituatedTypingChoice.Forecast.mix
-      (SituatedSplitRow.q s (LifecycleClick.single p) {p.rowId} k) ∅
-      (SituatedFitRow.yields (LifecycleClick.single p) s {p.rowId} k) z := by
+      (SituatedSplitRow.q s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} k) ∅
+      (SituatedFitRow.yields (([] : LifecycleFirstFit.Catalogue V)) s {p.rowId} k) z := by
   simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,CascadeBuild.step,start,none]
-  rw [show ({x : SituatedFitRow.Entry (LifecycleClick.single p) {p.rowId} | x = k} : Finset _) = {k} by ext; simp]
+  rw [show ({x : SituatedFitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} | x = k} : Finset _) = {k} by ext; simp]
   rw [Finset.image_singleton,SituatedHandOver.one]
   rfl
 
@@ -434,12 +427,9 @@ theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (z : Finset V) :
 
 theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
-    (miss : (LifecycleClick.missing s p.rowId p).Nonempty)
-    (want : (s.mission.wantOf p.rowId).Nonempty) (w : Finset V) :
+    (w : Finset V) :
     endCost w (predictionAfter (pickDist v s p) (askOne p)) =
-      endCost w (predictionAfter (pickDist v s p) (divideOne p)) ∧
-    endCost w (predictionAfter (pickDist v s p) (askOne p)) <
-      endCost w (predictionAfter (pickDist v s p) (typeOne p)) := by
+      endCost w (predictionAfter (pickDist v s p) (divideOne p)) := by
   let goal := s.mission.wantOf p.rowId
   have a : predictionAfter (pickDist v s p) (askOne p) =
       SituatedTypingChoice.Forecast.mix (1/4) ∅ goal := by
@@ -447,45 +437,17 @@ theorem sameQuestion (none : SituatedHandOver.attempts v s = ∅)
     rw [askOne,ordinaryDist v s p none]
     simp only [SituatedSplitRow.q,SituatedFitRow.yields,Sum.elim_inr,fresh,SituatedHandOver.added,
       SituatedTypingChoice.Forecast.fresh,goal]
-  have b : predictionAfter (pickDist v s p) (typeOne p) =
-      SituatedTypingChoice.Forecast.mix (1/4) ∅ ∅ := by
-    funext z
-    rw [typeOne,ordinaryDist v s p none]
-    change SituatedTypingChoice.Forecast.mix (SituatedSplitRow.typingChance s p.rowId) ∅
-      (SituatedMissionTrial.credit s p) z = _
-    rw [fresh,SituatedHandOver.added,SituatedTypingChoice.Forecast.fresh,(SituatedMissionTrial.refused s p miss).1]
   have d : predictionAfter (pickDist v s p) (divideOne p) =
       SituatedTypingChoice.Forecast.mix (1/4) ∅ goal := by
     funext z
     rw [splitDist v s p none]
     simp only [SituatedSplitRow.chanceFor,SituatedHandOver.added,SituatedTypingChoice.Forecast.fresh,goal]
-  rw [a,b,d]
-  refine ⟨rfl,?_⟩
-  have ne : ∅ ≠ goal := want.ne_empty.symm
-  have zero (u : Finset V) : endCost w (SituatedTypingChoice.Forecast.mix (1/4) ∅ u) =
-      ∑ z ∈ ({∅,u} : Finset (Finset V)), SituatedTypingChoice.Forecast.mix (1/4) ∅ u z *
-        Real.log (SituatedTypingChoice.Forecast.mix (1/4) ∅ u z / factWeight w z) := by
-    apply (Finset.sum_subset (Finset.subset_univ _) ?_).symm
-    intro z _ h
-    simp [SituatedTypingChoice.Forecast.mix] at h ⊢
-    simp [h]
-  rw [zero,zero,Finset.sum_pair ne]
-  have bound : 1 ≤ factWeight w goal := by
-    unfold factWeight factBase
-    exact one_le_pow₀ (by norm_num)
-  simp [SituatedTypingChoice.Forecast.mix,ne,ne.symm,factWeight,factBase]
-  have low := Real.log_neg (by norm_num : (0:ℝ) < 3/4) (by norm_num : (3:ℝ)/4 < 1)
-  have high := Real.log_neg (show (0:ℝ) < 1/4 / factWeight w goal from div_pos (by norm_num) (weight_pos _ _))
-    (show (1:ℝ)/4 / factWeight w goal < 1 from (div_lt_one (weight_pos _ _)).mpr (by linarith))
-  simp [factWeight,factBase] at high
-  linarith
+  rw [a,d]
 
 theorem asking (no : SituatedHandOver.attempts v s = ∅)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
-    (miss : (LifecycleClick.missing s p.rowId p).Nonempty)
-    (want : (s.mission.wantOf p.rowId).Nonempty)
     (fixed : LifecycleClick.finish s = ∅)
-    (fit : ∃ r, SituatedMissionTrial.eligible v (LifecycleClick.single p) s (LifecycleClick.only p) r) :
+    :
     let ht : 2 ≤ 4 := by decide
     SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s (pickDist v s p) (pickOK v s p) ht) =
       {.addSquare (askOne p),.addSquare (divideOne p)} := by
@@ -494,24 +456,22 @@ theorem asking (no : SituatedHandOver.attempts v s = ∅)
   let g := pickOK v s p
   have empty : g ∅ ∅ := by simp [g,pickOK,SituatedSplitRow.allowed]
   have one (i : picks p) : g {i} ∅ := by
-    rcases three p i with rfl|rfl|rfl
-    · simp [g,pickOK,SituatedSplitRow.allowed,typeOne,fit]
+    rcases two p i with rfl|rfl
     · simp [g,pickOK,SituatedSplitRow.allowed,askOne]
     · simp [g,pickOK,SituatedSplitRow.allowed,divideOne,SituatedSplitRow.readyEntry]
-  have costs := sameQuestion v s p no fresh miss want (SituatedMissionTrial.wanted s)
+  have costs := sameQuestion v s p no fresh (SituatedMissionTrial.wanted s)
   have noHand := comparison ht s g d (askOne p) empty (one _)
     (ScoreOrder ht s g d (pickIdle v s p no) (pickPos v s p) _)
   have claim (i : picks p) := tiedAt d (pickIdle v s p no) s g empty one
     (oneRowOnly v s p) (pickPos v s p) fixed i
   have left : .addSquare (askOne p) ∈ SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s d g ht) :=
     (claim _).mpr fun j => by
-      rcases three p j with rfl|rfl|rfl
-      · exact costs.2.le
+      rcases two p j with rfl|rfl
       · exact le_rfl
-      · exact costs.1.le
+      · exact costs.le
   have right : .addSquare (divideOne p) ∈ SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s d g ht) :=
     (claim _).mpr fun j => by
-      rw [← costs.1]
+      rw [← costs]
       exact (claim _).mp left j
   ext u
   change u ∈ SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s d g ht) ↔ _
@@ -521,8 +481,7 @@ theorem asking (no : SituatedHandOver.attempts v s = ∅)
     | handOver => exact (noHand h).elim
     | addJoining e => exact e.elim
     | addSquare k =>
-      rcases three p k with rfl|rfl|rfl
-      · exact ((not_lt_of_ge ((claim _).mp h (askOne p))) costs.2).elim
+      rcases two p k with rfl|rfl
       · simp
       · simp
   · intro h
@@ -530,24 +489,21 @@ theorem asking (no : SituatedHandOver.attempts v s = ∅)
     · exact left
     · rw [Finset.mem_singleton.mp h]; exact right
 
-theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr (LifecycleClick.single p))
+theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr (([] : LifecycleFirstFit.Catalogue V)))
     (openRow : LifecycleClick.delivered s = false)
     (no : SituatedHandOver.attempts v s = ∅)
     (fresh : SituatedSplitRow.typingChance s p.rowId = SituatedHandOver.added)
-    (miss : (LifecycleClick.missing s p.rowId p).Nonempty)
-    (want : (s.mission.wantOf p.rowId).Nonempty)
     (fixed : LifecycleClick.finish s = ∅)
     (extra : SituatedNextMove.extra v s = [Sum.inl p.rowId])
     (ordinary : SituatedFitRow.requests v s = {p.rowId})
     (order : SituatedNextMove.ordered v s =
-      [.typeHole p.rowId (LifecycleClick.key p),.fitRow p.rowId,.askSplit p.rowId]) :
-    WholeClick.plan s v ps = .act (.fitRow p.rowId)
-      [some (.fitRow p.rowId),some (.askSplit p.rowId)] [] := by
+      [.askSplit p.rowId,.fitRow p.rowId]) :
+    WholeClick.plan s v ps = .act (.askSplit p.rowId)
+      [some (.askSplit p.rowId),some (.fitRow p.rowId)] [] := by
   let ht : 2 ≤ 4 := by decide
-  let l := LifecycleClick.single p
+  let l := ([] : LifecycleFirstFit.Catalogue V)
   let hand := SituatedMove.inHand v s ps l cat
-  obtain ⟨r,fit,_⟩ := hand.1 (LifecycleClick.only p)
-  have best := asking v s p no fresh miss want fixed ⟨r,fit⟩
+  have best := asking v s p no fresh fixed
   have win : SituatedNextMove.winners v l s ht hand =
       {some (.fitRow p.rowId),some (.askSplit p.rowId)} := by
     rw [SituatedNextMove.winners,if_neg (by simp [extra])]
@@ -725,6 +681,23 @@ theorem requestDist (none : SituatedHandOver.attempts v s = ∅)
   simp [q,facts]
   split_ifs <;> ring
 
+theorem requestFull (none : SituatedHandOver.attempts v s = ∅)
+    (q : SituatedSplitRow.typingChance s "initial" = 1/4)
+    (facts : s.mission.wantOf "initial" = {true,false}) (z : Fct) :
+    predictionAfter (planDist v s item) (request item) z =
+      (if z = ∅ then 3/4 else 0) + (if z = {true,false} then 1/4 else 0) := by
+  have only : Finset.univ.filter (fun x : SituatedSplitRow.Base [] oneSet => Sum.inl x ∈ ({request item} : Finset (options item))) = {Sum.inr ⟨"initial",by simp⟩} := by
+    ext x; simp [request]
+  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+    SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
+    SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
+    SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none]
+  rw [show ({x : SituatedSplitRow.Base [] oneSet | x = Sum.inr ⟨"initial",by simp⟩} : Finset _) = {Sum.inr ⟨"initial",by simp⟩} by ext; simp]
+  rw [Finset.image_singleton,show ({Sum.inr (Sum.inr ⟨"initial",by simp⟩)} : Finset (String ⊕ SituatedSplitRow.Base [] oneSet)) =
+    insert (Sum.inr (Sum.inr ⟨"initial",by simp⟩)) ∅ by simp,Finset.sum_powerset_insert (by simp)]
+  simp [q,facts]
+  split_ifs <;> ring
+
 theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (z : Fct) :
     predictionAfter (planDist v s item) (choice item) z =
       SituatedSplitRow.chanceFor v s item z := by
@@ -762,7 +735,7 @@ theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (z : Fct) :
     · rfl
   · simp
 
-theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr [])
+theorem pickedBy (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr [])
     (openRow : LifecycleClick.delivered s = false)
     (none : SituatedHandOver.attempts v s = ∅)
     (entriesNow : SituatedNextMove.extra v s = [item])
@@ -770,29 +743,28 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
     (rowName : SituatedSplitRow.rowId item = "initial")
     (ready : SituatedSplitRow.readyEntry s item)
     (fixed : LifecycleClick.finish s = ∅)
-    (wants : SituatedMissionTrial.wanted s = Finset.univ)
-    (facts : s.mission.wantOf "initial" = {true,false})
-    (q : SituatedSplitRow.typingChance s "initial" = 9/100)
-    (cost : endCost Finset.univ (SituatedSplitRow.chanceFor v s item) < -(3/5)) :
-    WholeClick.plan s v ps = .act (SituatedNextMove.splitAction item) [] [] := by
+    (i j : options item) (both : ∀ k, k = i ∨ k = j)
+    (cmp : endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) i) <
+      endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) j)) :
+    WholeClick.plan s v ps = .act (SituatedNextMove.extendedAction [] oneSet (items item) i) [] [] := by
   let ht : 2 ≤ 4 := by decide
   let h := SituatedMove.inHand v s ps [] cat
   let d := planDist v s item
   let g := good v s item
-  have cmp : endCost (SituatedMissionTrial.wanted s) (predictionAfter d (choice item)) <
-      endCost (SituatedMissionTrial.wanted s) (predictionAfter d (request item)) := by
-    rw [wants,show predictionAfter d (choice item) = _ from funext (choiceDist _ _ _ none)]
-    exact cost.trans (requestCost _ (requestDist v s item none q facts))
   have ok : g {choice item} ∅ := by
     simp [g,good,SituatedSplitRow.allowed,choice,ready]
   have ok' : g {request item} ∅ := by
     simp [g,good,SituatedSplitRow.allowed,request]
-  have win := topChoice d s g (choice item) (request item)
-    (by simp [g,good,SituatedSplitRow.allowed]) ok ok' (entries item)
+  have yes (u : options item) : g {u} ∅ := by
+    rcases entries item u with rfl|rfl
+    · exact ok
+    · exact ok'
+  have win := topChoice d s g i j
+    (by simp [g,good,SituatedSplitRow.allowed]) (yes i) (yes j) both
     (fun k l => single v s item k l rowName)
     (cheaper d (idleDist _ _ _ none) s g _ _ fixed cmp)
     (ScoreOrder ht s g d (idleDist _ _ _ none) (posDist _ _ _) _)
-  have w : SituatedNextMove.winners v [] s ht h = {some (SituatedNextMove.splitAction item)} := by
+  have w : SituatedNextMove.winners v [] s ht h = {some (SituatedNextMove.extendedAction [] oneSet (items item) i)} := by
     rw [SituatedNextMove.winners,if_neg (by simp [entriesNow])]
     unfold SituatedSplitRow.trial
     let take := fun (rs : Finset String) (ps : List (Candidate Bool)) =>
@@ -807,14 +779,18 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
     change (SituatedNextMove.tied s ht (SituatedFitRow.buildTrial s d g ht)).image _ = _
     rw [win,Finset.image_singleton]
     rfl
-  have add : SituatedNextMove.additions v [] s ht h = {SituatedNextMove.splitAction item} := by
+  have add : SituatedNextMove.additions v [] s ht h = {SituatedNextMove.extendedAction [] oneSet (items item) i} := by
     simp [SituatedNextMove.additions,w]
   have hit : SituatedNextMove.first (SituatedNextMove.ordered v s) (SituatedNextMove.additions v [] s ht h) =
-      some (SituatedNextMove.splitAction item) := by
+      some (SituatedNextMove.extendedAction [] oneSet (items item) i) := by
     cases e : SituatedNextMove.first (SituatedNextMove.ordered v s) (SituatedNextMove.additions v [] s ht h) with
     | none =>
-      have mem : SituatedNextMove.splitAction item ∈ SituatedNextMove.ordered v s := by
-        simp [SituatedNextMove.ordered,entriesNow]
+      have mem : SituatedNextMove.extendedAction [] oneSet (items item) i ∈ SituatedNextMove.ordered v s := by
+        rcases entries item i with rfl|rfl
+        · rw [SituatedNextMove.mem_ordered]
+          exact List.mem_append_right _ (List.mem_map.mpr ⟨_,by simp [entriesNow],rfl⟩)
+        · apply SituatedNextMove.covers _ _ ((SituatedFitRow.offered _ _ _).mp (by rw [ordinary]; simp [oneSet]))
+          simp
       exact (SituatedNextMove.firstMiss e mem (by simp [add])).elim
     | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
   rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow cat]
@@ -822,7 +798,62 @@ theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr []
   simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
     reduceCtorEq,w]
   rw [WholeClick.noTies _ _ (by simp)]
-  cases item <;> rfl
+  rcases entries item i with rfl|rfl
+  · cases item <;> rfl
+  · rfl
+
+theorem picked (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr [])
+    (openRow : LifecycleClick.delivered s = false)
+    (none : SituatedHandOver.attempts v s = ∅)
+    (entriesNow : SituatedNextMove.extra v s = [item])
+    (ordinary : SituatedFitRow.requests v s = oneSet)
+    (rowName : SituatedSplitRow.rowId item = "initial")
+    (ready : SituatedSplitRow.readyEntry s item)
+    (fixed : LifecycleClick.finish s = ∅)
+    (wants : SituatedMissionTrial.wanted s = Finset.univ)
+    (facts : s.mission.wantOf "initial" = {true,false})
+    (q : SituatedSplitRow.typingChance s "initial" = 9/100)
+    (cost : endCost Finset.univ (SituatedSplitRow.chanceFor v s item) < -(3/5)) :
+    WholeClick.plan s v ps = .act (SituatedNextMove.splitAction item) [] [] := by
+  have cmp : endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (choice item)) <
+      endCost (SituatedMissionTrial.wanted s) (predictionAfter (planDist v s item) (request item)) := by
+    rw [wants,show predictionAfter (planDist v s item) (choice item) = _ from funext (choiceDist _ _ _ none)]
+    exact cost.trans (requestCost _ (requestDist v s item none q facts))
+  exact pickedBy v s item ps cat openRow none entriesNow ordinary rowName ready fixed
+    (choice item) (request item) (entries item) cmp
+
+/-- Tight bounds for the second click. Scale by powers of two to
+use three terms of the logarithm series near one. -/
+theorem logRange (x y : ℝ) (k : ℕ) (eq : (1+y)/(1-y) = x * 2^k)
+    (pos : 0 < x) (small : |y| < 1) :
+    |1/2 * (Real.log x + k * Real.log 2) - (y + y^3/3 + y^5/5)| ≤
+      |y|^7 / (1-y^2) := by
+  have h := Real.sum_range_sub_log_div_le small 3
+  rw [eq,Real.log_mul pos.ne' (by positivity),Real.log_pow] at h
+  norm_num [Finset.sum_range_succ] at h
+  exact h
+
+theorem lowerRequest (l r : Fct → ℝ)
+    (left : ∀ z, l z = (if z = ∅ then 3/4 else 0) + (if z = {true,false} then 1/4 else 0))
+    (right : ∀ z, r z = (if z = ∅ then 46943/60000 else 0) +
+      (if z = {true} then 549/20000 else 0) + (if z = {false} then 489/20000 else 0) +
+      (if z = {true,false} then 9943/60000 else 0)) :
+    endCost Finset.univ l < endCost Finset.univ r := by
+  have all : (Finset.univ : Finset Fct) = {∅,{true},{false},{true,false}} := by decide +kernel
+  unfold endCost
+  rw [all,Finset.sum_insert (by decide +kernel),Finset.sum_insert (by decide +kernel),Finset.sum_pair (by decide +kernel)]
+  simp only [left,right]
+  norm_num [factWeight,factBase,show (∅ : Fct) ≠ {true,false} by decide +kernel,
+    show ({true} : Fct) ≠ {true,false} by decide +kernel,show ({false} : Fct) ≠ {true,false} by decide +kernel,
+    show ({true,false} : Fct) ≠ {true} by decide +kernel]
+  have h0 := (abs_le.mp (logRange (3/4) (-1/7) 0 (by norm_num) (by norm_num) (by norm_num))).2
+  have h1 := (abs_le.mp (logRange (1/4/9) (-1/17) 5 (by norm_num) (by norm_num) (by norm_num))).2
+  have h2 := (abs_le.mp (logRange (46943/60000) (-13057/106943) 0 (by norm_num) (by norm_num) (by norm_num))).1
+  have h3 := (abs_le.mp (logRange (549/20000/3) (107/1357) 7 (by norm_num) (by norm_num) (by norm_num))).1
+  have h4 := (abs_le.mp (logRange (489/20000/3) (27/1277) 7 (by norm_num) (by norm_num) (by norm_num))).1
+  have h5 := (abs_le.mp (logRange (9943/60000/9) (3011/36761) 6 (by norm_num) (by norm_num) (by norm_num))).1
+  norm_num at h0 h1 h2 h3 h4 h5
+  linarith [Real.log_two_lt_d9,Real.log_two_gt_d9]
 
 end
 end DarkTower.WarMachine.WholeClick.SplitExample

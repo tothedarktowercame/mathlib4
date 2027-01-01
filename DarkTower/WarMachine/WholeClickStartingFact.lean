@@ -620,7 +620,7 @@ theorem singletonMismatch :
     let p := patternOn x true
     let s := LifecycleClick.click c (fresh x false) (.fit [(p,"Name",.fits)])
     let t := apply c s (.typeHole "initial" (key p)) (.typing p "Name" "review" .adequate)
-    LifecycleClick.offer c s (row x) = [.typeHole "initial" (key p),.fitRow "initial"] ∧
+    LifecycleClick.offer c s (row x) = [.fitRow "initial"] ∧
     LifecycleClick.inHandParts c s (row x) = [] ∧
     t.mission = (fresh x false).mission ∧ p.patternHash ∈ refused "initial" c.textHash t ∧
       narrow c t (row x) = [] := by
@@ -648,7 +648,7 @@ theorem singletonMismatch :
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,single,only,p,patternOn]
     · intro t ht _ ne
       exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim
-  have ask : LifecycleClick.offer c s (row x) = [.typeHole "initial" (key p),.fitRow "initial"] := by
+  have ask : LifecycleClick.offer c s (row x) = [.fitRow "initial"] := by
     have no : ¬LifecycleClick.fullInHand c s (row x) := by
       rintro ⟨f,mem,_,_,_,_,full⟩
       change EntryOn.fitted f .fits ∈ [EntryOn.fitted (note p "Name") .fits] at mem
@@ -658,7 +658,7 @@ theorem singletonMismatch :
         simp [finish,LifecycleFirstFit.factsHeld,s,fresh,LifecycleStart.start,row,LifecycleHoleContext.Filled]
       rw [LifecycleClick.owed,empty,show s.mission.wantOf (row x).hole.id = {false} from rfl] at full
       exact (by decide : ¬ ({false} : Finset Bool) \ ∅ ⊆ {true}) full
-    rw [LifecycleClick.offer,lastFit c held ok [] rfl (by simp),if_neg (fun h => no h.2)]
+    rw [LifecycleClick.offer,(LifecycleClick.typingKeysEmpty _ _ _).mpr no,if_neg no]
     simp [s,needsWrite]
     rfl
   dsimp only
@@ -701,7 +701,7 @@ theorem usable : list.issue x.text.contentHash = none ∧ list.goals = {0,1} := 
 theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "initial") [] []) := by
   have choice := askPlan start view [] "initial" (readList x 0 list usable.1).2.2.1
     (by
-      simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+      simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,
         LifecycleClick.needsWrite,LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,
         LifecycleHoleWork.CanWork,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleStart.start,row,
@@ -748,7 +748,7 @@ theorem withoutList (reply : ReplyOn (Fin 3)) (n : ℕ) :
 set_option maxHeartbeats 600000 in
 theorem steps :
     fitted = {start with trail := [.conditions list,.fitted (note p "Name") .fits]} ∧
-    plan fitted view [p] = .act (.fitRow "initial") [some (.fitRow "initial"),some (.askSplit "initial")] [] ∧
+    plan fitted view [p] = .act (.askSplit "initial") [some (.askSplit "initial"),some (.fitRow "initial")] [] ∧
     heldFit view fitted "initial" p "Name" ∧
     LifecycleFirstFit.EligibleIndex view.text fitted.mission (judgments fitted.trail)
       (single p) (only p) (row x) := by
@@ -821,32 +821,27 @@ theorem steps :
     rw [SituatedNextMove.extra,rows]
     simp only [List.flatMap_cons,if_pos ask,List.flatMap_nil,List.append_nil]; rfl
   have fill : ¬LifecycleClick.canFill fitted (row x) (row x).hole.id := by simp [LifecycleClick.canFill,row]
-  have menu : LifecycleClick.offer view fitted (row x) = [typeAction,.fitRow "initial"] := by
-    rw [LifecycleClick.offer,eqFit,if_neg (fun h => no h.2),eq]
-    simp [row,needsWrite,typeAction]
-  have order : SituatedNextMove.ordered view fitted = [typeAction,.fitRow "initial",.askSplit "initial"] := by
+  have menu : LifecycleClick.offer view fitted (row x) = [.fitRow "initial"] := by
+    rw [LifecycleClick.offer,(LifecycleClick.typingKeysEmpty _ _ _).mpr no,if_neg no,eq]
+    simp [row,needsWrite]
+  have order : SituatedNextMove.ordered view fitted = [.askSplit "initial",.fitRow "initial"] := by
     rw [SituatedNextMove.ordered,rows,extra]
     simp only [List.flatMap_cons,List.flatMap_nil,if_neg openHole,if_pos work,if_neg fill,menu]
     rfl
-  have m : actions view fitted = {typeAction,.fitRow "initial",.stop} := by
+  have m : actions view fitted = {.fitRow "initial",.stop} := by
     rw [LifecycleClick.actions,LifecycleClick.menu,rows]
     simp only [List.flatMap_cons,List.flatMap_nil,if_neg openHole,if_pos work,if_neg fill,menu]
     ext u; simp; tauto
-  have names : SituatedMove.names view fitted = [SituatedMove.name p] := by
-    simp [SituatedMove.names,order,SituatedMove.naming,typeAction,SituatedMove.name,p,patternOn]
-  have cat : SituatedMove.catalogue view fitted [p] = .inr (single p) := by
-    have test : SituatedMove.matchesFit view fitted (SituatedMove.name p) p := ⟨rfl,⟨_,held⟩,_,ok⟩
-    rw [SituatedMove.catalogue,names]
-    have yes : SituatedMove.test view fitted (SituatedMove.name p) p = true := by classical exact decide_eq_true test
-    simp [SituatedMove.scan,yes,single]
-  have none : SituatedHandOver.attempts view fitted = ∅ := by ext i; simp [SituatedHandOver.offered,m,typeAction]
-  have request : SituatedFitRow.requests view fitted = {"initial"} := by ext i; simp [SituatedFitRow.offered,m,typeAction]
+  have cat : SituatedMove.catalogue view fitted [p] = .inr [] := by
+    simp [SituatedMove.catalogue,SituatedMove.names,order,SituatedMove.naming,SituatedMove.scan]
+  have none : SituatedHandOver.attempts view fitted = ∅ := by ext i; simp [SituatedHandOver.offered,m]
+  have request : SituatedFitRow.requests view fitted = {"initial"} := by ext i; simp [SituatedFitRow.offered,m]
   have fresh : SituatedSplitRow.typingChance fitted "initial" = SituatedHandOver.added := by
     apply SituatedSplitRow.fresh
     simp [eq]
   refine ⟨eq,?_,held,ok⟩
   exact SplitExample.narrowChoice view fitted p [p] cat openRow none fresh
-    (by rw [LifecycleClick.missing,blank,show p.rowId = "initial" from rfl,goal]; decide) (by rw [show p.rowId = "initial" from rfl,goal]; simp) blank extra request order
+    blank extra request order
 
 def refusedState := apply view fitted typeAction refusal
 
@@ -904,7 +899,7 @@ theorem repeatedFit : retried = {fitted with trail := fitted.trail ++
 
 theorem splitReady :
     let t := drive (answer refusal) 2 start view
-    (t.moves.map MoveOn.action) = [.fitRow "initial",.fitRow "initial"] ∧
+    (t.moves.map MoveOn.action) = [.fitRow "initial",.askSplit "initial"] ∧
     LifecycleClick.maySplit t.view t.last (row x) ∧
     ¬ LifecycleClick.maySplit view (fresh x (0 : Fin 3)) (row x) := by
   have chosen : plan start view [] = .act (.fitRow "initial") [] [] :=
@@ -915,10 +910,10 @@ theorem splitReady :
     show (step start view (.fitRow "initial") fit).after = fitted from rfl,
     show (SituatedMove.step view start (.fitRow "initial") fit).2 = view from rfl,
     show extend [] start view (.fitRow "initial") fit = [p] from rfl,steps.2.1,
-    show answer refusal fitted view (.fitRow "initial") = fit from rfl]
+    show answer refusal fitted view (.askSplit "initial") = pass from rfl]
   refine ⟨rfl,?_,LifecycleClick.noSplitAtStart _ _ _ _⟩
-  change LifecycleClick.maySplit view retried (row x)
-  rw [repeatedFit]
+  change LifecycleClick.maySplit view (apply view fitted (.askSplit "initial") pass) (row x)
+  rw [show apply view fitted (.askSplit "initial") pass = {fitted with trail := fitted.trail ++ [.rejected (.askSplit "initial") .wrongAction (LifecycleClick.describe pass)]} from rfl]
   have h := narrowPart.2.2.2
   have same : refusedState.mission = fitted.mission := by rw [refusedEq]
   refine ⟨by rw [steps.1]; exact List.mem_singleton_self _,rfl,rfl,?_,.inr ?_⟩
@@ -928,7 +923,7 @@ theorem splitReady :
     exact openRow
   · have good := steps.2.2.2
     have held := steps.2.2.1
-    let u : SavedOn (Fin 3) := {fitted with trail := fitted.trail ++ [.rejected (.fitRow "initial") .refusedBefore (.unjudged (LifecycleClick.citation p) p.fitter)]}
+    let u : SavedOn (Fin 3) := {fitted with trail := fitted.trail ++ [.rejected (.askSplit "initial") .wrongAction (LifecycleClick.describe pass)]}
     have present : key p ∈ LifecycleClick.fitsInHand view u (row x) := by
       apply LifecycleClick.inHand _ (q := "Name")
       · refine ⟨held.1,⟨p.judge,.fits,?_,⟨rfl,rfl⟩,by simp [u,view,steps.1,LifecycleClick.samples,p,patternOn]⟩,?_⟩
@@ -951,11 +946,11 @@ theorem splitReady :
 
 def typed := apply view fitted typeAction adequate
 
-/-- The same answer now records the comparison and leaves the list open. -/
+/-- The click asks for a split. The comparison still refuses a direct typing. -/
 theorem counterexample :
     let t := drive (answer adequate) plannedLength start view
     click input (answer adequate) = .work (run raw) "a" (.act (.fitRow "initial") [] []) {t with listIssue := none} ∧
-    (t.moves.take 2).map MoveOn.action = [.fitRow "initial",.fitRow "initial"] ∧
+    (t.moves.take 2).map MoveOn.action = [.fitRow "initial",.askSplit "initial"] ∧
     typed.mission.wantOf "initial" = {0,1} ∧
     typed.trail = fitted.trail ++ [.typing
       (LifecycleFirstFit.breadcrumb (row x) p (fun _ => "Name") "review" .inadequate) ∅ .adequate {1} {0}] ∧

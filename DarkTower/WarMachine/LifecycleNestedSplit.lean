@@ -920,7 +920,7 @@ theorem stagesWithNeeds :
   simp [fill,yRow,child,dependentPlan,dependentPart,inner,outer,plan,root,Example.whole,LifecycleStart.row,
     a,b,y,part] at yc yn
   simp [actions,menu,settled,canFill,Available,waitingNeed,assumed,beats,met,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
-    held,Filled,Finset.subset_iff,offer,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
+    held,Filled,Finset.subset_iff,offer,typingKeys,fullInHand,fitsInHand,needsWrite,LifecycleHoleWork.CanWork,
     beforeX,finish,xr,yr,yx,xy,xg,yg,yg',xg',rows',goalX,goalY,goalB,gA,trail,facts,untypedX,xRow,yRow,bRow,route,outside,dependentPlan,dependentPart,
     inner,outer,plan,root,Example.whole,LifecycleStart.row,child,x,y,a,b,part,Part.posterior,
     Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons,fx,fy,fill,parent,back]

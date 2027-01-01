@@ -153,7 +153,7 @@ theorem writing :
               rename_i f d
               cases d <;> try rfl
               simp [LifecycleClick.listedPattern,emptyView]
-            rw [LifecycleClick.offer,empty]
+            rw [LifecycleClick.emptyOffer _ _ _ empty]
             simpa [LifecycleClick.state,LifecycleStart.row,h] using openWrite
           simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
             LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
@@ -213,7 +213,7 @@ def writerTrace := drive noPattern plannedLength (LifecycleClick.resume x none) 
 
 theorem writerReturned : plan afterWriter emptyView [] = .returned writerReasons := by
   have menu : LifecycleClick.actions emptyView afterWriter = {Action.stop} := by
-    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,
       LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,afterWriter,pendingWrite,emptyView,asked,
@@ -248,7 +248,7 @@ theorem writerAnswer :
     writerTrace.saved = LifecycleClick.appendReturn afterWriter writerReasons false := by
   have next : plan pendingWrite emptyView [] = .act (.writePattern "initial") [] [] := by
     apply writePlan pendingWrite _ _ _ (LifecycleClick.freshOpen x ()) _ (by simp [pendingWrite,LifecycleClick.state,asked])
-    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,
       LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleHoleWork.CanWork,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,pendingWrite,emptyView,asked,
@@ -319,7 +319,7 @@ theorem writerNewText (z : LifecycleStart.StartInput) (h : z.text.contentHash �
     ¬ LifecycleClick.closed t "initial" v.textHash .write := by
   dsimp only
   rw [writerAnswer.2.2.2]
-  simp [LifecycleClick.offer,LifecycleClick.fitsInHand,LifecycleClick.closed,LifecycleClick.needsWrite,
+  simp [LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,LifecycleClick.closed,LifecycleClick.needsWrite,
     LifecycleClick.resume,LifecycleClick.resumeOn,LifecycleClick.refresh,LifecycleClick.appendReturn,
     afterWriter,pendingWrite,emptyView,asked,LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,h,Ne.symm h]
 
@@ -1549,7 +1549,7 @@ theorem operatorAnswer :
     · simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,state,row,LifecycleStart.start]
-    · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+    · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,
         LifecycleClick.needsWrite,LifecycleClick.settled,LifecycleClick.canFill,LifecycleHoleRows.Available,
         LifecycleHoleWork.CanWork,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleStart.start,row,state,Finset.subset_iff]
@@ -1625,7 +1625,7 @@ theorem fits :
     · simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
         Finset.subset_iff,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
-        LifecycleHoleRows.Available,LifecycleClick.offer,LifecycleClick.needsWrite,LifecycleClick.fitsInHand,
+        LifecycleHoleRows.Available,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.needsWrite,LifecycleClick.fitsInHand,
         afterFit,l,oldNote]
       exact Finset.pair_comm _ _
     · apply SituatedNextMove.noTextList
@@ -1654,16 +1654,17 @@ theorem typedStep :
     LifecycleClick.lastFit _ named eligible l rfl (by simp [l,oldNote])
   constructor
   · apply typePlan _ _ _ (alternative x) ?_ _ (by simp)
-      ⟨rfl,⟨q,named⟩,row x,eligible⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,inHand,state,notes,l,oldNote])
+      ⟨rfl,⟨q,named,Finset.sdiff_eq_empty_iff_subset.mpr (Finset.subset_univ _)⟩,row x,eligible⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,inHand,state,notes,l,oldNote])
     · exact LifecycleClick.freshOpen x ()
+    have full := LifecycleClick.fullFit _ (r := row x) named eligible
+      (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
+    have keys := LifecycleClick.oneKey _ _ _ _ one full
     simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,inHand,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,
-      LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.offer] at one ⊢
-    have full := LifecycleClick.fullFit _ (r := row x) named eligible
-      (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
+      LifecycleClick.canFill,LifecycleHoleRows.Available,LifecycleClick.offer] at keys ⊢
     simp [inHand,state,row,LifecycleStart.start] at full
-    rw [one,if_pos ⟨by simp,full⟩]
+    rw [keys,if_pos full]
     exact Finset.pair_comm _ _
   · change LifecycleClick.apply view inHand (.typeHole (row x).hole.id (key (alternative x))) (retry x q) = _
     rw [retry,LifecycleClick.applyTyping _ _ _ _ named eligible (LifecycleClick.oneComparison eligible)]
@@ -1905,7 +1906,7 @@ theorem firstActions :
     actions view low = {.attemptFill "initial",.writePattern "other",.stop} ∧
     actions library written = {.attemptFill "initial",.fitRow "other",.stop} := by
   simp [actions,LifecycleClick.menu,settled,canFill,Available,LifecycleHoleWork.CanWork,
-    LifecycleClick.offer,LifecycleClick.fitsInHand,LifecycleClick.needsWrite,
+    LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,LifecycleClick.needsWrite,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
     written,low,start,a,b,row,request,miss,LifecycleStart.start,WholeClick.Example.TwoFacts.initial,
     LifecycleClick.fresh,LifecycleClick.freshFor,library,view,LifecycleClick.evidence]
@@ -2121,7 +2122,7 @@ theorem missing :
           apply Finset.sdiff_subset.trans
           change fitted.mission.wantOf b.hole.id ⊆ {false}
           exact Finset.Subset.rfl⟩
-      rw [LifecycleClick.offer,offered,if_pos ⟨by simp,full⟩]; rfl
+      rw [LifecycleClick.offer,LifecycleClick.oneKey _ _ _ _ offered full,if_pos full]; rfl
     simp only [actions,LifecycleClick.menu,show fitted.mission.rows = [{a with belief := some (1/10)},b] from rfl,
       List.flatMap_cons,List.flatMap_nil,eq]
     simp [settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,

@@ -155,12 +155,17 @@ def typeIn := Action.typeHole "initial" (key narrowPattern)
 def decline := VerdictOn.typing narrowPattern "One fact" "receipt" .inadequate {false} words
 def findNone : VerdictOn Bool := .noneFits "no fit" "author" view.textHash
 def writeOne := VerdictOn.supply [.newPattern splitDraft]
+def splitPattern := pattern parent true Finset.univ
+def newDraft := {splitDraft with pattern := splitPattern}
+def proposed := {offeredDraft with fit := some (splitPattern,.fits),source := fun _ => .condition 0 0}
+def proofReply := {answer with fit := some (splitPattern,.fits),source := fun _ => .condition 0 0}
+
 def reply : ReplyOn Bool := fun s _ a => match a with
-  | .fitRow _ => fit
+  | .fitRow _ => if s.trail.length = 1 then fit else findNone
   | .typeHole .. => decline
-  | .askSplit _ => if s.trail.length = 3 then findNone else .proposals [offeredDraft]
-  | .writePattern _ => writeOne
-  | .splitBy .. => .review answer
+  | .askSplit _ => if s.trail.length = 2 then findNone else .proposals [proposed]
+  | .writePattern _ => if s.trail.length = 3 then .supply [.newPattern newDraft] else .noAnswer "writer" "no other pattern"
+  | .splitBy .. => .review proofReply
   | .attemptFill i => if i = "A" then LifecycleSplit.Example.pass LifecycleSplit.Example.a
       else LifecycleSplit.Example.pass LifecycleSplit.Example.b
   | _ => .nothing
@@ -196,7 +201,7 @@ theorem noOffer (t : SavedOn Bool) (c : ViewOn Bool) (eq : t.mission = refusedOn
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
   have m : actions c t = {.fitRow "initial",.stop} := by
     rw [actions,LifecycleClick.menu,rows]
-    simp only [List.flatMap_cons,List.flatMap_nil,if_neg no,offer,clear,show ¬ closed t parent.hole.id c.textHash .write from openWrite]
+    simp only [List.flatMap_cons,List.flatMap_nil,if_neg no,emptyOffer _ _ _ clear,show ¬ closed t parent.hole.id c.textHash .write from openWrite]
     simp [LifecycleHoleWork.CanWork,
       LifecycleClick.canFill,Available,parent,LifecycleStart.row,ready]
     exact Finset.pair_comm _ _
@@ -215,12 +220,24 @@ theorem initialMove : WholeClick.plan listedStart view [] = .act (.fitRow "initi
       settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleStart.row,LifecycleStart.start,Finset.subset_iff]
   · simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,actions,LifecycleClick.menu,
-      offer,fitsInHand,needsWrite,settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleStart.row,
+      offer,typingKeys,fullInHand,fitsInHand,needsWrite,settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleStart.row,
       LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
     exact Finset.pair_comm _ _
   · apply SituatedNextMove.noExtra
     simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,canAsk,listedAsk,workerReady,canFill,maySplit,narrow,inHandParts,LifecycleStart.start,LifecycleStart.row]
+
+theorem firstNote : onList = {listedStart with trail := [.conditions conditions,
+    .fitted (note narrowPattern "One fact") .fits]} := by
+  have ok : conditions.issue input.text.contentHash = none := by
+    simp [conditions,JudgedList.issue,JudgedList.goals]
+  have named : askable view listedStart "initial" narrowPattern := by
+    simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,listedStart,resumeOn,ok,
+      answered,refused]
+  rw [onList]
+  simp only [apply,List.isEmpty_cons,Bool.false_eq_true,if_false,List.foldl_cons,List.foldl_nil]
+  rw [acceptedFit view _ _ _ _ named ⟨rfl,rfl⟩]
+  simp [listedStart,resumeOn,ok]
 
 def duplicateFit : EntryOn Bool := .rejected (.fitRow "initial") .refusedBefore
     (.unjudged (citation narrowPattern) narrowPattern.fitter)
@@ -246,14 +263,14 @@ def firstLength : EntryOn Bool :=
 
 set_option maxHeartbeats 600000 in
 theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
-    (has : ∃ rest, ps = narrowPattern :: rest)
     (quiet : ∀ a ∈ es, a = duplicateFit ∨ a = firstLength) :
-    WholeClick.plan {onList with trail := onList.trail ++ es} view ps = .act (.fitRow "initial")
-      [some (.fitRow "initial"),some ask] [] ∧ typeIn ∈ actions view {onList with trail := onList.trail ++ es} := by
+    WholeClick.plan {onList with trail := onList.trail ++ es} view ps = .act ask
+      [some ask,some (.fitRow "initial")] [] := by
   have ok : conditions.issue input.text.contentHash = none := by
     simp [conditions,JudgedList.issue,JudgedList.goals]
   have base : listedStart = {freshFor input conditions.goals with trail := [.conditions conditions]} := by
     simp [listedStart,resumeOn,ok]
+  have first := firstNote
   have named : askable view listedStart "initial" narrowPattern := by
     simp [askable,listedPattern,view,oneView,keys,narrowPattern,patternOn,listedStart,resumeOn,ok,
       answered,refused]
@@ -370,50 +387,323 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
   have work := eligible.work ""
   rw [rows] at work
   have noFill : ¬canFill t parent parent.hole.id := by simp [canFill,parent,LifecycleStart.row]
-  have menu : offer view t parent = [typeIn,.fitRow "initial"] := by
-    rw [offer,eq,if_neg (fun h => no h.2),if_neg (show ¬closed t parent.hole.id view.textHash .write by simp [trail]; intro x w h; rcases quiet _ h with h|h <;> cases h)]
+  have menu : offer view t parent = [.fitRow "initial"] := by
+    rw [offer,(typingKeysEmpty _ _ _).mpr no,if_neg no,if_neg (show ¬closed t parent.hole.id view.textHash .write by simp [trail]; intro x w h; rcases quiet _ h with h|h <;> cases h)]
     rw [show parent.hole.id = "initial" from rfl,need]; rfl
-  have order : SituatedNextMove.ordered view t = [typeIn,.fitRow "initial",ask] := by
+  have order : SituatedNextMove.ordered view t = [ask,.fitRow "initial"] := by
     rw [SituatedNextMove.ordered,rows,extra]
     simp only [List.flatMap_cons,List.flatMap_nil,if_neg row,if_pos work,if_neg noFill,menu]
     rfl
-  have names : SituatedMove.names view t = [SituatedMove.name narrowPattern] := by
-    simp [SituatedMove.names,order,SituatedMove.naming,typeIn,ask,SituatedMove.name,narrowPattern,patternOn]
-  have cat : SituatedMove.catalogue view t ps = .inr (LifecycleClick.single narrowPattern) := by
-    rw [SituatedMove.catalogue,names]
-    have tests : SituatedMove.matchesFit view t (SituatedMove.name narrowPattern) narrowPattern :=
-      ⟨rfl,⟨_,held⟩,_,eligible⟩
-    have tested : SituatedMove.test view t (SituatedMove.name narrowPattern) narrowPattern = true :=
-      by classical exact decide_eq_true tests
-    have found : ps.find? (SituatedMove.test view t (SituatedMove.name narrowPattern)) = some narrowPattern := by
-      obtain ⟨_,rfl⟩ := has
-      simp [tested]
-    simp [SituatedMove.scan,found,LifecycleClick.single]
-  have m : actions view t = {typeIn,.fitRow "initial",.stop} := by
+  have cat : SituatedMove.catalogue view t ps = .inr [] := by
+    simp [SituatedMove.catalogue,SituatedMove.names,order,SituatedMove.naming,ask,SituatedMove.scan]
+  have m : actions view t = {.fitRow "initial",.stop} := by
     rw [actions,LifecycleClick.menu,rows]
     simp only [List.flatMap_cons,List.flatMap_nil,if_neg row,if_pos work,if_neg noFill,menu]
     ext x; simp; tauto
-  have none : SituatedHandOver.attempts view t = ∅ := by ext i; simp [SituatedHandOver.offered,m,typeIn]
-  have requests : SituatedFitRow.requests view t = {"initial"} := by ext i; simp [SituatedFitRow.offered,m,typeIn]
+  have none : SituatedHandOver.attempts view t = ∅ := by ext i; simp [SituatedHandOver.offered,m]
+  have requests : SituatedFitRow.requests view t = {"initial"} := by ext i; simp [SituatedFitRow.offered,m]
   have fresh : SituatedSplitRow.typingChance t "initial" = SituatedHandOver.added := by
     apply SituatedSplitRow.fresh
     simp [trail]
     intro b a d j k w h
     rcases quiet _ h with h|h <;> cases h
-  have miss : (missing t "initial" narrowPattern).Nonempty := by
-    rw [missing,blank,goal]
-    decide
-  refine ⟨narrowChoice view t narrowPattern ps cat openRow none fresh miss (by rw [show narrowPattern.rowId = "initial" from rfl,goal]; simp) blank extra requests order,?_⟩
-  change typeIn ∈ actions view t
-  rw [m]; simp
+  exact narrowChoice view t narrowPattern ps cat openRow none fresh blank extra requests order
 
-set_option maxHeartbeats 600000 in
-theorem reasoned (n : ℕ) (ps : WholeClick.Supply Bool) (has : ps = [narrowPattern] ∨ ps = [narrowPattern,narrowPattern] ∨ ps = [narrowPattern,narrowPattern,narrowPattern]) :
-    WholeClick.plan (repeated n) view ps = .act (.fitRow "initial")
-      [some (.fitRow "initial"),some ask] [] := by
-  refine (reasonedTail _ _ ?_ ?_).1
-  · rcases has with rfl|rfl|rfl <;> exact ⟨_,rfl⟩
-  · exact fun _ h => .inl (List.eq_of_mem_replicate h)
+theorem reasoned (n : ℕ) (ps : WholeClick.Supply Bool) :
+    WholeClick.plan (repeated n) view ps = .act ask [some ask,some (.fitRow "initial")] [] :=
+  reasonedTail _ _ (fun _ h => .inl (List.eq_of_mem_replicate h))
+
+theorem narrowMenu (s : SavedOn Bool) (v : ViewOn Bool)
+    (same : s.mission = listedStart.mission) (no : ¬fullInHand v s parent)
+    (openWrite : ¬ closed s "initial" v.textHash .write) :
+    actions v s = {if needsWrite "initial" v.textHash s.trail.reverse then
+      .writePattern "initial" else .fitRow "initial",.stop} ∧ delivered s = false ∧ finish s = ∅ := by
+  have rows : s.mission.rows = [parent] := by rw [same,rowList.2.1]
+  have idle : ¬settled s parent := by
+    simp [settled,same,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,parent,
+      LifecycleStart.row,LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+  refine ⟨?_,by rw [delivered,rows]; simp [idle,show parent.scope = .inScope from rfl],?_⟩
+  · rw [actions,LifecycleClick.menu,rows]
+    simp only [List.flatMap_cons,List.flatMap_nil,if_neg idle,offer,(typingKeysEmpty _ _ _).mpr no,
+      if_neg no,show ¬ closed s parent.hole.id v.textHash .write from openWrite]
+    simp [LifecycleHoleWork.CanWork,LifecycleClick.canFill,Available,parent,LifecycleStart.row]
+    exact Finset.pair_comm _ _
+  · simp [LifecycleClick.finish,same,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
+      LifecycleStart.row,LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
+
+theorem onlyNarrow (s : SavedOn Bool) (v : ViewOn Bool)
+    (same : s.mission = listedStart.mission) (notes : ∀ f, EntryOn.fitted f .fits ∈ s.trail →
+      f = note narrowPattern "One fact") :
+    ¬ fullInHand v s parent := by
+  rintro ⟨f,mem,_,_,_,_,full⟩
+  rw [notes _ mem,owed,show parent.hole.id = "initial" from rfl,same,rowList.2.2] at full
+  have empty : finish s = ∅ := by
+    simp [finish,same,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,
+      LifecycleStart.row,LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
+  rw [empty] at full
+  exact (by decide : ¬ ({true,false} : Finset Bool) \ ∅ ⊆ {true}) full
+
+def askedOnce := apply view onList ask findNone
+def afterWriting := SituatedMove.step view askedOnce (.writePattern "initial") (.supply [.newPattern newDraft])
+def afterDrafting := apply afterWriting.2 afterWriting.1 (.askSplit "initial") (.proposals [proposed])
+
+theorem firstPart : askNow view onList parent := by
+  have goal : onList.mission.wantOf "initial" = {true,false} := by rw [firstNote,rowList.2.2]
+  have ok : conditions.issue input.text.contentHash = none := by simp [conditions,JudgedList.issue,JudgedList.goals]
+  have hand : key narrowPattern ∈ fitsInHand view onList parent := by
+    have named : heldFit view onList "initial" narrowPattern "One fact" := by
+      simp [firstNote,heldFit,listedPattern,view,oneView,keys,narrowPattern,patternOn,refused,note,citation,samples]
+    have e := oneEligible input true
+    apply inHand _ named
+    rw [firstNote]
+    refine ⟨e.listed,e.unique,e.untyped,⟨e.fit.1,e.fit.2.1,e.fit.2.2.1,rfl,?_,e.fit.2.2.2.2.2⟩,
+      e.work,?_,e.fresh,?_⟩
+    · simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+    · simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,LifecycleStart.row,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleClick.single,only,
+        narrowPattern,patternOn]
+    · intro u hu _ ne
+      exact (ne (congrArg (·.hole.id) (List.mem_singleton.mp hu))).elim
+  have old := askOnList.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])
+  have same : onList.mission = refusedOnList.mission := by rw [firstNote,rowList.1]
+  have openRow : ¬ settled onList parent := by unfold settled; rw [same]; exact old.1.2.2.2.1
+  refine ⟨.inl ⟨⟨by rw [same]; exact old.1.1,rfl,rfl,openRow,.inr ?_⟩,
+    by rw [same]; exact old.2.1,conditions,?_,ok,?_⟩,?_,?_,?_⟩
+  · have mem : (note narrowPattern "One fact",{true}) ∈ inHandParts view onList parent := by
+      apply List.mem_filterMap.mpr
+      refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp [firstNote],?_⟩
+      have empty := (narrowMenu onList view (by rw [firstNote]) (onlyNarrow _ _ (by rw [firstNote])
+        (by simp [firstNote])) (by simp [firstNote])).2.2
+      dsimp only
+      rw [owed,empty,show parent.hole.id = "initial" from rfl,goal,if_pos ⟨hand,rfl,rfl,⟨rfl,rfl⟩,by decide,by decide⟩]
+      rfl
+    exact List.ne_nil_of_mem mem
+  · simp [firstNote,parentStatement,parent,LifecycleStart.row,conditions]
+  · rw [same,rowList.1]; rfl
+  · simp [pending,firstNote]
+  · simp [firstNote,needsWrite]
+  · simp [firstNote]
+
+theorem negative : askedOnce = {onList with trail := onList.trail ++
+    [.noneFits "initial" view.textHash "author" "no fit"]} := by
+  simp [askedOnce,ask,findNone,apply,show ∃ r, r.hole.id = "initial" ∧ askNow view onList r from
+    ⟨parent,rfl,firstPart⟩]
+
+theorem writing : WholeClick.plan askedOnce view [narrowPattern] = .act (.writePattern "initial") [] [] := by
+  have same : askedOnce.mission = listedStart.mission := by rw [negative,firstNote]
+  have m := narrowMenu askedOnce view same (onlyNarrow _ _ same (by simp [negative,firstNote]))
+    (by simp [negative,firstNote])
+  apply WholeClick.writePlan _ _ _ _ m.2.1 _ (by simp [negative,firstNote])
+  simpa [negative,firstNote,needsWrite] using m.1
+
+theorem wrotePart : afterWriting.2 = writtenView ∧ afterWriting.1 = {askedOnce with trail :=
+    askedOnce.trail ++ [.written "initial" view.textHash [(key splitPattern,"writer")]]} := by
+  have ok : usable view askedOnce "initial" newDraft := by
+    simp [negative,firstNote,usable,copied,newDraft,splitDraft,splitPattern,samples,sampleParts,keys,LifecycleSplit.Example.pattern,parent,LifecycleStart.row,
+      listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,answered,refused,narrowPattern,
+      patternOn,note,citation,view,oneView]
+  have free := ok.2.2.2.2
+  simp [afterWriting,SituatedMove.step,publish,drafts,additions,apply,supplyTrail,copies,free,ok,writtenView]
+  exact ⟨rfl,rfl⟩
+
+theorem asksAgain : askNow afterWriting.2 afterWriting.1 parent := by
+  rw [wrotePart.1,wrotePart.2,negative,firstNote]
+  have atFirst := firstPart.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])
+  rw [firstNote] at atFirst
+  have keyHere : key narrowPattern ∈ fitsInHand writtenView
+      {listedStart with trail := [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+        .noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key splitPattern,"writer")]]} parent := by
+    have keyOld : key narrowPattern ∈ fitsInHand view onList parent := by
+      have old := (firstPart.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).1.2.2.2.2.resolve_left
+        (by simp [narrow,firstNote])
+      rw [firstNote] at old
+      unfold inHandParts at old
+      simp only [List.filterMap_cons,List.filterMap_nil] at old
+      by_contra no
+      rw [firstNote] at no
+      apply old
+      rw [if_neg (fun h => no h.1)]
+    obtain ⟨p,z,eq,held,ok⟩ := (inHand_iff _ _ _ _).mp keyOld
+    rw [← eq]
+    apply inHand _ (q := z)
+    · refine ⟨⟨held.1.1,held.1.2.1,?_⟩,?_,?_⟩
+      · exact List.mem_cons_of_mem _ held.1.2.2
+      · obtain ⟨j,d,mem,good⟩ := held.2.1
+        rw [firstNote] at mem
+        refine ⟨j,d,by simp at mem ⊢; exact mem,good.1,?_⟩
+        have h := good.2
+        rw [firstNote] at h
+        have hash : p.patternHash = narrowPattern.patternHash := congrArg Prod.snd eq
+        simp [mayJudge,writtenBy,listedWriter,writtenView,splitDraft,splitPattern,q,LifecycleSplit.Example.pattern,
+          note,citation,hash,narrowPattern,patternOn,view,oneView,keys,samples,key]
+      · simp [refused,writtenView]
+    · simpa [firstNote,judgments,writtenView] using ok
+  refine ⟨.inl ⟨⟨atFirst.1.1,rfl,rfl,atFirst.1.2.2.2.1,.inr ?_⟩,
+    atFirst.2.1,conditions,?_,?_,?_⟩,?_,?_,?_⟩
+  · have owe : owed listedStart parent = {true,false} := by
+      simp [owed,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row,
+        finish,LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        LifecycleHoleContext.contextOf,LifecycleHoleContext.Filled]
+    apply List.ne_nil_of_mem (a := (note narrowPattern "One fact",{true}))
+    apply List.mem_filterMap.mpr
+    refine ⟨.fitted (note narrowPattern "One fact") .fits,by simp,?_⟩
+    dsimp only
+    rw [if_pos ⟨keyHere,rfl,rfl,⟨rfl,rfl⟩,by change (owed listedStart parent \ {true}).Nonempty; rw [owe]; decide,
+        by change (owed listedStart parent ∩ {true}).Nonempty; rw [owe]; decide⟩]
+    change some (note narrowPattern "One fact",owed listedStart parent ∩ {true}) = _
+    rw [owe]
+    rfl
+  · simp [parentStatement,parent,LifecycleStart.row,conditions]
+  · simp [writtenView,conditions,JudgedList.issue,JudgedList.goals]; rfl
+  · rw [show parent.hole.id = "initial" from rfl,rowList.2.2]; rfl
+  · simp [pending]
+  · simp [needsWrite,writtenView,parent,LifecycleStart.row]
+  · simp [parent,LifecycleStart.row,writtenView]
+
+theorem afterWrite : WholeClick.plan afterWriting.1 afterWriting.2 [narrowPattern,splitPattern] =
+    .act ask [some ask,some (.fitRow "initial")] [] := by
+  have same : afterWriting.1.mission = listedStart.mission := by rw [wrotePart.2,negative,firstNote]
+  have rows : afterWriting.1.mission.rows = [parent] := by rw [same,rowList.2.1]
+  have m := narrowMenu _ afterWriting.2 same (onlyNarrow _ _ same (by simp [wrotePart.2,negative,firstNote]))
+    (by simp [wrotePart.2,negative,firstNote])
+  have ready : needsWrite "initial" afterWriting.2.textHash afterWriting.1.trail.reverse = false := by
+    simp [wrotePart.2,wrotePart.1,negative,firstNote,needsWrite,writtenView]
+  have menu : actions afterWriting.2 afterWriting.1 = {.fitRow "initial",.stop} := by simpa [ready] using m.1
+  have extra : SituatedNextMove.extra afterWriting.2 afterWriting.1 = [Sum.inl "initial"] := by
+    rw [SituatedNextMove.extra,rows]
+    simp only [List.flatMap_cons,if_pos asksAgain,List.flatMap_nil,List.append_nil]; rfl
+  have order : SituatedNextMove.ordered afterWriting.2 afterWriting.1 = [ask,.fitRow "initial"] := by
+    have openRow := (asksAgain.1.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).1.2.2.2.1
+    have no := onlyNarrow _ afterWriting.2 same (by simp [wrotePart.2,negative,firstNote])
+    rw [SituatedNextMove.ordered,rows,extra]
+    simp only [List.flatMap_cons,List.flatMap_nil,if_neg openRow,offer,(typingKeysEmpty _ _ _).mpr no,if_neg no]
+    simp [wrotePart.2,negative,firstNote,parent,LifecycleStart.row,canFill,LifecycleHoleWork.CanWork,Available,
+      listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,needsWrite,SituatedNextMove.beforeFit,
+      SituatedNextMove.splitAction,ask]
+  apply narrowChoice _ _ narrowPattern _ _ m.2.1 _ _ m.2.2 extra _ order
+  · simp [SituatedMove.catalogue,SituatedMove.names,order,SituatedMove.naming,ask,SituatedMove.scan]
+  · ext i; simp [SituatedHandOver.offered,menu]
+  · apply SituatedSplitRow.fresh
+    simp [wrotePart.2,negative,firstNote]
+  · ext i; simp [SituatedFitRow.offered,menu,show narrowPattern.rowId = "initial" from rfl]
+
+theorem readyBatch : draftBatch afterWriting.2 afterWriting.1 parent [proposed] := by
+  refine ⟨asksAgain,by simp,by simp,by simp [proposed,offeredDraft,a,b],?_⟩
+  intro p hp
+  rw [List.mem_singleton.mp hp]
+  have ok := (draftFits.2.2.2.2 offeredDraft (by simp)).2.2.2.2.2
+  rw [wrotePart.2,wrotePart.1,negative,firstNote]
+  refine ⟨by decide,rfl,by simp [unreviewed,proposed,offeredDraft,LifecycleSplit.Example.Refusal.proposal,LifecycleSplit.Example.plan],
+    by simp [reviewedName,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals],
+    ⟨rfl,splitPattern,.fits,rfl,⟨rfl,rfl,List.mem_cons_self⟩,rfl⟩,?_⟩
+  refine {ok with available := ?_, unique := ?_, parts := ?_, covers := ?_, fitted := ?_}
+  · refine ⟨⟨parent,⟨by rw [rowList.2.1]; simp,rfl⟩,.inr ⟨rfl,conditions,rfl,?_,?_,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
+    · simp [conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
+    · rw [show parent.hole.id = "initial" from rfl,rowList.2.2]; rfl
+    · simp [namesPresent,rowList.2.1,parent,LifecycleStart.row]
+  · rw [show listedStart.mission.rows = [parent] from rowList.2.1]; simp
+  · intro part hp
+    rcases (show part = _ ∨ part = _ from by simpa [proposed,offeredDraft] using hp) with rfl|rfl <;>
+      simp [proposed,offeredDraft,a,b,used,mentioned,Ledger.splits,fromList,listedStart,resumeOn,conditions,
+        JudgedList.issue,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,narrowPattern,patternOn,note,citation] <;>
+      norm_num <;> decide
+  · intro i hi; cases i <;> simp [proposed,offeredDraft,a,b]
+  · refine ⟨splitPattern,.fits,rfl,rfl,⟨by simp [splitPattern,LifecycleSplit.Example.pattern],?_,rfl⟩,?_,?_⟩
+    · intro i hi
+      refine ⟨"Name",rfl,rfl,by simp [proposed,offeredDraft,fromList,LifecycleHoleContext.Filled],
+        ⟨rfl,rfl,?_,by simp [splitPattern,LifecycleSplit.Example.pattern],by simp [splitPattern,LifecycleSplit.Example.pattern],by simp [splitPattern,LifecycleSplit.Example.pattern]⟩,
+        rfl,?_,⟨⟨true,by simp [splitPattern,LifecycleSplit.Example.pattern]⟩,⟨rfl,rfl⟩,rfl,rfl⟩⟩
+      · intro _ _; exact (by decide : 0 < 4 ∧ 4 ≤ "Name".utf8ByteSize)
+      · simp [listedStart,resumeOn,proposed,offeredDraft,fromList,parent,LifecycleStart.row,LifecycleStart.start,conditions,
+          JudgedList.issue,JudgedList.goals,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+          LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
+    · intro i _
+      cases i <;> simp [proposed,offeredDraft,a,b]
+    · intro i _ _
+      simp [splitPattern,LifecycleSplit.Example.pattern]
+
+theorem proposedTrail : afterDrafting.trail = [.conditions conditions,.fitted (note narrowPattern "One fact") .fits,
+    .noneFits "initial" view.textHash "author" "no fit",.written "initial" view.textHash [(key splitPattern,"writer")],
+    .proposals "initial" view.textHash [proposed]] := by
+  rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.1,wrotePart.2,negative,firstNote]; rfl
+
+theorem firstOpen : delivered afterDrafting = false := by
+  have same : afterDrafting.mission = listedStart.mission := by
+    rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.2,negative,firstNote]
+  have m := narrowMenu onList view (by rw [firstNote]) (onlyNarrow _ _ (by rw [firstNote]) (by simp [firstNote]))
+    (by simp [firstNote])
+  unfold delivered settled at m ⊢
+  rw [same]
+  exact m.2.1
+
+/-- A new proposal is waiting. The ordinary request still has its
+starting chance, so at length four it wins by the existing forecast. -/
+theorem nextQuestion : WholeClick.plan afterDrafting afterWriting.2 [narrowPattern,splitPattern] =
+    .act (.fitRow "initial") [] [] := by
+  have same : afterDrafting.mission = listedStart.mission := by
+    rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.2,negative,firstNote]
+  have rows : afterDrafting.mission.rows = [parent] := by rw [same,rowList.2.1]
+  have m := narrowMenu _ afterWriting.2 same (onlyNarrow _ _ same (by simp [proposedTrail]))
+    (by simp [proposedTrail])
+  have menu : actions afterWriting.2 afterDrafting = {.fitRow "initial",.stop} := by
+    simpa [proposedTrail,wrotePart.1,writtenView,needsWrite] using m.1
+  have none : SituatedHandOver.attempts afterWriting.2 afterDrafting = ∅ := by
+    ext i; simp [SituatedHandOver.offered,menu]
+  have ordinary : SituatedFitRow.requests afterWriting.2 afterDrafting = oneSet := by
+    ext i; simp [SituatedFitRow.offered,menu,oneSet]
+  have cat : SituatedMove.catalogue afterWriting.2 afterDrafting [narrowPattern,splitPattern] = .inr [] := by
+    have e : SituatedMove.names afterWriting.2 afterDrafting = [] := by
+      cases h : SituatedMove.names afterWriting.2 afterDrafting with
+      | nil => rfl
+      | cons k ks =>
+        have mem := (SituatedMove.needed _ _ k).mp (by rw [h]; simp)
+        rcases k with ⟨i,k⟩
+        simp [menu] at mem
+    rw [SituatedMove.catalogue,e]; rfl
+  have pendingHere : pending afterWriting.2 afterDrafting "initial" = [proposed] := by
+    rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩]
+    exact pendingAfter readyBatch
+  have can : canAsk afterWriting.2 afterDrafting parent := by
+    have old := asksAgain.1
+    rw [wrotePart.2,negative,firstNote] at old
+    rw [afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.2,negative,firstNote]
+    simp [canAsk,listedAsk,workerReady,canFill,parent,LifecycleStart.row,maySplit,parentStatement,narrow,
+      inHandParts,fitsInHand,refused,judgments,writtenBy,mayJudge] at old ⊢
+    exact old
+  have extra : SituatedNextMove.extra afterWriting.2 afterDrafting = [Sum.inr proposed] := by
+    rw [SituatedNextMove.extra,rows]
+    have ready : needsWrite parent.hole.id afterWriting.2.textHash afterDrafting.trail.reverse = false := by
+      simp [proposedTrail,wrotePart.1,writtenView,needsWrite,parent,LifecycleStart.row]
+    have no : ¬askNow afterWriting.2 afterDrafting parent := by simp [askNow,show parent.hole.id = "initial" from rfl,pendingHere]
+    simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,if_neg no,if_pos (And.intro can ready)]
+    rw [show parent.hole.id = "initial" from rfl,pendingHere]
+    rfl
+  have q : SituatedSplitRow.typingChance afterDrafting "initial" = 1/4 := by
+    rw [SituatedSplitRow.fresh _ _ (by simp [proposedTrail])]
+    norm_num [SituatedHandOver.added,SituatedTypingChoice.Forecast.chance,SituatedTypingChoice.Forecast.passing,
+      SituatedTypingChoice.Forecast.adequateValue,provisional,LifecycleTurn.Examples.instrument]
+  have wanted : SituatedMissionTrial.wanted afterDrafting = Finset.univ := by
+    rw [SituatedMissionTrial.wanted,rows,same]
+    simp [parent,LifecycleStart.row,rowList.2.2]
+  let item : SituatedSplitRow.Candidate Bool := .inr proposed
+  have planOK : SituatedSplitRow.readyEntry afterDrafting item := by
+    have ok := (readyBatch.2.2.2.2 proposed (by simp)).2.2.2.2.2.shares
+    unfold SituatedSplitRow.readyEntry item
+    simpa [sharesMatch,prior,same,wrotePart.2,negative,firstNote] using ok
+  apply pickedBy _ _ item _ cat firstOpen none extra ordinary rfl planOK m.2.2
+    (request item) (choice item) (fun k => (entries item k).symm)
+  rw [wanted]
+  apply lowerRequest _ _ (requestFull _ _ _ none q (by rw [same,rowList.2.2]))
+  intro z
+  rw [choiceDist _ _ _ none]
+  have h := SituatedSplitRow.Example.masses _ SituatedSplitRow.Example.noParent.1 z
+  simp only [SituatedSplitRow.chanceFor,item,SituatedSplitRow.forecast,SituatedSplitRow.refused,
+    SituatedSplitRow.fallback,none,SituatedSplitRow.Example.noParent.1,Finset.notMem_empty,if_false] at h ⊢
+  exact h
 
 theorem questionPlan (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool)
     (extra : SituatedNextMove.extra v s = [Sum.inl "initial"])
@@ -517,7 +807,7 @@ theorem writePlan : WholeClick.plan denied view [narrowPattern] = .act (.writePa
   have rows : denied.mission.rows = [parent] := by rw [LifecycleSplit.Example.Refusal.noFit]; exact congrArg (·.rows) rowList.1 |>.trans rowList.2.1
   apply WholeClick.writePlan _ _ _ _ (by rw [delivered,rows]; simp [openRow,show parent.scope = .inScope from rfl]) _ (by simp [noFit,refusalOnList.1])
   rw [actions,LifecycleClick.menu,rows]
-  simp only [List.flatMap_cons,List.flatMap_nil,if_neg openRow,offer,clear,show ¬ closed denied parent.hole.id view.textHash .write by simp [noFit,refusalOnList.1]]
+  simp only [List.flatMap_cons,List.flatMap_nil,if_neg openRow,emptyOffer _ _ _ clear,show ¬ closed denied parent.hole.id view.textHash .write by simp [noFit,refusalOnList.1]]
   simp [LifecycleHoleWork.CanWork,canFill,Available,parent,LifecycleStart.row,LifecycleSplit.Example.Refusal.noFit,needsWrite]
   exact Finset.pair_comm _ _
 
@@ -957,7 +1247,8 @@ theorem onlySplit (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (item 
     cases e : SituatedNextMove.first (SituatedNextMove.ordered v s) (SituatedNextMove.additions v [] s ht h) with
     | none =>
       have mem : SituatedNextMove.splitAction item ∈ SituatedNextMove.ordered v s := by
-        simp [SituatedNextMove.ordered,entriesNow]
+        rw [SituatedNextMove.mem_ordered]
+        exact List.mem_append_right _ (List.mem_map.mpr ⟨_,by simp [entriesNow],rfl⟩)
       exact (SituatedNextMove.firstMiss e mem (by simp [add])).elim
     | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
   rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow cat]
@@ -1190,7 +1481,7 @@ theorem firstChoice : WholeClick.plan listedStart catalog [] = .act (.fitRow "in
       settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleStart.row,LifecycleStart.start,Finset.subset_iff]
   · simp [listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,actions,LifecycleClick.menu,
-      offer,fitsInHand,needsWrite,settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleStart.row,
+      offer,typingKeys,fullInHand,fitsInHand,needsWrite,settled,canFill,Available,LifecycleHoleWork.CanWork,LifecycleStart.row,
       LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
     exact Finset.pair_comm _ _
@@ -1237,10 +1528,10 @@ theorem typeChoice : WholeClick.plan checked catalog [both] = .act (.typeHole "i
     exact (Finset.not_nonempty_iff_eq_empty.mpr (Finset.sdiff_eq_empty_iff_subset.mpr
       (show owed checked parent ⊆ (note both "Both facts").thenFacts from Finset.subset_univ _))) miss
   apply WholeClick.typePlan _ _ _ both (by rw [delivered,row]; simp [no,show parent.scope = .inScope from rfl]) _
-    (by simp) ⟨rfl,⟨_,named⟩,_,ok⟩
+    (by simp) ⟨rfl,⟨_,named,Finset.sdiff_eq_empty_iff_subset.mpr (Finset.subset_univ _)⟩,_,ok⟩
   swap
   · rw [actions,LifecycleClick.menu,row]
-    simp only [List.flatMap_cons,List.flatMap_nil,if_neg no,offer,eq,if_pos (And.intro (by simp : [key both] ≠ []) full)]
+    simp only [List.flatMap_cons,List.flatMap_nil,if_neg no,offer,oneKey _ _ _ _ eq full,if_pos full]
     simp [LifecycleHoleWork.CanWork,canFill,Available,parent,LifecycleStart.row,both,LifecycleSplit.Example.pattern]
     exact Finset.pair_comm _ _
   · apply SituatedNextMove.noExtra

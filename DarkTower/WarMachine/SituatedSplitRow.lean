@@ -411,22 +411,29 @@ theorem hand (s : SavedOn Bool) (hs : s = startSave ∨ s = afterRefusal) :
       rw [if_pos]
       · rfl
       exact ⟨other,rfl,⟨rfl,rfl,by simp [view,LifecycleClick.key]⟩,ok,e⟩
+  have fresh : LifecycleClick.missing s other.rowId other = ∅ := by
+    apply Finset.sdiff_eq_empty_iff_subset.mpr
+    exact Finset.subset_univ _
   have menu := LifecycleClick.offers view s r (eligibleRow.work "")
     (by rintro (done|held); exact eligibleRow.fit.2.1 (LifecyclePlanBoundary.creditFilled _ _ done); exact eligibleRow.fit.2.2.2.2.1 held.2)
     (by simp [rows])
   refine ⟨?_,?_,?_,?_⟩
   · intro i
     fin_cases i
-    exact ⟨r,eligibleRow,(menu.1 _).mpr (by rw [namedFit]; exact List.mem_singleton.mpr rfl)⟩
+    have held : LifecycleClick.heldFit view s r.hole.id other "Both" := by
+      rcases hs with rfl|rfl <;> simp [LifecycleClick.heldFit,LifecycleClick.listedPattern,startSave,afterRefusal,LifecycleClick.note,
+        other,pattern,view,LifecycleClick.samples,LifecycleClick.key,LifecycleClick.refused,LifecycleFirstFit.breadcrumb,
+        LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,narrow]
+    exact ⟨r,eligibleRow,(menu.1 _).mpr ((LifecycleClick.offersTyping _ _ _ _ _).mp
+      (LifecycleClick.restoredTyping _ held (LifecycleFirstFit.transfer eligibleRow rfl) fresh)).2⟩
   · intro id key h
-    simp [LifecycleClick.actions,LifecycleClick.menu,rows,LifecycleClick.offer,namedFit] at h
-    rcases h.2.2 with good|bad
-    · exact ⟨⟨0,by decide⟩,good.1.symm,good.2.symm⟩
-    · have eq := bad.2.2
-      split at eq <;> contradiction
+    simp [LifecycleClick.actions,LifecycleClick.menu,rows] at h
+    obtain ⟨eq,mem⟩ := h.2.2
+    have keyEq := (List.mem_singleton.mp (namedFit ▸ (List.mem_filter.mp mem).1))
+    exact ⟨⟨0,by decide⟩,eq.symm,keyEq.symm⟩
   · intro i
     fin_cases i
-    refine ⟨"Both",⟨rfl,rfl,by simp [view,LifecycleClick.key,cat]⟩,?_,?_⟩
+    refine ⟨"Both",⟨⟨rfl,rfl,by simp [view,LifecycleClick.key,cat]⟩,?_,?_⟩,fresh⟩
     · rcases hs with rfl|rfl <;> simp [cat,startSave,afterRefusal,LifecycleClick.note,other,pattern,view,LifecycleClick.samples]
     · rcases hs with rfl|rfl <;> simp [LifecycleClick.refused,cat,startSave,afterRefusal,
         LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,other,narrow]

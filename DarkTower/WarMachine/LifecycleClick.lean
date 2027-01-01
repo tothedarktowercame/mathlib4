@@ -22,7 +22,7 @@ still owed. The same comparison on a judged fit in hand opens a split
 question without spending a typing or changing the belief. This widens
 47(e) by item 57. At the start no judged fit is in hand.
 A missing library entry can be asked about once it is listed.
-Only fits in hand offer typing, one action per named pattern. The library
+Only complete fits in hand offer typing, one action per named pattern. The library
 is what the caller read, and the record names what was cited. There is no
 cap on fits returned or on repeated writes and refusals except run length.
 Fit, type and write use the same prior and score. Two typings for one row
@@ -1179,6 +1179,44 @@ def fullInHand (s : SavedOn V) (r : Row) :=
   ∃ f, EntryOn.fitted f .fits ∈ s.trail ∧ (f.cited.name,f.cited.hash) ∈ fitsInHand c s r ∧
     f.cited.row = r.hole.id ∧ f.cited.textHash = c.textHash ∧ f.positive ∧ owed s r ⊆ f.thenFacts
 
+/-- A note stays in hand while its THEN is incomplete. Only its own
+coverage of the current outstanding goal authorizes typing its key. -/
+def coversKey (s : SavedOn V) (r : Row) (k : String × String) :=
+  ∃ f, EntryOn.fitted f .fits ∈ s.trail ∧ (f.cited.name,f.cited.hash) = k ∧
+    f.cited.row = r.hole.id ∧ f.cited.textHash = c.textHash ∧ f.positive ∧ owed s r ⊆ f.thenFacts
+
+def typingKeys (s : SavedOn V) (r : Row) :=
+  (fitsInHand c s r).filter fun k => decide (coversKey c s r k)
+
+@[simp] theorem typingKeysEmpty (s : SavedOn V) (r : Row) :
+    typingKeys c s r = [] ↔ ¬fullInHand c s r := by
+  constructor
+  · intro empty
+    rintro ⟨f,mem,key,row,pin,good,full⟩
+    have m : (f.cited.name,f.cited.hash) ∈ typingKeys c s r :=
+      List.mem_filter.mpr ⟨key,decide_eq_true ⟨f,mem,rfl,row,pin,good,full⟩⟩
+    simp [empty] at m
+  · intro no
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro k h
+    obtain ⟨key,ok⟩ := List.mem_filter.mp h
+    obtain ⟨f,mem,rfl,row,pin,good,full⟩ := of_decide_eq_true ok
+    exact no ⟨f,mem,key,row,pin,good,full⟩
+
+theorem typedKeys (s : SavedOn V) (r : Row)
+    (all : ∀ k ∈ fitsInHand c s r, coversKey c s r k) :
+    typingKeys c s r = fitsInHand c s r := by
+  apply List.filter_eq_self.mpr
+  exact fun k h => decide_eq_true (all k h)
+
+theorem oneKey (s : SavedOn V) (r : Row) (k : String × String)
+    (one : fitsInHand c s r = [k]) (full : fullInHand c s r) :
+    typingKeys c s r = [k] := by
+  obtain ⟨f,mem,named,row,pin,good,ok⟩ := full
+  rw [one] at named
+  have eq := List.mem_singleton.mp named
+  simp [typingKeys,one,show coversKey c s r k from ⟨f,mem,eq,row,pin,good,ok⟩]
+
 def maySplit (s : SavedOn V) (r : Row) :=
   r ∈ s.mission.rows ∧ r.hole.place.reading.contentHash = c.textHash ∧
     r.hole.typing = .untyped ∧ ¬ settled s r ∧ (narrow c s r ≠ [] ∨ inHandParts c s r ≠ [])
@@ -1204,15 +1242,20 @@ theorem noSingleFit (s : SavedOn V) (r : Row) (v : V)
   grind
 
 def offer (s : SavedOn V) (r : Row) : List Action :=
-  let ids := fitsInHand c s r
+  let ids := typingKeys c s r
   ids.map (Action.typeHole r.hole.id) ++
-    if ids ≠ [] ∧ fullInHand c s r then [] else
+    if fullInHand c s r then [] else
     if closed s r.hole.id c.textHash .write then [] else
       [if needsWrite r.hole.id c.textHash s.trail.reverse then
         .writePattern r.hole.id else .fitRow r.hole.id]
 
+theorem emptyOffer (s : SavedOn V) (r : Row) (no : fitsInHand c s r = []) :
+    offer c s r = if closed s r.hole.id c.textHash .write then [] else
+      [if needsWrite r.hole.id c.textHash s.trail.reverse then .writePattern r.hole.id else .fitRow r.hole.id] := by
+  simp [offer,typingKeys,no,noFull c s r no]
+
 @[simp] theorem offersTyping (s : SavedOn V) (r : Row) (i : String) (k : String × String) :
-    Action.typeHole i k ∈ offer c s r ↔ i = r.hole.id ∧ k ∈ fitsInHand c s r := by
+    Action.typeHole i k ∈ offer c s r ↔ i = r.hole.id ∧ k ∈ typingKeys c s r := by
   unfold offer
   dsimp only
   split_ifs <;> simp <;> grind
@@ -1222,7 +1265,6 @@ def offer (s : SavedOn V) (r : Row) : List Action :=
       needsWrite r.hole.id c.textHash s.trail.reverse = true ∧ ¬ closed s r.hole.id c.textHash .write := by
   unfold offer
   dsimp only
-  have empty := noFull c s r
   split_ifs <;> simp [-closed] <;> grind
 
 @[simp] theorem offersFitting (s : SavedOn V) (r : Row) (i : String) :
@@ -1230,7 +1272,6 @@ def offer (s : SavedOn V) (r : Row) : List Action :=
       needsWrite r.hole.id c.textHash s.trail.reverse = false ∧ ¬ closed s r.hole.id c.textHash .write := by
   unfold offer
   dsimp only
-  have empty := noFull c s r
   split_ifs <;> simp [-closed] <;> grind
 
 @[simp] theorem noAttemptOffer (s : SavedOn V) (r : Row) (i : String) :
@@ -1281,7 +1322,7 @@ theorem refreshAttempts (x : StartInput) (s : SavedOn V) (i : String) :
 theorem freshMenu (x : StartInput) (v : V) :
     actions c (fresh x v) = {.stop,.fitRow "initial"} := by
   simp [actions,menu,offer,fresh,start,row,CanWork,canFill,Available,settled,needsWrite,
-    fitsInHand,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+    typingKeys,fullInHand,fitsInHand,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
     Finset.subset_iff]
 
 namespace NeedsExample
@@ -1312,7 +1353,7 @@ theorem untypedA1 (view : ViewOn (Fin 3)) (k : String) :
     let r := {a1 k with hole := {(a1 k).hole with typing := .untyped}}
     let t := {s with mission := {s.mission with rows := [r,a5 k,a9 k]}}
     Action.attemptFill "A9" ∉ actions view t := by
-  simp [actions,menu,offer,fitsInHand,needsWrite,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
+  simp [actions,menu,offer,typingKeys,fullInHand,fitsInHand,needsWrite,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,met,assumed,waitingNeed,canFill,Available,CanWork,
     startState,rows,a1,a5,a9,statedFacts,wants,Finset.subset_iff]
 
@@ -1320,19 +1361,23 @@ end NeedsExample
 
 theorem oldOffer (s : SavedOn V) (r : Row)
     (h : ¬ closed s r.hole.id c.textHash .write)
-    (full : fitsInHand c s r ≠ [] → fullInHand c s r) :
+    (full : ∀ k ∈ fitsInHand c s r, coversKey c s r k) :
     offer c s r =
       if (fitsInHand c s r).isEmpty then
         [if needsWrite r.hole.id c.textHash s.trail.reverse then
            .writePattern r.hole.id else .fitRow r.hole.id]
       else (fitsInHand c s r).map (Action.typeHole r.hole.id) := by
+  have eq := typedKeys c s r full
   by_cases empty : fitsInHand c s r = []
-  · simp [offer,-closed,h,empty]
-  · simp [offer,-closed,empty,full empty,List.isEmpty_iff]
+  · simp [offer,-closed,h,eq,empty,noFull c s r empty]
+  · have yes : fullInHand c s r := by
+      by_contra no
+      exact empty (eq.symm.trans ((typingKeysEmpty c s r).mpr no))
+    simp [offer,eq,yes,empty,List.isEmpty_iff]
 
 theorem offers (s : SavedOn V) (r : Row) (work : CanWork s.mission.rows r (.typeHole r.hole.id ""))
     (openRow : ¬ settled s r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
-    (∀ k, Action.typeHole r.hole.id k ∈ actions c s ↔ k ∈ fitsInHand c s r) ∧
+    (∀ k, Action.typeHole r.hole.id k ∈ actions c s ↔ k ∈ typingKeys c s r) ∧
     (Action.writePattern r.hole.id ∈ actions c s ↔ ¬fullInHand c s r ∧
       needsWrite r.hole.id c.textHash s.trail.reverse = true ∧ ¬ closed s r.hole.id c.textHash .write) ∧
     (Action.fitRow r.hole.id ∈ actions c s ↔ ¬fullInHand c s r ∧
@@ -1460,7 +1505,7 @@ theorem sameActions (s : SavedOn V) (ok : ready c s) :
   by_cases done : settled s r
   · simp [done]
   by_cases work : CanWork s.mission.rows r (.typeHole r.hole.id "")
-  · simp [done,work,offer,-closed,(ok r hr done work).1,(ok r hr done work).2.1,(ok r hr done work).2.2]
+  · simp [done,work,offer,typingKeys,fullInHand,-closed,(ok r hr done work).1,(ok r hr done work).2.1,(ok r hr done work).2.2]
   · simp [done,work]
 
 theorem unchanged (s : SavedOn V) (ok : ready c s) :
@@ -2314,7 +2359,14 @@ theorem passiveOffers (r : Row) :
     unfold fullInHand
     rw [passiveFits c s e h]
     rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,owed,finish]
-  simp only [offer,passiveFits c s e h,passiveNeeds s e h,passiveClosed s e h,full]
+  have keys : typingKeys c (appendPassive s e) r = typingKeys c s r := by
+    unfold typingKeys
+    rw [passiveFits c s e h]
+    apply List.filter_congr
+    intro k _
+    apply Bool.eq_iff_iff.mpr
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ | ⟨_,_,_,_,_,rfl⟩ <;> simp [appendPassive,coversKey,owed,finish]
+  simp only [offer,keys,passiveNeeds s e h,passiveClosed s e h,full]
 
 theorem passiveActions :
     actions c (appendPassive s e) = actions c s := by
@@ -3173,7 +3225,7 @@ theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reas
   have refusedEq : refused u.hole.id c.textHash t = refused u.hole.id c.textHash s := by
     simp [refused,trail]
   change offer c t u = _
-  unfold offer fullInHand owed fitsInHand
+  unfold offer typingKeys coversKey fullInHand owed fitsInHand
   rw [facts.1,facts.2.1]
   rw [refusedEq]
   have noWrite : needsWrite u.hole.id c.textHash t.trail.reverse = needsWrite u.hole.id c.textHash s.trail.reverse := by
@@ -3395,6 +3447,18 @@ theorem fullFit {s : SavedOn V} {p : FittedPattern V} {r : Row} {q : String}
     (full : missing s r.hole.id p = ∅) : fullInHand c s r := by
   obtain ⟨j,d,mem,good⟩ := named.2.1
   exact ⟨_,mem,inHand c named ok,named.1.1,named.1.2.1,good.1,Finset.sdiff_eq_empty_iff_subset.mp full⟩
+
+/-- Recheck coverage on every offer. If the goal or held facts have
+changed, the same eligible note can now authorize typing. -/
+theorem restoredTyping {s : SavedOn V} {p : FittedPattern V} {r : Row} {q : String}
+    (named : heldFit c s r.hole.id p q)
+    (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r)
+    (full : missing s r.hole.id p = ∅) :
+    Action.typeHole r.hole.id (key p) ∈ offer c s r := by
+  obtain ⟨j,d,mem,good⟩ := named.2.1
+  apply (offersTyping c s r _ _).mpr
+  exact ⟨rfl,List.mem_filter.mpr ⟨inHand c named ok,decide_eq_true
+    ⟨_,mem,rfl,named.1.1,named.1.2.1,good.1,Finset.sdiff_eq_empty_iff_subset.mp full⟩⟩⟩
 
 theorem lastFit {s : SavedOn V} {p : FittedPattern V} {r : Row} {q : String}
     (named : heldFit c s r.hole.id p q)
@@ -3759,7 +3823,7 @@ theorem nextFit (s : SavedOn V) (id : String) (moves : List (MoveFor V))
     simp only [permit,hist,List.filterMap_append]
     by_cases old : copies c moves = [] <;> simp [supplyTrail,made,old]
   change offer d t r = _
-  rw [offer,eq,none]
+  rw [offer,show typingKeys d t r = [] by simp [typingKeys,eq,none],if_neg (noFull d t r (eq.trans none))]
   by_cases old : copies c moves = []
   all_goals
     simp [closed] at openWrite
@@ -4386,7 +4450,7 @@ theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
     rw [if_neg]
     rintro ⟨p,h,listed,_⟩
     exact fresh f he ((congrArg (fun z => z.cited.textHash) h).symm.trans listed.2.1)
-  rw [offer,noFits,clear s.trail.reverse (by simpa using different)]
+  rw [offer,show typingKeys c s r = [] by simp [typingKeys,noFits],if_neg (noFull c s r noFits),clear s.trail.reverse (by simpa using different)]
   simp [-closed,openWrite]
 
 theorem priorRefusal (x y : StartInput) (q : String) :
@@ -4467,9 +4531,9 @@ theorem freshFitting (c : View) (x : StartInput) :
     choose c (resume x none) = .fitRow "initial" ∧
     (∀ k, Action.typeHole "initial" k ∉ actions c (resume x none)) ∧
     Action.writePattern "initial" ∉ actions c (resume x none) := by
-  have h := askChoice c x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
+  have h := askChoice c x [] (.fitRow "initial") (by simp [offer,typingKeys,fullInHand,state,needsWrite,fitsInHand,row]) rfl rfl
   exact ⟨by simpa [state,row,resume,resumeOn,fresh,freshFor,start] using h.1,by
-    simp [actions,menu,offer,needsWrite,fitsInHand,resume,resumeOn,fresh,start,row,CanWork,canFill,Available]⟩
+    simp [actions,menu,offer,needsWrite,typingKeys,fitsInHand,resume,resumeOn,fresh,start,row,CanWork,canFill,Available]⟩
 
 theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v : ObservationValue) :
     click c (state x (.typed q) (1/2) l) (.fill q (evidence v)) =
@@ -4528,7 +4592,7 @@ theorem deniedThen (x : StartInput) (q words : String) :
   refine ⟨rfl,rfl,?_,(askChoice _ _ _ _ ?_ rfl rfl).1⟩
   · rw [← eq,click,(freshFitting _ _).1]
     exact h.2.1
-  · simp [offer,fitsInHand,state,l,needsWrite,row]
+  · simp [offer,typingKeys,fullInHand,fitsInHand,state,l,needsWrite,row]
 
 theorem typedChoice (x : StartInput) (q : String) :
     Wins (seen x) (fitted x q) (.typeHole "initial" (key (pattern x))) typeG := by
@@ -4539,8 +4603,7 @@ theorem typedChoice (x : StartInput) (q : String) :
     ⟨⟨rfl,rfl,by simp [seen,keys]⟩,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [refused,state,l]⟩
   have win : Wins (seen x) (state x .untyped (1/2) l) (.typeHole "initial" (key (pattern x))) typeG := by
     apply askChoice _ _ _ _ _ rfl rfl
-    rw [offer,lastFit (seen x) (s := state x .untyped (1/2) l) (r := row x) named ok [] rfl (by simp)]
-    rw [if_pos ⟨by simp,fullFit _ (s := state x .untyped (1/2) l) (r := row x) named ok (oneComparison (s := state x .untyped (1/2) l) ok)⟩]; rfl
+    rw [offer,oneKey _ _ _ _ (lastFit (seen x) (s := state x .untyped (1/2) l) (r := row x) named ok [] rfl (by simp)) (fullFit _ (s := state x .untyped (1/2) l) (r := row x) named ok (oneComparison (s := state x .untyped (1/2) l) ok)),if_pos (fullFit _ (s := state x .untyped (1/2) l) (r := row x) named ok (oneComparison (s := state x .untyped (1/2) l) ok))]; rfl
   exact win
 
 /-- Moving the sole fact from HOWEVER to IF changes the saved note. -/
@@ -4639,7 +4702,7 @@ theorem run_two (x : StartInput) (q : String) :
   rw [one,two]
   refine ⟨?_,rfl,?_,?_,?_,rfl,?_⟩
   · simpa [state,row,resume,resumeOn,fresh,freshFor,start] using
-      askChoice (seen x) x [] (.fitRow "initial") (by simp [offer,state,needsWrite,fitsInHand,row]) rfl rfl
+      askChoice (seen x) x [] (.fitRow "initial") (by simp [offer,typingKeys,fullInHand,state,needsWrite,fitsInHand,row]) rfl rfl
   · norm_num [typingBelief,state,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
       LifecycleFirstFit.proposal,pattern,patternOn,row,provisional,LifecycleTurn.Examples.instrument]
   · simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,start]
@@ -4702,7 +4765,9 @@ theorem altTyping (x : StartInput) (q : String) (l : List Entry)
     click (enlarged x) s (retry x q) = state x (.typed q) (1/2)
       (l ++ [.typing (LifecycleFirstFit.breadcrumb (row x) (alternative x) (fun _ => q)
         "adequacy-review" .adequate)]) := by
-  have win := (askChoice (enlarged x) x l (.typeHole "initial" (key (alternative x))) (by rw [offer,one]; rw [if_pos ⟨by simp,fullFit _ (s := state x .untyped (1/2) l) (r := row x) named (alternate x l ok) (oneComparison (s := state x .untyped (1/2) l) (alternate x l ok))⟩]; rfl) rfl rfl).1
+  have win := (askChoice (enlarged x) x l (.typeHole "initial" (key (alternative x))) (by
+    have full := fullFit _ (s := state x .untyped (1/2) l) (r := row x) named (alternate x l ok) (oneComparison (s := state x .untyped (1/2) l) (alternate x l ok))
+    rw [offer,oneKey _ _ _ _ one full,if_pos full]; rfl) rfl rfl).1
   refine ⟨win,?_⟩
   rw [retry,clickTyping (enlarged x) (s := state x .untyped (1/2) l)
     (r := row x) (p := alternative x) q "adequacy-review" .adequate named (alternate x l ok) win (oneComparison (alternate x l ok))]
@@ -4771,7 +4836,7 @@ theorem writtenFit (x : StartInput) (q : String) :
     rw [click,(freshFitting _ _).1]
     simp [apply,noneAnswer,seen,a,l,state,resume,resumeOn,fresh,start,row]
   have choice : choose (seen x) a = .writePattern "initial" :=
-    (askChoice (seen x) x l _ (by simp [offer,state,row,l,needsWrite,seen,fitsInHand]) rfl rfl).1
+    (askChoice (seen x) x l _ (by simp [offer,typingKeys,fullInHand,state,row,l,needsWrite,seen,fitsInHand]) rfl rfl).1
   have added : additions (seen x) a "initial" [.newPattern (draft x)] = [draft x] := by
     simp [additions,usable,copied,draft,samples,sampleParts,answered,refused,a,l,state,alternative,pattern,patternOn,row,start,seen]
   have step := writes (seen x) a "initial" [.newPattern (draft x)] choice
@@ -4783,7 +4848,7 @@ theorem writtenFit (x : StartInput) (q : String) :
   have cv : next (seen x) a (supply x) = enlarged x := by
     simp [next,publish,drafts,supply,choice,added,enlarged]
   have win : choose (enlarged x) (state x .untyped (1/2) m) = .fitRow "initial" :=
-    (askChoice (enlarged x) x m _ (by simp [offer,state,row,m,l,needsWrite,enlarged,seen,fitsInHand]) rfl rfl).1
+    (askChoice (enlarged x) x m _ (by simp [offer,typingKeys,fullInHand,state,row,m,l,needsWrite,enlarged,seen,fitsInHand]) rfl rfl).1
   let n := m ++ [altNote x q]
   have fit : click (enlarged x) (state x .untyped (1/2) m) (altReply x q) = state x .untyped (1/2) n := by
     rw [click,win]
@@ -4835,7 +4900,7 @@ theorem twoFits (x : StartInput) (q : String) :
   have second : heldFit c a "initial" (alternative x) q := by
     simp [heldFit,listedPattern,c,enlarged,seen,keys,a,state,refused,l,altNote,alternative,pattern,patternOn,key,note,citation,draft,Draft.listing,samples]
   have showMenu (s : Saved) (h : s.mission = a.mission) :
-      ∀ k, Action.typeHole "initial" k ∈ actions c s ↔ k ∈ fitsInHand c s (row x) := by
+      ∀ k, Action.typeHole "initial" k ∈ actions c s ↔ k ∈ typingKeys c s (row x) := by
     refine (offers c s (row x) ?_ ?_ ?_).1
     · rw [h]; exact ok.work ""
     · rw [show settled s (row x) = settled a (row x) by unfold settled; rw [h]]
@@ -4844,7 +4909,9 @@ theorem twoFits (x : StartInput) (q : String) :
     · rw [h]; simp [a,state]
   dsimp only
   rw [fit]
-  refine ⟨(showMenu a rfl _).mpr (inHand c named ok),(showMenu a rfl _).mpr (inHand c second other),?_⟩
+  refine ⟨(showMenu a rfl _).mpr ((offersTyping c a _ _ _).mp
+    (restoredTyping c named ok (oneComparison ok))).2,(showMenu a rfl _).mpr
+    ((offersTyping c a _ _ _).mp (restoredTyping c second other (oneComparison other))).2,?_⟩
   intro chosen
   let m := l ++ [.typing (judge x q .inadequate)]
   let b := state x .untyped (1/2) m
@@ -4869,7 +4936,7 @@ theorem twoFits (x : StartInput) (q : String) :
     split_ifs at mem no ⊢ <;> simp [key,note,citation] at mem no ⊢
   have win := altTyping x q m fresh remaining one
   rw [reject,win.2]
-  exact ⟨fun h => noRetyping c b (row x) _ _ old ((showMenu b rfl _).mp h),win.1,rfl⟩
+  exact ⟨fun h => noRetyping c b (row x) _ _ old (List.mem_filter.mp ((showMenu b rfl _).mp h)).1,win.1,rfl⟩
 
 
 theorem anotherGoal (x : StartInput) (q : String) :
@@ -5045,18 +5112,19 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
   have ok : EligibleIndex library.text initial.mission (judgments initial.trail)
       (single (cat.get a).1) (only (cat.get a).1) (row input) := by rw [firstFit fitFirst]; exact available
   have yes : LifecycleClick.offer library initial (row input) = [.typeHole "initial" (key (cat.get a).1)] := by
-    rw [LifecycleClick.offer,lastFit _ held ok [] (by rw [firstFit fitFirst];rfl) (by simp)]
+    have one := lastFit _ held ok [] (by rw [firstFit fitFirst];rfl) (by simp)
     have all : missing initial (row input).hole.id (cat.get a).1 = ∅ := by
       rw [firstFit fitFirst]
       simp [missing,startRows,LifecycleFirstFit.Example.two,row,cat,a,SituatedTypingChoice.Forecast.whole,
         SituatedTypingChoice.wanted,Finset.sdiff_eq_empty_iff_subset,Finset.subset_iff]
-    rw [if_pos ⟨by simp,fullFit _ held ok all⟩]; rfl
+    have full := fullFit _ held ok all
+    rw [LifecycleClick.offer,oneKey _ _ _ _ one full,if_pos full]; rfl
   have no : LifecycleClick.offer library initial other = [.fitRow "other"] := by
     rw [firstFit fitFirst]
-    simp [LifecycleClick.offer,needsWrite,fullInHand,fitsInHand,listedPattern,other,note,citation,cat,a,
+    simp [LifecycleClick.offer,typingKeys,needsWrite,fullInHand,fitsInHand,listedPattern,other,note,citation,cat,a,
       SituatedTypingChoice.Forecast.whole,LifecycleFirstFit.Example.pattern]
     intro p h₁ _ _ _ _ _ _ _ _ _ h₂ _ _ _ _ _
-    exact ((by decide : "initial" ≠ "other") (h₁.symm.trans h₂)).elim
+    grind
   dsimp only
   rw [eq]
   constructor <;> constructor
@@ -5078,7 +5146,7 @@ theorem ties (fitFirst : choose library startRows = .fitRow "initial")
       have id : p.rowId = "initial" := congrArg (fun f => f.cited.row) h
       exact (by decide : "other" ≠ "initial") (listed.1.symm.trans id)
     have ask : LifecycleClick.offer library typed other = [.fitRow "other"] := by
-      rw [LifecycleClick.offer,clear,eq]
+      rw [LifecycleClick.offer,show typingKeys library typed other = [] by simp [typingKeys,clear],if_neg (noFull _ _ _ clear),eq]
       simp [needsWrite,other]
     rw [eq] at ask
     simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
@@ -5177,7 +5245,7 @@ theorem deliveredSecond :
     Wins library before (.fitRow "other") typeG ∧ Wins library typed (.attemptFill "other") typeG ∧
     typed.mission.rows = [done,{other with hole := {other.hole with typing := .typed statement}}] ∧
     filled.mission.rows = [done,{other with hole := {other.hole with typing := .filled statement}, belief := some (9/10)}] ∧ delivered filled = true := by
-  have ask : offer library before other = [.fitRow "other"] := by simp [offer,before,fitsInHand,needsWrite,other]
+  have ask : offer library before other = [.fitRow "other"] := by simp [offer,typingKeys,fullInHand,before,fitsInHand,needsWrite,other]
   have a : Wins library before (.fitRow "other") typeG := by
     have h := two library before (.fitRow "other") (by simp [delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row])
       (by simp [actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,before,done,other,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _))
@@ -5210,7 +5278,7 @@ theorem deliveredSecond :
       have full := fullFit library (r := other) held ready (by simp [missing,eqFit,before,other,row,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern])
       rw [eqFit] at full
       simp [before,done,other,row,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0] at full
-      rw [offer,h,if_pos ⟨by simp,full⟩]
+      rw [offer,oneKey _ _ _ _ h full,if_pos full]
       exact Finset.pair_comm _ _
   have eq : typed = s := by
     rw [typed,show typing = .typing p statement judgmentReceipt .adequate from rfl,clickTyping library statement judgmentReceipt .adequate held ready winner (by simp [missing,eqFit,before,other,row,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern])]
@@ -5267,17 +5335,19 @@ theorem firstSuppliesIf :
     (by change "other" ≠ "initial"; decide) rfl ⟨rfl,"checked",rfl⟩ rfl p ok
   have offered (z : SavedOn (Fin 3)) (h : heldFit library z "other" p statement)
       (ready : EligibleIndex library.text z.mission (judgments z.trail) (single p) (only p) other)
-      (unique : (z.mission.rows.map (·.hole.id)).Nodup) :
+      (unique : (z.mission.rows.map (·.hole.id)).Nodup) (complete : missing z other.hole.id p = ∅) :
       Action.typeHole "other" (key p) ∈ actions library z := by
     have openRow : ¬settled z other := fun d => d.elim (fun h => ready.fit.2.1 (creditFilled _ _ h)) (fun h => ready.fit.2.2.2.2.1 h.2)
-    exact ((offers library z other (ready.work "") openRow unique).1 _).mpr (inHand library h ready)
+    have full := complete
+    exact ((offers library z other (ready.work "") openRow unique).1 _).mpr
+      ((offersTyping library z _ _ _).mp (restoredTyping library h ready full)).2
   dsimp only
   have wrote := applyTyping library statement judgmentReceipt .adequate heldB
     (show EligibleIndex library.text b.mission (judgments b.trail) (single p) (only p) other from ok)
     (by simp [missing,b,writeFill,a,s,before,other,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern])
   rw [fit,fill,show typing = .typing p statement judgmentReceipt .adequate from rfl]
-  refine ⟨by decide,?_,?_,offered _ heldA early (by simp [a,s,t,other,row]),
-    offered _ heldB ok (by simp [b,writeFill,a,s,t,done,other,row]),?_,congrArg (fun z => z.mission.rows) wrote⟩
+  refine ⟨by decide,?_,?_,offered _ heldA early (by simp [a,s,t,other,row]) (by simp [missing,a,s,before,other,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern]),
+    offered _ heldB ok (by simp [b,writeFill,a,s,t,done,other,row]) (by simp [missing,b,writeFill,a,s,before,other,p,LifecycleFirstFit.Example.second,LifecycleFirstFit.Example.pattern]),?_,congrArg (fun z => z.mission.rows) wrote⟩
   · simp [finish,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       a,s,t,before,other,row,LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0]
   · exact factsHeld.mpr (.inr ⟨{done with belief := some (9/10)},List.mem_cons_self,(freeCredit _ _ rfl).mpr ⟨rfl,"checked",rfl⟩,by change (0 : Fin 3) ∈ ({0} : Finset (Fin 3)); decide⟩)
@@ -5668,7 +5738,7 @@ theorem sameRefusal (s : SavedOn V) (b : TypingBreadcrumb) (omitted : Finset V) 
   let a : SavedOn V := {s with trail := s.trail ++ [.typing b omitted d found covered]}
   let t : SavedOn V := {s with trail := s.trail ++ [.typing b]}
   have offersEq (r : Row) : offer c a r = offer c t r := by
-    simp only [offer,fullInHand,owed,finish,List.mem_append,List.mem_singleton,reduceCtorEq,or_false,fitsInHand,refused,judgments,a,t,List.filterMap_append,List.filterMap_cons,
+    simp only [offer,typingKeys,coversKey,fullInHand,owed,finish,List.mem_append,List.mem_singleton,reduceCtorEq,or_false,fitsInHand,refused,judgments,a,t,List.filterMap_append,List.filterMap_cons,
       List.filterMap_nil,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append]
     simp only [mayJudge,writtenBy,a,t,List.any_append,List.any_cons,List.any_nil,Bool.or_false,closed,List.mem_append,List.mem_singleton,reduceCtorEq,or_false]
     congr 1
@@ -5756,7 +5826,7 @@ theorem narrowTyping (x : StartInput) (q receipt : String) (words : String := ""
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff]
     · simp [actions,menu,settled,startTwo,fresh,start,row,LifecycleFirstFit.facts,creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,CanWork,canFill,Available,
-        offer,fitsInHand,needsWrite]
+        offer,typingKeys,fullInHand,fitsInHand,needsWrite]
       exact Finset.pair_comm _ _
   have named : askable c (startTwo x) "initial" p := by
     simp [askable,listedPattern,c,p,oneView,keys,startTwo,answered,refused,patternOn]
@@ -6059,7 +6129,7 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
   have first : choose c (fresh x v) = .fitRow "initial" := by
     apply (two c _ _ (freshOpen x v) _ rfl rfl).1
     simp [fresh,start,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
-      LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,offer,fitsInHand,needsWrite]
+      LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,offer,typingKeys,fullInHand,fitsInHand,needsWrite]
     exact Finset.pair_comm _ _
   have fit : click c (fresh x v) (.fit [(p,q,.fits)]) = a := by
     rw [click,first]
@@ -6072,8 +6142,8 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
     rows := [{row x with hole := {(row x).hole with typing := .typed q}}]
     wantOf := Function.update a.mission.wantOf "initial" {v}},[.fitted (note (patternOn x v) q) .fits,.typing (judge x q .adequate)],[]⟩
   have ask : offer c a (row x) = [.typeHole "initial" (key p)] := by
-    rw [offer,lastFit c held ok [] rfl (by simp)]
-    rw [if_pos ⟨by simp,fullFit c held ok (by simp [missing,a,fresh,row,p,patternOn])⟩]; rfl
+    have full := fullFit c held ok (by simp [missing,a,fresh,row,p,patternOn])
+    rw [offer,oneKey _ _ _ _ (lastFit c held ok [] rfl (by simp)) full,if_pos full]; rfl
   have w : Wins c a (.typeHole "initial" (key (patternOn x v))) typeG := by
     have h := two c a (.typeHole "initial" (key p)) (by simp [a,fresh,start,delivered,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row])
       (by simp [a,fresh,start,actions,menu,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,row,CanWork,canFill,Available,-one_div]; exact (congrArg (fun z => insert Action.stop z.toFinset) ask).trans (Finset.pair_comm _ _)) rfl rfl

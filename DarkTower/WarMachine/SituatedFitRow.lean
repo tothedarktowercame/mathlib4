@@ -3,7 +3,7 @@ import DarkTower.WarMachine.SituatedHandOver
 /-! # Fitting an open row in the situated plan
 
 A fit request uses the row’s saved typing belief, including a refusal.
-Item 57 credits no facts to a named typing with omissions. A full hand
+Item 57 excludes an incomplete typing from the catalogue. A full hand
 keeps its old forecast. A partial hand may offer another request.
 One entry stands for the fit, typing and eventual fill. No plan adds a later
 typing for the same row. The extra move has no charge yet. Writing a pattern
@@ -48,7 +48,7 @@ def InHand :=
     Action.typeHole r.hole.id (LifecycleClick.key (fits.get i).1) ∈ actions c s) ∧
   (∀ id k, Action.typeHole id k ∈ actions c s →
     ∃ i : I fits, (fits.get i).1.rowId = id ∧ LifecycleClick.key (fits.get i).1 = k) ∧
-  (∀ i, ∃ q, LifecycleClick.heldFit c s (fits.get i).1.rowId (fits.get i).1 q) ∧
+  (∀ i, ∃ q, LifecycleClick.heldFit c s (fits.get i).1.rowId (fits.get i).1 q ∧ LifecycleClick.missing s (fits.get i).1.rowId (fits.get i).1 = ∅) ∧
   Function.Injective (fun i : I fits => ((fits.get i).1.rowId, LifecycleClick.key (fits.get i).1))
 
 theorem separate (hand : InHand c fits s) (i : I fits)
@@ -239,7 +239,7 @@ theorem sameMenu (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r �
   have facts : (LifecycleFirstFit.facts s.mission).holds = (LifecycleFirstFit.facts t.mission).holds := held
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have sameOffer (r) : LifecycleClick.offer c s r = LifecycleClick.offer c t r := by
-    simp only [LifecycleClick.offer,eq,trail,LifecycleClick.closed,LifecycleClick.fullInHand,LifecycleClick.owed,held,same]; rfl
+    simp only [LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.coversKey,eq,trail,LifecycleClick.closed,LifecycleClick.fullInHand,LifecycleClick.owed,held,same]; rfl
   ext a
   simp [actions,LifecycleClick.menu,sameOffer,LifecycleClick.canFill,
     LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,LifecycleClick.settled,
@@ -298,7 +298,7 @@ def fresh := LifecycleClick.fresh input (2 : Fin 3)
 
 theorem freshRequest : requests view fresh = {"initial"} := by
   ext i
-  simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+  simp [offered,actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.canFill,
     LifecycleClick.needsWrite,LifecycleClick.fitsInHand,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,
     fresh,LifecycleClick.fresh,LifecycleStart.start,row,Finset.subset_iff]
@@ -306,7 +306,7 @@ theorem freshRequest : requests view fresh = {"initial"} := by
 theorem freshFits : InHand view noneYet fresh := by
   refine ⟨fun i => Fin.elim0 i,?_,fun i => Fin.elim0 i,fun i => Fin.elim0 i⟩
   intro id k h
-  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.fitsInHand,
+  simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.fitsInHand,
     LifecycleClick.needsWrite,LifecycleClick.canFill,fresh,LifecycleClick.fresh,LifecycleStart.start,row] at h
 
 abbrev R := requests view fresh
@@ -422,8 +422,9 @@ theorem mixedMenu :
       simp [LifecycleClick.owed,finish,mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,
         LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern]⟩
+  have one := LifecycleClick.oneKey _ _ _ _ named full
   simp only [actions,LifecycleClick.menu,show mixed.mission.rows = [row input,other] from rfl,
-    List.flatMap_cons,List.flatMap_nil,LifecycleClick.offer,named,otherNone,if_pos (And.intro (by simp : [LifecycleClick.key alt] ≠ []) full)]
+    List.flatMap_cons,List.flatMap_nil,LifecycleClick.offer,one,if_neg (LifecycleClick.noFull _ _ _ otherNone),if_pos full,show LifecycleClick.typingKeys view mixed other = [] by simp [LifecycleClick.typingKeys,otherNone]]
   simp [LifecycleClick.needsWrite,LifecycleClick.canFill,LifecycleClick.settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,mixed,two,
       LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row,Finset.subset_iff]
@@ -446,8 +447,11 @@ theorem mixedFits : InHand view catalogue mixed := by
 
   · intro i
     fin_cases i
-    exact ⟨"Separate jobs",⟨rfl,rfl,by simp [view,LifecycleClick.key,catalogue]⟩,
-      by simp [mixed,catalogue,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern,view,LifecycleClick.samples],by simp [LifecycleClick.refused,mixed,catalogue]⟩
+    refine ⟨"Separate jobs",⟨⟨rfl,rfl,by simp [view,LifecycleClick.key,catalogue]⟩,
+      by simp [mixed,catalogue,LifecycleClick.note,alt,LifecycleFirstFit.Example.pattern,view,LifecycleClick.samples],by simp [LifecycleClick.refused,mixed,catalogue]⟩,?_⟩
+    simp [LifecycleClick.missing,finish,mixed,two,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+      LifecycleHoleContext.Filled,LifecycleFirstFit.Example.mission,
+      LifecycleFirstFit.Example.ctx0,other,row,catalogue,alt,LifecycleFirstFit.Example.pattern]
   · intro i j _
     fin_cases i; fin_cases j; rfl
 
@@ -473,7 +477,7 @@ theorem fakeEligible : EligibleIndex text mixed.mission (judgments mixed.trail)
 
 theorem substituted : ¬ InHand view (LifecycleClick.single fake) mixed := by
   intro hand
-  obtain ⟨q,_,⟨j,d,mem,_⟩,_⟩ := hand.2.2.1 (LifecycleClick.only fake)
+  obtain ⟨q,⟨_,⟨j,d,mem,_⟩,_⟩,_⟩ := hand.2.2.1 (LifecycleClick.only fake)
   have eq := (LifecycleClick.EntryOn.fitted.inj (List.mem_singleton.mp mem)).1
   have yields := congrArg LifecycleClick.FitNote.thenFacts eq
   exact (by decide : ({0} : Finset (Fin 3)) ≠ {2}) yields
@@ -485,7 +489,7 @@ theorem doubled : ¬ InHand view (catalogue ++ catalogue) mixed := by
 
 theorem noFills : attempts view fresh = ∅ ∧ attempts view mixed = ∅ := by
   constructor <;> ext i <;> rw [SituatedHandOver.offered]
-  · simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.canFill,
+  · simp [actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,LifecycleClick.fullInHand,LifecycleClick.canFill,
       fresh,LifecycleClick.fresh,LifecycleStart.start,row,LifecycleClick.fitsInHand,LifecycleClick.needsWrite]
   · simp [mixedMenu]
 

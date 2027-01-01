@@ -414,13 +414,14 @@ theorem twoRetries :
         LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff])
       (by simp [twoFailed,another,typedRow,other,row])
     rw [show "initial" = (row input).hole.id from rfl, offers.1]
-    unfold LifecycleClick.fitsInHand
-    rw [show twoFailed.trail = [.fitted (LifecycleClick.note alt "Separate jobs") .fits] from rfl]
-    simp only [List.filterMap_cons,List.filterMap_nil]
-    rw [if_pos]
-    · exact List.mem_singleton.mpr rfl
-    exact ⟨alt,rfl,⟨rfl,rfl,by simp [twoView,LifecycleClick.key]⟩,
-      by simp [LifecycleClick.refused,twoFailed],fit⟩
+    have named : LifecycleClick.heldFit twoView twoFailed (row input).hole.id alt "Separate jobs" :=
+      ⟨⟨rfl,rfl,by simp [twoView,LifecycleClick.key]⟩,⟨_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,
+        by simp [LifecycleClick.refused,twoFailed]⟩
+    have full : LifecycleClick.missing twoFailed (row input).hole.id alt = ∅ := by
+      simp [LifecycleClick.missing,LifecycleClick.finish,twoFailed,another,mixed,two,mission,ctx0,typedRow,other,row,
+        LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled,alt,LifecycleFirstFit.Example.pattern]
+    exact ((LifecycleClick.offersTyping _ _ _ _ _).mp (LifecycleClick.restoredTyping _ named
+      (LifecycleFirstFit.transfer fit rfl) full)).2
   · intro i hi
     rcases (menu i).mp hi with rfl|rfl <;> rfl
 

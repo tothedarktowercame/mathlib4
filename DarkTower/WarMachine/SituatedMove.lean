@@ -17,7 +17,7 @@ last after additions. The hole trial lists attempts before stop. The order is pr
 An operator row can also wait for a need. Preserve both causes.
 An assumed need can permit an attempt, but cannot credit a filled row.
 For a filled row list every unmet need, even an assumed one.
-One missing full pattern ends the entire move even when other work is
+Only complete keys need a supplied pattern. A missing complete pattern ends the move even when other work is
 available. A write is unscored. Several eligible writes take the first
 in listed order and name no tie among writes.
 -/
@@ -58,6 +58,7 @@ theorem needed (k : Name) : k ∈ names c s ↔ Action.typeHole k.1 k.2 ∈ acti
   · rintro ⟨a,mem,eq⟩
     cases a <;> simp [naming] at eq
     obtain ⟨rfl,rfl⟩ := eq
+    rw [SituatedNextMove.mem_ordered] at mem
     rcases List.mem_append.mp mem with old|new
     · exact Finset.mem_insert_of_mem (List.mem_toFinset.mpr old)
     · obtain ⟨x,_,e⟩ := List.mem_map.mp new
@@ -66,7 +67,7 @@ theorem needed (k : Name) : k ∈ names c s ↔ Action.typeHole k.1 k.2 ∈ acti
     exact ⟨_,SituatedNextMove.covers c s h (by simp),rfl⟩
 
 def matchesFit (k : Name) (p : FittedPattern V) :=
-  name p = k ∧ (∃ q, heldFit c s p.rowId p q) ∧
+  name p = k ∧ (∃ q, heldFit c s p.rowId p q ∧ LifecycleClick.missing s p.rowId p = ∅) ∧
   ∃ r, EligibleIndex c.text s.mission (LifecycleClick.judgments s.trail)
     (LifecycleClick.single p) (LifecycleClick.only p) r
 
@@ -274,11 +275,11 @@ theorem noWork (hand : InHand c l s) (h : SituatedNextMove.choose c l s ht hand 
     have each (a : Action) (mem : a ∈ LifecycleClick.offer c s r) : a ∈ actions c s := by
       simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
       exact .inr ⟨r,w.1.1,by simp [openRow,w,mem]⟩
-    cases e : LifecycleClick.fitsInHand c s r with
+    cases e : LifecycleClick.typingKeys c s r with
     | nil =>
       cases f : LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse
-      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [-LifecycleClick.closed,LifecycleClick.noFull c s r e,f,closed]),.inl ⟨_,rfl⟩⟩
-      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [-LifecycleClick.closed,LifecycleClick.noFull c s r e,f,closed]))
+      · exact work ⟨_,each (.fitRow r.hole.id) (by simp [-LifecycleClick.closed,(LifecycleClick.typingKeysEmpty c s r).mp e,f,closed]),.inl ⟨_,rfl⟩⟩
+      · exact noWrite r.hole.id (each (.writePattern r.hole.id) (by simp [-LifecycleClick.closed,(LifecycleClick.typingKeysEmpty c s r).mp e,f,closed]))
     | cons k ks =>
       exact work ⟨_,each (.typeHole r.hole.id k) (by simp [e]),.inr ⟨_,k,rfl⟩⟩
   · intro fill win
@@ -528,11 +529,11 @@ theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
       ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,by simp [LifecycleClick.state,t,seen,LifecycleClick.samples],by simp [LifecycleClick.refused,LifecycleClick.state,t]⟩
     have single : LifecycleClick.offer (seen x) (LifecycleClick.state x .untyped (1/2) t) (row x) =
         [.typeHole "initial" (key (pattern x))] := by
-      rw [LifecycleClick.offer,LifecycleClick.lastFit (seen x) (s := LifecycleClick.state x .untyped (1/2) t)
-        (r := row x) held ok [] rfl (by simp)]
+      have one := LifecycleClick.lastFit (seen x) (s := LifecycleClick.state x .untyped (1/2) t)
+        (r := row x) held ok [] rfl (by simp)
       have full := LifecycleClick.fullFit _ (s := LifecycleClick.state x .untyped (1/2) t) (r := row x)
         held ok (by rw [LifecycleClick.missing,Finset.sdiff_eq_empty_iff_subset]; exact Finset.subset_univ _)
-      rw [if_pos ⟨by simp,full⟩]; rfl
+      rw [LifecycleClick.offer,LifecycleClick.oneKey _ _ _ _ one full,if_pos full]; rfl
     have noFill : ¬ canFill (LifecycleClick.state x .untyped (1/2) t) (row x) (row x).hole.id := by
       intro h
       obtain ⟨_,eq⟩ := h.2.2.2.1
