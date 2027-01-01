@@ -106,21 +106,28 @@ theorem splitFit.one {l : Ledger V} {p : Proposal V} {q : FittedPattern V}
   obtain ⟨x,mem⟩ := h.1
   exact ⟨x,by simp [mem],h.2 _ _⟩
 
-theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none) :
-    ¬ canAsk c s r := by
-  rintro ⟨_,_,list,eq,_⟩
-  simp [h] at eq
+theorem noList (c : ViewOn V) (s : SavedOn V) (r : Row) (h : parentStatement s r = none)
+    (no : ¬ workerReady c s r) : ¬ canAsk c s r := by
+  rintro (⟨_,_,list,eq,_⟩|ready)
+  · simp [h] at eq
+  · exact no ready
 
 theorem noEarlyAsk (c : ViewOn V) (x : LifecycleStart.StartInput) (v : V) (r : Row) :
-    ¬ canAsk c (fresh x v) r := fun h => noSplitAtStart c x v r h.1
+    ¬ canAsk c (fresh x v) r := by
+  rintro (h|h)
+  · exact noSplitAtStart c x v r h.1
+  · cases t : r.hole.typing <;> simp [workerReady,reported,workerHistory,t,fresh] at h
 
 theorem askParent {c : ViewOn V} {s : SavedOn V} {r : Row} (h : canAsk c s r)
     (names : namesPresent s) :
     ∃ parent, availableParent s parent ∧ parent.hole.id = r.hole.id ∧
-      parent.belief = some (r.belief.getD provisional.adequacy) := by
-  obtain ⟨list,read,ok,goals⟩ := h.2.2
-  rw [← h.1.2.1] at ok
-  exact ⟨fromList r list,⟨⟨r,h.2.1.1,.inr ⟨h.1.2.2.1,list,read,ok,goals,rfl⟩⟩,names⟩,rfl,rfl⟩
+      parent.belief.getD provisional.adequacy = r.belief.getD provisional.adequacy := by
+  rcases h with h|h
+  · obtain ⟨list,read,ok,goals⟩ := h.2.2
+    rw [← h.1.2.1] at ok
+    exact ⟨fromList r list,⟨⟨r,h.2.1.1,.inr ⟨h.1.2.2.1,list,read,ok,goals,rfl⟩⟩,names⟩,rfl,rfl⟩
+
+  · exact ⟨r,⟨⟨r,h.1.1,.inl rfl⟩,names⟩,rfl,rfl⟩
 
 theorem listedKey {c : ViewOn V} {p : Proposal V} (h : listedSplit c p) :
     ∃ k ∈ c.library, p.fit.map (fun x => key x.1) = some k := by
@@ -1388,7 +1395,7 @@ theorem refusalOnList :
   · simp [base,missing,partFacts,finish,contextOf,conditions,JudgedList.goals,parent,LifecycleStart.row,LifecycleStart.start,narrowPattern,patternOn,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,Filled]
     exact ⟨rfl,by decide⟩
   · simp [base]
-  simp [canAsk,maySplit,LifecycleHoleWork.CanWork,Available,parentStatement,base,
+  simp [canAsk,listedAsk,workerReady,canFill,maySplit,LifecycleHoleWork.CanWork,Available,parentStatement,base,
     conditions,JudgedList.goals,LifecycleStart.start,parent,LifecycleStart.row,settled,LifecycleFirstFit.facts,
     LifecyclePlanBoundary.creditedRows,Filled,Finset.subset_iff,narrow,leavesOut,
     LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
@@ -1397,7 +1404,7 @@ theorem refusalOnList :
 theorem askOnList : canAsk view refusedOnList parent := refusalOnList.2.2
 
 theorem missingList : maySplit view saved parent ∧ ¬ canAsk view saved parent := by
-  refine ⟨(narrowTyping input "One fact" "receipt" words).2.2.1, noList _ _ _ ?_⟩
+  refine ⟨(narrowTyping input "One fact" "receipt" words).2.2.1, noList _ _ _ ?_ (by simp [workerReady,canFill,parent,LifecycleStart.row])⟩
   rw [parentStatement,savedWords]
   rfl
 
@@ -1432,7 +1439,7 @@ theorem draftFits : draftBatch writtenView refusedOnList parent [offeredDraft] :
         simp [conditions,JudgedList.issue,JudgedList.goals]
       rw [base]
       simp [listedStart,resumeOn,ok]
-    refine ⟨⟨parent,askOnList.2.1.1,.inr ⟨rfl,conditions,?_,?_,?_,rfl⟩⟩,?_⟩
+    refine ⟨⟨parent,(askOnList.resolve_right (by simp [workerReady,canFill,parent,LifecycleStart.row])).2.1.1,.inr ⟨rfl,conditions,?_,?_,?_,rfl⟩⟩,?_⟩
     · simp [parentStatement,refusalOnList.1,parent,LifecycleStart.row,conditions]
     · simp [conditions,JudgedList.issue,JudgedList.goals,parent,LifecycleStart.row]
     · rw [eq]

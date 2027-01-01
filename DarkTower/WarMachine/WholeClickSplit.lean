@@ -197,5 +197,143 @@ theorem twoClicks :
   · rw [nextFour.2.1]; exact lastFill.2.2
   · rw [nextFour.2.1]; exact lastFill.2.1
 
+namespace Worker
+open LifecycleSplit.Example.Refusal (input conditions listedStart)
+def startCase : ClickInputOn Bool := {startInput with view := fun _ => catalog}
+def workerReply : ReplyOn Bool := fun _ _ move => match move with
+  | .fitRow _ => fitBoth
+  | .typeHole .. => typeBoth
+  | .attemptFill "initial" => report
+  | .askSplit _ => .proposals [draft]
+  | .splitBy .. => .review divided
+  | .attemptFill "A" => LifecycleSplit.Example.pass a
+  | .attemptFill "B" => LifecycleSplit.Example.pass b
+  | _ => .nothing
+
+def trace := drive workerReply 4 listedStart catalog []
+def savedCase := appendPassive asked (.lengthReached 4 true true)
+def laterCase : ClickInputOn Bool :=
+  {startCase with saved := store' startCase workerReply, patterns := fun _ => [both]}
+
+theorem firstWork : trace.moves.map MoveOn.action =
+    [.fitRow "initial",.typeHole "initial" (key both),.attemptFill "initial",ask] ∧
+    trace.last = asked ∧ trace.ending = .lengthReached 4 ∧ trace.saved = savedCase := by
+  have openRow : delivered asked = false := by
+    rw [draftSaved]
+    change delivered afterReport = false
+    rw [delivered,reportOpens.1]
+    simp [settled,reportOpens.1,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1]
+  have supply : extend [] listedStart catalog (.fitRow "initial") fitBoth = [both] := by
+    simp [extend,fitBoth]
+  have typedOK : (step checked catalog (.typeHole "initial" (key both)) typeBoth).typed = true := by
+    unfold MoveOn.typed
+    rw [show (step checked catalog (.typeHole "initial" (key both)) typeBoth).after = typed from rfl,typedSaved]
+    rfl
+  have reportOK : (step typed catalog (.attemptFill "initial") report).heldResult = true := by
+    unfold MoveOn.heldResult
+    rw [show (step typed catalog (.attemptFill "initial") report).after = afterReport from rfl,beforeAsk.1]
+    rfl
+  simp only [trace,TraceOn.saved,drive,firstChoice,show workerReply listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+    show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
+    show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,supply,typeChoice,
+    show workerReply checked catalog (.typeHole "initial" (key both)) = typeBoth from rfl,
+    show (step checked catalog (.typeHole "initial" (key both)) typeBoth).after = typed from rfl,
+    show (SituatedMove.step catalog checked (.typeHole "initial" (key both)) typeBoth).2 = catalog from rfl,
+    show extend [both] checked catalog (.typeHole "initial" (key both)) typeBoth = [both] from rfl,tryChoice,
+    show workerReply typed catalog (.attemptFill "initial") = report from rfl,
+    show (step typed catalog (.attemptFill "initial") report).after = afterReport from rfl,
+    show (SituatedMove.step catalog typed (.attemptFill "initial") report).2 = catalog from rfl,
+    show extend [both] typed catalog (.attemptFill "initial") report = [both] from rfl,afterChoice.1,
+    show workerReply afterReport catalog ask = .proposals [draft] from rfl,
+    show (step afterReport catalog ask (.proposals [draft])).after = asked from rfl,
+    show (SituatedMove.step catalog afterReport ask (.proposals [draft])).2 = catalog from rfl,
+    openRow,Bool.false_eq_true,if_false,Ending.advance,List.any_cons,typedOK,reportOK]
+  exact ⟨rfl,trivial,trivial,rfl⟩
+
+theorem firstClickWork : WholeClick.click startCase workerReply =
+    .work (run freshRaw) "a" (.act (.fitRow "initial") [] []) {trace with listIssue := none} := by
+  have fed : startCase.fed = freshRaw := rfl
+  have lookup : WholeClick.lookup startCase 1 = some mission := by
+    simp [WholeClick.lookup,fed,disposed]
+    rfl
+  have decision : WholeClick.decide startCase =
+      .work (run freshRaw) 1 mission input listedStart catalog (.act (.fitRow "initial") [] []) [] := by
+    unfold WholeClick.decide
+    dsimp only
+    simp only [fed,pickedFirst,lookup]
+    rw [dif_neg (show SelectionMissionField.Example.a.kind ≠ .set [] by decide)]
+    rw [if_neg (show ¬ ((startCase.text mission.id).source ≠ input.text.source ∨
+      (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
+    rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
+      (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
+      mission.id from not_not.mpr rfl)]
+
+    change DecisionOn.work (run freshRaw) 1 mission input listedStart catalog (WholeClick.plan listedStart catalog []) [] = _
+    rw [firstChoice]
+  rw [WholeClick.click, decision]
+  rfl
+
+theorem savedFirstWork : store' startCase workerReply = Function.update startCase.saved "a" (some savedCase) := by
+  rw [store',firstClickWork]
+  have four : trace.moves.length = 4 := by simpa using congrArg List.length firstWork.1
+  simp only [storeAt,closeStore,plannedLength,four,le_refl,if_true,List.take_of_length_le four.le]
+  have e : ({trace with listIssue := none} : TraceOn Bool).saved = savedCase := firstWork.2.2.2
+  dsimp only at e ⊢
+  rw [firstWork.2.2.1] at e ⊢
+  dsimp only
+  rw [e]
+  have w : saveMoves startCase.saved "a" trace.moves =
+      if trace.moves.isEmpty then startCase.saved else Function.update startCase.saved "a" (some trace.last) :=
+    savedLast workerReply 4 listedStart catalog startCase.saved "a" []
+  rw [w]
+  split <;> simp
+
+theorem stopped : WholeClick.click laterCase workerReply = .noMission (run laterCase.fed) ∧
+    store' laterCase workerReply = laterCase.saved := by
+  have st : laterCase.saved = Function.update startCase.saved "a" (some savedCase) := savedFirstWork
+  have empty : SelectionFeasibility.fromSave (some savedCase) = WholeClick.Example.Changed.failedChance "a" := by
+    apply Subtype.ext
+    change SelectionFeasibility.chance (SelectionFeasibility.read savedCase) = 2/11
+    rw [SelectionFeasibility.read,savedCase,SelectionFeasibility.lengthReading,draftSaved]
+    simp only [Bool.true_or,if_true,List.append_nil]
+    rw [SelectionFeasibility.readings,beforeAsk.1]
+    exact SelectionFeasibility.mismatch
+  have openRow : delivered savedCase = false := by
+    rw [savedCase,draftSaved]
+    change delivered afterReport = false
+    rw [delivered,reportOpens.1]
+    simp [settled,reportOpens.1,hole,parent,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff,beforeAsk.2.1,beforeAsk.2.2.1]
+  have no : WholeClickDelivered.pending savedCase = true := by
+    simp [WholeClickDelivered.pending,savedCase,appendPassive,draftSaved,beforeAsk.1,judgments,
+      LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
+  have fed : laterCase.fed = {freshRaw with pending := (· == "a"), feasible := WholeClick.Example.Changed.failedChance} := by
+    unfold ClickInputOn.fed WholeClickDelivered.feedOn
+    rw [st]
+    congr 1
+    · simp [laterCase,startCase,startInput,freshRaw,WholeClick.Example.raw,WholeClickDelivered.markOn,mission,
+        SelectionMissionField.Example.a,SelectionMissionField.Example.b,SelectionMissionField.Example.e,
+        SelectionMissionField.Example.row,SelectionMissionField.Row.id,openRow]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; simp [no,laterCase,startCase,startInput,freshRaw,WholeClick.Example.raw]
+      · simp [h,startCase,startInput,laterCase,freshRaw,WholeClick.Example.raw,SelectionRunRecord.Example.one,SelectionRunRecord.Example.raw]
+    · funext i
+      by_cases h : i = "a"
+      · subst i; exact empty
+      · simp [h,startCase,startInput,freshRaw,WholeClick.Example.raw,WholeClick.Example.Changed.failedChance]
+        apply Subtype.ext
+        rfl
+  apply WholeClick.noMission
+  rw [fed,pickedAfterReport]
+
+theorem resumeChoice : WholeClick.plan savedCase catalog [both] =
+    .act (.splitBy "initial" "divide") [] [] :=
+  (lengthPlan _ _ _ _ _ _).trans afterChoice.2
+end Worker
+
 end
 end DarkTower.WarMachine.WholeClick.SplitExample

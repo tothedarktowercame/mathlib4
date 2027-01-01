@@ -357,6 +357,122 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
   · simp [LifecycleSplit.reviewReply,closed] at mem
     exact old _ _ _ _ _ _ mem id
 
+/-- A typed row can be split after a worker report. Neither a child
+nor a restored parent can be an untyped row in a reached history. -/
+def noUntyped (s : SavedOn V) :=
+  (∀ r ∈ s.mission.rows, r.hole.typing ≠ .untyped) ∧
+  ∀ e ∈ s.splits, e.accepted = true → e.proposal.parent.hole.fillClaim.isSome
+
+theorem keepTyped (s : SavedOn V) (h : noUntyped s) :
+    noUntyped (LifecycleSplit.restoreCompleted s) := by
+  refine ⟨?_,by rw [LifecycleSplit.restoreSplits]; exact h.2⟩
+  have parents := h.2
+  have oldRows := h.1
+  unfold LifecycleSplit.restoreCompleted
+  generalize hs : s.splits = es at parents ⊢
+  clear hs h
+  induction es with
+  | nil => exact oldRows
+  | cons e es ih =>
+    rw [List.foldr_cons]
+    have old := ih (fun d hd => parents d (List.mem_cons_of_mem _ hd))
+    split
+    · rename_i yes
+      unfold LifecycleSplit.restored
+      split
+      · intro r hr
+        rcases List.mem_cons.mp hr with rfl|mem
+        · have typed := parents e (by simp) yes
+          unfold LifecycleSplit.parentNow
+          split <;> cases t : e.proposal.parent.hole.typing <;>
+            simp [LifecycleHoleContext.fill,LifecycleHole.Hole.fillClaim,t] at typed ⊢
+        · obtain ⟨u,hu,rfl⟩ := List.mem_map.mp mem
+          rw [(LifecycleSplit.joinedFields _ _ _).1]
+          exact old u hu
+      · exact old
+    · exact old
+
+theorem typedStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
+    (h : noUntyped s) : noUntyped (apply c s a v) := by
+  have write (r : LifecycleHoleRows.Row) (e : EntryOn V) (t : r.hole.typing ≠ .untyped) :
+      noUntyped (writeFill s r e) := by
+    refine ⟨?_,h.2⟩
+    intro u hu
+    simp [writeFill] at hu
+    obtain ⟨z,hz,rfl⟩ := hu
+    split <;> first | exact t | exact h.1 z hz
+  cases a <;> cases v <;> dsimp only [apply] <;> try exact h
+  · rename_i id xs
+    split
+    · exact h
+    · refine ⟨by rw [fitKeeps]; exact h.1,?_⟩
+      have eq : (xs.foldl (LifecycleClick.recordFit c id) s).splits = s.splits := by
+        rename_i nonempty
+        clear h write nonempty
+        induction xs generalizing s with
+        | nil => rfl
+        | cons a xs ih => rw [List.foldl_cons,ih]; rfl
+      rw [eq]; exact h.2
+  · split <;> exact h
+  · split
+    · rename_i ok
+      exact (h.1 _ ok.choose_spec.1.listed ok.choose_spec.1.untyped).elim
+    · split <;> exact h
+  · split <;> exact h
+  · split
+    · exact h
+    split
+    · exact h
+    · split
+      · rename_i ok
+        have t := ok.2.1
+        split
+        · apply keepTyped
+          apply write
+          simp
+        · apply write; simp [t]
+      · exact h
+  · split
+    · exact h
+    · split
+      · rename_i ok
+        apply write; simp [ok.2.1]
+      · exact h
+  · split <;> exact h
+  · unfold LifecycleSplit.reviewReply
+    split
+    · exact h
+    split
+    · exact h
+    split
+    · exact h
+    dsimp only
+    split
+    · rename_i ok
+      simp only [LifecycleSplit.split,if_pos ok]
+      apply keepTyped
+      constructor
+      · intro r hr
+        obtain ⟨u,hu,mem⟩ := List.mem_flatMap.mp hr
+        unfold LifecycleSplit.replace at mem
+        split at mem
+        · obtain ⟨p,hp,rfl⟩ := List.mem_map.mp mem
+          simp [LifecycleSplit.child,LifecycleHoleContext.fill]; split <;> simp
+        · rw [List.mem_singleton.mp mem]
+          exact h.1 u hu
+      · intro e he yes
+        rcases List.mem_append.mp he with old|new
+        · exact h.2 e old yes
+        · rw [List.mem_singleton.mp new]
+          exact ok.1.typed
+    · rename_i bad
+      simp only [LifecycleSplit.split,if_neg bad]
+      refine ⟨h.1,?_⟩
+      intro e he yes
+      rcases List.mem_append.mp he with old|new
+      · exact h.2 e old yes
+      · simp [List.mem_singleton.mp new,bad] at yes
+
 theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     (one : oneRow s) (fresh : s.splits = []) (single : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped →
       ∃ v, s.mission.wantOf r.hole.id = {v} ∧ LifecycleClick.singleHistory s r.hole.id v) :
@@ -366,6 +482,8 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     intro r h
     obtain ⟨v,_,hv⟩ := single r h.1 h.2.2.1
     exact h.2.2.2.2 (LifecycleClick.noSinglePart _ _ _ _ hv)
+  have never (t : SavedOn V) (w : ViewOn V) (h : noUntyped t) : ∀ r, ¬ LifecycleClick.maySplit w t r :=
+    fun r ok => h.1 r ok.1 ok.2.2.1
   suffices ∀ ps, ∀ r, ¬ LifecycleClick.maySplit (drive reply n s c ps).view (drive reply n s c ps).last r from this []
   induction n generalizing s c with
   | zero => intro ps; exact none s c single
@@ -375,7 +493,29 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
     split <;> try exact none s c single
     rename_i a p h _
     let v := reply s c a
-    have closed : ∀ r, ¬ LifecycleSplit.canAsk c s r := fun r h => none s c single r h.1
+    by_cases has : ∃ r ∈ s.mission.rows, r.hole.typing = .untyped
+    case neg =>
+      have all : noUntyped s := ⟨fun r hr t => has ⟨r,hr,t⟩,by simp [fresh]⟩
+      have rest (m : ℕ) (u : SavedOn V) (w : ViewOn V) (supply : Supply V) (h : noUntyped u) :
+          noUntyped (drive reply m u w supply).last := by
+        induction m generalizing u w supply with
+        | zero => exact h
+        | succ m ih =>
+          rw [drive]
+          split <;> try exact h
+          exact ih _ _ _ (typedStep _ _ _ _ h)
+      exact never _ _ (rest _ _ _ _ (typedStep _ _ _ _ all))
+    obtain ⟨t,ht,untyped⟩ := has
+    have closed : ∀ r, ¬ LifecycleSplit.canAsk c s r := by
+      rintro r (ask|worker)
+      · exact none s c single r ask.1
+      · obtain ⟨u,rows,_⟩ := one
+        rw [rows] at ht
+        have hr := worker.1.1.1
+        rw [rows] at hr
+        obtain ⟨_,typed⟩ := worker.1.2.2.2.1
+        rw [List.mem_singleton.mp hr,← List.mem_singleton.mp ht,untyped] at typed
+        contradiction
     have step := rowStep s c a v one fresh closed
     refine ih _ _ step.1 ((rowHistory s c a v closed).trans fresh) ?_ _
     intro r hr untyped
@@ -554,8 +694,10 @@ theorem first : decide input = .work (run raw) 1 a x start view (.act (.fitRow "
         start,resumeOn,usable.1,usable.2,Finset.subset_iff]
       exact Finset.pair_comm _ _)
     (SituatedNextMove.noExtra _ _ (by
-      intro r _
-      simp [start,resumeOn,usable.1,LifecycleClick.maySplit,LifecycleClick.narrow]))
+      intro r hr
+      simp [start,resumeOn,usable.1,LifecycleStart.start] at hr
+      subst r
+      simp [start,resumeOn,usable.1,LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.start,LifecycleStart.row,LifecycleClick.maySplit,LifecycleClick.narrow]))
   have found : lookup input 1 = some a := distinctFound
   unfold decide
   dsimp only
@@ -629,9 +771,11 @@ theorem steps :
   refine ⟨eq,?_,held,ok⟩
   apply typePlan _ _ _ p ?_ ?_ (by simp) ⟨rfl,⟨_,held⟩,_,ok⟩ (by
     apply SituatedNextMove.noExtra
-    intro r _
-    rw [eq]
-    simp [LifecycleClick.maySplit,LifecycleClick.narrow,start,resumeOn,usable.1])
+    intro r hr
+    rw [eq] at hr ⊢
+    simp [start,resumeOn,usable.1,LifecycleStart.start] at hr
+    subst r
+    simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.start,LifecycleStart.row,LifecycleClick.maySplit,LifecycleClick.narrow,start,resumeOn,usable.1])
   · rw [eq]
     exact (readList x 0 list usable.1).2.2.1
   · rw [eq] at ask ⊢

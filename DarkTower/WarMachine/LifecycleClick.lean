@@ -802,6 +802,41 @@ def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
   Available s.mission.rows r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧
     (∃ q, r.hole.typing = .typed q) ∧ ¬ waitingNeed s r
 
+/-- The answer cites a trail position, never a row name supplied by the
+operator. Only rows named in that return receive the words. -/
+def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
+  | .operatorAnswer i _ _ true =>
+    match s.trail[i]? with
+    | some (.returned ds _) => ds.any fun item => item.1 == id &&
+        (item.2.contains .notBetter || item.2.contains .operator)
+    | _ => false
+  | _ => false
+
+/-- The worker sees the failed attempts on this statement since the last
+accepted typing of the row. The original entries distinguish the worker's
+words from a judge's evidence, including its receipt. -/
+def workerHistory (s : SavedOn V) (r : Row) : List (EntryOn V) :=
+  match r.hole.typing with
+  | .typed q =>
+    let recent := s.trail.reverse.takeWhile fun
+      | .typing b .. => !(b.before.id == r.hole.id && b.observation.verdict == .adequate)
+      | _ => true
+    recent.reverse.filter fun
+      | .notDone id statement .. => id == r.hole.id && statement == q
+      | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
+      | e => answerFor s r.hole.id e
+  | _ => s.trail.filter (answerFor s r.hole.id)
+
+def reported (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  ∃ id q w reason receipt b next ids,
+    EntryOn.notDone id q w reason receipt b next ids c.textHash ∈ workerHistory s r
+
+/-- A worker's report opens the split question on this version only.
+The typed parent supplies its own statement and current belief. -/
+def workerReady (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  canFill s r r.hole.id ∧ ¬ settled s r ∧ r.hole.place.reading.contentHash = c.textHash ∧
+  2 ≤ (s.mission.wantOf r.hole.id \ finish s).card ∧ reported c s r
+
 theorem refreshAssumed (x : StartInput) (s : SavedOn V) (r : Row) :
     assumed (refresh x s) (reanchor x r) = assumed s r := by
   unfold assumed
@@ -1079,6 +1114,11 @@ def menu (s : SavedOn V) (skip : Row → Prop) (ask : Row → List Action := fun
       (if canFill s r r.hole.id then [Action.attemptFill r.hole.id] else [])).toFinset
 
 def actions (s : SavedOn V) := menu s (settled s) (offer c s)
+
+theorem workerOffer (c : ViewOn V) (s : SavedOn V) (r : Row) (h : workerReady c s r) :
+    Action.attemptFill r.hole.id ∈ actions c s := by
+  simp only [actions,menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
+  exact .inr ⟨r,h.1.1.1,by simp [h.2.1,h.1]⟩
 
 theorem refreshAttempts (x : StartInput) (s : SavedOn V) (i : String) :
     Action.attemptFill i ∈ actions c (refresh x s) ↔ Action.attemptFill i ∈ actions c s := by
@@ -1631,10 +1671,13 @@ def availableParent (s : SavedOn V) (parent : Row) :=
 /-- The click can ask for a split of an untyped row only when it can
 supply the parent's statement from its judged list. A narrow refusal
 alone does not supply that statement. -/
-def canAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+def listedAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
   maySplit c s r ∧ LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "") ∧
     ∃ list, parentStatement s r = some list ∧ list.issue c.textHash = none ∧
       list.goals = s.mission.wantOf r.hole.id
+
+def canAsk (c : ViewOn V) (s : SavedOn V) (r : Row) :=
+  listedAsk c s r ∨ workerReady c s r
 
 /-- At the click boundary the fit must name the actual mission text and
 a pattern already in this view. This is the ordinary library lookup;
@@ -2048,6 +2091,15 @@ theorem passiveFits (r : Row) :
   rw [passiveRefused _ _ h,passiveJudgments _ _ h]
   rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive]
 
+theorem passiveWorker (r : Row) :
+    workerReady c (appendPassive s e) r ↔ workerReady c s r := by
+  have history : reported c (appendPassive s e) r ↔ reported c s r := by
+    rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;>
+      cases t : r.hole.typing <;> simp [reported,workerHistory,appendPassive,t]
+    all_goals simp [answerFor]
+  simp only [workerReady,history]
+  rfl
+
 theorem passiveOffers (r : Row) :
     offer c (appendPassive s e) r = offer c s r := by
   simp only [offer,passiveFits c s e h,passiveNeeds s e h]
@@ -2271,31 +2323,6 @@ theorem refuseRevision (s : SavedOn V) (i q : String) (o : HoleObservation) (ids
     apply c s (.attemptFill i) (.fill q o ids) =
       {s with trail := s.trail ++ [.rejected (.attemptFill i) .reusedRevision (.fill q o ids)]} := by
   simp [apply,id,same]
-/-- The answer cites a trail position, never a row name supplied by the
-operator. Only rows named in that return receive the words. -/
-def answerFor (s : SavedOn V) (id : String) : EntryOn V → Bool
-  | .operatorAnswer i _ _ true =>
-    match s.trail[i]? with
-    | some (.returned ds _) => ds.any fun item => item.1 == id &&
-        (item.2.contains .notBetter || item.2.contains .operator)
-    | _ => false
-  | _ => false
-
-/-- The worker sees the failed attempts on this statement since the last
-accepted typing of the row. The original entries distinguish the worker's
-words from a judge's evidence, including its receipt. -/
-def workerHistory (s : SavedOn V) (r : Row) : List (EntryOn V) :=
-  match r.hole.typing with
-  | .typed q =>
-    let recent := s.trail.reverse.takeWhile fun
-      | .typing b .. => !(b.before.id == r.hole.id && b.observation.verdict == .adequate)
-      | _ => true
-    recent.reverse.filter fun
-      | .notDone id statement .. => id == r.hole.id && statement == q
-      | .fill statement o .. => o.holeId == r.hole.id && statement == q && o.value == .recordedMismatch
-      | e => answerFor s r.hole.id e
-  | _ => s.trail.filter (answerFor s r.hole.id)
-
 theorem unanswered (s : SavedOn V) (i : String) :
     apply c s (.attemptFill i) .nothing =
       {s with trail := s.trail ++ [.rejected (.attemptFill i) .wrongAction .nothing]} := rfl

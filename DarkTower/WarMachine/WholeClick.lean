@@ -754,7 +754,7 @@ theorem askPlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
 theorem freshPlan (x : StartInput) (f : V) (c : ViewOn V) (ps : Supply V := []) :
     plan (LifecycleClick.fresh x f) c ps = .act (.fitRow "initial") [] [] :=
   askPlan _ _ _ _ (LifecycleClick.freshOpen x f) ((LifecycleClick.freshMenu c x f).trans (Finset.pair_comm _ _))
-    (SituatedNextMove.noExtra _ _ (fun _ _ => LifecycleClick.noSplitAtStart _ _ _ _))
+    (SituatedNextMove.noExtra _ _ (fun _ _ => LifecycleSplit.noEarlyAsk _ _ _ _))
 
 theorem typePlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (p : FittedPattern V)
     (openRow : LifecycleClick.delivered s = false)
@@ -778,13 +778,9 @@ theorem oneLiveAttempt (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i j : Str
     (openRow : LifecycleClick.delivered s = false)
     (menu : LifecycleClick.actions c s = {.attemptFill i,.attemptFill j,.stop})
     (low : LifecycleClick.prior s (.attemptFill i) = 1/10)
-    (half : LifecycleClick.prior s (.attemptFill j) = 1/2) :
+    (half : LifecycleClick.prior s (.attemptFill j) = 1/2)
+    (plain : SituatedNextMove.extra c s = []) :
     plan s c ps = .act (.attemptFill j) [] [] := by
-  have plain : SituatedNextMove.extra c s = [] := by
-    apply SituatedNextMove.noWorkEntries
-    intro a ha
-    simp [menu] at ha
-    rcases ha with rfl|rfl|rfl <;> simp
   let ht : 2 ≤ plannedLength := by decide
   have work := SituatedHandOver.halfIn c s j (by simp [menu]) half
   have empty : names c s = [] := by
@@ -839,16 +835,20 @@ theorem oneLiveAttempt (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i j : Str
   rfl
 
 
+theorem oneFactPlan [Subsingleton V] (s : SavedOn V) (c : ViewOn V) (i : String)
+    (one : LifecycleClick.actions c s = {.attemptFill i,.stop}) :
+    SituatedNextMove.extra c s = [] := by
+  apply SituatedNextMove.noWorkEntries _ _ _ (fun r _ => SituatedNextMove.singleFact c s r)
+  intro a ha
+  simp [one] at ha
+  rcases ha with rfl|rfl <;> simp
+
 theorem fillPlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
     (openRow : LifecycleClick.delivered s = false)
     (one : LifecycleClick.actions c s = {.attemptFill i,.stop})
-    (half : LifecycleClick.prior s (.attemptFill i) = 1/2) :
+    (half : LifecycleClick.prior s (.attemptFill i) = 1/2)
+    (plain : SituatedNextMove.extra c s = []) :
     plan s c ps = .act (.attemptFill i) [] [] := by
-  have plain : SituatedNextMove.extra c s = [] := by
-    apply SituatedNextMove.noWorkEntries
-    intro a ha
-    simp [one] at ha
-    rcases ha with rfl|rfl <;> simp
   have mem := SituatedHandOver.halfIn c s i (by simp [one]) half
   apply singlePlan _ _ _ _ openRow one <;> try exact plain
   · intro k h
@@ -862,10 +862,11 @@ theorem writePlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
     (one : LifecycleClick.actions c s = {.writePattern i,.stop}) :
     plan s c ps = .act (.writePattern i) [] [] := by
   have plain : SituatedNextMove.extra c s = [] := by
-    apply SituatedNextMove.noWorkEntries
-    intro a ha
-    simp [one] at ha
-    rcases ha with rfl|rfl <;> simp
+    apply SituatedNextMove.noAttemptEntries
+    · intro a ha
+      simp [one] at ha
+      rcases ha with rfl|rfl <;> simp
+    · simp [one]
   let ht : 2 ≤ plannedLength := by decide
   have table : SituatedMove.catalogue c s ps = .inr [] := by
     have no : names c s = [] := by
@@ -933,7 +934,7 @@ theorem passiveExtra : SituatedNextMove.extra c (appendPassive s e) = SituatedNe
     simp only [LifecycleSplit.pending,eq,LifecycleSplit.sharesMatch]
     rcases quiet with ⟨_,_,rfl⟩ | ⟨_,_,_,rfl⟩ | ⟨_,_,_,_,rfl⟩ <;> simp [appendPassive,LifecycleClick.prior]
   have ask (r : LifecycleHoleRows.Row) : LifecycleSplit.canAsk c (appendPassive s e) r ↔ LifecycleSplit.canAsk c s r := by
-    simp only [LifecycleSplit.canAsk,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleSplit.passiveParent s e quiet]
+    simp only [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.passiveWorker c s e quiet,LifecycleClick.maySplit,LifecycleClick.passiveNarrow c s e quiet,LifecycleSplit.passiveParent s e quiet]
     rfl
   unfold SituatedNextMove.extra
   simp only [LifecycleSplit.askNow,ask,pend,LifecycleClick.passiveNeeds s e quiet]
@@ -1381,7 +1382,7 @@ theorem typeFit : plan (LifecycleClick.fitted x q) (LifecycleClick.seen x) [Life
   have named : LifecycleClick.heldFit (LifecycleClick.seen x) (LifecycleClick.state x .untyped (1/2) l) "initial" p q :=
     ⟨⟨rfl,rfl,by simp [p,LifecycleClick.seen,LifecycleClick.keys]⟩,⟨_,_,List.mem_singleton_self _,rfl,rfl⟩,
       by simp [LifecycleClick.refused,LifecycleClick.state,l]⟩
-  apply typePlan _ _ _ p ?_ _ (by simp [p]) ⟨rfl,⟨q,named⟩,LifecycleStart.row x,ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,LifecycleClick.state,l])
+  apply typePlan _ _ _ p ?_ _ (by simp [p]) ⟨rfl,⟨q,named⟩,LifecycleStart.row x,ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,l])
   · exact LifecycleClick.freshOpen x ()
   have one : LifecycleClick.offer (LifecycleClick.seen x) (LifecycleClick.state x .untyped (1/2) l)
       (LifecycleStart.row x) = [.typeHole "initial" (LifecycleClick.key p)] := by
@@ -1401,6 +1402,7 @@ theorem attemptFit (ps : Supply Unit) :
     Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start])
   · exact SituatedMove.Example.typedMenu _ _ _ _
   · rfl
+  · exact oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _)
 
 theorem firstPair (v : Reply) (f : v (LifecycleClick.resume x none) (LifecycleClick.seen x) fitStep.action = v₀)
     (answer : Verdict) (t : v (LifecycleClick.fitted x q) (LifecycleClick.seen x) typeStep.action = answer) :
@@ -1648,7 +1650,7 @@ theorem retryAtHalf :
   refine ⟨rfl,?_,?_⟩
   · apply fillPlan _ _ _ _ (by simp [LifecycleClick.delivered,LifecycleClick.settled,LifecycleFirstFit.facts,
         LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
-        Finset.subset_iff,state,row,LifecycleStart.start]) (SituatedMove.Example.typedMenu _ _ _ _) rfl
+        Finset.subset_iff,state,row,LifecycleStart.start]) (SituatedMove.Example.typedMenu _ _ _ _) rfl (oneFactPlan _ _ _ (SituatedMove.Example.typedMenu _ _ _ _))
   · rw [(LifecycleClick.run_two x q).2.1]
     simp [workerHistory,state,row,judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,
       LifecycleFirstFit.proposal]
@@ -1791,7 +1793,7 @@ theorem declineStep (n : ℕ) (h : n < 4) (ps : Supply Unit := []) :
       LifecycleHoleWork.CanWork,LifecycleClick.canFill,LifecycleHoleRows.Available] at offer ⊢
     exact (congrArg (fun z => insert Action.stop z.toFinset) offer).trans (Finset.pair_comm _ _)
     apply SituatedNextMove.noTextList
-    cases hp : List.range n <;> simp [LifecycleSplit.parentStatement,LifecycleClick.state,declinedState,declined,hp]
+    cases hp : List.range n <;> simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,declinedState,declined,hp]
   · have old : (offered n).patternHash ∉ LifecycleClick.answered "initial" fourView.textHash (declinedState n) := by
       simp [LifecycleClick.answered,LifecycleClick.refused,declinedState,LifecycleClick.state,
         List.filterMap_map,declined,LifecycleClick.note,LifecycleClick.citation,
@@ -1935,7 +1937,7 @@ theorem writtenThenDelivered :
     exact Finset.pair_comm _ _
     apply SituatedNextMove.noTextList
     rw [bb]
-    simp [LifecycleSplit.parentStatement,LifecycleClick.state,m,l]
+    simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,m,l]
   have typedP : plan f d [LifecycleClick.alternative x,LifecycleClick.alternative x] =
       .act (.typeHole "initial" (LifecycleClick.key (LifecycleClick.alternative x))) [] [] := by
     rw [ff,show d = LifecycleClick.enlarged x from h.2.2.1]
@@ -1951,7 +1953,7 @@ theorem writtenThenDelivered :
         (LifecycleStart.row x) = [LifecycleClick.key (LifecycleClick.alternative x)] :=
       LifecycleClick.lastFit _ named (LifecycleClick.alternate x n ok) m rfl (by simp [m,l])
     apply typePlan _ _ _ (LifecycleClick.alternative x) ?_ _ (by simp)
-      ⟨rfl,⟨q,named⟩,LifecycleStart.row x,LifecycleClick.alternate x n ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,LifecycleClick.state,n,m,l])
+      ⟨rfl,⟨q,named⟩,LifecycleStart.row x,LifecycleClick.alternate x n ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,n,m,l])
     · exact LifecycleClick.freshOpen x ()
     simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
@@ -1982,6 +1984,14 @@ theorem writtenThenDelivered :
         LifecycleHoleWork.CanWork,LifecycleClick.canFill,LifecycleHoleRows.Available]
       exact Finset.pair_comm _ _
     · rfl
+    · apply SituatedNextMove.noExtra
+      intro r hr
+      rintro (h|h)
+      · have rowEq := h.1.2.2.1
+        simp [LifecycleClick.state,LifecycleStart.row] at hr
+        subst r
+        contradiction
+      · exact SituatedNextMove.singleFact _ _ _ h
   have firstStep : (step s c (.fitRow "initial") (LifecycleClick.noneAnswer x)).after = a := by
     rw [show a = LifecycleClick.click c s _ from rfl,LifecycleClick.click,h.1]; rfl
   have writeStep : (step a c (.writePattern "initial") (LifecycleClick.supply x)).after = b := by
@@ -2052,7 +2062,9 @@ theorem firstMove : delivered initial = false ∧
   have openRow : delivered initial = false := by
     simp [delivered,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
       held,Filled,Finset.subset_iff]
-  refine ⟨openRow,fillPlan _ _ _ _ openRow ?_ rfl⟩
+  refine ⟨openRow,fillPlan _ _ _ _ openRow ?_ rfl ?_⟩
+  swap
+  · apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleClick.narrow,LifecycleClick.reported,LifecycleClick.workerHistory]
   simp [actions,LifecycleClick.menu,settled,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
     held,Filled,Finset.subset_iff,LifecycleHoleWork.CanWork,canFill,Available,waitingNeed,met,
     assumed,List.idxOf_cons]
@@ -2065,7 +2077,7 @@ theorem secondMove : delivered m₁.after = false ∧
       first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
       canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs]
-  refine ⟨openRow,fillPlan _ _ _ _ openRow ?_ ?_⟩
+  refine ⟨openRow,fillPlan _ _ _ _ openRow ?_ ?_ ?_⟩
   simp [actions,LifecycleClick.menu,settled,m₁,step,reply,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,initial,
     first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
     LifecycleHoleWork.CanWork,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
@@ -2074,6 +2086,11 @@ theorem secondMove : delivered m₁.after = false ∧
   · simp [LifecycleClick.prior,m₁,step,reply,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,initial,
       first,other,row,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
       LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs]
+  · apply SituatedNextMove.noExtra
+    simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,m₁,step,reply,SituatedMove.step,
+      LifecycleClick.apply,LifecycleClick.writeFill,initial,first,other,row,LifecycleClick.fresh,LifecycleClick.freshFor,
+      LifecycleClick.narrow,LifecycleClick.reported,LifecycleClick.workerHistory,canFill,Available,LifecycleClick.evidence,
+      LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs]
 
 theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after = {true,false} := by
   let s := m₂.after
@@ -2175,6 +2192,13 @@ theorem otherWork :
     simp [or_comm,or_assoc]
   · simp [LifecycleClick.prior]
   · simp [LifecycleClick.prior]
+  · apply SituatedNextMove.noWorkEntries
+    · simp [actions,LifecycleClick.menu,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
+        held,Filled,Finset.subset_iff,LifecycleHoleWork.CanWork,canFill,Available,waitingNeed]
+    · intro r hr
+      apply SituatedNextMove.oneFact
+      change (if r.hole.id = "initial" then ({true} : Finset Bool) else {false}).card ≤ 1
+      split <;> simp
 
 end TwoFacts
 
@@ -2421,9 +2445,9 @@ theorem refusedFirst :
     rw [show firstReply (LifecycleClick.resume x none) (seen x) (.fitRow "initial") = oldFit from rfl,
       f,show (SituatedMove.step (seen x) (LifecycleClick.resume x none) (.fitRow "initial") oldFit).2 = seen x from rfl,
       show extend [] (LifecycleClick.resume x none) (seen x) (.fitRow "initial") oldFit = [pattern x] from rfl,
-      later l 2 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
-      later (l ++ [mismatch]) 1 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
-      later (l ++ [mismatch] ++ [mismatch]) 0 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
+      later l 2 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
+      later (l ++ [mismatch]) 1 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
+      later (l ++ [mismatch] ++ [mismatch]) 0 rfl rfl (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,l,oldNote]) rfl,
       show state x .untyped (1/2) (l ++ [mismatch] ++ [mismatch] ++ [mismatch]) = before from rfl,drive]
     simp only [openRow,Bool.false_eq_true,if_false,Ending.advance]
     rfl
@@ -2501,7 +2525,7 @@ theorem revisedFit : plan revised (seen y) [] = .act (.fitRow "initial") [] [] �
       history,oldNote,mismatch,Finset.subset_iff]
     exact Finset.pair_comm _ _
     apply SituatedNextMove.noTextList
-    simp [LifecycleSplit.parentStatement,state,revised,history,oldNote]
+    simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,revised,history,oldNote]
   · have named : LifecycleClick.askable (seen y) revised "initial" (pattern y) :=
       ⟨⟨rfl,rfl,by simp [seen,LifecycleClick.keys]⟩,revisedStart.2.2.2⟩
     simp only [step,SituatedMove.step,LifecycleClick.fitReply,LifecycleClick.apply,List.isEmpty_cons,
@@ -2523,7 +2547,7 @@ theorem revisedTyping :
     LifecycleClick.eligible y fitted₂.trail (by
       simp [LifecycleClick.judgments,fitted₂,state,history,oldNote,mismatch,LifecycleFirstFit.openQuestion])
   constructor
-  · apply typePlan _ _ _ (pattern y) ?_ _ (by simp) ⟨rfl,⟨q,named⟩,row y,ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,LifecycleClick.state,fitted₂,history,oldNote])
+  · apply typePlan _ _ _ (pattern y) ?_ _ (by simp) ⟨rfl,⟨q,named⟩,row y,ok⟩ (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state,fitted₂,history,oldNote])
     · exact LifecycleClick.freshOpen y ()
     have one : LifecycleClick.offer (seen y) fitted₂ (row y) = [.typeHole "initial" (key (pattern y))] := by
       rw [LifecycleClick.offer,LifecycleClick.lastFit _ named ok history rfl (by simp [history,oldNote,mismatch])]
@@ -2583,6 +2607,14 @@ theorem secondClick :
         LifecycleClick.canFill,LifecycleHoleRows.Available]
       exact Finset.pair_comm _ _
     · rfl
+    · apply SituatedNextMove.noExtra
+      intro r hr
+      rintro (h|h)
+      · have rowEq := h.1.2.2.1
+        simp [typed₂,state,row] at hr
+        subst r
+        contradiction
+      · exact SituatedNextMove.singleFact _ _ _ h
   have pass : (step typed₂ (seen y) (.attemptFill "initial") v₂).after = passed₂ := by
     change LifecycleClick.apply (seen y) typed₂ (.attemptFill "initial") v₂ = passed₂
     have h := LifecycleClick.fillClick (seen y) y q (history ++ [.fitted (note (pattern y) q) .fits,
@@ -2651,6 +2683,14 @@ theorem keepStatement :
   have pick : plan s (seen y) [] = .act (.attemptFill "initial") [] [] := by
     rw [show s = _ from t.2.1]
     apply fillPlan _ _ _ _ (by rw [← t.2.1]; exact t.2.2.2.1) _ rfl
+    · apply SituatedNextMove.noExtra
+      intro r hr
+      rintro (h|h)
+      · have rowEq := h.1.2.2.1
+        simp [state,row] at hr
+        subst r
+        contradiction
+      · exact SituatedNextMove.singleFact _ _ _ h
     simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.settled,LifecycleFirstFit.facts,
       LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       Finset.subset_iff,state,row,LifecycleStart.start,LifecycleHoleWork.CanWork,LifecycleClick.canFill,
@@ -2746,7 +2786,7 @@ theorem oldClick : store' i₁ oldReply "a" = some oldSave := by
     exact plain
   let t := state x .untyped (1/2) (declined.trail ++ [mismatch])
   have a : plan declined (seen x) [pattern x] = .act (.fitRow "initial") [] [] := by
-    apply ask _ _ _ rfl (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,state])
+    apply ask _ _ _ rfl (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state])
     simp [LifecycleClick.fitsInHand,state,LifecycleClick.refused,LifecycleClick.judge,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
       LifecycleClick.note,LifecycleClick.citation,pattern,LifecycleClick.patternOn,seen,row]
@@ -2754,7 +2794,7 @@ theorem oldClick : store' i₁ oldReply "a" = some oldSave := by
   have stepOne : (step declined (seen x) (.fitRow "initial") .nothing).after = t := rfl
   have stepTwo : (step t (seen x) (.fitRow "initial") .nothing).after = oldLast := rfl
   have b' : plan t (seen x) [pattern x] = .act (.fitRow "initial") [] [] := by
-    apply ask _ _ _ rfl (by apply SituatedNextMove.noTextList; simp [LifecycleSplit.parentStatement,state,declined])
+    apply ask _ _ _ rfl (by apply SituatedNextMove.noTextList; simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,declined])
     simp [LifecycleClick.fitsInHand,declined,state,LifecycleClick.refused,LifecycleClick.judge,
       LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
       LifecycleClick.note,LifecycleClick.citation,pattern,LifecycleClick.patternOn,seen,row,mismatch]
@@ -2825,7 +2865,7 @@ theorem movedFile :
       LifecycleHoleRows.Available] at one ⊢
     exact (congrArg (fun z => insert Action.stop z.toFinset) one).trans (Finset.pair_comm _ _)
     apply SituatedNextMove.noTextList
-    simp [LifecycleSplit.parentStatement,state,oldSave,LifecycleClick.appendPassive,oldLast,declined]
+    simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,oldSave,LifecycleClick.appendPassive,oldLast,declined]
 
 theorem typingChanged :
     let i := input₂ (store' i₁ oldReply)
@@ -2858,7 +2898,7 @@ theorem typingChanged :
       · simp [oldSave,LifecycleClick.appendPassive,oldLast,declined,state,mismatch,LifecycleClick.note,LifecycleClick.citation,pattern,
           LifecycleClick.patternOn,seen,x,y,input3,pin,pin₂,fromRow,a₂]
       · apply SituatedNextMove.noTextList
-        simp [LifecycleSplit.parentStatement,state,oldSave,LifecycleClick.appendPassive,oldLast,declined]
+        simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,state,oldSave,LifecycleClick.appendPassive,oldLast,declined]
     exact pick
   · refine (noMission _ _ ?_).1
     have fed : (input₂ (store' i₁ oldReply)).fed = {raw₂ with feasible := failedChance} := by

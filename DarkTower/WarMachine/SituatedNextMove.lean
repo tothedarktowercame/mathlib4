@@ -76,26 +76,25 @@ def splitAction : SituatedSplitRow.Candidate V → Action
 
 def planMenu := actions c s ∪ ((extra c s).map splitAction).toFinset
 
-theorem noExtra (h : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.maySplit c s r) :
+theorem noExtra (h : ∀ r ∈ s.mission.rows, ¬ LifecycleSplit.canAsk c s r) :
     extra c s = [] := by
   apply List.flatMap_eq_nil_iff.mpr
   intro r hr
-  have no : ¬ LifecycleSplit.canAsk c s r := fun t => h r hr t.1
-  simp [LifecycleSplit.askNow,no]
+  simp [LifecycleSplit.askNow,h r hr]
 
-theorem noTextList (h : ∀ r ∈ s.mission.rows, LifecycleSplit.parentStatement s r = none) :
-    extra c s = [] := by
-  apply List.flatMap_eq_nil_iff.mpr
-  intro r hr
-  have no := LifecycleSplit.noList c s r (h r hr)
-  simp [LifecycleSplit.askNow,no]
+theorem noTextList (h : ∀ r ∈ s.mission.rows,
+    LifecycleSplit.parentStatement s r = none ∧ ¬ LifecycleClick.workerReady c s r) :
+    extra c s = [] :=
+  noExtra _ _ fun r hr => LifecycleSplit.noList c s r (h r hr).1 (h r hr).2
 
-theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k)) :
+theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
+    (noWorker : ∀ r ∈ s.mission.rows, ¬ LifecycleClick.workerReady c s r) :
     extra c s = [] := by
   apply List.flatMap_eq_nil_iff.mpr
   intro r hr
   have no : ¬ (LifecycleSplit.canAsk c s r ∧ LifecycleClick.needsWrite r.hole.id c.textHash s.trail.reverse = false) := by
     rintro ⟨ok,write⟩
+    have ok := ok.resolve_right (noWorker r hr)
     have each (a : Action) (mem : a ∈ LifecycleClick.offer c s r) : a ∈ actions c s := by
       simp only [actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
       exact .inr ⟨r,hr,by simp [ok.1.2.2.2.1,ok.2.1,mem]⟩
@@ -106,6 +105,23 @@ theorem noWorkEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (
       exact (h _ (each (.typeHole r.hole.id k) (by simp [LifecycleClick.offer,e]))).2 _ _ rfl
   have ask : ¬ LifecycleSplit.askNow c s r := fun t => no ⟨t.1,t.2.2⟩
   simp [ask,no]
+
+theorem oneFact (r : LifecycleHoleRows.Row) (h : (s.mission.wantOf r.hole.id).card ≤ 1) :
+    ¬ LifecycleClick.workerReady c s r := by
+  intro ready
+  have bound := Finset.card_le_card (Finset.sdiff_subset (s := s.mission.wantOf r.hole.id) (t := finish s))
+  have many := ready.2.2.2.1
+  omega
+
+theorem singleFact [Subsingleton V] (r : LifecycleHoleRows.Row) :
+    ¬ LifecycleClick.workerReady c s r := by
+  apply oneFact
+  exact Finset.card_le_one.mpr fun _ _ _ _ => Subsingleton.elim _ _
+
+theorem noAttemptEntries (h : ∀ a ∈ actions c s, (∀ i, a ≠ .fitRow i) ∧ (∀ i k, a ≠ .typeHole i k))
+    (off : ∀ i, Action.attemptFill i ∉ actions c s) :
+    extra c s = [] :=
+  noWorkEntries _ _ h fun r _ ok => off _ (LifecycleClick.workerOffer c s r ok)
 
 theorem ordinaryMenu (h : extra c s = []) : planMenu c s = actions c s := by
   simp [planMenu,h]
@@ -481,7 +497,7 @@ theorem freshShape (work : Action.fitRow "initial" ∈ additions view noneYet fr
     simp [handChosen view noneYet fresh ht freshFits e] at h
   | some a =>
     have h := (addition view noneYet fresh ht freshFits _).mp (member e)
-    have plain : extra view fresh = [] := noExtra _ _ (fun r _ => LifecycleClick.noSplitAtStart _ _ _ _)
+    have plain : extra view fresh = [] := noExtra _ _ (fun r _ => LifecycleSplit.noEarlyAsk _ _ _ _)
     rcases planKind view noneYet fresh ht freshFits h plain with ⟨k,rfl⟩|⟨i,rfl⟩
     · have p := (SituatedFitRow.offered view fresh k).mpr
         (by simpa [ordinaryMenu view fresh plain] using planOffered view noneYet fresh ht freshFits h)

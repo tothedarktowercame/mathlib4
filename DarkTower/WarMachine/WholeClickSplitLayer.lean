@@ -27,14 +27,14 @@ theorem disposed : dispose freshRaw = .ok account := by
     List.orderedInsert,String.le_iff_toList_le]
   rfl
 set_option maxHeartbeats 1000000 in
-theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
+theorem pickedFor (pending : String → Bool) (p : String → SelectionLumped.Chance) (g : ℝ)
     (score : ∀ i : Fin (N WholeClick.Example.m), SelectionCascadeTrial.score
-      (expand (menu {WholeClick.Example.raw with feasible := p} WholeClick.Example.account)) i =
+      (expand (menu {WholeClick.Example.raw with feasible := p, pending := pending} WholeClick.Example.account)) i =
         some (.ok g)) :
-    selected (run {freshRaw with feasible := p}) =
+    selected (run {freshRaw with feasible := p, pending := pending}) =
       if g < SelectionFeasibility.stop then some 1 else none := by
-  let freshRaw := {freshRaw with feasible := p}
-  let source := {WholeClick.Example.raw with feasible := p}
+  let freshRaw := {freshRaw with feasible := p, pending := pending}
+  let source := {WholeClick.Example.raw with feasible := p, pending := pending}
   have codes : code account = code WholeClick.Example.account := by
     unfold code
     have facts : SelectionMissionField.facts (SelectionBenefitUnrealised.intake account) =
@@ -72,7 +72,7 @@ theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
       mk (SelectionMissionField.field _) (SelectionMissionField.facts _) (code WholeClick.Example.account)
         WholeClick.Example.account source
     rw [codes,facts,fields]
-    have o : obs freshRaw = obs WholeClick.Example.raw := by
+    have o : obs freshRaw = obs source := by
       funext i
       by_cases a : i = "a"
       · subst i; rfl
@@ -80,13 +80,13 @@ theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
       · subst i; rfl
       by_cases e : i = "e"
       · subst i; rfl
-      simp [obs,freshRaw,SplitExample.freshRaw,WholeClick.Example.raw,mission,SelectionMissionField.Example.a,
+      simp [obs,freshRaw,source,SplitExample.freshRaw,WholeClick.Example.raw,mission,SelectionMissionField.Example.a,
         SelectionMissionField.Example.b,SelectionMissionField.Example.e,SelectionMissionField.Example.row,
         SelectionMissionField.Row.id,show ("a" == i) = false by simp [Ne.symm a],
         show ("b" == i) = false by simp [Ne.symm b],show ("e" == i) = false by simp [Ne.symm e]]
-    have link : (SelectionMissionEvidence.missionInputs freshRaw.store (obs WholeClick.Example.raw)
+    have link : (SelectionMissionEvidence.missionInputs freshRaw.store (obs source)
         freshRaw.A freshRaw.promised (SelectionBenefitUnrealised.intake account)).1 =
-        (SelectionMissionEvidence.missionInputs freshRaw.store (obs WholeClick.Example.raw)
+        (SelectionMissionEvidence.missionInputs freshRaw.store (obs source)
         freshRaw.A freshRaw.promised (SelectionBenefitUnrealised.intake WholeClick.Example.account)).1 := by
       funext t
       cases t with
@@ -152,6 +152,40 @@ theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
     rw [pair,List.mem_singleton] at h
     exact congrArg some (Prod.mk.inj h).2
   · exact (ne (Fin.ext (by have a := i.isLt; have b := k.isLt; omega))).elim
+theorem pickedWith (p : String → SelectionLumped.Chance) (g : ℝ)
+    (score : ∀ i : Fin (N WholeClick.Example.m), SelectionCascadeTrial.score
+      (expand (menu {WholeClick.Example.raw with feasible := p} WholeClick.Example.account)) i =
+        some (.ok g)) :
+    selected (run {freshRaw with feasible := p}) =
+      if g < SelectionFeasibility.stop then some 1 else none :=
+  pickedFor WholeClick.Example.raw.pending p g score
+
+set_option maxHeartbeats 1000000 in
+theorem pickedAfterReport :
+    selected (run {freshRaw with pending := (· == "a"), feasible := WholeClick.Example.Changed.failedChance}) = none := by
+  obtain ⟨g,eq,hi⟩ := SelectionFeasibility.failedAny (5/7) (by norm_num) .focused (by decide)
+  rw [SelectionFeasibility.mismatch] at eq
+  refine (pickedFor _ _ g ?_).trans (if_neg hi.not_gt)
+  intro j
+  rw [SelectionLumped.scoredBy,SelectionLumped.label,SelectionLumped.chanceAt]
+  let m := WholeClick.Example.m
+  let a := WholeClick.Example.account
+  let u := menu {WholeClick.Example.raw with pending := (· == "a"), feasible := WholeClick.Example.Changed.failedChance} a
+  have h := List.mem_map_of_mem (f := fun z : Fin (cs a).length × R20Step.Target => (z.1.val,z.2))
+    (List.get_mem (pairs m) j)
+  rw [WholeClick.Example.pairs3,List.mem_singleton] at h
+  have p := congrFun (SelectionRunRecord.Example.polEq a WholeClick.Example.shape) ((pairs m).get j).1
+  dsimp only
+  rw [show u.policies ((pairs u).get j).1 = SelectionBenefitScore.policy from p,
+    show ((pairs u).get j).2 = 1 from (Prod.mk.inj h).2]
+  have read : u.reading ("a",.inl "x") = some (DarkTower.AIF.SlowUpdate.update R1ThreeAxesWitness.uniform
+      R1ThreeAxesWitness.pendingReading [true] (by rw [R1ThreeAxesWitness.evid_pending]; norm_num)) :=
+    SelectionMissionEvidence.singlePending _ _ _ _ _ (show obs WholeClick.Example.pendingRaw "a" = [true] by decide +kernel) rfl rfl
+  change SelectionLumped.evaluate _ ((u.reading ("a",.inl "x")).bind fun v =>
+    SelectionLumped.shape SelectionBenefitScore.policy {SelectionToken.ready} .focused (SelectionR1.belowMass v)) (2/11) = _
+  rw [read,Option.bind_some,SelectionMissionReading.pendingQ]
+  exact eq
+
 theorem pickedFirst : selected (run freshRaw) = some 1 := by
   have pick := pickedWith freshRaw.feasible _ WholeClick.Example.score3
   rw [if_pos (SelectionFeasibility.focusWins _ le_rfl (by norm_num))] at pick

@@ -436,14 +436,8 @@ theorem singleAction (a : Action) (openRow : delivered s = false)
 
 theorem returning (h : InHand c [] s) (openRow : delivered s = false)
     (menu : actions c s = {Action.stop} ∨ ∃ i, actions c s = {.attemptFill i,.stop})
-    (idle : ∀ a ∈ actions c s, a ≠ .stop → a ∉ holeTies c s ∧ a ∉ writes c s) :
+    (idle : ∀ a ∈ actions c s, a ≠ .stop → a ∉ holeTies c s ∧ a ∉ writes c s) (plain : SituatedNextMove.extra c s = []) :
     move c s ht h = .returned (reasons s) := by
-  have plain : SituatedNextMove.extra c s = [] := by
-    apply SituatedNextMove.noWorkEntries
-    intro a ha
-    rcases menu with m|⟨j,m⟩ <;> simp [m] at ha
-    · subst a; simp
-    · rcases ha with rfl|rfl <;> simp
   have empty : additions c [] s ht h = ∅ := by
     apply Finset.eq_empty_iff_forall_notMem.mpr
     intro a mem
@@ -482,7 +476,7 @@ theorem fresh : ∃ p b, decideMove (v x) (initial x) (supplied x) ht = .act (.f
   have menu : actions (v x) (initial x) = {.fitRow "initial",.stop} :=
     (LifecycleClick.freshMenu _ _ _).trans (Finset.pair_comm _ _)
   apply singleAction _ _ _ _ _ (show delivered (initial x) = false from LifecycleClick.freshOpen x ())
-    ((SituatedNextMove.ordinaryMenu _ _ (SituatedNextMove.noExtra _ _ (fun r _ => LifecycleClick.noSplitAtStart _ _ _ _))).trans menu)
+    ((SituatedNextMove.ordinaryMenu _ _ (SituatedNextMove.noExtra _ _ (fun r _ => LifecycleSplit.noEarlyAsk _ _ _ _))).trans menu)
   · intro k hk
     have m := (needed _ _ _).mp hk
     rcases k with ⟨id,k⟩
@@ -523,7 +517,7 @@ theorem afterFit : ∃ p b, decideMove (v x) (fitted x q) (supplied x) ht =
   have plain : SituatedNextMove.extra (v x) (fitted x q) = [] := by
     apply SituatedNextMove.noTextList
     rw [LifecycleClick.fittedOne]
-    simp [LifecycleSplit.parentStatement,LifecycleClick.state]
+    simp [LifecycleClick.workerReady,LifecycleClick.canFill,LifecycleStart.row,LifecycleSplit.parentStatement,LifecycleClick.state]
   apply singleAction _ _ _ _ _ openRow ((SituatedNextMove.ordinaryMenu _ _ plain).trans menu)
   · intro k hk
     have m := (needed _ _ _).mp hk
@@ -553,6 +547,8 @@ theorem afterTyping : ∃ p b, decideMove (v x) (LifecycleClick.first x q) (supp
     rw [run.2.1]; exact typedMenu _ _ _ _
   have plain : SituatedNextMove.extra (v x) (LifecycleClick.first x q) = [] := by
     apply SituatedNextMove.noWorkEntries
+    swap
+    · exact fun r _ => SituatedNextMove.singleFact _ _ _
     intro a ha
     simp [menu] at ha
     rcases ha with rfl|rfl <;> simp
@@ -619,7 +615,7 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
         LifecycleFirstStep.obs LifecycleTurnEFE.returnPolicy 0 at least
     rw [SituatedHandOver.stopScore,EReal.coe_le_coe_iff] at least
     exact (not_le_of_gt LifecycleClick.retryOrder) least
-  exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork
+  exact returning _ _ _ _ out (.inr ⟨_,menu⟩) noWork (by apply SituatedNextMove.noWorkEntries _ _ _ (fun r _ => SituatedNextMove.singleFact _ _ r); intro a ha; rw [menu] at ha; simp at ha; rcases ha with rfl|rfl <;> simp)
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by
@@ -675,7 +671,7 @@ theorem onlyOperator : decideMove (v x) (operator x) [] ht =
     simp [delivered,settled,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
       start,row,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff]
-  rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu])]
+  rw [resolved _ _ _ _ out table,returning _ _ _ _ out (.inl menu) (by simp [menu]) (by apply SituatedNextMove.noAttemptEntries <;> simp [menu])]
   simp [reasons,why,lackingList,LifecycleClick.maySplit,LifecycleClick.narrow,operator,initial,resume,LifecycleClick.resumeOn,LifecycleClick.fresh,LifecycleClick.freshFor,
     start,row,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
     LifecycleHoleContext.Filled,Finset.subset_iff,waitingNeed,canFill]
@@ -774,7 +770,7 @@ theorem chainReturn (ht : 2 ≤ T) :
         simp [menu] at m
     rw [catalogue,no]; rfl
   have stop : ¬ beats chain "A1" := LifecycleClick.losesRetry
-  rw [resolved _ _ _ _ openRow table,returning _ _ _ _ openRow (.inr ⟨_,menu⟩)]
+  rw [resolved _ _ _ _ openRow table,returning _ _ _ _ openRow (.inr ⟨_,menu⟩) _ (by apply SituatedNextMove.noExtra; simp [LifecycleSplit.canAsk,LifecycleSplit.listedAsk,LifecycleClick.maySplit,LifecycleClick.workerReady,LifecycleClick.reported,LifecycleClick.workerHistory,chain,root,mid,last,a1,a9])]
   · have no : ∀ i, ¬ met chain i := fun i ⟨r,hr,_,h⟩ => notSettled _ hr h
     have a := notSettled root (by simp [chain])
     have b := notSettled mid (by simp [chain])
