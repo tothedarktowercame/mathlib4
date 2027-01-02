@@ -38,11 +38,7 @@ theorem futureFillBounds (starts : Table) (s : SavedOn V) (id : String) :
 
 private theorem approvalBounds (z b : ℝ) (lo : 0 ≤ b) (hi : b ≤ 1) :
     0 ≤ LifecycleTrustChoice.approval z b ∧ LifecycleTrustChoice.approval z b ≤ 1 := by
-  obtain ⟨a,c⟩ := LifecycleTrustChoice.agreementBounds (LifecycleTrustChoice.effective z)
-  simp only [LifecycleTrustChoice.approval, LifecycleReviewerTrust.symmetric,
-    if_true, Bool.false_eq_true, if_false]
-  constructor <;> nlinarith [mul_nonneg lo a, mul_nonneg (sub_nonneg.mpr hi) (sub_nonneg.mpr c),
-    mul_nonneg lo (sub_nonneg.mpr c), mul_nonneg (sub_nonneg.mpr hi) a]
+  exact LifecycleTrustChoice.approvalBounds z b lo hi
 
 /-- The same guarded approval as LifecycleTrustChoice, with the fill
 component from LifecycleStartChoice. Named fits have no request factor. -/

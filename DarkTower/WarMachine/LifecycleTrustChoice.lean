@@ -1,4 +1,4 @@
-import DarkTower.WarMachine.SituatedChancesChoice
+import DarkTower.WarMachine.SituatedChancesChoiceCore
 import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
 import DarkTower.WarMachine.SituatedPlanFuel
 import DarkTower.WarMachine.LifecycleReviewerTrust
@@ -62,89 +62,183 @@ theorem agreementBounds (z : ℝ) : 0 ≤ agreement z ∧ agreement z ≤ 1 := b
   have p := Real.rpow_pos_of_pos (by norm_num : (0 : ℝ) < 9) z
   exact ⟨div_nonneg p.le (by positivity), (div_le_iff₀ (by positivity)).2 (by linarith)⟩
 
+/-- Provisional, claude-67: use whole thousandths for the click's reading. -/
+def readingDenominator : ℕ := 1000
+
+/-- The guarded chance read by the click. Learning and the mark use exact trust. -/
+def readAgreement (z : ℝ) : ℚ :=
+  (⌊agreement (effective z) * (readingDenominator : ℝ)⌋ : ℚ) / readingDenominator
+
+theorem readAgreementError (z : ℝ) :
+    (readAgreement z : ℝ) ≤ agreement (effective z) ∧
+      agreement (effective z) - (readAgreement z : ℝ) < 1 / readingDenominator := by
+  have lower := Int.floor_le (agreement (effective z) * (readingDenominator : ℝ))
+  have upper := Int.lt_floor_add_one (agreement (effective z) * (readingDenominator : ℝ))
+  push_cast [readAgreement]
+  have d : 0 < (readingDenominator : ℝ) := by norm_num [readingDenominator]
+  constructor
+  · exact (div_le_iff₀ d).mpr lower
+  · apply (lt_div_iff₀ d).2
+    rw [sub_mul,div_mul_cancel₀ _ d.ne']
+    linarith only [upper]
+
+theorem readAgreementBounds (z : ℝ) : (4/5 : ℚ) ≤ readAgreement z ∧ readAgreement z ≤ 1 := by
+  have low : (800 : ℤ) ≤ ⌊agreement (effective z) * (readingDenominator : ℝ)⌋ := by
+    apply Int.le_floor.mpr
+    have q := freshFloor z
+    norm_num [readingDenominator,freshApprovalFloor] at q ⊢
+    linarith
+  have lowQ : (800 : ℚ) ≤ (⌊agreement (effective z) * (readingDenominator : ℝ)⌋ : ℤ) := by
+    exact_mod_cast low
+  constructor
+  · unfold readAgreement
+    norm_num only [readingDenominator,Nat.cast_ofNat] at lowQ ⊢
+    linarith
+  · exact_mod_cast (readAgreementError z).1.trans (agreementBounds (effective z)).2
+
+theorem readAgreementAtStart : readAgreement 1 = 9/10 := by
+  norm_num [readAgreement,effectiveOne,agreement,readingDenominator]
+
+theorem readAgreementAtGuard (z : ℝ) (low : z ≤ guardPrecision) : readAgreement z = 4/5 := by
+  have exactGuard : effective z = guardPrecision := max_eq_left low
+  norm_num [readAgreement,exactGuard,guardAtThreshold,freshApprovalFloor,readingDenominator]
+
 def approval (z b : ℝ) : ℝ :=
-  b * LifecycleReviewerTrust.tempered seed (effective z) true true +
-    (1-b) * LifecycleReviewerTrust.tempered seed (effective z) false true
+  b * (readAgreement z : ℝ) + (1-b) * (1-(readAgreement z : ℝ))
+
+theorem approvalBounds (z b : ℝ) (lo : 0 ≤ b) (hi : b ≤ 1) :
+    0 ≤ approval z b ∧ approval z b ≤ 1 := by
+  have h := readAgreementBounds z
+  have a : (0 : ℝ) ≤ readAgreement z := by exact_mod_cast (by linarith [h.1] : (0 : ℚ) ≤ readAgreement z)
+  have c : (readAgreement z : ℝ) ≤ 1 := by exact_mod_cast h.2
+  unfold approval
+  constructor <;> nlinarith [mul_nonneg lo a, mul_nonneg (sub_nonneg.mpr hi) (sub_nonneg.mpr c),
+    mul_nonneg lo (sub_nonneg.mpr c), mul_nonneg (sub_nonneg.mpr hi) a]
 
 def chance (z : ℝ) (b : ℚ) : ℝ :=
-  LifecycleReviewerTrust.chance seed (effective z) b
+  approval z b * SituatedTypingChoice.Forecast.pass (1/2)
 
 theorem chanceReads (z : ℝ) (b : ℚ) :
     chance z b = approval z b * SituatedTypingChoice.Forecast.pass (1/2) := rfl
 
 theorem chanceBounds (z : ℝ) (b : ℚ) (lo : 0 ≤ b) (hi : b ≤ 1) :
     0 ≤ chance z b ∧ chance z b ≤ 1 := by
-  have l : (0 : ℝ) ≤ b := by exact_mod_cast lo
-  have h : (b : ℝ) ≤ 1 := by exact_mod_cast hi
-  obtain ⟨a,c⟩ := agreementBounds (effective z)
-  rw [chanceReads, SituatedTypingChoice.Forecast.passing]
-  simp only [approval, LifecycleReviewerTrust.symmetric, if_true, Bool.false_eq_true, if_false]
-  constructor <;> nlinarith [mul_nonneg l a, mul_nonneg (sub_nonneg.mpr h) (sub_nonneg.mpr c),
-    mul_nonneg l (sub_nonneg.mpr c), mul_nonneg (sub_nonneg.mpr h) a]
+  have ⟨l,h⟩ := approvalBounds z (b : ℝ) (by exact_mod_cast lo) (by exact_mod_cast hi)
+  rw [chanceReads,SituatedTypingChoice.Forecast.passing]
+  norm_num
+  constructor <;> linarith
 
 theorem chanceToday (b : ℚ) :
     chance 1 b = SituatedTypingChoice.Forecast.chance 1 b (1/2) := by
-  rw [chance, effectiveOne, LifecycleReviewerTrust.chanceOne, LifecycleReviewerTable.startChance]
-
-def posterior (z : ℝ) (v : TypingVerdict) : ℝ :=
-  LifecycleReviewerTrust.posterior seed (effective z) (1/2) (decide (v = .adequate))
-
-theorem freshPosterior (z : ℝ) : posterior z .adequate = agreement (effective z) := by
-  unfold posterior LifecycleReviewerTrust.posterior
-  simp only [decide_true, LifecycleReviewerTrust.symmetric, if_true, Bool.false_eq_true, if_false]
-  have eq : agreement (effective z) * (1/2) +
-      (1-agreement (effective z)) * (1-1/2) = (1/2 : ℝ) := by ring
-  rw [eq]
+  unfold chance approval SituatedTypingChoice.Forecast.chance
+  rw [readAgreementAtStart,SituatedTypingChoice.Forecast.adequateValue]
+  push_cast
   ring
 
+/-- With the half prior and the symmetric word table, the posterior is the
+read agreement for an approval and its complement for a refusal. -/
+def posterior (z : ℝ) (v : TypingVerdict) : ℚ :=
+  match v with
+  | .adequate => readAgreement z
+  | .inadequate => 1 - readAgreement z
+
+theorem freshPosterior (z : ℝ) : posterior z .adequate = readAgreement z := rfl
+
+theorem approvalReadsPosterior (z b : ℝ) :
+    approval z b = b * (posterior z .adequate : ℝ) + (1-b) * (posterior z .inadequate : ℝ) := by
+  simp [approval,posterior]
+
 def install (z : ℝ) (h : Hole) (o : TypingObservation) : Hole :=
-  if freshApprovalFloor ≤ posterior z o.verdict then { h with typing := .typed o.proposal }
+  if LifecycleFirstStep.Defaults.provisional.threshold.value ≤ posterior z o.verdict then
+    { h with typing := .typed o.proposal }
   else h
 
 theorem guardAccepts (z : ℝ) (h : Hole) (o : TypingObservation) (v : o.verdict = .adequate) :
-    posterior z o.verdict = LifecycleReviewerTrust.tempered seed (effective z) true true ∧
-    chance z (1/2) = 1/4 ∧
+    posterior z o.verdict = readAgreement z ∧ chance z (1/2) = 1/4 ∧
     install z h o = { h with typing := .typed o.proposal } := by
-  refine ⟨?_, ?_, ?_⟩
-  · simp [v, freshPosterior, LifecycleReviewerTrust.symmetric]
+  refine ⟨by rw [v]; rfl,?_,?_⟩
   · rw [chanceReads, SituatedTypingChoice.Forecast.passing]
-    simp only [approval, LifecycleReviewerTrust.symmetric, if_true, Bool.false_eq_true, if_false]
+    unfold approval
+    push_cast
     ring
-  · simp [install, v, freshPosterior, freshFloor]
+  · have threshold : LifecycleFirstStep.Defaults.provisional.threshold.value ≤ readAgreement z :=
+      (readAgreementBounds z).1
+    simp [install,v,posterior,threshold]
 
 theorem installToday (r : Row) (o : TypingObservation) :
     install 1 r.hole o = (LifecycleFirstFit.entryFor r o).after := by
   cases v : o.verdict
-  · exact (guardAccepts 1 r.hole o v).2.2.trans (by simp [LifecycleFirstFit.entryFor, v])
-  · norm_num [install, posterior, effectiveOne, LifecycleReviewerTrust.posterior,
-      LifecycleReviewerTrust.symmetric, agreement, LifecycleFirstFit.entryFor, v, freshApprovalFloor,
+  · exact (guardAccepts 1 r.hole o v).2.2.trans (by simp [LifecycleFirstFit.entryFor,v])
+  · norm_num [install,posterior,readAgreementAtStart,LifecycleFirstFit.entryFor,v,
+      LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.threshold,show TypingVerdict.inadequate ≠ .adequate by decide]
+
+/-- The fields the writer keeps together when a typing verdict is accepted. -/
+def typingBreadcrumb (z : ℝ) (h : Hole) (o : TypingObservation) : LifecycleHole.TypingBreadcrumb :=
+  ⟨h,o,1/2,posterior z o.verdict,LifecycleFirstStep.Defaults.provisional.threshold,install z h o⟩
+
+theorem breadcrumbPosterior (z : ℝ) (h : Hole) (o : TypingObservation) :
+    (typingBreadcrumb z h o).posteriorAdequate = posterior z o.verdict := rfl
+
+theorem savedTypingBelief {V : Type} [Fintype V] [DecidableEq V]
+    (s : SavedOn V) (z : ℝ) (h : Hole) (o : TypingObservation)
+    (sameText : s.mission.rows.any (fun r => r.hole.id == h.id &&
+        o.evidence.artifactRevision == r.hole.place.reading.contentHash) = true) :
+    let t := {s with trail := s.trail ++ [.typing (typingBreadcrumb z h o)]}
+    LifecycleClick.typingBelief t h.id = posterior z o.verdict := by
+  have row : ∃ r ∈ s.mission.rows, r.hole.id = h.id ∧
+      o.evidence.artifactRevision = r.hole.place.reading.contentHash := by simpa using sameText
+  simp [LifecycleClick.typingBelief,typingBreadcrumb,List.reverse_append,row]
+
+private def reviewLaw (z : ℝ) : SituatedChancesChoice.ReviewLaw where
+  adequate b := ⟨if b then (readAgreement z : ℝ) else 1 - (readAgreement z : ℝ), by
+    have lower : (0 : ℝ) ≤ readAgreement z := by
+      exact_mod_cast (show (0 : ℚ) ≤ readAgreement z from (by norm_num : (0 : ℚ) ≤ 4/5).trans (readAgreementBounds z).1)
+    have upper : (readAgreement z : ℝ) ≤ 1 := by exact_mod_cast (readAgreementBounds z).2
+    cases b
+    · change 0 ≤ 1 - (readAgreement z : ℝ) ∧ 1 - (readAgreement z : ℝ) ≤ 1
+      exact ⟨sub_nonneg.mpr upper,by linarith⟩
+    · exact ⟨lower,upper⟩⟩
+
+theorem reviewLawReads (z : ℝ) (b : Bool) (v : TypingVerdict) :
+    (reviewLaw z).channel b v =
+      (if b = decide (v = .adequate) then (readAgreement z : ℝ) else 1 - (readAgreement z : ℝ)) := by
+  cases b <;> cases v <;>
+    simp [reviewLaw,SituatedChancesChoice.ReviewLaw.channel,
       show TypingVerdict.inadequate ≠ .adequate by decide]
 
-def verdict {I J : Type} (z : ℝ) (p : Partial I J) (h : Bits I) :=
-  LifecycleReviewerTrust.verdictLaw seed (effective z) p h
+def verdict {I J : Type} (z : ℝ) (p : Partial I J) (h : Bits I) : Option TypingVerdict → ℝ :=
+  match p.last with
+  | none => noneDueMass
+  | some i => dueMass ((reviewLaw z).channel (h i))
 
 theorem verdictNonnegative {I J : Type} (z : ℝ) (p : Partial I J) (h : Bits I)
     (v : Option TypingVerdict) : 0 ≤ verdict z p h v := by
-  obtain ⟨a,b⟩ := agreementBounds (effective z)
-  cases last : p.last <;> simp only [verdict, LifecycleReviewerTrust.verdictLaw, last]
+  cases last : p.last <;> simp only [verdict,last]
   · exact noneDueMass_nonneg _
-  · apply dueMass_nonneg
-    intro w
-    rw [LifecycleReviewerTrust.symmetric]
-    split
-    · exact a
-    · exact sub_nonneg.mpr b
+  · exact dueMass_nonneg ((reviewLaw z).channelNonneg _) _
 
 theorem verdictSum {I J : Type} (z : ℝ) (p : Partial I J) (h : Bits I) :
     ∑ v, verdict z p h v = 1 := by
   cases last : p.last with
   | none =>
-    simp only [verdict, LifecycleReviewerTrust.verdictLaw, last]
+    simp only [verdict,last]
     exact sum_noneDueMass
   | some i =>
-    simp only [verdict, LifecycleReviewerTrust.verdictLaw, last, sum_dueMass,
-      SituatedTypingChoice.sumVerdicts, LifecycleReviewerTrust.symmetric]
-    cases h i <;> simp
+    simp only [verdict,last,sum_dueMass,SituatedTypingChoice.sumVerdicts,
+      SituatedChancesChoice.ReviewLaw.channel]
+    ring
+
+private theorem verdictAtStart {I J : Type} (p : Partial I J) (h : Bits I) :
+    verdict 1 p h = SituatedTypingChoice.adequacy p h := by
+  cases last : p.last with
+  | none => simp [verdict,SituatedTypingChoice.adequacy,last]
+  | some i =>
+    simp only [verdict,SituatedTypingChoice.adequacy,last]
+    congr 1
+    funext v
+    cases v <;> cases h i <;>
+      norm_num [reviewLawReads,readAgreementAtStart,(SituatedTypingChoice.channelValues _).1,
+        (SituatedTypingChoice.channelValues _).2,show TypingVerdict.inadequate ≠ .adequate by decide]
 
 section Plan
 
@@ -193,7 +287,7 @@ theorem readAtOne (s : SavedOn V) (q : EndPrediction V A Empty)
   have eq : likelihood (V := V) (A := A) 1 =
       SituatedTypingChoice.likelihood SituatedMissionTrial.Provisional.reader := by
     funext s o
-    simp [likelihood, verdict, effectiveOne, LifecycleReviewerTrust.verdictToday,
+    simp [likelihood, verdictAtStart,
       SituatedTypingChoice.likelihood]
   simp [readTrial, SituatedFitRow.buildTrial, SituatedTypingChoice.extend, eq]
 
@@ -276,22 +370,6 @@ section WholeChoice
 variable {V : Type} [Fintype V] [DecidableEq V]
     (c : ViewOn V) (fits : Catalogue V) (s : SavedOn V) {T : ℕ} (ht : 2 ≤ T)
 
-private def reviewLaw (z : ℝ) : SituatedChancesChoice.ReviewLaw where
-  adequate b := ⟨LifecycleReviewerTrust.tempered seed (effective z) b true, by
-    obtain ⟨lo,hi⟩ := agreementBounds (effective z)
-    cases b
-    · rw [LifecycleReviewerTrust.symmetric]
-      change 0 ≤ 1 - agreement (effective z) ∧ 1 - agreement (effective z) ≤ 1
-      exact ⟨sub_nonneg.mpr hi, by linarith⟩
-    · simpa [LifecycleReviewerTrust.symmetric] using And.intro lo hi⟩
-
-theorem reviewLawReads (z : ℝ) (b : Bool) (v : TypingVerdict) :
-    (reviewLaw z).channel b v =
-      LifecycleReviewerTrust.tempered seed (effective z) b (decide (v = .adequate)) := by
-  cases b <;> cases v <;>
-    simp [reviewLaw,SituatedChancesChoice.ReviewLaw.channel,LifecycleReviewerTrust.symmetric,
-      show TypingVerdict.inadequate ≠ .adequate by decide]
-
 /-- Split questions still use the fresh half prior. Only the chances of the
 ordinary entries and the reviewer likelihood change with this table. -/
 def wholeChances (z : ℝ) : SituatedChancesChoice.Chances fits :=
@@ -342,14 +420,24 @@ def initial : TrustRecord := ⟨LifecycleReviewerTrust.initial LifecycleReviewer
 def learned (r : TrustRecord) : ℝ :=
   LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional r.table.rate
 
+/-- The fault test reads exact, unguarded agreement. -/
+def atMark (z : ℝ) : Bool := decide (agreement z ≤ faultMark)
+
+theorem atMarkExact (z : ℝ) : atMark z = true ↔ agreement z ≤ faultMark := by
+  simp [atMark]
+
 /-- Only the receipts for the selected reviewer and instruction version are
 passed here. Keep the receipt that reaches the mark with the earlier checks. -/
 private def observe (r : TrustRecord) (a : Receipt) : TrustRecord :=
   if r.named = true ∨ a.id ∈ r.table.seen then r else
     let table := LifecycleReviewerTrust.update LifecycleReviewerTrust.provisional seed r.table a
     ⟨table, r.receipts ++ [a],
-      decide (agreement (LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional table.rate)
-        ≤ faultMark)⟩
+      atMark (LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional table.rate)⟩
+
+theorem observeMark (r : TrustRecord) (a : Receipt) (opened : r.named = false)
+    (fresh : a.id ∉ r.table.seen) :
+    (observe r a).named = true ↔ agreement (learned (observe r a)) ≤ faultMark := by
+  simp [observe,learned,opened,fresh,atMarkExact]
 
 abbrev Book := ReviewerVersion → TrustRecord
 
@@ -467,6 +555,20 @@ def learnStep (s : LearningRecord) (call : LearningCall) : LearningRecord :=
 
 def learnAll (s : LearningRecord) (calls : List LearningCall) : LearningRecord :=
   calls.foldl learnStep s
+
+/-- A saved judgment teaches the version recorded when it was made. -/
+def savedReviewCall (version : Option ReviewerVersion) (receipt : Receipt) : Option LearningCall :=
+  version.map fun k => .trust k receipt
+
+def learnSavedReview (s : LearningRecord) (version : Option ReviewerVersion)
+    (receipt : Receipt) : LearningRecord :=
+  (savedReviewCall version receipt).elim s (learnStep s)
+
+theorem missingReviewer (s : LearningRecord) (receipt : Receipt) :
+    learnSavedReview s none receipt = s := rfl
+
+theorem differentSeats (a b : ReviewerVersion) (h : a.reviewer ≠ b.reviewer) : a ≠ b :=
+  fun eq => h (congrArg ReviewerVersion.reviewer eq)
 
 theorem learnStepValid (s : LearningRecord) (call : LearningCall) (ok : s.Valid) :
     (learnStep s call).Valid := by
@@ -627,6 +729,7 @@ theorem ordinaryWrites (noApprovalMoves : ¬ ∃ a ∈ LifecycleClick.actions c 
   exact (if_neg noApprovalMoves).symm
 
 inductive Ending where
+  | delivered
   | attempt (row : String)
   | write (row : String)
   | stop
@@ -643,6 +746,7 @@ private def writeOrStop : Ending :=
 try an offered write in that same order. Report the instruction fault
 when no attempt or write is offered. -/
 def afterMark : Ending :=
+  if LifecycleClick.delivered s then .delivered else
   match SituatedNextMove.first (SituatedNextMove.ordered c s) (SituatedNextMove.holeTies c s) with
   | some (.attemptFill i) => .attempt i
   | _ => writeOrStop c s
@@ -676,11 +780,11 @@ private theorem writeOrFault :
     · intro no
       exact (no.2 i mem).elim
 
-theorem faultIff :
+theorem faultIff (openMission : LifecycleClick.delivered s = false) :
     afterMark c s = .fault instructionsFault ↔
       (∀ i, .attemptFill i ∉ LifecycleClick.actions c s) ∧
       (∀ i, .writePattern i ∉ LifecycleClick.actions c s) := by
-  unfold afterMark
+  simp only [afterMark,openMission,Bool.false_eq_true,if_false]
   split
   · rename_i i h
     have mem := SituatedNextMove.member h
@@ -695,18 +799,19 @@ theorem faultIff :
       exact (no.1 i ((Finset.mem_filter.mp hole).1)).elim
   · exact writeOrFault c s
 
-theorem noAttemptFault
+theorem noAttemptFault (openMission : LifecycleClick.delivered s = false)
     (none : ∀ i, .attemptFill i ∉ LifecycleClick.actions c s)
     (noWrite : ∀ i, .writePattern i ∉ LifecycleClick.actions c s) :
     afterMark c s = .fault instructionsFault :=
-  (faultIff c s).mpr ⟨none,noWrite⟩
+  (faultIff c s openMission).mpr ⟨none,noWrite⟩
 
 theorem writeSelected (i : String)
+    (openMission : LifecycleClick.delivered s = false)
     (noAttempt : ∀ j, .attemptFill j ∉ LifecycleClick.actions c s)
     (firstWrite : SituatedNextMove.first (SituatedNextMove.ordered c s) (writeMenu c s) =
       some (.writePattern i)) :
     afterMark c s = .write i := by
-  unfold afterMark
+  simp only [afterMark,openMission,Bool.false_eq_true,if_false]
   split
   · rename_i j h
     have mem := SituatedNextMove.member h
@@ -716,11 +821,11 @@ theorem writeSelected (i : String)
     exact (noAttempt j ((Finset.mem_filter.mp hole).1)).elim
   · simp [writeOrStop,firstWrite]
 
-theorem noTypedFault
+theorem noTypedFault (openMission : LifecycleClick.delivered s = false)
     (untyped : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped)
     (noWrite : ∀ i, .writePattern i ∉ LifecycleClick.actions c s) :
     afterMark c s = .fault instructionsFault := by
-  refine noAttemptFault c s ?_ noWrite
+  refine noAttemptFault c s openMission ?_ noWrite
   intro i h
   simp only [LifecycleClick.actions, LifecycleClick.menu, Finset.mem_insert,
     List.mem_toFinset, List.mem_flatMap, reduceCtorEq, false_or] at h
@@ -769,11 +874,41 @@ theorem suppliedWriteNotOffered (i : String) (moves : List (LifecycleClick.MoveF
 
 /-- After the mark, use the existing hole comparison and name the fault at return. -/
 def compare (r : TrustRecord) (planChoice : Action) : Action ⊕ Ending :=
-  if r.named then .inr (afterMark c s) else .inl planChoice
+  if LifecycleClick.delivered s then .inl .done
+  else if r.named then .inr (afterMark c s) else .inl planChoice
 
-theorem markedChoice (r : TrustRecord) (planChoice : Action) (named : r.named = true) :
+theorem markedChoice (r : TrustRecord) (planChoice : Action) (named : r.named = true)
+    (openMission : LifecycleClick.delivered s = false) :
     compare c s r planChoice = .inr (afterMark c s) := by
-  simp [compare, named]
+  simp [compare,named,openMission]
+
+theorem deliveredChoice (r : TrustRecord) (planChoice : Action)
+    (done : LifecycleClick.delivered s = true) :
+    compare c s r planChoice = .inl .done := by simp [compare,done]
+
+/-- At the allowance boundary keep the ordinary attempt and return, including
+its ties and reasons. A pending write explains an ordinary return here. -/
+def namedAtAllowance : SituatedPlanFuel.Exit ⊕ String :=
+  match SituatedPlanFuel.exit c s with
+  | .attempt id ties => .inl (.attempt id ties)
+  | .returned rows => if (writeMenu c s).Nonempty then .inl (.returned rows)
+    else .inr instructionsFault
+
+theorem namedAllowanceAttempt (i : String) (ties : List Action)
+    (h : SituatedPlanFuel.exit c s = .attempt i ties) :
+    namedAtAllowance c s = .inl (.attempt i ties) := by simp [namedAtAllowance,h]
+
+theorem namedAllowanceWrite (row : String)
+    (ended : SituatedPlanFuel.exit c s = .returned (SituatedMove.reasons s))
+    (offered : .writePattern row ∈ LifecycleClick.actions c s) :
+    namedAtAllowance c s = .inl (.returned (SituatedMove.reasons s)) := by
+  have work : (writeMenu c s).Nonempty := ⟨.writePattern row,by simp [writeMenu,offered]⟩
+  simp [namedAtAllowance,ended,work]
+
+theorem namedAllowanceFault (ended : SituatedPlanFuel.exit c s = .returned (SituatedMove.reasons s))
+    (noWrite : writeMenu c s = ∅) :
+    namedAtAllowance c s = .inr instructionsFault := by
+  simp [namedAtAllowance,ended,noWrite]
 
 /-- Read the active reviewer and instruction version from the shared record. -/
 def joinedChoice (fits : Catalogue V) {T : ℕ} (ht : 2 ≤ T) (r : LearningRecord)
@@ -783,8 +918,13 @@ def joinedChoice (fits : Catalogue V) {T : ℕ} (ht : 2 ≤ T) (r : LearningReco
 theorem joinedAtStart (fits : Catalogue V) {T : ℕ} (ht : 2 ≤ T)
     (scheduled : Finset Key) (k : ReviewerVersion) (hand : SituatedFitRow.InHand c fits s) :
     joinedChoice c s fits ht (startLearning scheduled) k = .inl (SituatedNextMove.choose c fits s ht hand) := by
-  change Sum.inl (wholeChoose c fits s ht (learned initial)) = _
-  rw [show learned initial = 1 from LifecycleReviewerTrust.startPrecision,asToday c fits s ht hand]
+  have chosen := asToday c fits s ht hand
+  unfold joinedChoice
+  rw [show learned ((startLearning scheduled).book k) = 1 from LifecycleReviewerTrust.startPrecision,chosen]
+  by_cases done : LifecycleClick.delivered s = true
+  · simp [compare,done,SituatedNextMove.choose]
+  · have openMission : LifecycleClick.delivered s = false := Bool.eq_false_iff.mpr done
+    simp [compare,openMission,startLearning,emptyBook,initial]
 
 end FaultMenu
 
@@ -870,27 +1010,32 @@ private theorem keyOrder (n : ℕ) :
         exact Nat.lt_succ_self _
       · exact (ih k old).trans (Nat.lt_succ_self _)
 
-private theorem rateStep (r : ℝ) (i : ℕ) :
-    let q := step provisional seed r (refuted i)
-    1 ≤ q ∧ q = max 1 (r + (agreement (1/q) - 1/10) * Real.log 9) := by
+private theorem rateStepFor (r : ℝ) (a : Receipt) :
+    let q := step provisional seed r a
+    1 ≤ q ∧ q = max 1 (r + (agreement (1/q) - checkedAgreement a) * Real.log 9) := by
   intro q
   have eq : precision provisional q = 1/q := by
     norm_num [precision, provisional, PrecisionSettings.priorPrecision]
-  have z := (LifecycleReviewerTrust.preciseAfter seed r (refuted i)).symm
-  change LifecycleReviewerTrust.settled provisional seed r (refuted i) =
+  have z := (LifecycleReviewerTrust.preciseAfter seed r a).symm
+  change LifecycleReviewerTrust.settled provisional seed r a =
     precision provisional q at z
   rw [eq] at z
+  have h : q = max 1 (r + (agreement (1/q) - checkedAgreement a) * Real.log 9) := by
+    change LifecycleReviewerTrust.step provisional seed r a = _
+    rw [LifecycleReviewerTrust.step]
+    change max 1 (1 * LifecycleReviewerTrust.rawRate seed r a
+      (LifecycleReviewerTrust.settled provisional seed r a) + (1 - 1) * 1) = _
+    rw [LifecycleReviewerTrust.seedRate, z]
+    simp
+  exact ⟨(le_max_left _ _).trans h.ge, h⟩
+
+private theorem rateStep (r : ℝ) (i : ℕ) :
+    let q := step provisional seed r (refuted i)
+    1 ≤ q ∧ q = max 1 (r + (agreement (1/q) - 1/10) * Real.log 9) := by
   have checked : checkedAgreement (refuted i) = 1/10 := by
     norm_num [checkedAgreement, LifecycleReviewerTrust.estimate, refuted,
       (LifecycleReviewerTable.estimateValues _).2]
-  have h : q = max 1 (r + (agreement (1/q) - 1/10) * Real.log 9) := by
-    change LifecycleReviewerTrust.step provisional seed r (refuted i) = _
-    rw [LifecycleReviewerTrust.step]
-    change max 1 (1 * LifecycleReviewerTrust.rawRate seed r (refuted i)
-      (LifecycleReviewerTrust.settled provisional seed r (refuted i)) + (1 - 1) * 1) = _
-    rw [LifecycleReviewerTrust.seedRate, checked, z]
-    simp
-  exact ⟨(le_max_left _ _).trans h.ge, h⟩
+  simpa only [checked] using rateStepFor r (refuted i)
 
 private theorem nextBox (r a b l u pl pu : ℝ) (i : ℕ)
     (beforeLo : a ≤ r) (beforeHi : r ≤ b)
@@ -926,7 +1071,7 @@ private theorem historyStep (n : ℕ) (h : (history n).named = false) :
   have fresh : (refuted n).id ∉ (history n).table.seen := by
     intro seen
     exact (Nat.lt_irrefl n) (keyOrder n _ seen)
-  simp [history, observe, learned, h, LifecycleReviewerTrust.update, fresh]
+  simp [history, observe, learned, h, LifecycleReviewerTrust.update, fresh, atMark]
 
 private theorem belowNine (n : ℕ) (lo : 0 < (history n).table.rate)
     (hi : (history n).table.rate ≤ 9) : faultMark < agreement (learned (history n)) := by
@@ -1027,19 +1172,207 @@ theorem eightNamed : (history 8).named = true := by
   exact (m.trans bound).trans (by norm_num [faultMark])
 
 theorem markEnds {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V) (s : SavedOn V)
+    (openMission : LifecycleClick.delivered s = false)
     (none : ∀ i, .attemptFill i ∉ LifecycleClick.actions c s)
     (noWrite : ∀ i, .writePattern i ∉ LifecycleClick.actions c s) :
     (history 7).named = false ∧ (history 8).named = true ∧
       afterMark c s = .fault instructionsFault :=
-  ⟨sevenOpen, eightNamed, noAttemptFault c s none noWrite⟩
+  ⟨sevenOpen, eightNamed, noAttemptFault c s openMission none noWrite⟩
 
 theorem markChoice {V : Type} [Fintype V] [DecidableEq V] (c : ViewOn V) (s : SavedOn V)
-    (planChoice : Action) (untyped : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped)
+    (planChoice : Action) (openMission : LifecycleClick.delivered s = false)
+    (untyped : ∀ r ∈ s.mission.rows, r.hole.typing = .untyped)
     (noWrite : ∀ i, .writePattern i ∉ LifecycleClick.actions c s) :
     compare c s (history 7) planChoice = .inl planChoice ∧
       compare c s (history 8) planChoice = .inr (.fault instructionsFault) := by
-  refine ⟨by simp [compare, sevenOpen], ?_⟩
-  rw [markedChoice c s _ _ eightNamed, noTypedFault c s untyped noWrite]
+  refine ⟨by simp [compare,sevenOpen,openMission], ?_⟩
+  rw [markedChoice c s _ _ eightNamed openMission, noTypedFault c s openMission untyped noWrite]
+
+private theorem tightLog : (2197224577 / 1000000000 : ℝ) ≤ Real.log 9 ∧
+    Real.log 9 ≤ 2197224578 / 1000000000 := by
+  rw [show (9 : ℝ) = 3^2 by norm_num,Real.log_pow]
+  norm_num
+  constructor <;> linarith [Real.log_three_gt_d9,Real.log_three_lt_d9]
+
+private abbrev lowLog : ℝ := 2197224577 / 1000000000
+private abbrev highLog : ℝ := 2197224578 / 1000000000
+private abbrev pLow (r : ℝ) := poly (lowLog/(2*r)) - err (lowLog/(2*r))
+private abbrev pHigh (r : ℝ) := poly (highLog/(2*r)) + err (highLog/(2*r))
+
+private theorem halfExp (r : ℝ) (pos : 0 < r) (cap : highLog/(2*r) ≤ 1) :
+    pLow r ≤ Real.exp (Real.log 9/(2*r)) ∧ Real.exp (Real.log 9/(2*r)) ≤ pHigh r := by
+  have twoPos : 0 < 2*r := by positivity
+  have lower := div_le_div_of_nonneg_right tightLog.1 twoPos.le
+  have upper := div_le_div_of_nonneg_right tightLog.2 twoPos.le
+  exact ⟨(expWindow _ (by positivity) (lower.trans (upper.trans cap))).1.trans (Real.exp_le_exp.mpr lower),
+    (Real.exp_le_exp.mpr upper).trans (expWindow _ (by positivity) cap).2⟩
+
+private theorem asSquare (r : ℝ) :
+    agreement (1/r) = (Real.exp (Real.log 9/(2*r)))^2 / ((Real.exp (Real.log 9/(2*r)))^2 + 1) := by
+  rw [agreement,Real.rpow_def_of_pos (by norm_num : (0 : ℝ) < 9),
+    show Real.log 9 * (1/r) = Real.log 9/(2*r) + Real.log 9/(2*r) by
+      by_cases h : r = 0
+      · simp [h]
+      · field_simp; ring,
+    Real.exp_add,pow_two]
+
+private theorem recoverLower (r p : ℝ) (pos : 0 < r) (cap : highLog/(2*r) ≤ 1)
+    (lo : 0 ≤ pLow r) (hi : p ≤ 1) (bound : p ≤ (1-p) * (pLow r)^2) :
+    p ≤ agreement (1/r) := by
+  rw [asSquare]
+  apply (le_div_iff₀ (by positivity)).2
+  have square := pow_le_pow_left₀ lo (halfExp r pos cap).1 2
+  nlinarith [mul_le_mul_of_nonneg_left square (sub_nonneg.mpr hi)]
+
+private theorem recoverUpper (r p : ℝ) (pos : 0 < r) (cap : highLog/(2*r) ≤ 1)
+    (hi : p ≤ 1) (bound : (1-p) * (pHigh r)^2 ≤ p) : agreement (1/r) ≤ p := by
+  rw [asSquare]
+  apply (div_le_iff₀ (by positivity)).2
+  have square := pow_le_pow_left₀ (Real.exp_pos _).le (halfExp r pos cap).2 2
+  nlinarith [mul_le_mul_of_nonneg_left square (sub_nonneg.mpr hi)]
+
+private theorem betweenRates (r a b l u pl pu d : ℝ) (receipt : Receipt)
+    (checked : checkedAgreement receipt = d) (beforeLo : a ≤ r) (beforeHi : r ≤ b)
+    (hi : 1 ≤ u) (agreeLo : pl ≤ agreement (1/l)) (agreeHi : agreement (1/u) ≤ pu)
+    (below : l ≤ a + min ((pl-d)*lowLog) ((pl-d)*highLog))
+    (above : b + max ((pu-d)*lowLog) ((pu-d)*highLog) ≤ u) :
+    l ≤ step provisional seed r receipt ∧ step provisional seed r receipt ≤ u := by
+  let q := step provisional seed r receipt
+  obtain ⟨floor,eq⟩ := rateStepFor r receipt
+  rw [checked] at eq
+  have logpos : 0 ≤ Real.log 9 := by linarith [tightLog.1]
+  constructor
+  · by_contra! h
+    have ag : pl ≤ agreement (1/q) := agreeLo.trans (agreementMono.monotone
+      (one_div_le_one_div_of_le (by linarith : 0 < q) h.le))
+    have low : min ((pl-d)*lowLog) ((pl-d)*highLog) ≤ (pl-d)*Real.log 9 := by
+      by_cases sign : 0 ≤ pl-d
+      · exact (min_le_left _ _).trans (mul_le_mul_of_nonneg_left tightLog.1 sign)
+      · exact (min_le_right _ _).trans (mul_le_mul_of_nonpos_left tightLog.2 (le_of_not_ge sign))
+    have prod := mul_le_mul_of_nonneg_right (sub_le_sub_right ag d) logpos
+    have core : r + (agreement (1/q)-d)*Real.log 9 ≤ q := (le_max_right _ _).trans eq.ge
+    linarith
+  · by_contra! h
+    have ag : agreement (1/q) ≤ pu :=
+      (agreementMono.monotone (one_div_le_one_div_of_le (by linarith : 0 < u) h.le)).trans agreeHi
+    have high : (pu-d)*Real.log 9 ≤ max ((pu-d)*lowLog) ((pu-d)*highLog) := by
+      by_cases sign : 0 ≤ pu-d
+      · exact (mul_le_mul_of_nonneg_left tightLog.2 sign).trans (le_max_right _ _)
+      · exact (mul_le_mul_of_nonpos_left tightLog.1 (le_of_not_ge sign)).trans (le_max_left _ _)
+    have prod := mul_le_mul_of_nonneg_right (sub_le_sub_right ag d) logpos
+    exact h.not_ge (eq.le.trans (max_le hi (by linarith)))
+
+private def confirmed (i : ℕ) : Receipt := { refuted (i+1) with result := .passingWitness }
+
+/-- One refutation followed by the stated number of independent confirmations. -/
+def recovery : ℕ → TrustRecord
+  | 0 => history 1
+  | n+1 => observe (recovery n) (confirmed n)
+
+private theorem recoveryStep (n : ℕ) (h : (recovery n).named = false)
+    (fresh : (confirmed n).id ∉ (recovery n).table.seen) :
+    (recovery (n+1)).table.rate = step provisional seed (recovery n).table.rate (confirmed n) ∧
+    (recovery (n+1)).table.seen = insert (confirmed n).id (recovery n).table.seen ∧
+    (recovery (n+1)).named = atMark (learned (recovery (n+1))) := by
+  simp [recovery,observe,learned,h,LifecycleReviewerTrust.update,fresh]
+
+private theorem recoveryRead (n : ℕ) : learned (recovery n) = 1 / (recovery n).table.rate := by
+  norm_num [learned,precision,provisional,PrecisionSettings.priorPrecision]
+
+private def RecoveryBox (n : ℕ) (l u : ℝ) : Prop :=
+  (recovery n).named = false ∧
+    (∀ k ∈ (recovery n).table.seen, k.place ≤ n) ∧
+    l ≤ (recovery n).table.rate ∧ (recovery n).table.rate ≤ u
+
+private theorem recoverNext (n : ℕ) (a b l u pl pu : ℝ) (old : RecoveryBox n a b)
+    (lo : 0 < l) (hi : 1 ≤ u) (guard : u ≤ 9)
+    (agreeLo : pl ≤ agreement (1/l)) (agreeHi : agreement (1/u) ≤ pu)
+    (below : l ≤ a + min ((pl-9/10)*lowLog) ((pl-9/10)*highLog))
+    (above : b + max ((pu-9/10)*lowLog) ((pu-9/10)*highLog) ≤ u) : RecoveryBox (n+1) l u := by
+  obtain ⟨opened,older,a',b'⟩ := old
+  have fresh : (confirmed n).id ∉ (recovery n).table.seen := by
+    intro mem
+    have lt := older _ mem
+    change n+1 ≤ n at lt
+    omega
+  obtain ⟨rate,seen,mark⟩ := recoveryStep n opened fresh
+  have checked : checkedAgreement (confirmed n) = 9/10 := by
+    norm_num [checkedAgreement,LifecycleReviewerTrust.estimate,confirmed,refuted,
+      (LifecycleReviewerTable.estimateValues _).1]
+  obtain ⟨lower,upper⟩ := betweenRates _ a b l u pl pu _ _ checked a' b' hi agreeLo agreeHi below above
+  rw [← rate] at lower upper
+  refine ⟨?_,?_,lower,upper⟩
+  · rw [mark,atMark,decide_eq_false_iff_not,recoveryRead]
+    have p : (5604/10000 : ℝ) ≤ agreement (1/9) := by
+      apply agreementLower <;> norm_num [poly,err,Finset.sum_range_succ,Nat.factorial]
+    have m := agreementMono.monotone (one_div_le_one_div_of_le (lo.trans_le lower) (upper.trans guard))
+    exact ((by norm_num [faultMark] : faultMark < (5604/10000 : ℝ)).trans_le (p.trans m)).not_ge
+  · intro k mem
+    rw [seen,Finset.mem_insert] at mem
+    rcases mem with rfl|prior
+    · exact le_rfl
+    · exact (older k prior).trans (Nat.le_succ n)
+
+private theorem recoveryZero : RecoveryBox 0 (23567/10000) (23571/10000) := by
+  have rate : (recovery 0).table.rate = step provisional seed 1 (refuted 0) := (historyStep 0 zero.1).1
+  have checked : checkedAgreement (refuted 0) = 1/10 := by
+    norm_num [checkedAgreement,LifecycleReviewerTrust.estimate,refuted,
+      (LifecycleReviewerTable.estimateValues _).2]
+  obtain ⟨low,high⟩ := betweenRates 1 1 1 (23567/10000) (23571/10000) (7175479/10000000)
+    (7175159/10000000) _ _ checked le_rfl le_rfl (by norm_num) (by
+      apply recoverLower <;> norm_num [pLow,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial])
+    (by apply recoverUpper <;> norm_num [pHigh,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial])
+    (by norm_num [lowLog,highLog,min_def]) (by norm_num [lowLog,highLog,max_def])
+  refine ⟨one.1,fun k h => Nat.lt_succ_iff.mp (keyOrder 1 k h),?_,?_⟩
+  · rw [rate]; exact low
+  · rw [rate]; exact high
+
+private theorem recoveryOne : RecoveryBox 1 (20220/10000) (20227/10000) := by
+  refine recoverNext _ _ _ _ _ (7477519/10000000) (7476812/10000000) recoveryZero
+    (by norm_num) (by norm_num) (by norm_num) ?_ ?_ (by norm_num [lowLog,highLog,min_def])
+    (by norm_num [lowLog,highLog,max_def])
+  · apply recoverLower <;> norm_num [pLow,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+  · apply recoverUpper <;> norm_num [pHigh,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+
+private theorem recoveryTwo : RecoveryBox 2 (17534/10000) (17543/10000) := by
+  refine recoverNext _ _ _ _ _ (7778396/10000000) (7777288/10000000) recoveryOne
+    (by norm_num) (by norm_num) (by norm_num) ?_ ?_ (by norm_num [lowLog,highLog,min_def])
+    (by norm_num [lowLog,highLog,max_def])
+  · apply recoverLower <;> norm_num [pLow,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+  · apply recoverUpper <;> norm_num [pHigh,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+
+private theorem recoveryThree : RecoveryBox 3 (15456/10000) (15468/10000) := by
+  refine recoverNext _ _ _ _ _ (8055885/10000000) (8054164/10000000) recoveryTwo
+    (by norm_num) (by norm_num) (by norm_num) ?_ ?_ (by norm_num [lowLog,highLog,min_def])
+    (by norm_num [lowLog,highLog,max_def])
+  · apply recoverLower <;> norm_num [pLow,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+  · apply recoverUpper <;> norm_num [pHigh,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+
+theorem thirdConfirmation :
+    (8054/10000 : ℝ) ≤ agreement (learned (recovery 3)) ∧
+    agreement (learned (recovery 3)) ≤ 8056/10000 ∧
+    readAgreement (learned (recovery 3)) = 805/1000 := by
+  have lo : (8054/10000 : ℝ) ≤ agreement (1/(15468/10000)) := by
+    apply recoverLower <;> norm_num [pLow,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+  have hi : agreement (1/(15456/10000)) ≤ (8056/10000 : ℝ) := by
+    apply recoverUpper <;> norm_num [pHigh,highLog,lowLog,poly,err,Finset.sum_range_succ,Nat.factorial]
+  have lower := lo.trans (agreementMono.monotone (one_div_le_one_div_of_le
+    (lt_of_lt_of_le (by norm_num : (0 : ℝ) < 15456/10000) recoveryThree.2.2.1) recoveryThree.2.2.2))
+  have upper := (agreementMono.monotone (one_div_le_one_div_of_le (by norm_num) recoveryThree.2.2.1)).trans hi
+  rw [← recoveryRead 3] at lower upper
+  have guard : guardPrecision ≤ learned (recovery 3) := by
+    apply agreementMono.le_iff_le.mp
+    rw [guardAtThreshold]
+    norm_num [freshApprovalFloor]
+    linarith
+  refine ⟨lower,upper,?_⟩
+  have floored : ⌊agreement (learned (recovery 3)) * (readingDenominator : ℝ)⌋ = 805 := by
+    apply Int.floor_eq_iff.mpr
+    norm_num [readingDenominator]
+    constructor <;> linarith
+  rw [readAgreement,effective,max_eq_right guard,floored]
+  norm_num [readingDenominator]
+
 
 end Streak
 
@@ -1077,10 +1410,9 @@ theorem atGuard : effective LifecycleReviewerTrust.Example.after = guardPrecisio
 theorem guardChances :
     chance LifecycleReviewerTrust.Example.after (9/10) = 37/100 ∧
     chance LifecycleReviewerTrust.Example.after (1/2) = 1/4 := by
-  unfold chance
-  rw [atGuard, (LifecycleReviewerTrust.Example.chances _).1,
-    (LifecycleReviewerTrust.Example.chances _).2, guardAtThreshold]
-  norm_num [freshApprovalFloor]
+  have below : LifecycleReviewerTrust.Example.after ≤ guardPrecision := by
+    exact (le_max_right _ _).trans atGuard.le
+  norm_num [chance,approval,readAgreementAtGuard _ below,SituatedTypingChoice.Forecast.passing]
 
 /-- Comparison of the two single-fit plans from the supplied trust example.
 The ordinary trial can also allow both additions on distinct rows. -/
@@ -1094,11 +1426,11 @@ theorem changesSingleFits :
   · have cmp := LifecycleReviewerTable.nextChoice
     unfold LifecycleReviewerTable.short LifecycleReviewerTable.whole LifecycleReviewerTable.score at cmp
     rw [LifecycleReviewerTable.chances.2.2.1, LifecycleReviewerTable.chances.2.2.2] at cmp
-    change readingCost seed (effective LifecycleReviewerTrust.Example.after) +
-        riskAt wanted ∅ wanted (chance LifecycleReviewerTrust.Example.after (1/2)) <
-      readingCost seed (effective LifecycleReviewerTrust.Example.after) +
-        riskAt wanted ∅ {0} (chance LifecycleReviewerTrust.Example.after (9/10))
-    rw [guardChances.1, guardChances.2]
+    change readingCost seed (effective LifecycleReviewerTrust.Example.after) + _ <
+      readingCost seed (effective LifecycleReviewerTrust.Example.after) + _
+    rw [(LifecycleReviewerTrust.Example.chances _).1,(LifecycleReviewerTrust.Example.chances _).2,
+      atGuard,guardAtThreshold]
+    norm_num [freshApprovalFloor]
     linarith
 
 /-- The order change in the comparison with just the two single-fit plans. -/
@@ -1152,12 +1484,12 @@ private theorem averaged (p : Partial A Empty) (d : SituatedTypingChoice.D) :
     rw [show SituatedMissionTrial.Provisional.hidden (h.1,flip h.2) =
       SituatedMissionTrial.Provisional.hidden h from rfl,← add_mul]
     cases e : p.last with
-    | none => simp [verdict,LifecycleReviewerTrust.verdictLaw,e,SituatedNoReturn.verdict]
+    | none => simp [verdict,e,SituatedNoReturn.verdict]
     | some i =>
-      cases d <;> simp [verdict,LifecycleReviewerTrust.verdictLaw,e,SituatedNoReturn.verdict,dueMass]
+      cases d <;> simp [verdict,e,SituatedNoReturn.verdict,dueMass]
       rename_i w
       cases w <;> cases h.2 i <;>
-        norm_num [LifecycleReviewerTrust.symmetric, show TypingVerdict.inadequate ≠ .adequate by decide]
+        norm_num [reviewLawReads, show TypingVerdict.inadequate ≠ .adequate by decide]
   change ∑ h, (f h + f (h.1,flip h.2)) = _
   simp_rw [eq]
   rw [← Finset.mul_sum,SituatedMissionTrial.Provisional.total,mul_one,two_mul]
@@ -1165,7 +1497,7 @@ private theorem averaged (p : Partial A Empty) (d : SituatedTypingChoice.D) :
 private theorem rowWithTrust (t : SituatedFitRow.ModelTrial V A T) (p : Partial A Empty)
     (a b : Finset V) (h : Hidden A (Bits A)) :
     rowEntropy (readTrial z t).gen.model (a,b,p,h) =
-      if p.last = none then 0 else Real.binEntropy (agreement (effective z)) := by
+      if p.last = none then 0 else Real.binEntropy ((readAgreement z : ℝ)) := by
   rw [rowEntropy,Fintype.sum_prod_type]
   change -(∑ o, ∑ v, likelihood z (a,b,p,h) (o,v) *
     Real.log (likelihood z (a,b,p,h) (o,v))) = _
@@ -1173,10 +1505,10 @@ private theorem rowWithTrust (t : SituatedFitRow.ModelTrial V A T) (p : Partial 
   simp only [ite_mul,zero_mul,Finset.sum_ite_irrel]
   simp
   cases e : p.last with
-  | none => simp [verdict,LifecycleReviewerTrust.verdictLaw,e,noneDueMass]
+  | none => simp [verdict,e,noneDueMass]
   | some i =>
-    simp [verdict,LifecycleReviewerTrust.verdictLaw,e,dueMass,SituatedTypingChoice.sumVerdicts,
-      LifecycleReviewerTrust.symmetric,show TypingVerdict.inadequate ≠ .adequate by decide,
+    simp [verdict,e,dueMass,SituatedTypingChoice.sumVerdicts,
+      reviewLawReads,show TypingVerdict.inadequate ≠ .adequate by decide,
       Real.binEntropy]
     cases h.2 i <;> simp [add_comm]
 
@@ -1220,11 +1552,11 @@ private theorem ambiguityWithTrust (t : SituatedFitRow.ModelTrial V A T)
     (n : ℕ) (p : Partial A Empty) (r : Finset V → ℝ)
     (roll : rolloutState (SituatedNoReturn.model x q) σ n = law q p r) :
     stepAmbiguity (readTrial z t).gen.model σ n =
-      if p.last = none then 0 else Real.binEntropy (agreement (effective z)) := by
+      if p.last = none then 0 else Real.binEntropy ((readAgreement z : ℝ)) := by
   have eq (s : S V A Empty) :
       rolloutState (readTrial z t).gen.model σ n s * rowEntropy (readTrial z t).gen.model s =
         rolloutState (readTrial z t).gen.model σ n s *
-          (if p.last = none then 0 else Real.binEntropy (agreement (effective z))) := by
+          (if p.last = none then 0 else Real.binEntropy ((readAgreement z : ℝ))) := by
     rw [rolls,hm,roll]
     rcases s with ⟨a,b,c,h⟩
     simp only [law,rowWithTrust]
@@ -1246,7 +1578,7 @@ private theorem firstLaw (t : SituatedFitRow.ModelTrial V A T)
   split_ifs with h
   · have eq : likelihood z s (seen x 0) = 1 := by
       simp [likelihood,Readers.situatedOpenA,Readers.fitA,Readers.reviewA,seen,verdict,
-        LifecycleReviewerTrust.verdictLaw,start,noneDueMass,SituatedBuildState.start,SituatedBuildState.build,h.1,h.2]
+        start,noneDueMass,SituatedBuildState.start,SituatedBuildState.build,h.1,h.2]
     change likelihood z s (seen x 0) * _ = _
     rw [eq,one_mul]
   · exact mul_zero _
@@ -1316,14 +1648,14 @@ private abbrev hCost (A : Type) [Fintype A] (w : Finset V) (n : ℕ) :=
   Real.log (1 / price (A := A) w ∅ n)
 
 private abbrev baseCost := hCost A w 1 + hCost A w 2 + hCost A w 3
-private abbrev wordCost (z : ℝ) := Real.binEntropy (agreement (effective z)) - Real.log 2
+private abbrev wordCost (z : ℝ) := Real.binEntropy ((readAgreement z : ℝ)) - Real.log 2
 
 include hm in
 private theorem term (σ : ℕ → Move A Empty) (n : ℕ) (p : Partial A Empty) (r : Finset V → ℝ)
     (roll : rolloutState (SituatedNoReturn.model ∅ q) σ n = law q p r) :
     stepTerm (readTrial z t).gen.model σ n (preference w).mass =
       stepTerm (SituatedNoReturn.model ∅ q) σ n (preference w).mass +
-        (↑(if p.last = none then 0 else Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) : EReal) := by
+        (↑(if p.last = none then 0 else Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) : EReal) := by
   simp only [stepTerm,ambiguityWithTrust z ∅ q t hm σ n p r roll,
     SituatedNoReturn.ambiguity ∅ q σ n p r roll]
   have risk : stepRisk (readTrial z t).gen.model σ n ((preference w).mass n) =
@@ -1374,10 +1706,10 @@ private theorem single (i : A) :
   rw [Preference.shift,hc,hm,horizonEFE,Fin.sum_univ_three] at evalBase
   change G t ∅ (padded 3 [i]) = stepTerm _ σ 1 _ + stepTerm _ σ 2 _ + stepTerm _ σ 3 _ at evalBase
   have move : stepTerm (SituatedNoReturn.model ∅ q) σ 1 (preference w).mass +
-        ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) +
+        ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) +
         stepTerm (SituatedNoReturn.model ∅ q) σ 2 (preference w).mass +
         stepTerm (SituatedNoReturn.model ∅ q) σ 3 (preference w).mass =
-        G t ∅ (padded 3 [i]) + ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) := by
+        G t ∅ (padded 3 [i]) + ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) := by
     rw [evalBase]
     ac_rfl
   rw [move, SituatedPlanFuel.Example.singleG t ∅ q w idle hm hc hn rfl i]
@@ -1415,13 +1747,13 @@ private theorem pair (i j : A) :
   rw [Preference.shift,hc,hm,horizonEFE,Fin.sum_univ_three] at evalBase
   change G t ∅ (padded 3 [i,j]) = stepTerm _ σ 1 _ + stepTerm _ σ 2 _ + stepTerm _ σ 3 _ at evalBase
   have move : stepTerm (SituatedNoReturn.model ∅ q) σ 1 (preference w).mass +
-        ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) +
+        ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) +
         (stepTerm (SituatedNoReturn.model ∅ q) σ 2 (preference w).mass +
-          ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy)) +
+          ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy)) +
         stepTerm (SituatedNoReturn.model ∅ q) σ 3 (preference w).mass =
         G t ∅ (padded 3 [i,j]) +
-          ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) +
-          ↑(Real.binEntropy (agreement (effective z)) - SituatedTypingChoice.entropy) := by
+          ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) +
+          ↑(Real.binEntropy ((readAgreement z : ℝ)) - SituatedTypingChoice.entropy) := by
     rw [evalBase]
     ac_rfl
   rw [move, SituatedPlanFuel.Example.pairG t ∅ q w idle hm hc hn i j]
@@ -1657,11 +1989,11 @@ private theorem inhabitedPlans (p : SituatedPlanFuel.Plan I 3) :
 
 private theorem currentScores (z : ℝ) :
     (↑(0:ℝ) : EReal) < -↑(2 * wordCost z) := by
-  have above := freshFloor z
-  have ne : agreement (effective z) ≠ (2:ℝ)⁻¹ := by
+  have above := (Rat.cast_le (K := ℝ)).mpr (readAgreementBounds z).1
+  have ne : (readAgreement z : ℝ) ≠ (2:ℝ)⁻¹ := by
     intro eq
     rw [eq] at above
-    norm_num [freshApprovalFloor] at above
+    norm_num at above
   have lt := Real.binEntropy_lt_log_two.mpr ne
   rw [← EReal.coe_neg,EReal.coe_lt_coe_iff]
   unfold wordCost
@@ -1818,16 +2150,23 @@ private theorem singletonOrder :
     G (built 1) ∅ (padded 3 [a]) < G (built 1) ∅ (padded 3 [b]) ∧
     G (built (learned (Streak.history 1))) ∅ (padded 3 [b]) <
       G (built (learned (Streak.history 1))) ∅ (padded 3 [a]) := by
-  have ⟨first, later⟩ := LifecycleTrustChoice.Example.changesSingleFits
+  have first := LifecycleReviewerTable.firstChoice
+  have later := LifecycleReviewerTable.nextChoice
+  unfold LifecycleReviewerTable.short LifecycleReviewerTable.whole LifecycleReviewerTable.score at first later
+  rw [LifecycleReviewerTable.chances.1,LifecycleReviewerTable.chances.2.1] at first
+  rw [LifecycleReviewerTable.chances.2.2.1,LifecycleReviewerTable.chances.2.2.2] at later
+  have startA : chance 1 (9/10) = 41/100 := by
+    norm_num [chance,approval,readAgreementAtStart,SituatedTypingChoice.Forecast.passing]
+  have startB : chance 1 (1/2) = 1/4 := by
+    norm_num [chance,approval,readAgreementAtStart,SituatedTypingChoice.Forecast.passing]
+  have same (b : ℚ) : chance (learned (Streak.history 1)) b =
+      chance LifecycleReviewerTrust.Example.after b := by
+    simp only [chance,approval,readAgreement,trainingGuard]
   constructor
-  · rw [(scores 1).1,(scores 1).2.1,EReal.coe_lt_coe_iff]
-    unfold LifecycleReviewerTrust.score at first
-    unfold chance
+  · rw [(scores 1).1,(scores 1).2.1,EReal.coe_lt_coe_iff,startA,startB]
     linarith
-  · rw [(scores _).2.1,(scores _).1,EReal.coe_lt_coe_iff]
-    unfold LifecycleReviewerTrust.score at later
-    unfold chance
-    rw [trainingGuard]
+  · rw [(scores _).2.1,(scores _).1,EReal.coe_lt_coe_iff,same,same,
+      LifecycleTrustChoice.Example.guardChances.1,LifecycleTrustChoice.Example.guardChances.2]
     linarith
 
 /-- Both orders of the pair and hand-over contribute to this three-move
@@ -1897,6 +2236,124 @@ theorem chosen :
 end Example
 
 end WholeMenu
+
+namespace ReadingExamples
+
+private def trustAt (q : ℝ) : ℝ := Real.log (q / (1 - q)) / Real.log 9
+
+private theorem agreementAt (q : ℝ) (positive : 0 < q) (below : q < 1) :
+    agreement (trustAt q) = q := by
+  have lg : Real.log 9 ≠ 0 := (Real.log_pos (by norm_num)).ne'
+  have nz : 1 - q ≠ 0 := (sub_pos.mpr below).ne'
+  unfold agreement trustAt
+  rw [Real.rpow_def_of_pos (by norm_num : (0 : ℝ) < 9),
+    mul_div_cancel₀ _ lg,Real.exp_log (div_pos positive (sub_pos.mpr below))]
+  have den : q / (1 - q) + 1 = 1 / (1 - q) := by
+    field_simp
+    ring
+  rw [den]
+  field_simp
+
+private theorem atGrid (q : ℝ) (positive : 0 < q) (below : q < 1) (guard : freshApprovalFloor ≤ q) :
+    readAgreement (trustAt q) = (⌊q * (readingDenominator : ℝ)⌋ : ℚ) / readingDenominator := by
+  have ge : guardPrecision ≤ trustAt q :=
+    agreementMono.le_iff_le.mp (by rw [guardAtThreshold,agreementAt q positive below]; exact guard)
+  rw [readAgreement,effective,max_eq_right ge,agreementAt q positive below]
+
+theorem nearGuard :
+    trustAt (7999/10000) < guardPrecision ∧ guardPrecision < trustAt (8011/10000) ∧
+    readAgreement (trustAt (7999/10000)) = 4/5 ∧ readAgreement (trustAt (8011/10000)) = 801/1000 := by
+  have lo : trustAt (7999/10000) < guardPrecision := by
+    apply agreementMono.lt_iff_lt.mp
+    rw [agreementAt _ (by norm_num) (by norm_num),guardAtThreshold]
+    norm_num [freshApprovalFloor]
+  have hi : guardPrecision < trustAt (8011/10000) := by
+    apply agreementMono.lt_iff_lt.mp
+    rw [agreementAt _ (by norm_num) (by norm_num),guardAtThreshold]
+    norm_num [freshApprovalFloor]
+  refine ⟨lo,hi,readAgreementAtGuard _ lo.le,?_⟩
+  rw [atGrid _ (by norm_num) (by norm_num) (by norm_num [freshApprovalFloor])]
+  norm_num [readingDenominator]
+
+theorem nearMark :
+    atMark (trustAt (5599/10000)) = true ∧ atMark (trustAt (5605/10000)) = false ∧
+    readAgreement (trustAt (5599/10000)) = 4/5 ∧
+    (⌊(5605/10000 : ℝ) * (readingDenominator : ℝ)⌋ : ℚ) / readingDenominator = 14/25 := by
+  have lo : trustAt (5599/10000) ≤ guardPrecision := by
+    apply agreementMono.le_iff_le.mp
+    rw [agreementAt _ (by norm_num) (by norm_num),guardAtThreshold]
+    norm_num [freshApprovalFloor]
+  refine ⟨?_,?_,readAgreementAtGuard _ lo,?_⟩
+  · rw [atMarkExact,agreementAt _ (by norm_num) (by norm_num)]
+    norm_num [faultMark]
+  · rw [atMark,decide_eq_false_iff_not,agreementAt (5605/10000) (by norm_num) (by norm_num)]
+    norm_num [faultMark]
+  · norm_num [readingDenominator]
+
+end ReadingExamples
+
+namespace EndExamples
+open LifecycleClick (seen first second run_two run_failed_fill state)
+
+theorem passingEndsDelivered (x : LifecycleStart.StartInput) (q : String) :
+    compare (seen x) (second x q) (Streak.history 8) .stop = .inl .done :=
+  deliveredChoice _ _ _ _ (run_two x q).2.2.2.2.2.2
+
+private theorem failedMenu (x : LifecycleStart.StartInput) (q : String) :
+    LifecycleClick.actions (seen x) (SituatedMove.Example.bad x q) = {.attemptFill "initial",.stop} := by
+  rw [SituatedMove.Example.bad,SituatedMove.Example.v,(run_failed_fill x q).1]
+  exact SituatedMove.Example.typedMenu _ _ _ _
+
+theorem failedAtAllowance (x : LifecycleStart.StartInput) (q : String) :
+    namedAtAllowance (seen x) (SituatedMove.Example.bad x q) = .inr instructionsFault := by
+  have offered := (SituatedMove.returned _ _ _ _ _ (SituatedMove.Example.failed x q (by decide : 2 ≤ 4))).2.2.1
+  apply namedAllowanceFault _ _ ((SituatedPlanFuel.exitReturn _ _).mpr offered)
+  change writeMenu (seen x) (SituatedMove.Example.bad x q) = ∅
+  simp [writeMenu,failedMenu]
+
+/-- The failed fill still has a raw attempt offer. The allowance can
+return the fault because this attempt loses to stop. -/
+theorem failedStillOffered (x : LifecycleStart.StartInput) (q : String) :
+    Action.attemptFill "initial" ∈ LifecycleClick.actions (seen x) (SituatedMove.Example.bad x q) := by
+  rw [failedMenu]
+  simp
+
+theorem typedAtAllowance (x : LifecycleStart.StartInput) (q : String) :
+    ∃ ties, namedAtAllowance (seen x) (first x q) = .inl (.attempt "initial" ties) := by
+  have menu : LifecycleClick.actions (seen x) (first x q) = {.attemptFill "initial",.stop} := by
+    rw [(run_two x q).2.1]
+    exact SituatedMove.Example.typedMenu _ _ _ _
+  have half : "initial" ∈ SituatedHandOver.attempts (seen x) (first x q) := by
+    rw [(run_two x q).2.1]
+    apply SituatedHandOver.halfIn
+    · simpa only [(run_two x q).2.1] using (show .attemptFill "initial" ∈ LifecycleClick.actions (seen x) (first x q) by rw [menu]; simp)
+    · rfl
+    · rfl
+  obtain ⟨id,exit,_,mem⟩ := SituatedPlanFuel.exitAttempt _ _ ⟨_,half⟩
+  rw [menu] at mem
+  simp at mem
+  subst id
+  exact ⟨_,namedAllowanceAttempt _ _ _ _ exit⟩
+
+private def wantsWrite (x : LifecycleStart.StartInput) :=
+  state x .untyped (1/2) [.noneFits "initial" x.text.contentHash "author" "no fit"]
+
+theorem writingAtAllowance (x : LifecycleStart.StartInput) :
+    namedAtAllowance (seen x) (wantsWrite x) =
+      .inl (.returned (SituatedMove.reasons (wantsWrite x))) := by
+  have menu : LifecycleClick.actions (seen x) (wantsWrite x) = {.writePattern "initial",.stop} := by
+    simp [LifecycleClick.actions,LifecycleClick.menu,LifecycleClick.offer,LifecycleClick.typingKeys,
+      LifecycleClick.fullInHand,LifecycleClick.fitsInHand,LifecycleClick.needsWrite,LifecycleClick.settled,
+      LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
+      LifecycleHoleContext.Filled,LifecycleClick.canFill,LifecycleHoleWork.CanWork,LifecycleHoleRows.Available,
+      wantsWrite,state,seen,LifecycleStart.start,LifecycleStart.row,Finset.subset_iff,Finset.pair_comm]
+  apply namedAllowanceWrite _ _ "initial"
+  · apply (SituatedPlanFuel.exitReturn _ _).mpr
+    ext i
+    simp [SituatedHandOver.attempts,menu]
+  · rw [menu]; simp
+
+end EndExamples
 
 end
 end DarkTower.WarMachine.LifecycleTrustChoice
