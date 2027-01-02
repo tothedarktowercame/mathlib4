@@ -187,10 +187,7 @@ theorem asToday (s : LifecycleClick.SavedOn V) (id : String) (truth word : Bool)
 
 def addFirst (c : LifecycleStartLearning.Counts) (p : ℚ) (v : LifecycleTurn.ObservationValue)
     (lo : 0 ≤ p) (hi : p ≤ 1) : LifecycleStartLearning.Counts :=
-  let q := LifecycleStartLearning.estimate p v
-  let bounds := LifecycleStartLearning.estimateBounds p lo hi v
-  ⟨c.yes + q, c.no + (1 - q), add_pos_of_pos_of_nonneg c.yesPos bounds.1,
-    add_pos_of_pos_of_nonneg c.noPos (sub_nonneg.mpr bounds.2)⟩
+  LifecycleStartLearning.addAt c p v lo hi
 
 def newWhole (t : LifecycleStartLearning.Table) (r : LifecycleStartLearning.Receipt) : Prop :=
   r.key ∉ t.seen ∧ ∃ m, r.mark = some m ∧ m.id ∉ t.used ∧
@@ -733,6 +730,19 @@ def droppedFirstLesson (t : LifecycleStartLearning.Table) (m : MoveOn V) :
   let r ← readFirst m
   let expected := firstPrior t
   if r.prior = expected then none else some ⟨r.prior,expected⟩
+
+/-- The new readout uses exactly the table left by the preceding lesson.
+A saved first result that carries this scored prior has no mismatch. -/
+theorem nextProjectedFirstPrior (t : Tables) (moves : List (MoveOn V))
+    (s : LifecycleClick.SavedOn V) (id : String) (read : LifecyclePreferenceTable.ChanceReadout)
+    (projected : reading s (some (replayLive t moves)) = some read)
+    (fresh : LifecycleStartChoice.fresh s id = true)
+    (m : MoveOn V) (r : FirstReading) (lesson : readFirst m = some r)
+    (written : r.prior = read.attempt id) :
+    r.prior = firstPrior (replayLive t moves).starts ∧
+    droppedFirstLesson (replayLive t moves).starts m = none := by
+  have same := written.trans (projectedFirstPrior _ _ _ _ projected fresh)
+  exact ⟨same,by simp [droppedFirstLesson,lesson,same]⟩
 
 /-- Notes have the same positions as the saved moves. -/
 def firstLessonNotes (t : LifecycleStartLearning.Table) :

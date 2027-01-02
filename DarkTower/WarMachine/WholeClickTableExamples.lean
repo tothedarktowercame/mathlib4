@@ -20,14 +20,15 @@ open SituatedFitRow.Example (catalogue)
 def firstTryHistory (n : ℕ) : Tables :=
   {initial with starts := LifecycleStartLearning.carry LifecycleStartLearning.initial (misses n)}
 
-private theorem firstTryReading (n : ℕ) (bounded : n ≤ 20) (small : LifecycleStartLearning.hi n < 1/2) :
+private theorem firstTryReading (n : ℕ) (positive : 1 ≤ n) (bounded : n ≤ 20) :
     ∃ read, reading twoOffers (some (firstTryHistory n)) = some read := by
   have below : firstPrior (firstTryHistory n).starts < 1/2 := by
     change LifecycleStartChoice.start floor
       (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses n)).counts < 1/2
     rw [LifecycleStartChoice.measuredPrefix n bounded]
-    exact max_lt (by norm_num [floor])
-      (((LifecycleStartLearning.enclosed n (by omega)).2).trans_lt small)
+    have fall := antitone_nat_of_succ_le
+      (f := fun m => (LifecycleStartLearning.missSequence m).start) LifecycleStartLearning.missStartsFall
+    exact lt_of_le_of_lt (fall positive) (by decide +kernel)
   have notSeed : ¬ ((firstTryHistory n).reviewer = none ∧ firstPrior (firstTryHistory n).starts = 1/2 ∧
       LifecycleRequestChoice.law (firstTryHistory n).requests.counts .full = 1) :=
     fun h => below.ne h.2.1

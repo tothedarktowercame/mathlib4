@@ -158,7 +158,7 @@ theorem firstFailureChangesReading (s : SavedOn V) (id : String)
     (fresh : LifecycleStartChoice.fresh s id = true)
     (plain : LifecycleClick.chanceReading s = none) :
     let t := WholeClickTables.atMove WholeClickTables.initial WholeClickTables.Example.trace 3
-    WholeClickTables.attemptPrior t.starts s id = 51/110 ∧
+    WholeClickTables.attemptPrior t.starts s id = 463/1000 ∧
       LifecycleClick.prior s (.attemptFill id) = 1/2 := by
   dsimp only
   constructor

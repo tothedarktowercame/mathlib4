@@ -13,19 +13,17 @@ open scoped Classical
 noncomputable section
 
 /-- Provisional lower bound, ruled by claude-67 in item 112. -/
-def floor : ℚ := 1/5
+def floor : ℚ := LifecycleStartLearning.startFloor
 
-def start (lower : ℚ) (c : Counts) : ℚ := max lower c.raw
+def start (lower : ℚ) (c : Counts) : ℚ := c.startWith lower
 
-theorem seedStart : start floor seed = 1/2 := by
-  rw [start,LifecycleStartLearning.initialValue.2.1,floor]
-  norm_num
+theorem seedStart : start floor seed = 1/2 := LifecycleStartLearning.initialValue.2.2
 
 theorem floorBeatsStop (c : Counts) :
     LifecycleClick.liveWins (some LifecyclePreferenceTable.startReadout) (start floor c) := by
   rw [LifecycleClick.startWin]
   exact LifecycleClick.monotoneWin
-    (le_trans (show (1/6 : ℚ) ≤ floor by norm_num [floor]) (le_max_left _ _))
+    (le_trans (show (1/6 : ℚ) ≤ floor by norm_num [floor,LifecycleStartLearning.startFloor]) (le_max_left _ _))
     ((LifecycleStartLearning.comparison _).mpr LifecycleStartLearning.prices.2.2.2)
 
 variable {V : Type} [Fintype V] [DecidableEq V]
@@ -104,7 +102,8 @@ theorem priorAtSeed (s : SavedOn V) (i : String) (plain : LifecycleClick.chanceR
 theorem asToday (s : SavedOn V) (m : Finset Action) (a : ↥m)
     (plain : LifecycleClick.chanceReading s = none) :
     holeScore floor seed s m a = LifecycleClick.holeScore s m a := by
-  cases h : a.val <;> simp [holeScore,LifecycleClick.holeScore,h,priorAtSeed s _ plain]
+  cases h : a.val <;> simp only [holeScore,LifecycleClick.holeScore,h]
+  rw [priorAtSeed s _ plain]
 
 /-- The ordinary plan's fresh addition uses the same fill belief. -/
 def requestChance (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String) : ℝ :=
@@ -118,8 +117,11 @@ theorem requestAtSeed (s : SavedOn V) (i : String) :
 
 theorem startBounds (lower : ℚ) (c : Counts) (hi : lower ≤ 1) :
     0 ≤ start lower c ∧ start lower c ≤ 1 :=
-  ⟨le_trans (LifecycleStartLearning.rawBounds c).1.le (le_max_right _ _),
-    max_le hi (LifecycleStartLearning.rawBounds c).2.le⟩
+  ⟨le_trans (by
+      rw [← ChanceReading.zero]
+      exact ChanceReading.monotone (LifecycleStartLearning.rawBounds c).1.le)
+      (le_max_right _ _),
+    max_le hi ((ChanceReading.error c.raw).1.trans (LifecycleStartLearning.rawBounds c).2.le)⟩
 
 theorem chanceBounds (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (s : SavedOn V) (i : String) :
     0 ≤ requestChance lower c s i ∧ requestChance lower c s i ≤ 1 := by
@@ -171,7 +173,7 @@ def chances (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (fits : LifecycleFirst
 
 theorem chancesAtSeed (fits : LifecycleFirstFit.Catalogue V) (s : SavedOn V)
     (plain : LifecycleClick.chanceReading s = none) :
-    chances floor seed (by norm_num [floor]) fits s = SituatedChancesChoice.today fits s := by
+    chances floor seed (by norm_num [floor,LifecycleStartLearning.startFloor]) fits s = SituatedChancesChoice.today fits s := by
   apply SituatedChancesChoice.Chances.ext
   · funext i; exact Subtype.ext (requestAtSeed s i)
   · funext i; exact Subtype.ext (requestAtSeed s (fits.get i).1.rowId)

@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.ChanceReading
 import DarkTower.WarMachine.SituatedChancesChoiceCore
 import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
 import DarkTower.WarMachine.SituatedPlanFuel
@@ -63,19 +64,19 @@ theorem agreementBounds (z : ℝ) : 0 ≤ agreement z ∧ agreement z ≤ 1 := b
   exact ⟨div_nonneg p.le (by positivity), (div_le_iff₀ (by positivity)).2 (by linarith)⟩
 
 /-- Provisional, claude-67: use whole thousandths for the click's reading. -/
-def readingDenominator : ℕ := 1000
+abbrev readingDenominator : ℕ := ChanceReading.denominator
 
 /-- The guarded chance read by the click. Learning and the mark use exact trust. -/
 def readAgreement (z : ℝ) : ℚ :=
-  (⌊agreement (effective z) * (readingDenominator : ℝ)⌋ : ℚ) / readingDenominator
+  ChanceReading.down (agreement (effective z))
 
 theorem readAgreementError (z : ℝ) :
     (readAgreement z : ℝ) ≤ agreement (effective z) ∧
       agreement (effective z) - (readAgreement z : ℝ) < 1 / readingDenominator := by
   have lower := Int.floor_le (agreement (effective z) * (readingDenominator : ℝ))
   have upper := Int.lt_floor_add_one (agreement (effective z) * (readingDenominator : ℝ))
-  push_cast [readAgreement]
-  have d : 0 < (readingDenominator : ℝ) := by norm_num [readingDenominator]
+  push_cast [readAgreement,ChanceReading.down]
+  have d : 0 < (readingDenominator : ℝ) := by norm_num [ChanceReading.denominator,readingDenominator]
   constructor
   · exact (div_le_iff₀ d).mpr lower
   · apply (lt_div_iff₀ d).2
@@ -86,22 +87,22 @@ theorem readAgreementBounds (z : ℝ) : (4/5 : ℚ) ≤ readAgreement z ∧ read
   have low : (800 : ℤ) ≤ ⌊agreement (effective z) * (readingDenominator : ℝ)⌋ := by
     apply Int.le_floor.mpr
     have q := freshFloor z
-    norm_num [readingDenominator,freshApprovalFloor] at q ⊢
+    norm_num [ChanceReading.denominator,readingDenominator,freshApprovalFloor] at q ⊢
     linarith
   have lowQ : (800 : ℚ) ≤ (⌊agreement (effective z) * (readingDenominator : ℝ)⌋ : ℤ) := by
     exact_mod_cast low
   constructor
-  · unfold readAgreement
-    norm_num only [readingDenominator,Nat.cast_ofNat] at lowQ ⊢
+  · unfold readAgreement ChanceReading.down
+    norm_num only [ChanceReading.denominator,readingDenominator,Nat.cast_ofNat] at lowQ ⊢
     linarith
   · exact_mod_cast (readAgreementError z).1.trans (agreementBounds (effective z)).2
 
 theorem readAgreementAtStart : readAgreement 1 = 9/10 := by
-  norm_num [readAgreement,effectiveOne,agreement,readingDenominator]
+  norm_num [readAgreement,ChanceReading.down,effectiveOne,agreement,readingDenominator,ChanceReading.denominator]
 
 theorem readAgreementAtGuard (z : ℝ) (low : z ≤ guardPrecision) : readAgreement z = 4/5 := by
   have exactGuard : effective z = guardPrecision := max_eq_left low
-  norm_num [readAgreement,exactGuard,guardAtThreshold,freshApprovalFloor,readingDenominator]
+  norm_num [readAgreement,ChanceReading.down,exactGuard,guardAtThreshold,freshApprovalFloor,readingDenominator,ChanceReading.denominator]
 
 def approval (z b : ℝ) : ℝ :=
   b * (readAgreement z : ℝ) + (1-b) * (1-(readAgreement z : ℝ))
@@ -1509,10 +1510,10 @@ theorem thirdConfirmation :
   refine ⟨lower,upper,?_⟩
   have floored : ⌊agreement (learned (recovery 3)) * (readingDenominator : ℝ)⌋ = 805 := by
     apply Int.floor_eq_iff.mpr
-    norm_num [readingDenominator]
+    norm_num [ChanceReading.denominator,readingDenominator]
     constructor <;> linarith
-  rw [readAgreement,effective,max_eq_right guard,floored]
-  norm_num [readingDenominator]
+  rw [readAgreement,ChanceReading.down,effective,max_eq_right guard,floored]
+  norm_num [ChanceReading.denominator,readingDenominator]
 
 
 end Streak
@@ -2399,7 +2400,7 @@ private theorem atGrid (q : ℝ) (positive : 0 < q) (below : q < 1) (guard : fre
     readAgreement (trustAt q) = (⌊q * (readingDenominator : ℝ)⌋ : ℚ) / readingDenominator := by
   have ge : guardPrecision ≤ trustAt q :=
     agreementMono.le_iff_le.mp (by rw [guardAtThreshold,agreementAt q positive below]; exact guard)
-  rw [readAgreement,effective,max_eq_right ge,agreementAt q positive below]
+  rw [readAgreement,ChanceReading.down,effective,max_eq_right ge,agreementAt q positive below]
 
 theorem nearGuard :
     trustAt (7999/10000) < guardPrecision ∧ guardPrecision < trustAt (8011/10000) ∧
@@ -2414,7 +2415,7 @@ theorem nearGuard :
     norm_num [freshApprovalFloor]
   refine ⟨lo,hi,readAgreementAtGuard _ lo.le,?_⟩
   rw [atGrid _ (by norm_num) (by norm_num) (by norm_num [freshApprovalFloor])]
-  norm_num [readingDenominator]
+  norm_num [ChanceReading.denominator,readingDenominator]
 
 theorem nearMark :
     atMark (trustAt (5599/10000)) = true ∧ atMark (trustAt (5605/10000)) = false ∧
@@ -2429,7 +2430,7 @@ theorem nearMark :
     norm_num [faultMark]
   · rw [atMark,decide_eq_false_iff_not,agreementAt (5605/10000) (by norm_num) (by norm_num)]
     norm_num [faultMark]
-  · norm_num [readingDenominator]
+  · norm_num [ChanceReading.denominator,readingDenominator]
 
 end ReadingExamples
 

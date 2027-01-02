@@ -38,7 +38,8 @@ theorem storedQuarter (lower : ℚ) (c : Counts) :
 theorem chanceAtFloor (c : Counts) (s : SavedOn V) (i : String)
     (low : c.raw ≤ floor) (new : fresh s i = true) (half : LifecycleClick.typingBelief s i = 1/2) :
     requestChance floor c s i = 13/100 := by
-  rw [requestChance,half,if_pos new,start,max_eq_left low]
+  rw [requestChance,half,if_pos new,start,LifecycleStartLearning.Counts.startWith,
+    max_eq_left ((ChanceReading.error c.raw).1.trans low)]
   norm_num [floor,chance,SituatedHandOver.bound,adequateValue,passing,provisional]
 
 section Plan
@@ -277,19 +278,18 @@ def misses : ℕ → List Receipt
 
 private theorem carryMisses (n : ℕ) (bound : n ≤ 20) :
     let t := carry initial (misses n)
-    t.counts = LifecycleStartLearning.sequence n ∧
+    t.counts = LifecycleStartLearning.missSequence n ∧
     (∀ i, (keyName i,"initial") ∈ t.seen ↔ i < n) ∧
     (∀ i, keyName i ∈ t.used ↔ i < n) := by
   induction n with
-  | zero => simp [misses,carry,initial,LifecycleStartLearning.sequence]
+  | zero => simp [misses,carry,initial,LifecycleStartLearning.missSequence]
   | succ n ih =>
     obtain ⟨counts,seen,used⟩ := ih (by omega)
     rw [misses,betweenClicks]
     have new : (keyName n,"initial") ∉ (carry initial (misses n)).seen := by simp [seen]
     have unused : keyName n ∉ (carry initial (misses n)).used := by simp [used]
-    have moved : add (LifecycleStartLearning.sequence n) .recordedMismatch = LifecycleStartLearning.sequence (n+1) := by
-      simp only [LifecycleStartLearning.sequence,add,LifecycleStartLearning.failed,
-        LifecycleStartLearning.followsRaw n (by omega)]
+    have moved : add (LifecycleStartLearning.missSequence n) .recordedMismatch = LifecycleStartLearning.missSequence (n+1) := by
+      rfl
     rw [show carry (carry initial (misses n)) [missReceipt n] =
       LifecycleStartLearning.update (carry initial (misses n)) (missReceipt n) from rfl]
     simp only [missReceipt,LifecycleStartLearning.update,if_neg new,if_neg unused,
@@ -305,42 +305,31 @@ private theorem carryMisses (n : ℕ) (bound : n ≤ 20) :
       omega
 
 theorem measuredPrefix (n : ℕ) (bound : n ≤ 20) :
-    (carry initial (misses n)).counts = LifecycleStartLearning.sequence n := (carryMisses n bound).1
+    (carry initial (misses n)).counts = LifecycleStartLearning.missSequence n := (carryMisses n bound).1
 
 end ConstructedHistory
 
-/-- At these prefixes the verified miss recurrence stays within the
-interval where the new floor matters only to the next read. -/
+/-- The measured prefixes still cross the three recorded beliefs at
+the same attempts under the provisional reading. -/
 theorem crossings :
-    start floor (LifecycleStartLearning.sequence 8) > 3/10 ∧ start floor (LifecycleStartLearning.sequence 9) < 3/10 ∧
-    start floor (LifecycleStartLearning.sequence 13) > 1/4 ∧ start floor (LifecycleStartLearning.sequence 14) < 1/4 ∧
-    start floor (LifecycleStartLearning.sequence 19) > floor ∧ start floor (LifecycleStartLearning.sequence 20) = floor := by
-  have l8 := (LifecycleStartLearning.enclosed 8 (by decide +kernel)).1
-  have u9 := (LifecycleStartLearning.enclosed 9 (by decide +kernel)).2
-  have l13 := (LifecycleStartLearning.enclosed 13 (by decide +kernel)).1
-  have u14 := (LifecycleStartLearning.enclosed 14 (by decide +kernel)).2
-  have l19 := (LifecycleStartLearning.enclosed 19 (by decide +kernel)).1
-  have u20 := (LifecycleStartLearning.enclosed 20 (by decide +kernel)).2
-  unfold start
-  exact ⟨lt_of_lt_of_le ((by decide +kernel) : (3/10 : ℚ) < LifecycleStartLearning.lo 8)
-      (l8.trans (le_max_right _ _)),
-    max_lt (by norm_num [floor]) (u9.trans_lt (by decide +kernel)),
-    lt_of_lt_of_le ((by decide +kernel) : (1/4 : ℚ) < LifecycleStartLearning.lo 13)
-      (l13.trans (le_max_right _ _)),
-    max_lt (by norm_num [floor]) (u14.trans_lt (by decide +kernel)),
-    lt_of_lt_of_le ((by decide +kernel) : floor < LifecycleStartLearning.lo 19)
-      (l19.trans (le_max_right _ _)),
-    max_eq_left (u20.trans (by decide +kernel))⟩
+    start floor (LifecycleStartLearning.missSequence 8) > 3/10 ∧ start floor (LifecycleStartLearning.missSequence 9) < 3/10 ∧
+    start floor (LifecycleStartLearning.missSequence 13) > 1/4 ∧ start floor (LifecycleStartLearning.missSequence 14) < 1/4 ∧
+    start floor (LifecycleStartLearning.missSequence 19) > floor ∧ start floor (LifecycleStartLearning.missSequence 20) = floor := by
+  decide +kernel
+
+theorem quarterReadings :
+    start floor (LifecycleStartLearning.missSequence 13) = 251/1000 ∧
+    start floor (LifecycleStartLearning.missSequence 14) = 242/1000 := by
+  decide +kernel
 
 theorem neverBelowFloor (c : Counts) : floor ≤ start floor c := le_max_left _ _
 
 theorem firstTurn (n : ℕ) :
-    (start floor (LifecycleStartLearning.sequence n) < 3/10 ↔ 9 ≤ n) ∧
-    (start floor (LifecycleStartLearning.sequence n) < 1/4 ↔ 14 ≤ n) ∧
-    (start floor (LifecycleStartLearning.sequence n) = floor ↔ 20 ≤ n) := by
-  have fall : Antitone (fun n => start floor (LifecycleStartLearning.sequence n)) := by
-    intro i j h
-    exact max_le_max le_rfl (antitone_nat_of_succ_le (f := fun n => (LifecycleStartLearning.sequence n).raw) LifecycleStartLearning.falling h)
+    (start floor (LifecycleStartLearning.missSequence n) < 3/10 ↔ 9 ≤ n) ∧
+    (start floor (LifecycleStartLearning.missSequence n) < 1/4 ↔ 14 ≤ n) ∧
+    (start floor (LifecycleStartLearning.missSequence n) = floor ↔ 20 ≤ n) := by
+  have fall : Antitone (fun n => start floor (LifecycleStartLearning.missSequence n)) := by
+    exact antitone_nat_of_succ_le LifecycleStartLearning.missStartsFall
   obtain ⟨a,b,c,d,e,f⟩ := crossings
   refine ⟨⟨?_,fun h => (fall h).trans_lt b⟩,⟨?_,fun h => (fall h).trans_lt d⟩,
     ⟨?_,fun h => le_antisymm ((fall h).trans f.le) (neverBelowFloor _)⟩⟩
@@ -369,6 +358,23 @@ theorem todayScores :
   exact (LifecycleStartLearning.ordered _ _).mpr
     (LifecycleStartLearning.better (by norm_num) (by norm_num) (by norm_num))
 
+/-- A recorded belief between the two readings can reverse the order
+at equal attempt costs. All three of these attempts beat stopping. -/
+theorem betweenReadings :
+    let c := LifecycleStartLearning.missSequence 1
+    let old := (4635/10000 : ℚ)
+    seedAttemptScore c.raw < seedAttemptScore old ∧
+    seedAttemptScore old < seedAttemptScore c.start ∧
+    seedAttemptScore c.start < seedStopScore := by
+  dsimp only
+  refine ⟨?_,?_,floorBeatsStop _⟩
+  · rw [show (LifecycleStartLearning.missSequence 1).raw = (51/110 : ℚ) by decide +kernel]
+    exact (LifecycleStartLearning.ordered _ _).mpr
+      (LifecycleStartLearning.better (by norm_num) (by norm_num) (by norm_num))
+  · rw [show (LifecycleStartLearning.missSequence 1).start = (463/1000 : ℚ) by decide +kernel]
+    exact (LifecycleStartLearning.ordered _ _).mpr
+      (LifecycleStartLearning.better (by norm_num) (by norm_num) (by norm_num))
+
 theorem nearScores :
     let b := start floor (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 13)).counts
     seedAttemptScore b < seedAttemptScore (1/4) ∧ seedAttemptScore b < seedStopScore := by
@@ -376,7 +382,7 @@ theorem nearScores :
   rw [measuredPrefix 13 (by decide +kernel)]
   refine ⟨(LifecycleStartLearning.ordered _ _).mpr
     (LifecycleStartLearning.better (by norm_num) crossings.2.2.1 ?_),floorBeatsStop _⟩
-  exact max_le (by norm_num [floor]) (((LifecycleStartLearning.enclosed 13 (by decide +kernel)).2).trans (by decide +kernel))
+  decide +kernel
 
 theorem changedScores :
     let b := start floor (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 14)).counts
@@ -1018,22 +1024,21 @@ theorem planChanges :
   have lowChance : pPlan floorCounts = 13/100 := by
     apply chanceAtFloor
     · rw [floorCounts,measuredPrefix 20 (by decide)]
-      exact (LifecycleStartLearning.enclosed 20 (by decide)).2.trans (by decide +kernel)
+      decide +kernel
     · decide +kernel
     · rfl
   refine ⟨(planOrder seed).1 ?_,(planOrder floorCounts).2 ?_⟩
   · rw [seedChance]; exact planSign0
   · rw [lowChance]; exact planSign1
 
-private def chance4 : ℚ := 4636325677109741/22900393954296100
+private def chance4 : ℚ := 253/1250
 
 private theorem measuredChance4 :
     pPlan (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 4)).counts = chance4 := by
   change requestChance floor _ planSave ((oneFit.get k).1.rowId) = _
   rw [requestChance,if_pos (show fresh planSave ((oneFit.get k).1.rowId) = true by decide +kernel),
-    measuredPrefix 4 (by decide),start,
-    show (LifecycleStartLearning.sequence 4).raw = (436413247424367/1145019697714805 : ℚ) by decide +kernel,
-    max_eq_right (by norm_num [floor]),
+    measuredPrefix 4 (by decide),
+    show start floor (LifecycleStartLearning.missSequence 4) = (381/1000 : ℚ) by decide +kernel,
     show LifecycleClick.typingBelief planSave ((oneFit.get k).1.rowId) = 1/2 from rfl]
   norm_num [chance4,chance,SituatedHandOver.bound,adequateValue,passing]
 
@@ -1042,13 +1047,13 @@ private theorem planSign4 :
     2 * (((1-(chance4 : ℝ))/2) * Real.log ((1-(chance4 : ℝ))/2) + ((1-(chance4 : ℝ))/2) * Real.log ((1-(chance4 : ℝ))/18) +
         ((chance4 : ℝ)/2) * Real.log ((chance4 : ℝ)/6) + ((chance4 : ℝ)/2) * Real.log ((chance4 : ℝ)/54)) + entropy - Real.log 2 <
       3 * ((1/2) * Real.log (1/2) + (1/2) * Real.log (1/18)) := by
-  have h0 := bracket (18264068277186359/45800787908592200) (-4636325677109741/41164462231482459) (-1) (-0.919365647)
+  have h0 := bracket (997/2500) (-253/2247) (-1) (-0.919295241)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h1 := bracket (18264068277186359/412207091177329800) (-14997749842793507/88054022951538943) (-4) (-3.116590224)
+  have h1 := bracket (997/22500) (-1637/9613) (-4) (-3.116519818)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h2 := bracket (4636325677109741/137402363725776600) (1370007242716889/35720598174161039) (-5) (-3.388991410)
+  have h2 := bracket (253/7500) (149/3899) (-5) (-3.389268811)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h3 := bracket (4636325677109741/1236621273531989400) (-6215237523986963/302940080859010387) (-8) (-5.586215988)
+  have h3 := bracket (253/67500) (-683/33067) (-8) (-5.586493388)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
   have h4 := bracket (9/10) (-1/19) (0) (-0.105360516)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
@@ -1062,15 +1067,14 @@ private theorem planSign4 :
   norm_num [entropy,chance4] at *
   linarith [Real.log_two_lt_d9,Real.log_two_gt_d9]
 
-private def chance5 : ℚ := 151359400512612182958873268214597/780201685623744993419625646474500
+private def chance5 : ℚ := 121/625
 
 private theorem measuredChance5 :
     pPlan (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 5)).counts = chance5 := by
   change requestChance floor _ planSave ((oneFit.get k).1.rowId) = _
   rw [requestChance,if_pos (show fresh planSave ((oneFit.get k).1.rowId) = true by decide +kernel),
-    measuredPrefix 5 (by decide),start,
-    show (LifecycleStartLearning.sequence 5).raw = (14043664528928116660986498236359/39010084281187249670981282323725 : ℚ) by decide +kernel,
-    max_eq_right (by norm_num [floor]),
+    measuredPrefix 5 (by decide),
+    show start floor (LifecycleStartLearning.missSequence 5) = (359/1000 : ℚ) by decide +kernel,
     show LifecycleClick.typingBelief planSave ((oneFit.get k).1.rowId) = 1/2 from rfl]
   norm_num [chance5,chance,SituatedHandOver.bound,adequateValue,passing]
 
@@ -1079,13 +1083,13 @@ private theorem planSign5 :
     2 * (((1-(chance5 : ℝ))/2) * Real.log ((1-(chance5 : ℝ))/2) + ((1-(chance5 : ℝ))/2) * Real.log ((1-(chance5 : ℝ))/18) +
         ((chance5 : ℝ)/2) * Real.log ((chance5 : ℝ)/6) + ((chance5 : ℝ)/2) * Real.log ((chance5 : ℝ)/54)) + entropy - Real.log 2 >
       3 * ((1/2) * Real.log (1/2) + (1/2) * Real.log (1/18)) := by
-  have h0 := bracket (628842285111132810460752378259903/1560403371247489986839251292949000) (-151359400512612182958873268214597/1409043970734877803880378024734403) (-1) (-0.908819152)
+  have h0 := bracket (252/625) (-121/1129) (-1) (-0.908322562)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h1 := bracket (628842285111132810460752378259903/14043630341227409881553261636541000) (-497769222431160614272652948047819/3013138362875691856115662461087431) (-4) (-3.106043729)
+  have h1 := bracket (28/625) (-177/1073) (-4) (-3.105547140)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h2 := bracket (151359400512612182958873268214597/4681210113742469960517753878847000) (20286337832639986770773838002513/1190588866268257476900212307714263) (-5) (-3.431654782)
+  have h2 := bracket (121/3750) (61/3811) (-5) (-3.433720573)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
-  have h3 := bracket (151359400512612182958873268214597/42130891023682229644659784909623000) (-422860561556688850898528530835771/10109862194363868560266417696569979) (-8) (-5.628879360)
+  have h3 := bracket (121/33750) (-1387/32363) (-8) (-5.630945151)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])
   have h4 := bracket (9/10) (-1/19) (0) (-0.105360516)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num [Finset.sum_range_succ])

@@ -788,7 +788,7 @@ theorem carriedRequestPair (nextReply : ReplyOn (Fin 3)) :
   ⟨⟨(carriedRequest true).1,carriedNextAction true nextReply⟩,
     ⟨(carriedRequest false).1,carriedNextAction false nextReply⟩⟩
 
-open LifecycleStartLearning (Counts sequence)
+open LifecycleStartLearning (Counts missSequence)
 open LifecycleStartChoice (floor)
 open WholeClickTables.ClickExample (firstTryHistory)
 
@@ -798,26 +798,18 @@ private theorem missReplay {V : Type} [Fintype V] [DecidableEq V]
     (mismatch : lesson.receipt.verdict = .recordedMismatch)
     (prior : lesson.prior = firstPrior (firstTryHistory n).starts)
     (new : newWhole (firstTryHistory n).starts lesson.receipt) :
-    (replayLive (firstTryHistory n) [m]).starts.counts = sequence (n+1) := by
-  have counts : (firstTryHistory n).starts.counts = sequence n :=
+    (replayLive (firstTryHistory n) [m]).starts.counts = missSequence (n+1) := by
+  have counts : (firstTryHistory n).starts.counts = missSequence n :=
     LifecycleStartChoice.measuredPrefix n (by omega)
-  have raw : firstPrior (firstTryHistory n).starts = (sequence n).raw := by
-    unfold firstPrior LifecycleStartChoice.start
-    rw [counts,max_eq_right]
-    have hi := (LifecycleStartChoice.crossings).2.2.1
-    have low : (1/4 : ℚ) < (sequence 13).raw := by
-      by_contra! h
-      exact hi.not_ge (max_le (by norm_num [floor]) h)
-    have falling : Antitone (fun k => (sequence k).raw) :=
-      antitone_nat_of_succ_le (fun k => LifecycleStartLearning.falling k)
-    exact (show floor ≤ (1/4 : ℚ) by norm_num [floor]).trans
-      (low.le.trans (falling bounded))
-  have bounds := LifecycleStartLearning.rawBounds (sequence n)
-  have lo : 0 ≤ lesson.prior := by rw [prior,raw]; exact bounds.1.le
-  have hi : lesson.prior ≤ 1 := by rw [prior,raw]; exact bounds.2.le
+  have read : firstPrior (firstTryHistory n).starts = (missSequence n).start := by
+    change (firstTryHistory n).starts.counts.start = _
+    rw [counts]
+  have bounds := LifecycleStartLearning.bounds (missSequence n)
+  have lo : 0 ≤ lesson.prior := by rw [prior,read]; exact bounds.1.le
+  have hi : lesson.prior ≤ 1 := by rw [prior,read]; exact bounds.2.le
   simp only [replayLive,startReplay,List.filterMap_cons,List.filterMap_nil,
     recorded,List.foldl_cons,List.foldl_nil,readsPrior _ _ prior lo hi new]
-  simp only [addFirst,counts,prior,raw,mismatch]
+  simp only [addFirst,counts,prior,read,mismatch]
   rfl
 
 /-- The real click's first checkpoint replays a recorded first failure
@@ -831,7 +823,7 @@ theorem firstMissAtCheckpoint {V : Type} [Fintype V] [DecidableEq V]
     (mismatch : lesson.receipt.verdict = .recordedMismatch)
     (prior : lesson.prior = firstPrior i.tables.starts)
     (new : newWhole i.tables.starts lesson.receipt) :
-    (liveTablesAt i (click i reply true) 1 true).starts.counts = sequence (n+1) := by
+    (liveTablesAt i (click i reply true) 1 true).starts.counts = missSequence (n+1) := by
   have first : (click i reply true).moves.take 1 = [m] := by
     cases e : (click i reply true).moves with
     | nil => simp [e] at executed
@@ -1125,7 +1117,7 @@ private theorem trialReady (n : ℕ) :
   rfl
 
 private theorem seedStartCounts (n : ℕ) (bounded : n ≤ 20) :
-    (firstTryHistory n).starts.counts = sequence n := LifecycleStartChoice.measuredPrefix n bounded
+    (firstTryHistory n).starts.counts = missSequence n := LifecycleStartChoice.measuredPrefix n bounded
 
 private theorem measureLesson (p : ℚ) (read : LifecyclePreferenceTable.ChanceReadout)
     (prior : read.attempt "initial" = p) :
@@ -1147,15 +1139,13 @@ private theorem measureLesson (p : ℚ) (read : LifecyclePreferenceTable.ChanceR
 private def startChance (c : LifecycleStartLearning.Counts) := LifecycleStartChoice.start floor c
 
 private theorem trialProjection (s : SavedOn (Fin 3)) (t : Tables) (n : ℕ)
-    (lo : 12 ≤ n) (hi : n ≤ 14) (counts : t.starts.counts = sequence n) (legacy : t.reviewer = none) :
+    (lo : 12 ≤ n) (hi : n ≤ 14) (counts : t.starts.counts = missSequence n) (legacy : t.reviewer = none) :
     ∃ read, reading s (some t) = some read ∧
-      ∀ j, read.attempt j = LifecycleStartChoice.prior floor (sequence n) s j := by
+      ∀ j, read.attempt j = LifecycleStartChoice.prior floor (missSequence n) s j := by
   have below : firstPrior t.starts < 1/2 := by
     change startChance t.starts.counts < _
     rw [counts]
-    apply max_lt (by norm_num [floor])
-    have e := (LifecycleStartLearning.enclosed n (by omega)).2
-    exact e.trans_lt (by interval_cases n <;> decide +kernel)
+    interval_cases n <;> decide +kernel
   have notSeed : ¬ (firstPrior t.starts = 1/2 ∧
       LifecycleRequestChoice.law t.requests.counts .full = 1) := fun h => below.ne h.1
   simp only [reading,Option.bind_some,legacy,Option.isNone_none,true_and,if_neg notSeed]
@@ -1164,10 +1154,8 @@ private theorem trialProjection (s : SavedOn (Fin 3)) (t : Tables) (n : ℕ)
   rw [counts]
 
 private theorem startRange (n : ℕ) (lo : 12 ≤ n) (hi : n ≤ 14) :
-    (1/5 : ℚ) ≤ startChance (sequence n) ∧ startChance (sequence n) ≤ 1/2 := by
-  refine ⟨le_max_left _ _,max_le (by norm_num [floor]) ?_⟩
-  have b := (LifecycleStartLearning.enclosed n (by omega)).2
-  exact b.trans (by interval_cases n <;> decide +kernel)
+    (1/5 : ℚ) ≤ startChance (missSequence n) ∧ startChance (missSequence n) ≤ 1/2 := by
+  interval_cases n <;> decide +kernel
 
 private theorem trialTies (c : LifecycleCostLearning.Counts)
     (read : LifecyclePreferenceTable.ChanceReadout) (b : ℚ) (p : Option ℚ)
@@ -1198,24 +1186,23 @@ private theorem trialHoleMenu (b : ℚ) (trail) (cur) :
 
 private theorem firstPlanAt (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13)
     (read : LifecyclePreferenceTable.ChanceReadout)
-    (ra : ∀ j, read.attempt j = LifecycleStartChoice.prior floor (sequence n)
+    (ra : ∀ j, read.attempt j = LifecycleStartChoice.prior floor (missSequence n)
       (contenders (1/2) [] none) j) :
     let s := contenders (1/2) [] (some ⟨seed,none,some read⟩)
     ∃ p h, plan s requestView [] none (some (source read)) = .act (.attemptFill "initial") p h := by
   intro s
-  have prior₁ : read.attempt "initial" = startChance (sequence n) := by
+  have prior₁ : read.attempt "initial" = startChance (missSequence n) := by
     rw [ra,LifecycleStartChoice.prior,if_pos (show LifecycleStartChoice.fresh (contenders (1/2) [] none) "initial" = true by decide +kernel)]
     rfl
   have prior₂ : read.attempt "other" = 1/4 := by
     rw [ra,LifecycleStartChoice.prior,if_neg (show ¬ LifecycleStartChoice.fresh (contenders (1/2) [] none) "other" by decide +kernel)]
     rfl
-  have prior₃ : read.attempt "another" = startChance (sequence n) := by
+  have prior₃ : read.attempt "another" = startChance (missSequence n) := by
     rw [ra,LifecycleStartChoice.prior,if_pos (show LifecycleStartChoice.fresh (contenders (1/2) [] none) "another" = true by decide +kernel)]
     rfl
   have bounds := startRange n n₁ (by omega)
-  have higher : (1/4 : ℚ) < startChance (sequence n) := by
-    have low := (LifecycleStartLearning.enclosed n (by omega)).1
-    exact lt_of_lt_of_le (by interval_cases n <;> decide +kernel) (low.trans (le_max_right _ _))
+  have higher : (1/4 : ℚ) < startChance (missSequence n) := by
+    interval_cases n <;> decide +kernel
   have noRequests : SituatedFitRow.requests requestView s = ∅ := by
     ext x
     change x ∈ SituatedFitRow.requests requestView (contenders (1/2) [] _) ↔ _
@@ -1247,7 +1234,7 @@ private theorem firstPlanAt (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13)
           score seed .attemptFill (read.attempt "another") .attempt
         rw [prior₁,prior₃]
       · rw [prior₁]
-        exact (LifecycleStartChoice.floorBeatsStop (sequence n)).le
+        exact (LifecycleStartChoice.floorBeatsStop (missSequence n)).le
 
   simp [SituatedNextMove.first,min]
 
@@ -1257,12 +1244,12 @@ private def postMiss (p : ℚ) (cur : Option LifecyclePreferenceTable.Readout) :
 private theorem afterPlanAt (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13)
     (p : ℚ) (lo : 0 ≤ p) (hi : p ≤ 1/2)
     (read : LifecyclePreferenceTable.ChanceReadout)
-    (ra : ∀ j, read.attempt j = LifecycleStartChoice.prior floor (sequence (n+1))
+    (ra : ∀ j, read.attempt j = LifecycleStartChoice.prior floor (missSequence (n+1))
       (postMiss p (some ⟨cheapCost,none,none⟩)) j) :
     let s := postMiss p (some ⟨cheapCost,none,some read⟩)
     ∃ ps hs, plan s requestView [] none (some (source read)) = .act (fallback n) ps hs := by
   intro s
-  let value := startChance (sequence (n+1))
+  let value := startChance (missSequence (n+1))
   let failed := LifecycleClick.update p .recordedMismatch
   have mismatch : 0 ≤ failed ∧ failed ≤ 1/10 := by
     have nonneg := (LifecycleStartLearning.estimateBounds p lo (hi.trans (by norm_num)) .recordedMismatch).1
@@ -1379,13 +1366,15 @@ private theorem afterPlanAt (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13)
 /-- Two prefixes of one real click. In each, the training row fails
 with a whole low-cost receipt. The thirteenth first miss leaves the
 next fresh row ahead of the old one; the fourteenth reverses them. -/
-theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
-    ((click (startTrials n) trainingReply true).moves.take 2).map MoveOn.action =
-      [.attemptFill "initial",fallback n] := by
+private theorem firstTryExecution (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
+    let result := click (startTrials n) trainingReply true
+    (result.moves.take 2).map MoveOn.action = [.attemptFill "initial",fallback n] ∧
+    (liveTablesAt (startTrials n) result 1 true).starts.counts = missSequence (n+1) := by
+  dsimp only
   let i := startTrials n
   let old := contenders (1/2) [] none
   let t := firstTryHistory n
-  let b := startChance (sequence n)
+  let b := startChance (missSequence n)
   obtain ⟨read,projected,attempt⟩ := trialProjection old t n n₁ (by omega) (seedStartCounts n (by omega)) rfl
   let before := attach old (some read)
   obtain ⟨p,h,picked⟩ := firstPlanAt n n₁ n₂ read attempt
@@ -1433,10 +1422,10 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
     · change "threshold-first" ∉ (firstTryHistory n).starts.used
       rcases (show n = 12 ∨ n = 13 by omega) with rfl | rfl <;> decide +kernel
   have matched : lesson.prior = firstPrior t.starts := by
-    change startChance (sequence n) = startChance t.starts.counts
+    change startChance (missSequence n) = startChance t.starts.counts
     rw [seedStartCounts n (by omega)]
   let t' := replayLive t [m]
-  have updated : t'.starts.counts = sequence (n+1) :=
+  have updated : t'.starts.counts = missSequence (n+1) :=
     missReplay n n₂ m lesson recorded rfl matched new
   let tab := LifecycleCostLearning.update i.costs receipt
   let book := m.learn i.preferences
@@ -1464,29 +1453,48 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
     change {m.after with current := some (LifecyclePreferenceTable.project tab.counts book)} = _
     rw [after,preference]
     rfl
-  rw [click,trialReady,complete]
-  change ((drive trainingReply 4 old requestView [] i.frame i.costs i.preferences i.fuel (some t)).moves.take 2).map
-    MoveOn.action = _
-  rw [drive]
-  dsimp only
-  have picked₀ : plan before requestView [] none (some (source read)) = .act (.attemptFill "initial") p h := picked
-  rw [projected,fromAttach,show i.fuel = none from rfl,Option.map_some,
-    show reviewerNamed (some t) = false from rfl,reviewedUnmarked,picked₀]
-  change ((m :: (drive trainingReply 3
-    (afterReceipt m.after tab book) requestView []
-    i.frame tab book none (some t')).moves).take 2).map MoveOn.action = _
-  rw [boundary,drive]
-  dsimp only
-  have picked₁ : plan (attach next (some read')) requestView [] none (some (source read')) =
-      .act (fallback n) ps hs := picked'
-  rw [projected',fromAttach,Option.map_some,
-    show reviewerNamed (some t') = false from rfl,reviewedUnmarked,picked₁]
-  have other : fallback n ≠ .attemptFill "initial" := by interval_cases n <;> decide
-  have col : LifecycleCostLearning.column (fallback n) = some .attemptFill := by
-    unfold fallback
-    split <;> rfl
-  simp [i,startTrials,WholeClick.measure,col,other,
-    LifecycleCostLearning.Receipt.level,m,m₀,step,performed,unprojectAfter]
+  have executed : ∃ tail, (click i trainingReply true).moves = m :: tail ∧
+      (tail.take 1).map MoveOn.action = [fallback n] := by
+    rw [click,trialReady,complete]
+    change ∃ tail, (drive trainingReply 4 old requestView [] i.frame i.costs i.preferences i.fuel (some t)).moves =
+      m :: tail ∧ (tail.take 1).map MoveOn.action = [fallback n]
+    rw [drive]
+    dsimp only
+    have picked₀ : plan before requestView [] none (some (source read)) = .act (.attemptFill "initial") p h := picked
+    rw [projected,fromAttach,show i.fuel = none from rfl,Option.map_some,
+      show reviewerNamed (some t) = false from rfl,reviewedUnmarked,picked₀]
+    change ∃ tail, m :: (drive trainingReply 3
+      (afterReceipt m.after tab book) requestView []
+      i.frame tab book none (some t')).moves = m :: tail ∧
+      (tail.take 1).map MoveOn.action = [fallback n]
+    rw [boundary,drive]
+    dsimp only
+    have picked₁ : plan (attach next (some read')) requestView [] none (some (source read')) =
+        .act (fallback n) ps hs := picked'
+    rw [projected',fromAttach,Option.map_some,
+      show reviewerNamed (some t') = false from rfl,reviewedUnmarked,picked₁]
+    have other : fallback n ≠ .attemptFill "initial" := by interval_cases n <;> decide
+    have col : LifecycleCostLearning.column (fallback n) = some .attemptFill := by
+      unfold fallback
+      split <;> rfl
+    refine ⟨_,rfl,?_⟩
+    simp [i,startTrials,WholeClick.measure,col,other,
+      LifecycleCostLearning.Receipt.level,step,performed,unprojectAfter]
+  obtain ⟨tail,moves,action⟩ := executed
+  constructor
+  · change ((click i trainingReply true).moves.take 2).map MoveOn.action = _
+    rw [moves]
+    change .attemptFill "initial" :: (tail.take 1).map MoveOn.action = _
+    rw [action]
+  · change (liveTablesAt i (click i trainingReply true) 1 true).starts.counts = _
+    simp only [liveTablesAt,if_true,moves]
+    exact updated
+
+theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
+    ((click (startTrials n) trainingReply true).moves.take 2).map MoveOn.action =
+      [.attemptFill "initial",fallback n] :=
+  (firstTryExecution n n₁ n₂).1
+
 
 /-- At the near history the second move tries the other fresh row. At
 the threshold it tries the row whose own record is a quarter. -/
@@ -1496,6 +1504,18 @@ theorem firstTryPair :
     ((click (startTrials 13) trainingReply true).moves.take 2).map MoveOn.action =
       [.attemptFill "initial",.attemptFill "other"] :=
   ⟨firstTryNextAction 12 (by decide) (by decide),firstTryNextAction 13 (by decide) (by decide)⟩
+
+/-- The measured first moves in the pair leave these two next-row readings. -/
+theorem firstTryPairReadings :
+    firstPrior (liveTablesAt (startTrials 12) (click (startTrials 12) trainingReply true) 1 true).starts = 251/1000 ∧
+    firstPrior (liveTablesAt (startTrials 13) (click (startTrials 13) trainingReply true) 1 true).starts = 242/1000 := by
+  constructor
+  · unfold firstPrior
+    rw [(firstTryExecution 12 (by decide) (by decide)).2]
+    exact LifecycleStartChoice.quarterReadings.1
+  · unfold firstPrior
+    rw [(firstTryExecution 13 (by decide) (by decide)).2]
+    exact LifecycleStartChoice.quarterReadings.2
 
 end FirstTries
 

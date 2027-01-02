@@ -312,7 +312,7 @@ theorem changes :
     (atMove initial trace 3).requests.counts.conc .full = 11 ∧
     (atMove initial trace 3).requests.counts.conc .part = 0 ∧
     (atMove initial trace 3).requests.counts.conc .noneFits = 0 ∧
-    firstPrior (atMove initial trace 3).starts = 51/110 ∧
+    firstPrior (atMove initial trace 3).starts = 463/1000 ∧
     0 < LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional
       (atMove initial trace 3).trust.rate ∧
     LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional
@@ -322,14 +322,8 @@ theorem changes :
     unfold firstPrior LifecycleStartChoice.start
     simp only [startReplay, List.filterMap_cons, readExampleFirst,
       List.filterMap_nil, List.foldl_cons, List.foldl_nil]
-    rw [readsPrior _ _ (by norm_num [firstPrior, LifecycleStartChoice.seedStart, initial,
-      LifecycleStartLearning.initial, LifecycleStartLearning.initialValue.2.1])
-      (by norm_num) (by norm_num)]
-    · norm_num [addFirst, LifecycleStartLearning.firstReadings.1,
-        LifecycleStartLearning.Counts.start, LifecycleStartLearning.Counts.raw,
-        LifecycleStartLearning.Counts.total, LifecycleStartLearning.seed,
-        LifecycleStartLearning.settings, LifecycleFirstStep.Defaults.provisional, LifecycleStartChoice.floor,
-        initial, LifecycleStartLearning.initial, max_def]
+    rw [readsPrior _ _ (by decide +kernel) (by norm_num) (by norm_num)]
+    · decide +kernel
     · refine ⟨by simp [initial, LifecycleStartLearning.initial], ⟨"fill",.attemptFill,.whole .low⟩,
         rfl, by simp [initial, LifecycleStartLearning.initial], rfl,rfl⟩
   · change 0 < LifecycleReviewerTrust.precision LifecycleReviewerTrust.provisional
@@ -374,7 +368,7 @@ private def exampleWork (saved : TraceOn Unit) : ClickRecordOn Unit :=
 theorem droppedStalePrior :
     let t := atMove initial trace 3
     let record := recordedAt t (exampleWork {trace with moves := [laterFill], last := laterFill.after}) 1
-    record.tables.starts = t.starts ∧ record.firstLessons = [some ⟨1/2,51/110⟩] := by
+    record.tables.starts = t.starts ∧ record.firstLessons = [some ⟨1/2,463/1000⟩] := by
   have read : readFirst laterFill =
       some ⟨⟨("another","initial"),laterFill.receipt,.recordedMismatch⟩,1/2⟩ := by
     simp [readFirst, LifecycleStartChoice.readFirst, startMove, laterFill, fill, before, after,
@@ -384,7 +378,7 @@ theorem droppedStalePrior :
   change startReplay (atMove initial trace 3).starts [laterFill] = _ ∧
     [droppedFirstLesson (atMove initial trace 3).starts laterFill] = _
   have expected := changes.2.2.2.1
-  have different : (1/2 : ℚ) ≠ 51/110 := by norm_num
+  have different : (1/2 : ℚ) ≠ 463/1000 := by norm_num
   constructor
   · simp only [startReplay, List.filterMap_cons, read, List.filterMap_nil,
       List.foldl_cons, List.foldl_nil]
@@ -397,7 +391,7 @@ theorem noFirstLessonNote :
 
 theorem matchingFirstLesson :
     let record := recordedAt initial (exampleWork trace) 3
-    firstPrior record.tables.starts = 51/110 ∧ record.firstLessons = [none,none,none] := by
+    firstPrior record.tables.starts = 463/1000 ∧ record.firstLessons = [none,none,none] := by
   refine ⟨changes.2.2.2.1, ?_⟩
   change [none,none,droppedFirstLesson initial.starts (fill before)] = _
   simp [droppedFirstLesson, readExampleFirst, firstPrior, LifecycleStartChoice.seedStart, initial,

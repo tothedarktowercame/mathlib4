@@ -1,3 +1,4 @@
+import DarkTower.WarMachine.ChanceReading
 import DarkTower.WarMachine.LifecycleCostLearning
 import DarkTower.WarMachine.SituatedHandOver
 
@@ -26,8 +27,11 @@ open SituatedTypingChoice.Forecast (chance pass passing adequateValue)
 open scoped Classical
 noncomputable section
 
-/-- Strength, initial chance and proposed lower bound. -/
-def settings : ℚ × ℚ × ℚ := (10, provisional.adequacy, 1/6)
+/-- The provisional lower bound for live readings. -/
+abbrev startFloor : ℚ := 1/5
+
+/-- Strength, initial chance and lower bound. -/
+def settings : ℚ × ℚ × ℚ := (10, provisional.adequacy, startFloor)
 
 structure Counts where
   yes : ℚ
@@ -41,7 +45,9 @@ def seed : Counts :=
 
 def Counts.total (c : Counts) := c.yes + c.no
 def Counts.raw (c : Counts) := c.yes / c.total
-def Counts.start (c : Counts) := max settings.2.2 c.raw
+def Counts.startWith (c : Counts) (lower : ℚ) := max lower (ChanceReading.down c.raw)
+
+def Counts.start (c : Counts) := c.startWith startFloor
 
 theorem positive (c : Counts) : 0 < c.total := add_pos c.yesPos c.noPos
 
@@ -49,13 +55,23 @@ theorem rawBounds (c : Counts) : 0 < c.raw ∧ c.raw < 1 :=
   ⟨div_pos c.yesPos (positive c), (div_lt_one (positive c)).mpr
     (lt_add_of_pos_right _ c.noPos)⟩
 
-theorem bounds (c : Counts) : 0 < c.start ∧ c.start < 1 := by
-  unfold Counts.start
-  exact ⟨lt_of_lt_of_le (rawBounds c).1 (le_max_right _ _),
-    max_lt (by norm_num [settings]) (rawBounds c).2⟩
+theorem atLeastFloor (c : Counts) : startFloor ≤ c.start := le_max_left _ _
 
-theorem initialValue : seed.total = 10 ∧ seed.raw = 1/2 ∧ seed.start = 1/2 := by
-  norm_num [Counts.start,Counts.raw,Counts.total,seed,settings,provisional]
+theorem roundAfterFloor (c : Counts) :
+    c.start = ChanceReading.down (max startFloor c.raw) := by
+  change max (1/5 : ℚ) (ChanceReading.down c.raw) = _
+  rw [← ChanceReading.fifth, ← Monotone.map_max ChanceReading.monotone]
+
+theorem startError (c : Counts) (unclamped : startFloor ≤ c.raw) :
+    c.start ≤ c.raw ∧ c.raw - c.start < 1 / ChanceReading.denominator :=
+  ⟨max_le unclamped (ChanceReading.error c.raw).1,
+    lt_of_le_of_lt (sub_le_sub_left (le_max_right _ _) _) (ChanceReading.error c.raw).2⟩
+
+theorem bounds (c : Counts) : 0 < c.start ∧ c.start < 1 := by
+  exact ⟨lt_of_lt_of_le (by norm_num [startFloor]) (atLeastFloor c),
+    max_lt (by norm_num [startFloor]) ((ChanceReading.error c.raw).1.trans_lt (rawBounds c).2)⟩
+
+theorem initialValue : seed.total = 10 ∧ seed.raw = 1/2 ∧ seed.start = 1/2 := by decide +kernel
 
 def Counts.vector (c : Counts) : ClaimTruth → ℝ
   | .holds => c.yes
@@ -84,14 +100,17 @@ theorem firstReadings : estimate (1/2) .recordedMismatch = 1/10 ∧
   norm_num [estimate,LifecycleClick.update,provisional,LifecycleTurn.Examples.instrument,
     show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
-def add (c : Counts) (v : ObservationValue) : Counts :=
-  let q := estimate c.start v
-  let h := estimateBounds c.start (bounds c).1.le (bounds c).2.le v
+def addAt (c : Counts) (p : ℚ) (v : ObservationValue) (lo : 0 ≤ p) (hi : p ≤ 1) : Counts :=
+  let q := estimate p v
+  let h := estimateBounds p lo hi v
   ⟨c.yes + q, c.no + (1-q), add_pos_of_pos_of_nonneg c.yesPos h.1,
     add_pos_of_pos_of_nonneg c.noPos (sub_nonneg.mpr h.2)⟩
 
+def add (c : Counts) (v : ObservationValue) : Counts :=
+  addAt c c.start v (bounds c).1.le (bounds c).2.le
+
 theorem addTotal (c : Counts) (v : ObservationValue) : (add c v).total = c.total + 1 := by
-  simp only [Counts.total,add]
+  simp only [Counts.total,add,addAt]
   ring
 
 def reading (b : ℚ) (v : ObservationValue) : ClaimTruth → ℝ
@@ -101,7 +120,7 @@ def reading (b : ℚ) (v : ObservationValue) : ClaimTruth → ℝ
 theorem learning (c : Counts) (v : ObservationValue) :
     (add c v).vector = initialPriorLearning c.vector (reading c.start v) := by
   funext t
-  cases t <;> simp [Counts.vector,initialPriorLearning,reading,add]
+  cases t <;> simp [Counts.vector,initialPriorLearning,reading,add,addAt]
 
 def Counts.params (c : Counts) : DirichletLearning.DirichletParams ClaimTruth Unit :=
   ⟨fun t _ => c.vector t, by
@@ -389,21 +408,57 @@ theorem from29 (n : ℕ) (h : 29 ≤ n) : (sequence n).raw ≤ 159283/1000000 :=
   (antitone_nat_of_succ_le (f := fun n => (sequence n).raw) falling h).trans
     ((enclosed 29 (by decide)).2.trans (by decide +kernel))
 
-theorem followsRaw (n : ℕ) (h : n ≤ 27) : (sequence n).start = (sequence n).raw := by
+/-- The earlier exact model used the one-sixth guard. -/
+theorem followsRaw (n : ℕ) (h : n ≤ 27) : max (1/6 : ℚ) (sequence n).raw = (sequence n).raw := by
   have m := (enclosed 27 (by decide)).1.trans (antitone_nat_of_succ_le (f := fun n => (sequence n).raw) falling h)
-  exact max_eq_right ((show settings.2.2 ≤ lo 27 by decide +kernel).trans m)
+  exact max_eq_right ((show (1/6 : ℚ) ≤ lo 27 by decide +kernel).trans m)
 
-theorem guardAt28 : (sequence 28).start = 1/6 := by
+theorem guardAt28 : max (1/6 : ℚ) (sequence 28).raw = 1/6 := by
   have h := (enclosed 28 (by decide)).2
   exact max_eq_left (h.trans (by decide +kernel))
 
-theorem actualPrefix (n : ℕ) (h : n ≤ 28) :
-    (List.replicate n ObservationValue.recordedMismatch).foldl add seed = sequence n := by
+/-- The measured miss recurrence uses the same rounded prior as a click. -/
+def missSequence : ℕ → Counts
+  | 0 => seed
+  | n+1 => add (missSequence n) .recordedMismatch
+
+theorem actualPrefix (n : ℕ) :
+    (List.replicate n ObservationValue.recordedMismatch).foldl add seed = missSequence n := by
   induction n with
   | zero => rfl
   | succ n ih =>
-    rw [List.replicate_succ',List.foldl_append,ih (by omega),sequence]
-    simp only [List.foldl_cons,List.foldl_nil,add,failed,followsRaw n (by omega)]
+    rw [List.replicate_succ',List.foldl_append,ih]
+    rfl
+
+theorem missStartsFall (n : ℕ) : (missSequence (n+1)).start ≤ (missSequence n).start := by
+  let c := missSequence n
+  let p := c.start
+  have positiveP : 0 ≤ p := (bounds c).1.le
+  have within : p < 1 := (bounds c).2
+  have est : estimate p .recordedMismatch ≤ p := by
+    rw [miss,div_le_iff₀ (by linarith : 0 < 9-8*p)]
+    nlinarith [mul_nonneg positiveP (sub_nonneg.mpr within.le)]
+  have total : (add c .recordedMismatch).total = c.total + 1 := addTotal _ _
+  have expanded : (add c .recordedMismatch).raw =
+      (c.yes + estimate p .recordedMismatch) / (c.total + 1) := by
+    unfold Counts.raw
+    rw [total]
+    rfl
+  have relation : c.yes = c.raw * c.total := by
+    rw [Counts.raw,div_mul_cancel₀ _ (positive c).ne']
+  have next : (add c .recordedMismatch).raw ≤ max c.raw p := by
+    rw [expanded,div_le_iff₀ (by linarith [positive c]),relation, mul_add, mul_one]
+    exact add_le_add (mul_le_mul_of_nonneg_right (le_max_left _ _) (positive c).le)
+      (est.trans (le_max_right _ _))
+  change (add c .recordedMismatch).start ≤ p
+  apply max_le (atLeastFloor c)
+  by_cases unclamped : startFloor ≤ c.raw
+  · have le := (startError c unclamped).1
+    rw [max_eq_left le] at next
+    exact (ChanceReading.monotone next).trans (le_max_right _ _)
+  · rw [max_eq_right (le_trans (le_of_not_ge unclamped) (atLeastFloor c))] at next
+    exact (ChanceReading.error _).1.trans next
+
 
 end Failures
 section Scores
@@ -480,7 +535,7 @@ theorem line (n : ℕ) :
 
 theorem guard (c : Counts) : LifecycleClick.liveWins (some LifecyclePreferenceTable.startReadout) c.start := by
   rw [LifecycleClick.startWin]
-  exact LifecycleClick.monotoneWin (le_max_left settings.2.2 c.raw) ((comparison _).mpr prices.2.2.2)
+  exact LifecycleClick.monotoneWin ((le_trans (show (1/6 : ℚ) ≤ startFloor by norm_num [startFloor]) (atLeastFloor c))) ((comparison _).mpr prices.2.2.2)
 
 theorem highCost :
     ¬ LifecycleCostLearning.wins (LifecycleCostLearning.Example.after ["one"]).counts (1/6) := by
@@ -839,14 +894,15 @@ theorem switches :
     let old := estimate (3/4) .recordedMismatch
     let fresh := ((List.replicate 28 ObservationValue.recordedMismatch).foldl add seed).start
     let score := fun b => LifecycleCostLearning.score LifecycleCostLearning.seed .attemptFill b .attempt
-    old = 1/4 ∧ fresh = 1/6 ∧ score seed.start < score old ∧ score old < score fresh ∧
+    old = 1/4 ∧ fresh = 1/5 ∧ score seed.start < score old ∧ score old < score fresh ∧
     LifecycleClick.liveWins (some LifecyclePreferenceTable.startReadout) fresh := by
   dsimp only
-  rw [actualPrefix 28 (by decide),guardAt28,initialValue.2.2,
+  have fresh : (missSequence 28).start = 1/5 := by decide +kernel
+  rw [actualPrefix 28,fresh,initialValue.2.2,
     show estimate (3/4) .recordedMismatch = 1/4 by rw [miss]; norm_num]
   exact ⟨rfl,rfl,(ordered _ _).mpr (better (by norm_num) (by norm_num) (by norm_num)),
     (ordered _ _).mpr (better (by norm_num) (by norm_num) (by norm_num)),
-    (starting _).mpr prices.2.2.2⟩
+    fresh ▸ guard (missSequence 28)⟩
 
 /-- The two prices on a supplied table. Its first row already has
 the updated belief. Its second row is the fresh offer. -/
