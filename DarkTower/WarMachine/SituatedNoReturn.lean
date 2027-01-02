@@ -175,15 +175,21 @@ theorem firstRead (q : EndPrediction V A Empty) :
   simp_rw [firstLaw x q]
   exact (model x q).q₀_sum
 
-theorem zeroF (q : EndPrediction V A Empty) (hm : t.gen.model = model x q)
+theorem zeroFRead
+    (read : ExactBeliefTrajectory.observationProbability t.gen.model.A noTransition
+      (seen (A := A) x 0) t.gen.model.q₀ = 1)
     (p : P (T := T)) : t.freeEnergy (seen x) p 0 = 0 := by
   cases e : t.beliefUnder (seen x) p 0 with
   | none =>
-    rw [Trial.beliefUnder,bayesUpdate_eq_none_iff,hm] at e
-    exact (one_ne_zero ((firstRead x q).symm.trans e)).elim
+    rw [Trial.beliefUnder,bayesUpdate_eq_none_iff] at e
+    exact (one_ne_zero (read.symm.trans e)).elim
   | some b =>
-    rw [Trial.freeEnergy,Trial.stepFreeEnergy_zero _ _ _ e,hm,firstRead]
+    rw [Trial.freeEnergy,Trial.stepFreeEnergy_zero _ _ _ e,read]
     simp
+
+theorem zeroF (q : EndPrediction V A Empty) (hm : t.gen.model = model x q)
+    (p : P (T := T)) : t.freeEnergy (seen x) p 0 = 0 :=
+  zeroFRead t x (hm.symm ▸ firstRead x q) p
 
 theorem finiteG (hc : t.gen.C.IsCanonical) (hn : t.novelty = fun _ _ => 0)
     (p : P (T := T)) : G t x p ≠ ⊥ := by

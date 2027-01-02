@@ -14,9 +14,9 @@ noncomputable section
 variable {V : Type} [Fintype V] [DecidableEq V]
   {T : ℕ} (ht : 2 ≤ T) (c : ViewOn V) (s : SavedOn V) (ps : List (FittedPattern V))
 
-def decideMove (fuel : ℕ) :=
-  if SituatedRetyping.special c s then SituatedRetyping.resolve ht c s ps fuel
-  else SituatedPlanFuel.decideMove ht c s ps fuel
+def decideMove (fuel : ℕ) (chances : Option (SituatedChancesChoice.Source V) := none) :=
+  if SituatedRetyping.special c s then SituatedRetyping.resolve ht c s ps fuel chances
+  else SituatedPlanFuel.decideMove ht c s ps fuel chances
 
 theorem heldOnly (fuel : ℕ) (h : (decideMove ht c s ps fuel).move = .heldAlready) :
     LifecycleClick.delivered s = true := by
@@ -29,7 +29,7 @@ theorem heldOnly (fuel : ℕ) (h : (decideMove ht c s ps fuel).move = .heldAlrea
       split at h
       · contradiction
       unfold SituatedPlanFuel.decide at h
-      dsimp only at h
+      simp only [Option.map_none,SituatedPlanFuel.exitForNone] at h
       split at h
       · simp only [SituatedPlanFuel.Decision.move,SituatedPlanFuel.completeMove] at h
         split_ifs at h
@@ -39,11 +39,21 @@ theorem heldOnly (fuel : ℕ) (h : (decideMove ht c s ps fuel).move = .heldAlrea
 
 /-- Only the caller supplies a finite fuel number. The old full-set
 calculation has no finite allowance. -/
-def compare : Option ℕ → SituatedMove.Result × Option (Decision T)
-  | none => (SituatedMove.decideMove c s ps ht,none)
+def compare (fuel : Option ℕ) (chances : Option (SituatedChancesChoice.Source V) := none) :
+    SituatedMove.Result × Option (Decision T) :=
+  match fuel with
+  | none => (SituatedMove.decideMove c s ps ht chances,none)
   | some fuel =>
-    let d := decideMove ht c s ps fuel
+    let d := decideMove ht c s ps fuel chances
     (d.move,some d)
+
+theorem compareAtToday (fuel : Option ℕ) :
+    compare ht c s ps fuel (some (fun l => SituatedChancesChoice.today l s)) =
+      compare ht c s ps fuel := by
+  cases fuel with
+  | none => simp only [compare, SituatedMove.decideMoveAtToday]
+  | some n =>
+    simp only [compare, decideMove, SituatedRetyping.resolveAtToday, SituatedPlanFuel.decideMoveAtToday]
 
 def Enough (fuel : ℕ) :=
   ¬ SituatedRetyping.special c s ∧ ∀ l, SituatedMove.catalogue c s ps = .inr l → SituatedPlanFuel.count (T := T) c l s ≤ fuel
@@ -108,7 +118,7 @@ theorem namedReturn (fuel : ℕ) (ds : LifecycleClick.ReturnReasons)
     cases e : SituatedRetyping.catalogue c s ps with
     | inl => simp [e,Decision.move] at h
     | inr l =>
-      simp only [e,SituatedRetyping.decide] at h ⊢
+      simp only [e,SituatedRetyping.decide,Option.map_none] at h ⊢
       by_cases done : (SituatedRetyping.scan ht c s ps l fuel).result.scan.left = []
       · rw [dif_pos done] at h ⊢
         simp only [Decision.move,SituatedRetyping.pick] at h
@@ -128,7 +138,7 @@ theorem namedReturn (fuel : ℕ) (ds : LifecycleClick.ReturnReasons)
   cases u with
   | inl => contradiction
   | inr l =>
-    simp only [SituatedPlanFuel.resolve,SituatedPlanFuel.decide] at e ⊢
+    simp only [SituatedPlanFuel.resolve,SituatedPlanFuel.decide,Option.map_none] at e ⊢
     by_cases done : (SituatedPlanFuel.scan ht c l s (ok l rfl) fuel).result.scan.left = []
     · rw [dif_pos done] at e ⊢
       simp only [Decision.move,SituatedPlanFuel.completeMove,no,Bool.false_eq_true,if_false] at e

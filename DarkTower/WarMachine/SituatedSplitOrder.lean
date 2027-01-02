@@ -409,7 +409,8 @@ theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr
     simp [SituatedNextMove.additions,win]
   rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow cat]
   change SituatedMove.move v s ht hand = _
-  unfold SituatedMove.move SituatedNextMove.choose
+  rw [SituatedMove.moveDefault]
+  unfold SituatedNextMove.choose
   simp [openRow,order,add,win,SituatedNextMove.first,SituatedMove.ties]
 
 end PartialFit
@@ -686,7 +687,7 @@ theorem pickedBy (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr 
     | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
   rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow cat]
   change SituatedMove.move v s ht h = _
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
     reduceCtorEq,w]
   rw [WholeClick.noTies _ _ (by simp)]
   rcases entries item i with rfl|rfl

@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.SituatedNoReturn
+import DarkTower.WarMachine.SituatedChancesChoiceCore
 import DarkTower.WarMachine.LifecycleCostLearning
 
 /-! # One planned move
@@ -186,18 +187,35 @@ def given (s : SavedOn V) (r : Row) : List Cause :=
       if id = r.hole.id then some (.noAnswer kind hash who words) else none
     | _ => none
 
-def why (s : SavedOn V) (r : Row) : List Cause :=
+def why (s : SavedOn V) (r : Row) (fill : Option (String → ℚ) := none) : List Cause :=
+  let wins : Prop := match fill with
+    | none => beats s r.hole.id
+    | some prior => LifecycleClick.liveWins s.current (prior r.hole.id)
   given s r ++
   (if lackingList s r then [.noJudgedList] else []) ++
   (if r.hole.resolver = .operator then [.operator] else []) ++
   ((r.needs.getD []).filter fun i => decide (¬ met s i ∧ (i ∉ assumed s r ∨ LifecycleHoleContext.Filled r))).map Cause.waiting ++
-  (if canFill s r r.hole.id ∧ ¬ beats s r.hole.id then [.notBetter] else []) ++
+  (if canFill s r r.hole.id ∧ ¬ wins then [.notBetter] else []) ++
   (if r.hole.resolver ≠ .operator ∧ ¬ waitingNeed s r ∧ ¬ LifecycleHoleContext.Filled r ∧ ¬ canFill s r r.hole.id ∧
     ¬ CanWork s.mission.rows r (.typeHole r.hole.id "") then [.nothingToAsk] else [])
 
-def reasons (s : SavedOn V) :=
+def reasons (s : SavedOn V) (fill : Option (String → ℚ) := none) :=
   (s.mission.rows.filter fun r => decide (r.scope = .inScope ∧ ¬ settled s r)).map
-    fun r => (r.hole.id,why s r)
+    fun r => (r.hole.id,why s r fill)
+
+def reasonsFor (s : SavedOn V) {l : Catalogue V}
+    (chances : Option (SituatedChancesChoice.Chances l)) :=
+  reasons s (chances.map fun ch => (SituatedChancesChoice.onSave l s ch).fill)
+
+@[simp] theorem reasonsForNone (s : SavedOn V) (l : Catalogue V) :
+    reasonsFor s (none : Option (SituatedChancesChoice.Chances l)) = reasons s := rfl
+
+theorem reasonsForToday (s : SavedOn V) (l : Catalogue V) :
+    reasonsFor s (some (SituatedChancesChoice.today l s)) = reasons s := by
+  simp only [reasonsFor, Option.map_some, SituatedChancesChoice.onSave_today, reasons]
+  apply List.map_congr_left
+  intro r _
+  rfl
 
 def trueOf (s : SavedOn V) (r : Row) : Cause → Prop
   | .noAnswer kind hash who words => LifecycleClick.EntryOn.noAnswer kind r.hole.id hash who words ∈ s.trail
@@ -321,20 +339,56 @@ def ties {X : Type} [DecidableEq X] (xs : List X) (best : Finset X) :=
   let tied := (xs.filter fun a => decide (a ∈ best)).reverse.dedup.reverse
   if 1 < tied.length then tied else []
 
-def move (hand : InHand c l s) : Result :=
-  let a := SituatedNextMove.choose c l s ht hand
-  if a = .stop then .returned (reasons s) else
-  .act a (ties ((ordered c s).map some ++ [none]) (winners c l s ht hand))
-    (if first (ordered c s) (additions c l s ht hand) = none then
-      ties (ordered c s ++ [.stop]) (holeTies c s) else [])
+def move (hand : InHand c l s)
+    (chances : Option (SituatedChancesChoice.Chances l) := none) : Result :=
+  let best := (chances.map fun ch => SituatedChancesChoice.winners c l s ch ht).getD
+    (winners c l s ht hand)
+  let a := match chances with
+    | none => SituatedNextMove.choose c l s ht hand
+    | some ch => SituatedChancesChoice.chooseFrom c s best (SituatedChancesChoice.handOver c l s ch)
+  let add := SituatedChancesChoice.additions best
+  let holes := (chances.map fun ch => SituatedChancesChoice.holeTies c l s ch).getD (holeTies c s)
+  if a = .stop then .returned (reasonsFor s chances) else
+  .act a (ties ((ordered c s).map some ++ [none]) best)
+    (if first (ordered c s) add = none then ties (ordered c s ++ [.stop]) holes else [])
 
-def finish (x : Name ⊕ Catalogue V) (ok : ∀ l, x = .inr l → InHand c l s) : Result :=
+/-- The absent reading exposes the original equation for the worked examples. -/
+theorem moveDefault (hand : InHand c l s) :
+    move c s ht hand =
+      let a := SituatedNextMove.choose c l s ht hand
+      if a = .stop then .returned (reasons s) else
+        .act a (ties ((ordered c s).map some ++ [none]) (winners c l s ht hand))
+          (if first (ordered c s) (additions c l s ht hand) = none then
+            ties (ordered c s ++ [.stop]) (holeTies c s) else []) := rfl
+
+theorem moveAtToday (hand : InHand c l s) :
+    move c s ht hand (some (SituatedChancesChoice.today l s)) = move c s ht hand := by
+  obtain ⟨w,h,f,_⟩ := SituatedChancesChoice.asToday c l s ht hand
+  simp only [move, Option.map_some, Option.getD_some, Option.map_none, Option.getD_none,
+    w,h,f,reasonsForToday,reasonsForNone]
+  have eq : SituatedChancesChoice.chooseFrom c s (winners c l s ht hand)
+      (SituatedNextMove.handOver c s) = SituatedNextMove.choose c l s ht hand := rfl
+  rw [eq]
+
+def finish (x : Name ⊕ Catalogue V) (ok : ∀ l, x = .inr l → InHand c l s)
+    (chances : Option (SituatedChancesChoice.Source V) := none) : Result :=
   match x with
   | .inl k => .missingPattern k.1 k.2
-  | .inr l => move c s ht (ok l rfl)
+  | .inr l => move c s ht (ok l rfl) (chances.map (fun read => read l))
 
-def decideMove : Result :=
-  if delivered s then .heldAlready else finish c s ht (catalogue c s ps) (inHand c s ps)
+def decideMove (chances : Option (SituatedChancesChoice.Source V) := none) : Result :=
+  if delivered s then .heldAlready else finish c s ht (catalogue c s ps) (inHand c s ps) chances
+
+theorem decideMoveAtToday :
+    decideMove c s ps ht (some (fun l => SituatedChancesChoice.today l s)) =
+      decideMove c s ps ht := by
+  unfold decideMove
+  split
+  · rfl
+  unfold finish
+  split
+  · rfl
+  exact moveAtToday c s ht _
 
 theorem finishEq {x y : Name ⊕ Catalogue V} (eq : x = y)
     (f : ∀ l, x = .inr l → InHand c l s) (g : ∀ l, y = .inr l → InHand c l s) :
@@ -354,8 +408,7 @@ theorem missingResult (id : String) (k : String × String)
   · rename_i pair _ eq _
     cases h
     exact missing _ _ _ pair eq
-  · unfold move at h
-    dsimp only at h
+  · simp only [move, Option.map_none, Option.getD_none, reasonsFor] at h
     split at h <;> contradiction
 
 theorem heldGoals (h : ∀ r ∈ s.mission.rows, r.scope = .inScope →
@@ -398,8 +451,7 @@ theorem offered (a : Action) (p : List (Option Action)) (b : List Action)
     split at h
     · contradiction
     · rename_i l eq
-      unfold move at h
-      dsimp only at h
+      simp only [move, Option.map_none, Option.getD_none, reasonsFor] at h
       split at h
       · contradiction
       · cases h
@@ -416,8 +468,7 @@ theorem returned (ds : List (String × List Cause)) (h : decideMove c s ps ht = 
   split at h
   · contradiction
   · rename_i l _ eq _
-    unfold move at h
-    dsimp only at h
+    simp only [move, Option.map_none, Option.getD_none, reasonsFor] at h
     split at h
     · rename_i stop
       cases h
@@ -493,7 +544,7 @@ theorem returning (h : InHand c [] s) (openRow : delivered s = false)
       firstNone _ (fun a ha => (idle a (miss a ha).2 (miss a ha).1).1),
       firstNone _ (fun a ha => (idle a (miss a ha).2 (miss a ha).1).2)]
     rfl
-  simp [move,stop]
+  simp [move,stop,reasonsFor]
 
 namespace Example
 open LifecycleClick (seen pattern fitReply proposal fitted second evidence resume run_two)

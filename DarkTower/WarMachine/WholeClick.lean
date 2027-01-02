@@ -57,11 +57,18 @@ def plannedLength := 4
 
 abbrev Comparison := SituatedPlanFuel.Decision plannedLength
 
-def plan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ := none) :=
-  (SituatedReplan.compare (show 2 ≤ plannedLength by decide) c s ps fuel).1
+def plan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ := none)
+    (chances : Option (SituatedChancesChoice.Source V) := none) :=
+  (SituatedReplan.compare (show 2 ≤ plannedLength by decide) c s ps fuel chances).1
 
-def compared (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ) :=
-  (SituatedReplan.compare (show 2 ≤ plannedLength by decide) c s ps fuel).2
+def compared (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ)
+    (chances : Option (SituatedChancesChoice.Source V) := none) :=
+  (SituatedReplan.compare (show 2 ≤ plannedLength by decide) c s ps fuel chances).2
+
+theorem planAtToday (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ) :
+    plan s c ps fuel (some (fun l => SituatedChancesChoice.today l s)) = plan s c ps fuel ∧
+    compared s c ps fuel (some (fun l => SituatedChancesChoice.today l s)) = compared s c ps fuel := by
+  simp only [plan, compared, SituatedReplan.compareAtToday, and_self]
 
 open LifecycleCostLearning (Table Receipt Measurement carry initial column)
 
@@ -647,8 +654,7 @@ theorem boundedWithFuel (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewO
             unfold SituatedMove.finish at h
             split at h
             · contradiction
-            unfold SituatedMove.move at h
-            dsimp only at h
+            simp only [Option.map_none,SituatedMove.moveDefault] at h
             split at h <;> contradiction
           | some f =>
             exact e.symm.trans (SituatedReplan.heldOnly _ _ _ _ f h)
@@ -947,8 +953,7 @@ theorem runBounds (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
             unfold SituatedMove.finish at h
             split at h
             · contradiction
-            unfold SituatedMove.move at h
-            dsimp only at h
+            simp only [Option.map_none,SituatedMove.moveDefault] at h
             split at h <;> contradiction
           | some f =>
             exact e.symm.trans (SituatedReplan.heldOnly _ _ _ _ f h)
@@ -1627,14 +1632,12 @@ theorem singlePlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (a : Action)
       · exact .inr (.inl (Finset.nonempty_iff_ne_empty.mpr w))
       · exact .inr (.inr (Finset.nonempty_iff_ne_empty.mpr w))
     rw [SituatedMove.resolved _ _ _ _ openRow h] at eq
-    unfold SituatedMove.move at eq
-    dsimp only at eq
+    simp only [SituatedMove.moveDefault] at eq
     split at eq
     · contradiction
     · injection eq with chosen _ _
       rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow h]
-      unfold SituatedMove.move
-      dsimp only
+      simp only [SituatedMove.moveDefault]
       rw [if_neg (by assumption),chosen]
       rcases alone with empty|⟨i,rfl,win⟩
       · have no := SituatedNoReturn.noHand ht c l s hand empty
@@ -1766,7 +1769,7 @@ theorem oneLiveAttempt (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i j : Str
   have miss : SituatedNextMove.first (ordered c s) (additions c [] s ht hand) = none := by simp [no,SituatedNextMove.first]
   rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow table]
   change SituatedMove.move c s ht hand = _
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
     SituatedNextMove.handOver,pick,SituatedNextMove.handChosen _ _ _ _ hand miss]
   rw [noTies _ _ (by simp),noTies _ _ (fun u hu v hv => (only u hu).trans (only v hv).symm)]
   rfl
@@ -1860,7 +1863,7 @@ theorem onlySplit (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (item : Situate
     | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
   rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow cat]
   change SituatedMove.move v s ht h = _
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
     reduceCtorEq,w]
   rw [WholeClick.noTies _ _ (by simp)]
   cases item <;> rfl
@@ -2115,7 +2118,7 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
           exact List.mem_append_right _ (List.mem_map.mpr ⟨.inl row,by simp [entriesNow],rfl⟩)
         exact (SituatedNextMove.firstMiss e mem (by simp [SituatedNextMove.additions,w])).elim
       | some a => exact congrArg some (by simpa [SituatedNextMove.additions,w] using SituatedNextMove.member e)
-    simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
+    simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
       reduceCtorEq,w]
     rw [noTies _ _ (by simp)]
   · intro yes
@@ -2156,7 +2159,7 @@ theorem reportedPlan (s : SavedOn V) (v : ViewOn V) (ps : Supply V) (row live : 
         have m : Action.attemptFill live ∈ ordered v s :=
           SituatedNextMove.covers _ _ ((SituatedHandOver.offered v s live).mp (by simp [work])).1 (by simp)
         exact (SituatedNextMove.firstMiss e m (unique _ ha ▸ ha)).elim
-    simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
+    simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
       SituatedNextMove.handOver,hit,w]
     rw [noTies _ _ (by simp),noTies _ _ (fun u hu v hv => (unique u hu).trans (unique v hv).symm)]
     rfl
@@ -2257,7 +2260,7 @@ theorem writePlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (i : String)
       simp [SituatedNextMove.writes,one] at q
       exact congrArg some (q.1.resolve_right (by rintro h; simp [h] at q))
   rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow table]
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
     SituatedNextMove.handOver,no,write,SituatedNextMove.handChosen _ _ _ _ hand miss]
   rw [noTies _ _ (by simp),noTies _ _ (fun u hu v hv => (idle u hu).trans (idle v hv).symm)]
   rfl
@@ -2408,7 +2411,7 @@ theorem passiveMove (l : LifecycleFirstFit.Catalogue V)
     unfold holeTies
     rw [same]
     rfl
-  simp only [SituatedMove.move,SituatedNextMove.choose,additions,passiveWinners s c e quiet l h h',
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,additions,passiveWinners s c e quiet l h h',
     passiveOrdered s c e quiet,SituatedNextMove.handOver,hole,SituatedNextMove.writes,LifecycleClick.passiveActions c s e quiet]
   have why (r : LifecycleHoleRows.Row) : SituatedMove.why (appendPassive s e) r = SituatedMove.why s r := by
     have lack : SituatedMove.lackingList (appendPassive s e) r ↔ SituatedMove.lackingList s r := by

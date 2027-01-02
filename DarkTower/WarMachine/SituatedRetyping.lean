@@ -285,13 +285,30 @@ def allowed (sq : Finset (Entries c s l)) (_ : Finset Empty) :=
 def displaced (sq : Finset (SituatedFitRow.Entry l (requests c s))) :=
   sq.image (SituatedFitRow.owner l (requests c s))
 
-def prediction := SituatedSplitRow.prediction c s l (requests c s) (extra c s).toFinset
-  (some (displaced c s l))
+def prediction (chances : Option (SituatedChancesChoice.Chances l) := none) :=
+  match chances with
+  | none => SituatedSplitRow.prediction c s l (requests c s) (extra c s).toFinset
+      (some (displaced c s l))
+  | some ch => SituatedChancesChoice.splitPrediction c l s
+      (SituatedChancesChoice.onSave l s ch) (requests c s) (extra c s).toFinset
+      (some (displaced c s l))
 
-def trial := SituatedFitRow.buildTrial s (prediction c s l) (allowed c s l) ht
+def trial (chances : Option (SituatedChancesChoice.Chances l) := none) :=
+  SituatedChancesChoice.readTrial (chances.bind SituatedChancesChoice.Chances.review)
+    (SituatedFitRow.buildTrial s (prediction c s l chances) (allowed c s l) ht)
 
-def scan (fuel : ℕ) := SituatedPlanFuel.compare ht s (trial ht c s l) (action c s l)
-  (entries c s ps l) (allowed c s l) fuel
+def scan (fuel : ℕ) (chances : Option (SituatedChancesChoice.Chances l) := none) :=
+  SituatedPlanFuel.compare ht s (trial ht c s l chances) (action c s l)
+    (entries c s ps l) (allowed c s l) fuel
+
+/-- The fault route keeps the old displacement and the entire comparison
+record at the ruled readings, with any allowance. -/
+theorem scanAtToday (fuel : ℕ) :
+    scan ht c s ps l fuel (some (SituatedChancesChoice.today l s)) =
+      scan ht c s ps l fuel := by
+  simp only [scan, trial, prediction, SituatedChancesChoice.onSave_today,
+    SituatedChancesChoice.splitPredictionTodayWith]
+  rfl
 
 def count (T : ℕ) := (SituatedPlanFuel.plans (allowed c s l) T (entries c s ps l)).length
 
@@ -330,7 +347,7 @@ theorem covers (i : Entries c s l) : i ∈ entries c s ps l := by
 theorem supported (p : Policy (Move (Entries c s l) Empty) T) :
     0 < SituatedFitRow.weights (trial ht c s l) p ↔ Allowable (allowed c s l) p := by
   unfold SituatedFitRow.weights trial SituatedFitRow.buildTrial
-  dsimp only
+  simp only [Option.bind_none, SituatedChancesChoice.readTrial]
   by_cases ok : Allowable (allowed c s l) p <;> simp [buildHabit,Habit.uniform,ok]
 
 theorem hand : allowed c s l ∅ ∅ := by simp [allowed]
@@ -341,6 +358,17 @@ theorem full (fuel : ℕ) (done : (scan ht c s ps l fuel).result.scan.left = [])
   have live := SituatedReachableStates.handLive _ (hand c s l) ht
   exact SituatedPlanFuel.full ht s _ _ _ _ (entriesOnce c s ps l) (covers c s ps l)
     (supported ht c s l) (SituatedPlanFuel.total s _ (prediction c s l) rfl rfl rfl live) fuel done
+
+theorem learnedFull (ch : SituatedChancesChoice.Chances l) (fuel : ℕ)
+    (done : (scan ht c s ps l fuel (some ch)).result.scan.left = []) :
+    (scan ht c s ps l fuel (some ch)).winners =
+      (SituatedNextMove.tied s ht (trial ht c s l (some ch))).image (translate (action c s l)) := by
+  let q := prediction c s l (some ch)
+  let x := SituatedFitRow.buildTrial s q (allowed c s l) ht
+  obtain ⟨p,h⟩ := SituatedReachableStates.handLive _ (hand c s l) ht
+  exact SituatedPlanFuel.fullWithReview ht s x (action c s l) (entries c s ps l)
+    (allowed c s l) ch.review q rfl rfl rfl (entriesOnce c s ps l) (covers c s ps l)
+    (supported ht c s l) ⟨p,(supported ht c s l p).mp h⟩ fuel done
 
 theorem once (fuel : ℕ) :
     let r := scan ht c s ps l fuel
@@ -371,18 +399,35 @@ Record the convention only when the replacement actually won it. -/
 def byConvention (w : Option Withdrawal) (ties : List (Option Action)) : Option String :=
   w.bind fun r => if some (.askSplit r.row) ∈ ties then some "by convention" else none
 
-def pick (best : Finset (Option Action)) : SituatedMove.Result :=
+def pick (best : Finset (Option Action))
+    (fallback : Action := SituatedNextMove.handOver c s)
+    (bestHoles : Finset Action := holeTies c s)
+    (openRows : LifecycleClick.ReturnReasons := SituatedMove.reasons s) : SituatedMove.Result :=
   let add := best.biUnion fun u => match u with | none => ∅ | some a => {a}
   let onOffer := order c s ps
-  let a := (first onOffer add).getD (SituatedNextMove.handOver c s)
-  if a = .stop then .returned (SituatedMove.reasons s) else
+  let a := (first onOffer add).getD fallback
+  if a = .stop then .returned openRows else
   .act a (SituatedMove.ties (onOffer.map some ++ [none]) best)
-    (if first onOffer add = none then SituatedMove.ties (ordered c s ++ [.stop]) (holeTies c s) else [])
+    (if first onOffer add = none then SituatedMove.ties (ordered c s ++ [.stop]) bestHoles else [])
 
-def decide (fuel : ℕ) : Decision T :=
-  let r := scan ht c s ps l fuel
-  if done : r.result.scan.left = [] then .complete r done (pick c s ps r.winners)
-  else .exhausted r done (SituatedPlanFuel.exit c s)
+def decide (fuel : ℕ) (chances : Option (SituatedChancesChoice.Chances l) := none) : Decision T :=
+  let r := scan ht c s ps l fuel chances
+  let holes := SituatedPlanFuel.holesFor c l s chances
+  let openRows := SituatedMove.reasonsFor s chances
+  if done : r.result.scan.left = [] then
+    .complete r done (pick c s ps r.winners (SituatedPlanFuel.handOverFor c l s chances) holes openRows)
+  else .exhausted r done (SituatedPlanFuel.exit c s (SituatedPlanFuel.attemptsFor c l s chances) holes openRows)
+
+theorem decideAtToday (fuel : ℕ) :
+    decide ht c s ps l fuel (some (SituatedChancesChoice.today l s)) =
+      decide ht c s ps l fuel := by
+  unfold decide
+  generalize e : scan ht c s ps l fuel (some (SituatedChancesChoice.today l s)) = r
+  rw [scanAtToday] at e
+  subst r
+  simp only [SituatedPlanFuel.attemptsForToday, SituatedPlanFuel.holesForToday,
+    SituatedPlanFuel.handOverForToday, SituatedMove.reasonsForToday]
+  rfl
 
 def write (w : Option Withdrawal) (a : Action) (v : VerdictOn V) :=
   match w with
@@ -401,11 +446,21 @@ theorem onChoice (w : Withdrawal) (p : FittedPattern V) (receipt : String)
       LifecycleRetype.retype c s w (.typing p w.statement receipt d omitted words) := by
   simp [write]
 
-def resolve (fuel : ℕ) : Decision T :=
+def resolve (fuel : ℕ) (chances : Option (SituatedChancesChoice.Source V) := none) : Decision T :=
   if delivered s then .heldAlready else
   match catalogue c s ps with
   | .inl k => .missingPattern k.1 k.2
-  | .inr l => decide ht c s ps l fuel
+  | .inr l => decide ht c s ps l fuel (chances.map fun read => read l)
+
+theorem resolveAtToday (fuel : ℕ) :
+    resolve ht c s ps fuel (some (fun l => SituatedChancesChoice.today l s)) =
+      resolve ht c s ps fuel := by
+  unfold resolve
+  split
+  · rfl
+  split
+  · rfl
+  exact decideAtToday ht c s ps _ fuel
 
 theorem freshWhenNeeded (r : Row) (hr : r ∈ s.mission.rows)
     (openR : openFault c s r)
@@ -427,6 +482,7 @@ theorem sameChoice (fuel : ℕ) (done : count c s ps l T ≤ fuel) :
   dsimp only
   have ok := (enough ht c s ps l fuel).mpr done
   simp only [decide,dif_pos ok,Decision.move,reduced ht c s ps l fuel ok]
+  rfl
 
 theorem heldOnly (fuel : ℕ) (h : (resolve ht c s ps fuel).move = .heldAlready) :
     delivered s = true := by
@@ -436,7 +492,7 @@ theorem heldOnly (fuel : ℕ) (h : (resolve ht c s ps fuel).move = .heldAlready)
   split at h
   · contradiction
   unfold decide at h
-  dsimp only at h
+  simp only [Option.map_none,SituatedPlanFuel.exitForNone] at h
   split at h
   · simp only [Decision.move,pick] at h
     split_ifs at h
@@ -451,7 +507,7 @@ theorem offered (fuel : ℕ) (a : Action) (p : List (Option Action)) (b : List A
   split at h
   · contradiction
   unfold decide at h
-  dsimp only at h
+  simp only [Option.map_none,SituatedPlanFuel.exitForNone] at h
   split at h
   · simp only [Decision.move,pick] at h
     split at h
@@ -484,12 +540,14 @@ theorem short (fuel : ℕ) (h : fuel < count c s ps l T) :
     (decide ht c s ps l fuel).record = some (scan ht c s ps l fuel) := by
   have left := mt (enough ht c s ps l fuel).mp h.not_ge
   simp [decide,left,Decision.move,Decision.record]
+  rfl
 
 theorem complete (fuel : ℕ) (h : count c s ps l T ≤ fuel) :
     (decide ht c s ps l fuel).move = pick c s ps
       ((SituatedNextMove.tied s ht (trial ht c s l)).image (translate (action c s l))) := by
   have done := (enough ht c s ps l fuel).mpr h
   simp only [decide,dif_pos done,Decision.move,full ht c s ps l fuel done]
+  rfl
 
 end
 end DarkTower.WarMachine.SituatedRetyping

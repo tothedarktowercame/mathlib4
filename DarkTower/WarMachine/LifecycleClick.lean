@@ -3516,7 +3516,10 @@ def failedAttempt (s : SavedOn V) (id : String) : Bool :=
 
 
 
-def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
+/-- A supplied attempt reading is the same prior used in the comparison.
+Only an accepted fill or worker report reads it. -/
+def apply (s : SavedOn V) (a : Action) (v : VerdictOn V)
+    (attempt : Option (String → ℚ) := none) : SavedOn V :=
   let reject := fun (reason : Rejection) (answer : Answer V) => { s with trail := s.trail ++ [.rejected a reason answer] }
   let find := fun i => s.mission.rows.find? (fun r => r.hole.id == i)
   match a, v with
@@ -3550,7 +3553,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
       if canFill s r i ∧ r.hole.typing = .typed q ∧
           o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r ∧ validReview o review then
         let final := finalVerdict o review
-        let b := r.belief.getD provisional.adequacy
+        let b := attempt.elim (r.belief.getD provisional.adequacy) (fun read => read i)
         let next := update b final.value
         let hole := if final.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
         let written := writeFill s { r with hole, belief := some next } (.fill q final b next ids (auditOf s r o review))
@@ -3562,7 +3565,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
     | none => reject .wrongRow (describe v)
     | some r =>
       if canFill s r i ∧ r.hole.typing = .typed q ∧ id = i ∧ ¬ settled s r ∧ ids = assumed s r then
-        let b := r.belief.getD provisional.adequacy
+        let b := attempt.elim (r.belief.getD provisional.adequacy) (fun read => read i)
         let next := update b .recordedMismatch
         writeFill s { r with belief := some next } (.notDone id q worker reason receipt b next ids r.hole.place.reading.contentHash)
       else reject (if id = i then .invalidFill else .wrongRow) (describe v)
@@ -3575,12 +3578,55 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   | .attemptFill id, .withReading reply index o =>
     match reply with
     | .fill .. | .notDone .. =>
-      let t := apply s a reply
+      let t := apply s a reply attempt
       if failedAttempt t id then LifecycleSplit.Refuted.recorded t id index o else t
     | _ => reject .wrongAction (describe v)
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
 termination_by structural v
+
+/-- Supplying the ordinary attempt prior preserves the whole save,
+including a rejection, a report, or a separately checked part. -/
+theorem applyAtToday (s : SavedOn V) (a : Action) (v : VerdictOn V) :
+    apply c s a v (some (fun i => prior s (.attemptFill i))) = apply c s a v := by
+  induction v with
+  | fill q o ids review =>
+    cases a <;> try rfl
+    simp only [apply]
+    split <;> try rfl
+    split <;> simp_all only [prior, Option.bind_some, Option.elim_some, Option.elim_none]
+  | notDone id q worker reason receipt ids =>
+    cases a <;> try rfl
+    simp only [apply]
+    split <;> try rfl
+    split <;> simp_all only [prior, Option.bind_some, Option.elim_some, Option.elim_none]
+  | withReading reply index o ih =>
+    cases a <;> try rfl
+    rename_i id
+    cases reply <;> first
+      | rfl
+      | exact congrArg (fun t => if failedAttempt t id then LifecycleSplit.Refuted.recorded t id index o else t) ih
+  | _ => cases a <;> rfl
+
+/-- The selected rational prior is stored with an accepted fill, including
+one followed by parent restoration. -/
+theorem fillAtPrior (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleObservation)
+    (ids : List String) (review : Option FillReview) (read : String → ℚ)
+    (found : (s.mission.rows.find? fun t => t.hole.id == r.hole.id) = some r)
+    (good : canFill s r r.hole.id ∧ r.hole.typing = .typed q ∧
+      o.holeId = r.hole.id ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧
+      ids = assumed s r ∧ validReview o review)
+    (fresh : ¬ repeatedRevision s r.hole.id o) (unused : seenFill s r.hole.id q o.artifactRevision = false) :
+    let final := finalVerdict o review
+    let b := read r.hole.id
+    let next := update b final.value
+    let hole := if final.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
+    let written := writeFill s {r with hole, belief := some next}
+      (.fill q final b next ids (auditOf s r o review))
+    apply c s (.attemptFill r.hole.id) (.fill q o ids review) (some read) =
+      if final.value = .passingWitness then restoreCompleted written else written := by
+  simp only [apply,found,unused,Bool.false_eq_true,or_false,fresh,and_false,if_false,good,
+    if_true,Option.elim_some,and_self]
 
 /-- The pre-existing test for a usable note is sufficient for the old
 write. No extra entry is made and no omitted fault is recorded. -/
@@ -3733,7 +3779,7 @@ theorem fillOutcome (base : LifecycleState) (s : SavedOn V) (r : Row) (q : Strin
     split <;> rfl
   have acted : actual = (if final.value = .passingWitness then restoreCompleted written else written) := by
     simp only [actual,apply,found,id,unused,Bool.false_eq_true,or_false,fresh,
-      true_and,and_true,if_false,openRow,typed,independent,instrument,needs,valid,if_true]
+      true_and,and_true,if_false,openRow,typed,independent,instrument,needs,valid,if_true,Option.elim_none]
     rw [← needs]
   have post (i : String) : after.claimBelief i =
       if i = r.hole.id then next else before.claimBelief i :=
@@ -4016,7 +4062,21 @@ theorem wroteNotDone (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reaso
     let next := update b .recordedMismatch
     apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r)) =
       writeFill s {r with belief := some next} (.notDone r.hole.id q worker reason receipt b next (assumed s r) r.hole.place.reading.contentHash) := by
-  simp only [apply,found,openRow,typed,outstanding,freshReport, Bool.false_eq_true, and_false, if_false, true_and, not_false_eq_true, if_true]
+  simp only [apply,found,openRow,typed,outstanding,freshReport, Bool.false_eq_true, and_false, if_false, true_and, not_false_eq_true, if_true, Option.elim_none]
+
+/-- A worker report uses the same prior as the accepted fill on this row. -/
+theorem reportAtPrior (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reason receipt : String)
+    (read : String → ℚ)
+    (found : (s.mission.rows.find? fun t => t.hole.id == r.hole.id) = some r)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
+    (freshReport : seenReport s r.hole.id worker receipt = false) :
+    let b := read r.hole.id
+    let next := update b .recordedMismatch
+    apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))
+      (some read) = writeFill s {r with belief := some next}
+      (.notDone r.hole.id q worker reason receipt b next (assumed s r) r.hole.place.reading.contentHash) := by
+  simp only [apply,found,openRow,typed,outstanding,freshReport,Bool.false_eq_true,and_false,
+    if_false,true_and,not_false_eq_true,if_true,Option.elim_some]
 
 theorem rejectedNotDone (s : SavedOn V) (i id : String) (q : HoleStatement) (worker reason receipt : String)
     (ids : List String) (fresh : seenReport s i worker receipt = false)

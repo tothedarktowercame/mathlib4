@@ -562,7 +562,7 @@ theorem initialChoice (l : LifecycleFirstFit.Catalogue Unit)
     rw [SituatedNextMove.winners,if_pos plain,SituatedNextMove.ordinaryWinners,
       SituatedFitRow.trial,SituatedFitRow.trialFor,if_pos noAsk]
     exact won.trans actions
-  simp [SituatedMove.move,SituatedNextMove.choose,openRow,SituatedNextMove.additions,
+  simp [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,SituatedNextMove.additions,
     best,order,first,SituatedMove.ties,old,fresh,p,other,key,LifecycleClick.alternative,
     LifecycleClick.pattern,LifecycleClick.patternOn]
 
@@ -1134,7 +1134,7 @@ theorem picking (g : LifecycleFirstFit.Catalogue Unit)
   have h := replaced.1
   have idle := bottom
   simp only [chose,plan,SituatedReplan.compare,SituatedReplan.decideMove,if_pos h,
-    SituatedRetyping.resolve,openRow,Bool.false_eq_true,if_false,cat]
+    SituatedRetyping.resolve,openRow,Bool.false_eq_true,if_false,cat,Option.map_none]
   rw [SituatedRetyping.complete (by decide : 2 ≤ plannedLength) _ _ _ _ _ size.le,winner,
     (SituatedRetyping.short (by decide : 2 ≤ plannedLength) _ _ _ _ _ (show 2 < SituatedRetyping.count view failed supply g 4 from
       size.symm ▸ (by decide : 2 < 3))).1,(SituatedPlanFuel.exitReturn _ _).mpr idle]
@@ -1282,7 +1282,7 @@ theorem shortOnFault :
       simp [delivered,settled,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,state,row,LifecycleStart.start]
     simp only [SituatedReplan.decideMove,if_pos replaced.1,SituatedRetyping.resolve,openRow,
-      Bool.false_eq_true,if_false,newCatalogue]
+      Bool.false_eq_true,if_false,newCatalogue,Option.map_none]
     rw [(SituatedRetyping.short (by decide : 2 ≤ plannedLength) view failed supply alt 2 low).2]
     rfl
   rw [drive,stop]

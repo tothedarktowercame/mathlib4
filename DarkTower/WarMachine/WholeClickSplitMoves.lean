@@ -978,7 +978,7 @@ theorem noEntries (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (openR
     | some a => exact congrArg some (only _ (SituatedNextMove.member e))
   rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow table]
   change SituatedMove.move v s ht hand = _
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
     SituatedNextMove.handOver,hit,Option.getD_some,if_neg idle,SituatedNextMove.handChosen _ _ _ _ hand miss]
   rw [WholeClick.noTies _ _ (by simp),WholeClick.noTies _ _ (fun a ha b hb => (only a ha).trans (only b hb).symm)]
   simp [idle]

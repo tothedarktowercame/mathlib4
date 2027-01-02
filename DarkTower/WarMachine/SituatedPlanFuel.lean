@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.PlanSearch
+import DarkTower.WarMachine.SituatedChancesChoiceCore
 import DarkTower.WarMachine.SituatedNoReturn
 import DarkTower.WarMachine.SituatedMove
 
@@ -42,36 +43,96 @@ open SituatedNoReturn (seen G weight)
 variable (s : SavedOn V) (x : ModelTrial V A T)
   (q : EndPrediction V A Empty)
 
+/-- Before any square there is no verdict due. Replacing the reviewer law
+therefore leaves the probability of the opening observation equal to one. -/
+theorem firstReadWithReview (review : Option SituatedChancesChoice.ReviewLaw)
+    (hm : x.gen.model = SituatedNoReturn.model (finish s) q) :
+    let t := SituatedChancesChoice.readTrial review x
+    ExactBeliefTrajectory.observationProbability t.gen.model.A noTransition
+      (seen (A := A) (finish s) 0) t.gen.model.q₀ = 1 := by
+  cases review with
+  | none => simpa only [SituatedChancesChoice.readTrial, hm] using
+      SituatedNoReturn.firstRead (finish s) q
+  | some law =>
+    dsimp only [SituatedChancesChoice.readTrial]
+    rw [ExactBeliefTrajectory.observationProbability, predictedState_noTransition]
+    have same (z : SituatedTypingChoice.S V A Empty) :
+        law.likelihood z (seen (finish s) 0) * x.gen.model.q₀ z = x.gen.model.q₀ z := by
+      rw [hm]
+      have shape : (SituatedNoReturn.model (finish s) q).q₀ z =
+          (if z.1 = finish s ∧ z.2.2.1 = start then
+            SituatedTypingChoice.stay.mass start (finish s) z.2.1 *
+              SituatedMissionTrial.Provisional.hidden z.2.2.2 else 0) := rfl
+      rw [shape]
+      split_ifs with h
+      · have read : law.likelihood z (seen (finish s) 0) = 1 := by
+          simp [SituatedChancesChoice.ReviewLaw.likelihood, SituatedChancesChoice.ReviewLaw.verdict,
+            Readers.situatedOpenA, Readers.fitA, Readers.reviewA, seen, start, noneDueMass,
+            SituatedBuildState.start, SituatedBuildState.build, h.1, h.2]
+        rw [read,one_mul]
+      · exact mul_zero _
+    simp_rw [same]
+    exact x.gen.model.q₀_sum
+
 /-- The positive canonical preference rules out infinite risk at every
-step. This is the upper end missing from SituatedNoReturn.finiteG. -/
-theorem finite (hm : x.gen.model = SituatedNoReturn.model (finish s) q)
+step. At the start we need only the probability of the received reading,
+so this also applies to a normalized learned verdict channel. -/
+theorem finiteAtRead
+    (read : ExactBeliefTrajectory.observationProbability x.gen.model.A noTransition
+      (seen (A := A) (finish s) 0) x.gen.model.q₀ = 1)
     (hc : x.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s))
     (hn : x.novelty = fun _ _ => 0) (p : Plan A T) :
     G x (finish s) p ≠ ⊥ ∧ G x (finish s) p ≠ ⊤ := by
   have canon : x.gen.C.IsCanonical := hc.symm ▸ SituatedTypingChoice.preferenceSum _
   refine ⟨SituatedNoReturn.finiteG _ _ canon hn p,?_⟩
-  rw [SituatedNoReturn.evaluated _ _ q hm hn]
-  intro bad
-  obtain ⟨j,h⟩ := (horizonEFE_eq_top_iff _ _ _ _ (x.gen.C.shift 0).nonneg
-    (fun n => canon (0+n))).mp bad
-  unfold stepRisk at h
-  split at h
-  · rename_i zero
-    obtain ⟨o,_,e⟩ := zero
-    rw [Preference.shift,hc] at e
-    exact (div_pos (canonicalPlan_pos _ _ o.1) (by norm_num : (0:ℝ) < 3)).ne' e
-  · simp at h
+  have cpos (n : ℕ) (o : SituatedTypingChoice.O V A Empty) : 0 < (x.gen.C.shift 0).mass n o := by
+    rw [Preference.shift,hc]
+    exact div_pos (canonicalPlan_pos _ _ o.1) (by norm_num)
+  unfold G Trial.expectedFreeEnergy
+  cases h : x.beliefUnder (seen (finish s)) p 0 with
+  | none =>
+    rw [Trial.beliefUnder,bayesUpdate_eq_none_iff] at h
+    change ExactBeliefTrajectory.observationProbability x.gen.model.A noTransition
+      (seen (A := A) (finish s) 0) x.gen.model.q₀ = 0 at h
+    exact (one_ne_zero (read.symm.trans h)).elim
+  | some b =>
+    simp only [dif_pos x.horizon_pos, Trial.noveltyFrom, Trial.noveltyStep, hn,
+      mul_zero, Finset.sum_const_zero, EReal.coe_zero, sub_zero, DarkTower.AIF.expectedFreeEnergy]
+    intro bad
+    obtain ⟨i,hi⟩ := (horizonEFE_eq_top_iff _ _ _ _ (x.gen.C.shift 0).nonneg
+      (fun n => canon (0+n))).mp bad
+    unfold stepRisk at hi
+    split at hi
+    · rename_i zero
+      obtain ⟨o,_,e⟩ := zero
+      exact (cpos _ o).ne' e
+    · simp at hi
+
+theorem finite (hm : x.gen.model = SituatedNoReturn.model (finish s) q)
+    (hc : x.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s))
+    (hn : x.novelty = fun _ _ => 0) (p : Plan A T) :
+    G x (finish s) p ≠ ⊥ ∧ G x (finish s) p ≠ ⊤ :=
+  finiteAtRead s x (hm.symm ▸ SituatedNoReturn.firstRead (finish s) q) hc hn p
+
+theorem totalAtRead
+    (read : ExactBeliefTrajectory.observationProbability x.gen.model.A noTransition
+      (seen (A := A) (finish s) 0) x.gen.model.q₀ = 1)
+    (hc : x.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s))
+    (hn : x.novelty = fun _ _ => 0)
+    (live : ∃ p, 0 < x.gen.E.weight p) :
+    (∑ p, weight x (finish s) p) ≠ 0 ∧ (∑ p, weight x (finish s) p) ≠ ⊤ := by
+  have f := SituatedNoReturn.zeroFRead x (finish s) read
+  obtain ⟨p,hp⟩ := live
+  exact PlanSearch.total _ _ _ _ (fun j => by rw [f]; simp)
+    (fun j => (finiteAtRead s x read hc hn j).1)
+    ⟨p,hp,by rw [f]; simp,(finiteAtRead s x read hc hn p).2⟩
 
 theorem total (hm : x.gen.model = SituatedNoReturn.model (finish s) q)
     (hc : x.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s))
     (hn : x.novelty = fun _ _ => 0)
     (live : ∃ p, 0 < x.gen.E.weight p) :
-    (∑ p, weight x (finish s) p) ≠ 0 ∧ (∑ p, weight x (finish s) p) ≠ ⊤ := by
-  have f := SituatedNoReturn.zeroF x (finish s) q hm
-  obtain ⟨p,hp⟩ := live
-  exact PlanSearch.total _ _ _ _ (fun j => by rw [f]; simp)
-    (fun j => (finite s x q hm hc hn j).1)
-    ⟨p,hp,by rw [f]; simp,(finite s x q hm hc hn p).2⟩
+    (∑ p, weight x (finish s) p) ≠ 0 ∧ (∑ p, weight x (finish s) p) ≠ ⊤ :=
+  totalAtRead s x (hm.symm ▸ SituatedNoReturn.firstRead (finish s) q) hc hn live
 
 variable (c : ViewOn V) (l : Catalogue V) (hand : InHand c l s)
 
@@ -359,25 +420,64 @@ theorem full (nd : xs.Nodup) (all : ∀ i, i ∈ xs)
     List.mem_map,Finset.mem_image]
   exact exists_congr fun j => and_congr ((h j).trans (SituatedNextMove.greatest s ht x j).symm) Iff.rfl
 
+/-- The scan uses the same policy support under a learned verdict law.
+Only the likelihood in the trial changes. -/
+theorem fullWithReview (review : Option SituatedChancesChoice.ReviewLaw)
+    (q : EndPrediction V A Empty) (hm : x.gen.model = SituatedNoReturn.model (finish s) q)
+    (hc : x.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s))
+    (hn : x.novelty = fun _ _ => 0)
+    (nd : xs.Nodup) (all : ∀ i, i ∈ xs)
+    (ok : ∀ p, 0 < x.gen.E.weight p ↔ Allowable good p)
+    (live : ∃ p : Plan A T, Allowable good p)
+    (n : ℕ)
+    (done : (compare ht s (SituatedChancesChoice.readTrial review x) f xs good n).result.scan.left = []) :
+    (compare ht s (SituatedChancesChoice.readTrial review x) f xs good n).winners =
+      (SituatedNextMove.tied s ht (SituatedChancesChoice.readTrial review x)).image (translate f) := by
+  let t := SituatedChancesChoice.readTrial review x
+  have he : t.gen.E = x.gen.E := by cases review <;> rfl
+  have hc' : t.gen.C = SituatedTypingChoice.preference (SituatedMissionTrial.wanted s) := by
+    cases review <;> exact hc
+  have hn' : t.novelty = fun _ _ => 0 := by cases review <;> exact hn
+  have ok' (p : Plan A T) : 0 < t.gen.E.weight p ↔ Allowable good p := by
+    rw [he]
+    exact ok p
+  obtain ⟨p,hp⟩ := live
+  have total := totalAtRead s t (firstReadWithReview s x q review hm) hc' hn' ⟨p,(ok' p).mpr hp⟩
+  exact full ht s t f xs good nd all ok' total n done
+
 end Scan
 
 section Click
 variable (c : ViewOn V) (l : Catalogue V) (s : SavedOn V) (hand : InHand c l s)
 
 /-- Branch in exactly the order used by winners and trialFor. -/
-def scan (n : ℕ) : Record T :=
+def scan (n : ℕ) (chances : Option (SituatedChancesChoice.Chances l) := none) : Record T :=
+  let used := chances.map (SituatedChancesChoice.onSave l s)
   if extra c s = [] then
     if requests c s = ∅ then
-      compare ht s (SituatedMissionTrial.trial c l s (SituatedHandOver.forecast c l s) ht)
-        (typing l) (catalogueOrder l) (SituatedMissionTrial.allowed c l s) n
+      let trial := (used.map (fun ch => SituatedChancesChoice.namedTrial c l s ch ht)).getD
+        (SituatedMissionTrial.trial c l s (SituatedHandOver.forecast c l s) ht)
+      compare ht s trial (typing l) (catalogueOrder l) (SituatedMissionTrial.allowed c l s) n
     else
-      compare ht s (SituatedFitRow.expanded c l s (requests c s) ht)
-        (Sum.elim (typing l) (fun i => .fitRow i.val)) (ordinaryOrder c l s)
+      let trial := (used.map (fun ch =>
+        SituatedChancesChoice.requestedTrial c l s ch (requests c s) ht)).getD
+        (SituatedFitRow.expanded c l s (requests c s) ht)
+      compare ht s trial (Sum.elim (typing l) (fun i => .fitRow i.val)) (ordinaryOrder c l s)
         (SituatedFitRow.allowed c l s (requests c s)) n
   else
-    compare ht s (SituatedSplitRow.trial c s l ht hand (extra c s))
-      (extendedAction l (requests c s) (extra c s).toFinset) (splitOrder c l s)
+    let trial := (used.map (fun ch => SituatedChancesChoice.extendedTrial c l s ch (requests c s) ht
+      (extra c s).toFinset)).getD (SituatedSplitRow.trial c s l ht hand (extra c s))
+    compare ht s trial (extendedAction l (requests c s) (extra c s).toFinset) (splitOrder c l s)
       (SituatedSplitRow.allowed c s l (requests c s) (extra c s).toFinset) n
+
+/-- At the ruled readings the entire fuel record is identical, including a
+scan that stops before comparing all allowed plans. -/
+theorem scanAtToday (n : ℕ) :
+    scan ht c l s hand n (some (SituatedChancesChoice.today l s)) = scan ht c l s hand n := by
+  simp only [scan, Option.map_some, Option.getD_some, Option.map_none, Option.getD_none,
+    SituatedChancesChoice.onSave_today, SituatedChancesChoice.namedTrialToday,
+    SituatedChancesChoice.requestedTrialToday, SituatedChancesChoice.extendedTrialToday,
+    SituatedSplitRow.trial]
 
 theorem scanDistinct (n : ℕ) :
     let r := scan ht c l s hand n
@@ -413,6 +513,65 @@ theorem winners (n : ℕ) (done : (scan ht c l s hand n).result.scan.left = []) 
     rw [if_neg e,if_neg e]
     exact full ht s _ _ _ _ (splitDistinct _ _ _) (splitAll _ _ _)
       (SituatedSplitRow.supported _ _ _ _ _ ht) (splitTotal ht s c l hand _) n done
+
+set_option maxHeartbeats 1200000 in
+/-- The completed supplied-chance scan and the shared choice use the
+same trial and the same translation of first moves. -/
+theorem learnedWinners (ch : SituatedChancesChoice.Chances l) (n : ℕ)
+    (done : (scan ht c l s hand n (some ch)).result.scan.left = []) :
+    (scan ht c l s hand n (some ch)).winners =
+      SituatedChancesChoice.winners c l s ch ht := by
+  let used := SituatedChancesChoice.onSave l s ch
+  by_cases e : extra c s = []
+  · by_cases req : requests c s = ∅
+    · have eq : scan ht c l s hand n (some ch) =
+          compare ht s (SituatedChancesChoice.namedTrial c l s used ht)
+            (typing l) (catalogueOrder l) (SituatedMissionTrial.allowed c l s) n := by
+        simp [scan,e,req,used]
+      rw [eq] at done ⊢
+      simp only [SituatedChancesChoice.winners, if_pos e, SituatedChancesChoice.ordinaryTrial,
+        if_pos req, SituatedNextMove.winnersFor, SituatedChancesChoice.namedTrial]
+      let q := SituatedChancesChoice.named c l s used
+      let x := SituatedMissionTrial.trial c l s q ht
+      exact fullWithReview ht s x (typing l) (catalogueOrder l) (SituatedMissionTrial.allowed c l s)
+        used.review q rfl rfl rfl (List.nodup_finRange _) (fun i => List.mem_finRange i)
+        (SituatedMissionTrial.supported c l s q ht) ⟨_,SituatedMissionTrial.handAllowed c l s ht⟩ n done
+    · have eq : scan ht c l s hand n (some ch) =
+          compare ht s (SituatedChancesChoice.requestedTrial c l s used (requests c s) ht)
+            (Sum.elim (typing l) (fun i => .fitRow i.val)) (ordinaryOrder c l s)
+            (SituatedFitRow.allowed c l s (requests c s)) n := by
+        simp [scan,e,req,used]
+      rw [eq] at done ⊢
+      simp only [SituatedChancesChoice.winners, if_pos e, SituatedChancesChoice.ordinaryTrial,
+        if_neg req, SituatedNextMove.winnersFor, SituatedChancesChoice.requestedTrial]
+      obtain ⟨p,h,_⟩ := exists_allowable_built (T := T)
+        (good := SituatedFitRow.allowed c l s (requests c s))
+        ∅ ∅ (by simp [SituatedFitRow.allowed]) (by simp; omega)
+      let rs := requests c s
+      let q := SituatedChancesChoice.ordinary l s used rs (SituatedChancesChoice.attempts c l s used)
+      let x := SituatedFitRow.buildTrial s q (SituatedFitRow.allowed c l s rs) ht
+      let f : SituatedFitRow.Entry l rs → Action := Sum.elim (typing l) (fun i => .fitRow i.val)
+      exact fullWithReview ht s x f (ordinaryOrder c l s) (SituatedFitRow.allowed c l s rs)
+        used.review q rfl rfl rfl (ordinaryDistinct c l s) (ordinaryAll c l s)
+        (SituatedFitRow.supported c l s rs ht) ⟨p,h⟩ n done
+  · have eq : scan ht c l s hand n (some ch) =
+        compare ht s (SituatedChancesChoice.extendedTrial c l s used (requests c s) ht (extra c s).toFinset)
+          (extendedAction l (requests c s) (extra c s).toFinset) (splitOrder c l s)
+          (SituatedSplitRow.allowed c s l (requests c s) (extra c s).toFinset) n := by
+      simp [scan,e,used]
+    rw [eq] at done ⊢
+    simp only [SituatedChancesChoice.winners, if_neg e, SituatedChancesChoice.extendedTrial]
+    obtain ⟨p,h,_⟩ := exists_allowable_built (T := T)
+      (good := SituatedSplitRow.allowed c s l (requests c s) (extra c s).toFinset)
+      ∅ ∅ (by simp [SituatedSplitRow.allowed]) (by simp; omega)
+    let rs := requests c s
+    let ps := (extra c s).toFinset
+    let q := SituatedChancesChoice.splitPrediction c l s used rs ps
+    let good := SituatedSplitRow.allowed c s l rs ps
+    let x := SituatedFitRow.buildTrial s q good ht
+    exact fullWithReview ht s x (extendedAction l rs ps) (splitOrder c l s) good
+      used.review q rfl rfl rfl (splitDistinct c l s) (splitAll c l s)
+      (SituatedSplitRow.supported c s l rs ps ht) ⟨p,h⟩ n done
 
 def count : ℕ :=
   if extra c s = [] then
@@ -499,12 +658,14 @@ inductive Exit where
   | returned (rows : LifecycleClick.ReturnReasons)
   deriving DecidableEq
 
-def exit : Exit :=
-  if (SituatedHandOver.attempts c s).Nonempty then
-    match first (ordered c s) (holeTies c s) with
-    | some (.attemptFill id) => .attempt id (SituatedMove.ties (ordered c s ++ [.stop]) (holeTies c s))
-    | _ => .returned (SituatedMove.reasons s)
-  else .returned (SituatedMove.reasons s)
+def exit (attempts : Finset String := SituatedHandOver.attempts c s)
+    (best : Finset Action := holeTies c s)
+    (openRows : LifecycleClick.ReturnReasons := SituatedMove.reasons s) : Exit :=
+  if attempts.Nonempty then
+    match first (ordered c s) best with
+    | some (.attemptFill id) => .attempt id (SituatedMove.ties (ordered c s ++ [.stop]) best)
+    | _ => .returned openRows
+  else .returned openRows
 
 theorem winningAttempt (work : (SituatedHandOver.attempts c s).Nonempty) :
     ∃ id, first (ordered c s) (holeTies c s) = some (.attemptFill id) ∧
@@ -591,21 +752,72 @@ def Decision.record : Decision T → Option (Record T)
 section Choose
 variable (c : ViewOn V) (l : Catalogue V) (s : SavedOn V)
 
+def attemptsFor (chances : Option (SituatedChancesChoice.Chances l)) :=
+  (chances.map fun ch => SituatedChancesChoice.attempts c l s (SituatedChancesChoice.onSave l s ch)).getD
+    (SituatedHandOver.attempts c s)
+
+def holesFor (chances : Option (SituatedChancesChoice.Chances l)) :=
+  (chances.map fun ch => SituatedChancesChoice.holeTies c l s ch).getD (holeTies c s)
+
+def handOverFor (chances : Option (SituatedChancesChoice.Chances l)) :=
+  (chances.map fun ch => SituatedChancesChoice.handOver c l s ch).getD (SituatedNextMove.handOver c s)
+
+@[simp] theorem exitForNone :
+    exit c s (attemptsFor c l s none) (holesFor c l s none) (SituatedMove.reasonsFor s (l := l) none) =
+      exit c s := rfl
+
+theorem attemptsForToday :
+    attemptsFor c l s (some (SituatedChancesChoice.today l s)) = attemptsFor c l s none := by
+  simp only [attemptsFor, Option.map_some, Option.getD_some, Option.map_none, Option.getD_none,
+    SituatedChancesChoice.onSave_today]
+  rfl
+
+theorem holesForToday :
+    holesFor c l s (some (SituatedChancesChoice.today l s)) = holesFor c l s none := by
+  change SituatedChancesChoice.holeTies c l s (SituatedChancesChoice.today l s) = holeTies c s
+  unfold SituatedChancesChoice.holeTies
+  rw [SituatedChancesChoice.onSave_today]
+  rfl
+
+theorem handOverForToday :
+    handOverFor c l s (some (SituatedChancesChoice.today l s)) = handOverFor c l s none := by
+  change SituatedChancesChoice.handOver c l s (SituatedChancesChoice.today l s) =
+    SituatedNextMove.handOver c s
+  have eq := holesForToday c l s
+  change SituatedChancesChoice.holeTies c l s (SituatedChancesChoice.today l s) = holeTies c s at eq
+  rw [SituatedChancesChoice.handOver, eq, SituatedNextMove.handOver]
+
 /-- SituatedNextMove.additions and choose on the completed comparison.
 The hole trial is read only on hand-over. -/
-def completeMove (r : Record T) (_done : r.result.scan.left = []) : SituatedMove.Result :=
+def completeMove (r : Record T) (_done : r.result.scan.left = [])
+    (fallback : Action := SituatedNextMove.handOver c s)
+    (bestHoles : Finset Action := holeTies c s)
+    (openRows : LifecycleClick.ReturnReasons := SituatedMove.reasons s) : SituatedMove.Result :=
   let add := r.winners.biUnion fun u => match u with | none => ∅ | some a => {a}
-  let a := if delivered s then .done else
-    (first (ordered c s) add).getD (SituatedNextMove.handOver c s)
-  if a = .stop then .returned (SituatedMove.reasons s) else
+  let a := if delivered s then .done else (first (ordered c s) add).getD fallback
+  if a = .stop then .returned openRows else
   .act a (SituatedMove.ties ((ordered c s).map some ++ [none]) r.winners)
-    (if first (ordered c s) add = none then SituatedMove.ties (ordered c s ++ [.stop]) (holeTies c s)
+    (if first (ordered c s) add = none then SituatedMove.ties (ordered c s ++ [.stop]) bestHoles
       else [])
 
-def decide (hand : InHand c l s) (n : ℕ) : Decision T :=
-  let r := scan ht c l s hand n
-  if done : r.result.scan.left = [] then .complete r done (completeMove c s r done)
-  else .exhausted r done (exit c s)
+def decide (hand : InHand c l s) (n : ℕ)
+    (chances : Option (SituatedChancesChoice.Chances l) := none) : Decision T :=
+  let r := scan ht c l s hand n chances
+  let holes := holesFor c l s chances
+  let openRows := SituatedMove.reasonsFor s chances
+  if done : r.result.scan.left = [] then
+    .complete r done (completeMove c s r done (handOverFor c l s chances) holes openRows)
+  else .exhausted r done (exit c s (attemptsFor c l s chances) holes openRows)
+
+theorem decideAtToday (hand : InHand c l s) (n : ℕ) :
+    decide ht c l s hand n (some (SituatedChancesChoice.today l s)) =
+      decide ht c l s hand n := by
+  unfold decide
+  generalize e : scan ht c l s hand n (some (SituatedChancesChoice.today l s)) = r
+  rw [scanAtToday] at e
+  subst r
+  simp only [attemptsForToday, holesForToday, handOverForToday, SituatedMove.reasonsForToday]
+  rfl
 
 theorem completeChoice (hand : InHand c l s) (n : ℕ)
     (h : count (T := T) c l s ≤ n) :
@@ -618,11 +830,22 @@ theorem completeChoice (hand : InHand c l s) (n : ℕ)
   rw [winners ht c l s hand n done]
   rfl
 
+theorem learnedCompleteChoice (hand : InHand c l s) (ch : SituatedChancesChoice.Chances l)
+    (n : ℕ) (done : (scan ht c l s hand n (some ch)).result.scan.left = []) :
+    (decide ht c l s hand n (some ch)).move = SituatedMove.move c s ht hand (some ch) := by
+  unfold decide
+  dsimp only
+  rw [dif_pos done, Decision.move]
+  unfold completeMove
+  rw [learnedWinners ht c l s hand ch n done]
+  rfl
+
 theorem exhaustion (hand : InHand c l s) (n : ℕ) (h : n < count (T := T) c l s) :
     (decide ht c l s hand n).move = (exit c s).move ∧
     (decide ht c l s hand n).record = some (scan ht c l s hand n) := by
   have left := mt (lengths ht c l s hand n).2.1.mp h.not_ge
   simp [decide,left,Decision.move,Decision.record]
+  rfl
 
 theorem kept (hand : InHand c l s) (n : ℕ) :
     (decide ht c l s hand n).record = some (scan ht c l s hand n) := by
@@ -633,14 +856,26 @@ theorem kept (hand : InHand c l s) (n : ℕ) :
 variable (ps : List (LifecyclePatternInput.FittedPattern V))
 
 def resolve (n : ℕ) (u : SituatedMove.Name ⊕ Catalogue V)
-    (ok : ∀ fits, u = .inr fits → InHand c fits s) : Decision T :=
+    (ok : ∀ fits, u = .inr fits → InHand c fits s)
+    (chances : Option (SituatedChancesChoice.Source V) := none) : Decision T :=
   match u with
   | .inl k => .missingPattern k.1 k.2
-  | .inr fits => decide ht c fits s (ok fits rfl) n
+  | .inr fits => decide ht c fits s (ok fits rfl) n (chances.map fun read => read fits)
 
-def decideMove (n : ℕ) : Decision T :=
+def decideMove (n : ℕ) (chances : Option (SituatedChancesChoice.Source V) := none) : Decision T :=
   if delivered s then .heldAlready else
-    resolve ht c s n (SituatedMove.catalogue c s ps) (SituatedMove.inHand c s ps)
+    resolve ht c s n (SituatedMove.catalogue c s ps) (SituatedMove.inHand c s ps) chances
+
+theorem decideMoveAtToday (n : ℕ) :
+    decideMove ht c s ps n (some (fun l => SituatedChancesChoice.today l s)) =
+      decideMove ht c s ps n := by
+  unfold decideMove
+  split
+  · rfl
+  unfold resolve
+  split
+  · rfl
+  exact decideAtToday ht c _ s _ n
 
 theorem enough (n : ℕ)
     (h : ∀ fits, SituatedMove.catalogue c s ps = .inr fits → count (T := T) c fits s ≤ n) :
@@ -1255,7 +1490,11 @@ theorem selected : SituatedMove.move view mixed h3 mixedFits =
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,mixed,two,
       LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,other,row]
   unfold SituatedMove.move SituatedNextMove.choose
-  simp only [openRow,Bool.false_eq_true,if_false,add,Option.getD_some]
+  simp only [openRow,Bool.false_eq_true,if_false,add,Option.map_none,Option.getD_none,Option.getD_some]
+  have add' : first (ordered view mixed)
+      (SituatedChancesChoice.additions (SituatedNextMove.winners view catalogue mixed h3 mixedFits)) =
+        some ra := add
+  rw [add']
   simp [SituatedMove.ties,ra,rb,best,mixedOrder]
 
 theorem noReason : SituatedMove.reasons mixed = [("initial",[]),("other",[])] := by

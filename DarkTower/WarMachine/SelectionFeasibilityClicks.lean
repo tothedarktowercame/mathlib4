@@ -2191,7 +2191,7 @@ theorem hand (s : SavedOn Bool) (fixed : s.current = none) (outstanding : delive
       · simp [SituatedNextMove.handOver,e,eq,good]
       · exact (noStop (by simpa [eq,good] using List.mem_of_find?_eq_some e)).elim
   rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ outstanding table]
-  simp only [SituatedMove.move,SituatedNextMove.choose,outstanding,Bool.false_eq_true,if_false,miss,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,outstanding,Bool.false_eq_true,if_false,miss,
     Option.getD_none,chosen,SituatedNextMove.handChosen _ _ _ _ ok miss]
   rw [noTies _ _ (by simp),noTies _ _ (fun u hu v hv => (only u hu).trans (only v hv).symm)]
   split <;> rfl
@@ -2245,7 +2245,7 @@ theorem ask :
           (by simp)) win).elim
     | some a => exact one _ ((SituatedNextMove.addition _ _ _ _ ok _).mp (SituatedNextMove.member h))
   rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRows.2.2.1 table]
-  simp only [SituatedMove.move,SituatedNextMove.choose,openRows.2.2.1,Bool.false_eq_true,if_false,choose,
+  simp only [SituatedMove.moveDefault,SituatedNextMove.choose,openRows.2.2.1,Bool.false_eq_true,if_false,choose,
     Option.getD_some,noTies _ _ (fun u hu v hv => (one u hu).trans (one v hv).symm)]
   rfl
 
