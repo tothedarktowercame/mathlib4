@@ -44,6 +44,7 @@ abbrev Conflict := String × String × ℕ × List State
 abbrev Context := Evidence × (String × ℕ) × Account × List ℕ × List Conflict
 abbrev Contributors := List (String × List String)
 inductive RunRecord where
+  | savedBeliefRefusal (input : Evidence) (id : String)
   | publication (input : Evidence) (why : SelectionMissionField.Refusal)
   | decoder (ctx : Context) (why : Conflict)
   | stop (ctx : Context) (supports : List (CascadeSpec.PatternId × ℕ))
@@ -339,7 +340,7 @@ theorem agrees {w} (h : Valid r w) : w = run r := by
   · rw [hc,hg]
 theorem unique {v w} (h : Valid r v) (k : Valid r w) : v = w := (agrees r h).trans (agrees r k).symm
 def stage : RunRecord → ℕ
-  | .publication .. => 0 | .decoder .. => 1 | .stop .. => 2 | .finished .. => 3
+  | .savedBeliefRefusal .. | .publication .. => 0 | .decoder .. => 1 | .stop .. => 2 | .finished .. => 3
 theorem exactlyOne {w} (h : Valid r w) : stage w = stage (run r) := congrArg stage (agrees r h)
 def selected : RunRecord → Option Target
   | .finished _ _ _ _ rec => SelectionExpandedExplanation.chosen rec.outcome

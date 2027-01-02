@@ -565,22 +565,26 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
     · exact same
     · rw [fitKeeps]; exact same
   · split <;> exact same
-  · rename_i id k p q receipt d omitted words
+  · rename_i id k p q receipt d omitted words _
     split
     · rename_i h
       split
       case isFalse => exact same
       cases (typingRead d (omitted ∪ LifecycleClick.missing s id p)).1
-      · refine changeOne _ ?_ ?_
+      · let b := LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate
+        refine changeOne (LifecycleFirstFit.replaceRow h.choose b) ?_ ?_
         · intro r
-          by_cases eq : r.hole.id = h.choose.hole.id <;> simp [LifecycleFirstFit.replaceRow,eq,
-            LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal]
-        · intro r hr q hc
+          by_cases eq : r.hole.id = h.choose.hole.id
+          · rw [LifecycleFirstFit.replaceRow,if_pos eq]
+            exact eq.symm
+          · rw [LifecycleFirstFit.replaceRow,if_neg eq]
+        · intro r hr statement hc
           have diff : r.hole.id ≠ h.choose.hole.id := by
             intro eq
             rw [h.choose_spec.1.unique r hr eq,claim,h.choose_spec.1.untyped] at hc
             contradiction
-          simpa [LifecycleFirstFit.replaceRow,diff] using hc
+          rw [LifecycleFirstFit.replaceRow,if_neg diff]
+          exact hc
       · exact same
     · split <;> exact same
   · split
@@ -1069,15 +1073,20 @@ theorem freeStep (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn V
     · exact free
     · rw [fitKeeps]; exact free
   · split <;> exact free
-  · rename_i id k p q receipt d omitted words
+  · rename_i id k p q receipt d omitted words _
     split
     · rename_i h
       split
       · cases (typingRead d (omitted ∪ LifecycleClick.missing s id p)).1
         · intro t ht
+          let b := LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate
+          change t ∈ s.mission.rows.map (LifecycleFirstFit.replaceRow h.choose b) at ht
           obtain ⟨r,hr,rfl⟩ := List.mem_map.mp ht
-          by_cases eq : r.hole.id = h.choose.hole.id <;>
-            simp [LifecycleFirstFit.replaceRow,eq,free r hr,free h.choose h.choose_spec.1.listed]
+          by_cases eq : r.hole.id = h.choose.hole.id
+          · rw [LifecycleFirstFit.replaceRow,if_pos eq]
+            exact free h.choose h.choose_spec.1.listed
+          · rw [LifecycleFirstFit.replaceRow,if_neg eq]
+            exact free r hr
         · exact free
       · exact free
     · split <;> exact free

@@ -28,7 +28,7 @@ def atMove (t : Tables) (trace : TraceOn V) (k : ℕ) :=
 theorem replayCut (t : Tables) (xs ys : List (MoveOn V)) :
     replay t (xs ++ ys) = replay (replay t xs) ys := by
   simp only [replay,replayLive, List.flatMap_append, List.filterMap_append, startCut,
-    trustCarry, LifecycleReviewerTrust.betweenClicks, LifecycleRequestChoice.betweenClicks]
+    trustCarry, LifecycleReviewerTrust.betweenClicks, LifecycleRequestChoice.betweenClicks, reviewerCut]
 
 theorem reads (t : Tables) (trace : TraceOn V) (k : ℕ) :
     (atMove t trace k).starts =
@@ -115,14 +115,14 @@ private theorem requestOnce (t : LifecycleRequestChoice.Table) (m : MoveOn V) :
 theorem once (t : Tables) (m : MoveOn V) :
     replay (replay t [m]) [m] = replay t [m] := by
   simp only [replay,replayLive, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    firstTryOnce, reviewerOnce, requestOnce]
+    firstTryOnce, reviewerOnce, requestOnce, reviewerReplayOnce]
 
 theorem quiet (t : Tables) (m : MoveOn V)
     (start : readFirst m = none) (reviewer : reviewerReceipts m = [])
     (request : requestReceipt m = none) : replay t [m] = t := by
   cases t
   simp [replay,replayLive, startReplay, start, trustCarry, LifecycleReviewerTrust.carry, reviewer,
-    request, LifecycleRequestChoice.carry]
+    request, LifecycleRequestChoice.carry, reviewerReplay, reviewCalls, LifecycleTrustChoice.learnAll]
 
 theorem fitLeavesOtherTables (t : Tables) (m : MoveOn V) (id : String)
     (a : m.action = .fitRow id) :
@@ -161,8 +161,8 @@ def recordedAt (t : Tables) (record : ClickRecordOn V) (k : ℕ) : RecordedTable
 theorem recordedTables (t : Tables) (record : ClickRecordOn V) (k : ℕ) :
     (recordedAt t record k).tables = clickAt t record k := rfl
 
-/-- The active checkpoint reads the same two tables and dropped lessons
-as the offline reader, leaving reviewer receipts to the offline reader. -/
+/-- The active checkpoint agrees on start and request learning. The
+earlier unversioned trust table is kept only for the offline reader. -/
 theorem recordedAtLive (i : ClickInputOn V) (record : ClickRecordOn V) (k : ℕ) :
     let read := recordedAt i.tables record k
     let live := WholeClick.liveTablesAt i record k true
@@ -172,6 +172,14 @@ theorem recordedAtLive (i : ClickInputOn V) (record : ClickRecordOn V) (k : ℕ)
   case work => exact ⟨rfl,rfl,rfl,rfl⟩
   all_goals simp [WholeClick.liveTablesAt,WholeClick.liveLessonsAt,WholeClick.ClickRecordOn.moves,
     recordedAt,clickAt,replayLive,startReplay,LifecycleRequestChoice.carry,firstLessonNotes]
+
+theorem recordedAtReview (i : ClickInputOn V) (record : ClickRecordOn V) (k : ℕ) :
+    (WholeClick.liveTablesAt i record k true).reviewLearning =
+      (recordedAt i.tables record k).tables.reviewLearning := by
+  cases record
+  case work => rfl
+  all_goals simp [WholeClick.liveTablesAt,WholeClick.ClickRecordOn.moves,recordedAt,clickAt,
+    replayLive,reviewerReplay,LifecycleTrustChoice.learnAll]
 
 def machineAt (t : Tables) (i : WholeClick.ClickInput)
     (result : WholeClickSkim.Search Unit × Sum WholeClickNaming.Turn (WholeClickSkim.Record Unit))

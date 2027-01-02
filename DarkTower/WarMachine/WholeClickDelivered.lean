@@ -792,11 +792,11 @@ theorem before : readyOn caseInput = caseInput := by
 
 theorem once :
     clickOn caseInput reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none⟩ ∧
+      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none,false⟩ ∧
     storeOn caseInput reply "a" = some m₂.after ∧
     ∀ v r act trace, clickOn {caseInput with saved := storeOn caseInput reply} v ≠ .work r "a" act trace := by
   have eq : clickOn caseInput reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none⟩ := by
+      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none,false⟩ := by
     rw [clickOn,before]
     exact whole.1
   have h := delivered_next caseInput reply eq rfl
@@ -964,7 +964,7 @@ theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (
   have thirdStep : WholeClick.drive (respond z) 2 t c p frame (two tab id) (beforeAttempt book id) =
       ⟨[m₃],(if r₃.level.isNone then m₃.after else
         WholeClick.afterReceipt m₃.after (LifecycleCostLearning.update (two tab id) r₃) (m₃.learn (beforeAttempt book id))),
-        c,(match cost with | .whole _ => .delivered | _ => .unmeasured cost),some .noList,p,none,none⟩ := by
+        c,(match cost with | .whole _ => .delivered | _ => .unmeasured cost),some .noList,p,none,none,false⟩ := by
     rw [WholeClick.driveStepDefault,work]
     dsimp only
     rw [show WholeClick.measure frame t c (.attemptFill "initial") = some r₃ from rfl]

@@ -23,64 +23,6 @@ open WholeClick (MoveOn)
 
 variable {V : Type} [Fintype V] [DecidableEq V]
 
-/-- The later fill of an ordinary addition uses the learned start only for
-a fresh row, as in LifecycleStartChoice.requestChance. -/
-def futureFill (starts : Table) (s : SavedOn V) (id : String) : ℚ :=
-  if LifecycleStartChoice.fresh s id then WholeClickTables.firstPrior starts
-  else provisional.adequacy
-
-theorem futureFillBounds (starts : Table) (s : SavedOn V) (id : String) :
-    0 ≤ futureFill starts s id ∧ futureFill starts s id ≤ 1 := by
-  unfold futureFill
-  split
-  · exact LifecycleStartChoice.startBounds _ _ (by norm_num [LifecycleStartChoice.floor])
-  · norm_num [provisional]
-
-private theorem approvalBounds (z b : ℝ) (lo : 0 ≤ b) (hi : b ≤ 1) :
-    0 ≤ LifecycleTrustChoice.approval z b ∧ LifecycleTrustChoice.approval z b ≤ 1 := by
-  exact LifecycleTrustChoice.approvalBounds z b lo hi
-
-/-- The same guarded approval as LifecycleTrustChoice, with the fill
-component from LifecycleStartChoice. Named fits have no request factor. -/
-def typingChance (starts : Table) (reviewer : TrustRecord)
-    (s : SavedOn V) (id : String) : Chance :=
-  let b : ℚ := SituatedHandOver.bound (LifecycleClick.typingBelief s id)
-  let f := futureFill starts s id
-  let a := LifecycleTrustChoice.approval (learned reviewer) b
-  have loB : (0 : ℝ) ≤ (SituatedHandOver.bound (LifecycleClick.typingBelief s id) : ℝ) := by
-    exact_mod_cast le_max_left (0:ℚ) (min 1 (LifecycleClick.typingBelief s id))
-  have hiB : (SituatedHandOver.bound (LifecycleClick.typingBelief s id) : ℝ) ≤ (1 : ℝ) := by
-    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 (LifecycleClick.typingBelief s id))
-  have ab : 0 ≤ a ∧ a ≤ 1 := approvalBounds _ _ loB hiB
-  have fb := futureFillBounds starts s id
-  have lo : (0:ℝ) ≤ f := by exact_mod_cast fb.1
-  have hi : (f:ℝ) ≤ 1 := by exact_mod_cast fb.2
-  have pb : 0 ≤ pass f ∧ pass f ≤ 1 := by rw [passing]; constructor <;> linarith
-  ⟨a * pass f, mul_nonneg ab.1 pb.1, mul_le_one₀ ab.2 pb.1 pb.2⟩
-
-def requestChance (starts : Table) (requests : LifecycleRequestChoice.Table)
-    (reviewer : TrustRecord) (s : SavedOn V) (id : String) : Chance :=
-  let cover : ℝ := LifecycleRequestChoice.law requests.counts .full
-  let typing := typingChance starts reviewer s id
-  have b := LifecycleRequestChoice.lawBounds requests.counts .full
-  have lo : (0 : ℝ) ≤ (LifecycleRequestChoice.law requests.counts .full : ℝ) := by
-    exact_mod_cast b.1
-  have hi : (LifecycleRequestChoice.law requests.counts .full : ℝ) ≤ (1 : ℝ) := by
-    exact_mod_cast b.2
-  ⟨cover * typing.val, mul_nonneg lo typing.property.1,
-    mul_le_one₀ hi typing.property.1 typing.property.2⟩
-
-/-- Only the reading for the selected reviewer version is supplied.
-The review mark is a menu condition of the caller, not a probability. -/
-def chances (starts : Table) (requests : LifecycleRequestChoice.Table)
-    (reviewer : TrustRecord) (fits : Catalogue V) (s : SavedOn V) : Chances fits :=
-  { request := requestChance starts requests reviewer s
-    typing := fun i => typingChance starts reviewer s (fits.get i).1.rowId
-    fill := WholeClickTables.attemptPrior starts s
-    question := (LifecycleStartChoice.chances LifecycleStartChoice.floor starts.counts
-      (by norm_num [LifecycleStartChoice.floor]) fits s).question
-    review := (LifecycleTrustChoice.wholeChances fits s (learned reviewer)).review }
-
 private theorem learnedAtStart : learned LifecycleTrustChoice.initial = 1 :=
   LifecycleReviewerTrust.startPrecision
 
@@ -102,7 +44,8 @@ theorem typingAtStart (s : SavedOn V) (id : String) :
   rfl
 
 theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V)
-    (plain : LifecycleClick.chanceReading s = none) :
+    (plain : LifecycleClick.chanceReading s = none)
+    (valid : ∀ i, 0 ≤ LifecycleClick.storedPrior s i ∧ LifecycleClick.storedPrior s i ≤ 1) :
     chances WholeClickTables.initial.starts WholeClickTables.initial.requests
       LifecycleTrustChoice.initial fits s = SituatedChancesChoice.today fits s := by
   apply Chances.ext
@@ -116,7 +59,9 @@ theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V)
   · funext i
     exact Subtype.ext (typingAtStart s _)
   · funext i
-    exact WholeClickTables.priorAsToday s i plain
+    exact (boundedAttemptKeeps _ _ _ (by simpa only [WholeClickTables.priorAsStored] using (valid i).1)
+        (by simpa only [WholeClickTables.priorAsStored] using (valid i).2)).trans
+      (WholeClickTables.priorAsToday s i plain)
   · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s plain)
     exact eq
   · change (LifecycleTrustChoice.wholeChances fits s (learned LifecycleTrustChoice.initial)).review = _
@@ -125,7 +70,8 @@ theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V)
 /-- The joined request column, with the other tables unread, is exactly the
 request unit's supplied-chance record. -/
 theorem requestOnly (requests : LifecycleRequestChoice.Table) (fits : Catalogue V) (s : SavedOn V)
-    (plain : LifecycleClick.chanceReading s = none) :
+    (plain : LifecycleClick.chanceReading s = none)
+    (valid : ∀ i, 0 ≤ LifecycleClick.storedPrior s i ∧ LifecycleClick.storedPrior s i ≤ 1) :
     chances WholeClickTables.initial.starts requests LifecycleTrustChoice.initial fits s =
       LifecycleRequestChoice.learnedChances fits s requests.counts := by
   apply Chances.ext
@@ -138,7 +84,9 @@ theorem requestOnly (requests : LifecycleRequestChoice.Table) (fits : Catalogue 
   · funext i
     exact Subtype.ext (typingAtStart s _)
   · funext i
-    exact WholeClickTables.priorAsToday s i plain
+    exact (boundedAttemptKeeps _ _ _ (by simpa only [WholeClickTables.priorAsStored] using (valid i).1)
+        (by simpa only [WholeClickTables.priorAsStored] using (valid i).2)).trans
+      (WholeClickTables.priorAsToday s i plain)
   · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s plain)
     exact eq
   · change (LifecycleTrustChoice.wholeChances fits s (learned LifecycleTrustChoice.initial)).review = _
@@ -152,8 +100,18 @@ theorem questionIgnoresTrust (starts : Table) (requests : LifecycleRequestChoice
     (chances starts requests r fits s).question = (chances starts requests u fits s).question :=
   rfl
 
+theorem questionAtSeedAnyTrust (requests : LifecycleRequestChoice.Table)
+    (reviewer : TrustRecord) (fits : Catalogue V) (s : SavedOn V) (id : String) :
+    ((chances WholeClickTables.initial.starts requests reviewer fits s).question id).val = 1/4 := by
+  change LifecycleStartChoice.questionChance LifecycleStartChoice.floor LifecycleStartLearning.seed s id = 1/4
+  rw [LifecycleStartChoice.questionChance,LifecycleStartChoice.seedStart]
+  split
+  · norm_num [SituatedTypingChoice.Forecast.chance,adequateValue,passing,provisional]
+  · norm_num [SituatedHandOver.added,SituatedTypingChoice.Forecast.chance,adequateValue,passing,provisional]
+
 theorem planAtStart (s : SavedOn V) (v : LifecycleClick.ViewOn V)
-    (patterns : WholeClick.Supply V) (fuel : Option ℕ) (plain : LifecycleClick.chanceReading s = none) :
+    (patterns : WholeClick.Supply V) (fuel : Option ℕ) (plain : LifecycleClick.chanceReading s = none)
+    (valid : ∀ i, 0 ≤ LifecycleClick.storedPrior s i ∧ LifecycleClick.storedPrior s i ≤ 1) :
     let read : SituatedChancesChoice.Source V := fun fits =>
       chances WholeClickTables.initial.starts WholeClickTables.initial.requests
         LifecycleTrustChoice.initial fits s
@@ -163,30 +121,32 @@ theorem planAtStart (s : SavedOn V) (v : LifecycleClick.ViewOn V)
   have eq :
       (fun fits : Catalogue V => chances WholeClickTables.initial.starts
         WholeClickTables.initial.requests LifecycleTrustChoice.initial fits s) =
-        (fun fits => SituatedChancesChoice.today fits s) := funext (fun fits => chancesAtStart fits s plain)
+        (fun fits => SituatedChancesChoice.today fits s) := funext (fun fits => chancesAtStart fits s plain valid)
   rw [eq]
   exact WholeClick.planAtToday s v patterns fuel
 
-/-- The version is the one whose instructions were used at the original
-judgment, supplied as a lookup keyed by that judgment. The reviewer's
-identity itself comes from the independently checked receipt. -/
-def reviewCalls (instructions : Key → String) (m : MoveOn V) :
-    List LifecycleTrustChoice.LearningCall :=
-  (WholeClickTables.reviewerReceipts m).map fun a =>
-    .trust (⟨a.judgment.judge,instructions a.id⟩ : ReviewerVersion) a
+/-- The selected version's score and writer read the same in-range
+prior, even when the imported row's stored belief was out of range. -/
+theorem boundedOnWorkingSave (t : WholeClickTables.Tables) (s : SavedOn V)
+    (k : ReviewerVersion) (selected : t.reviewer = some k)
+    (read : LifecyclePreferenceTable.ChanceReadout)
+    (projected : WholeClickTables.reading s (some t) = some read)
+    (fits : Catalogue V) (r : LifecycleHoleRows.Row) (listed : r ∈ s.mission.rows) :
+    let before := WholeClickTables.attach s (some read)
+    let scored := (SituatedChancesChoice.onSave fits before (WholeClickTables.source read fits)).fill r.hole.id
+    let written := LifecycleClick.prior before (.attemptFill r.hole.id)
+    scored = written ∧ 0 ≤ written ∧ written ≤ 1 := by
+  dsimp only
+  exact ⟨WholeClickTables.scoredAttachedPrior read fits s r listed, by
+    rw [WholeClickTables.attachedPrior]
+    exact WholeClickTables.sourceAttemptBounded s t k selected read projected r.hole.id⟩
 
-def reviewerReplay (instructions : Key → String) (t : LearningRecord)
-    (moves : List (MoveOn V)) :=
-  LifecycleTrustChoice.learnAll t (moves.flatMap (reviewCalls instructions))
+export WholeClickTables (reviewCalls reviewerReplay reviewerCut)
 
-theorem reviewerCut (instructions : Key → String) (t : LearningRecord)
-    (xs ys : List (MoveOn V)) :
-    reviewerReplay instructions t (xs ++ ys) =
-      reviewerReplay instructions (reviewerReplay instructions t xs) ys := by
-  simp only [reviewerReplay, List.flatMap_append, LifecycleTrustChoice.learnAll, List.foldl_append]
-
-theorem auditAtStart (instructions : Key → String) (moves : List (MoveOn V)) :
-    (reviewerReplay instructions (LifecycleTrustChoice.startLearning ∅) moves).audit =
+/-- The live record leaves the audit table at its start when no checks
+were scheduled for audit. -/
+theorem auditAtStart (moves : List (MoveOn V)) :
+    (reviewerReplay (LifecycleTrustChoice.startLearning ∅) moves).audit =
       LifecycleReviewerTable.initial :=
   LifecycleTrustChoice.frozenBeforeAudit _
 

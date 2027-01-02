@@ -224,7 +224,7 @@ theorem trace_id (v : Reply) (n : ℕ) (s : Saved) (c : LifecycleClick.View) (ps
     have same : m.after.mission.entry.id = s.mission.entry.id := by
       cases fuel
       · exact apply_id _ _ _ _
-      · simp only [m,WholeClick.performed,if_true,WholeClick.step,WholeClick.resultOf]
+      · simp only [m,WholeClick.performed,if_true,WholeClick.step,WholeClick.resultOf,Option.isSome_none]
         have keep (before : Saved) :
             (SituatedRetyping.remember c s a (v s c a) before).mission = before.mission := by
           unfold SituatedRetyping.remember

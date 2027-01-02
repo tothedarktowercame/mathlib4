@@ -349,7 +349,7 @@ theorem handoffKeepsLearning (i : ClickInputOn V) (read : Reader V) :
   split <;> exact driveKeepsLearning _ _ _
 
 def worked (i : ClickInputOn V) (learnTables : Bool := false) : Option (String × ℝ) := do
-  let .work _ _ r .. := WholeClick.decide i learnTables | none
+  let .work _ _ r .. := WholeClick.admittedDecision i learnTables | none
   let a ← account i
   let m := menu i.fed a
   return (r.id, (SelectionSkim.best (SelectionSkim.cost m m.feasible) (SelectionSkim.stopAt m)))
@@ -360,11 +360,22 @@ structure Record (V : Type) [Fintype V] [DecidableEq V] where
   chosen : Option (String × ℝ)
   work : ClickRecordOn V
 
+private abbrev preflight (i : ClickInputOn V) (learnTables : Bool) :=
+  if learnTables then WholeClick.invalidSavedBelief i else none
+
+@[simp] private theorem preflightOff (i : ClickInputOn V) : preflight i false = none := rfl
+
+private def blocked (i : ClickInputOn V) (reply : ReplyOn V) (id : String) : Record V :=
+  ⟨⟨i,[],[]⟩,[.invalidSavedBelief id],none,WholeClick.click i reply true⟩
+
 def click (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
     (learnTables : Bool := false) : Record V :=
-  let s := skim i read
-  let j := handoff s
-  ⟨s, ((dispose i.fed).toOption.map (skipped i)).getD [], worked j learnTables, WholeClick.click j reply learnTables⟩
+  match preflight i learnTables with
+  | some id => blocked i reply id
+  | none =>
+    let s := skim i read
+    let j := handoff s
+    ⟨s, ((dispose i.fed).toOption.map (skipped i)).getD [], worked j learnTables, WholeClick.click j reply learnTables⟩
 
 def store' (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V) :=
   let r := click i read reply
@@ -397,7 +408,7 @@ theorem tiedWork (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
   have e := unresolved _ _ _ h tie
   have s : skim i read = ⟨i, [], (next i (initial i)).2⟩ := by
     rw [skim,drive,e]
-  simp only [click,s,e]
+  simp only [click,preflightOff,s,e]
   exact ⟨trivial,trivial,trivial,trivial⟩
 
 
@@ -406,7 +417,7 @@ theorem same (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
     (click i read reply).work = WholeClick.click i reply ∧
     store' i read reply = WholeClick.store' i reply := by
   have e : skim i read = ⟨i, [], []⟩ := by rw [skim,drive,h]
-  simp only [store',click,e,handoff,List.isEmpty_nil,if_true,WholeClick.store']
+  simp only [store',click,preflightOff,e,handoff,List.isEmpty_nil,if_true,WholeClick.store']
   exact ⟨trivial,trivial⟩
 
 theorem refused (i : ClickInputOn V) (read : Reader V) (reply : ReplyOn V)
@@ -474,11 +485,22 @@ def dispatch (i : WholeClick.ClickInput) (read : Reader Unit)
     (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
     (learnTables : Bool := false) :
     Search Unit × Sum WholeClickNaming.Turn (Record Unit) :=
-  let j := WholeClickNaming.ready i
-  let s := skim j read
-  match WholeClickNaming.naming (handoff s) name with
-  | some t => (s,.inl t)
-  | none => (s,.inr (click j read reply learnTables))
+  match preflight i learnTables with
+  | some id => (⟨i,[],[]⟩,.inr (blocked i reply id))
+  | none =>
+    let j := WholeClickNaming.ready i
+    let s := skim j read
+    match WholeClickNaming.naming (handoff s) name with
+    | some t => (s,.inl t)
+    | none => (s,.inr (click j read reply learnTables))
+
+theorem invalidBeliefStopsDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
+    (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
+    (id : String) (bad : WholeClick.invalidSavedBelief i = some id) :
+    dispatch i read name reply true =
+      (⟨i,[],[]⟩,.inr ⟨⟨i,[],[]⟩,[.invalidSavedBelief id],none,
+        .error (.savedBeliefRefusal (SelectionRunRecord.evidence i.raw) id) (.invalidSavedBelief id)⟩) := by
+  simp [dispatch,preflight,bad,blocked,WholeClick.clickRefusesInvalidBelief _ _ _ bad]
 
 /-- Recover the click's own store and count open purpose questions on
 the original roster, including any question just returned. -/
@@ -549,7 +571,7 @@ theorem nameFirst (i : WholeClick.ClickInput) (read : Reader Unit)
     (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply) (t : WholeClickNaming.Turn)
     (h : naming i read name = some t) : dispatch i read name reply = (skim (WholeClickNaming.ready i) read,.inl t) := by
   unfold naming at h
-  simp only [dispatch,h]
+  simp only [dispatch,preflightOff,h]
 
 
 theorem fileDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
@@ -559,7 +581,7 @@ theorem fileDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
       match WholeClickNaming.naming (handoff (skim i read)) name with
       | some t => (skim i read,.inl t)
       | none => (skim i read,.inr (click i read reply)) := by
-  simp only [dispatch,(WholeClickNaming.noChange i fun r hr => WholeClickNaming.fileName r _ (h r hr)).1]
+  simp only [dispatch,preflightOff,(WholeClickNaming.noChange i fun r hr => WholeClickNaming.fileName r _ (h r hr)).1]
 
 theorem unchangedDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
     (name : WholeClickNaming.Proposal) (reply : WholeClick.Reply)
@@ -568,7 +590,7 @@ theorem unchangedDispatch (i : WholeClick.ClickInput) (read : Reader Unit)
       match WholeClickNaming.naming (handoff (skim i read)) name with
       | some t => (skim i read,.inl t)
       | none => (skim i read,.inr (click i read reply)) := by
-  simp only [dispatch,(WholeClickNaming.noChange i h).1]
+  simp only [dispatch,preflightOff,(WholeClickNaming.noChange i h).1]
 
 theorem keepsEntry (s : SavedOn V) (n : SkimNote) :
     (WholeClick.saveReading s n).mission.entry = s.mission.entry := by
@@ -777,8 +799,7 @@ theorem noWorkWithoutName (i : WholeClick.ClickInput) (read : Reader Unit)
     (h : (dispatch i read name reply).2 = .inr w) (work : w.work = .work r id act trace) :
     (∃ x ∈ (WholeClickNaming.ready i).raw.roster, x.id = id ∧ x.kind ≠ .none) ∧
     ∀ x ∈ (WholeClickNaming.ready i).raw.roster, x.id = id → x.kind ≠ .none := by
-  unfold dispatch at h
-  dsimp only at h
+  simp only [dispatch,preflightOff] at h
   split at h
   · contradiction
   · cases h
@@ -810,7 +831,7 @@ theorem onlyNaming (i : WholeClick.ClickInput) (read : Reader Unit)
     (dispatch i read name reply).2 = .inl
       ⟨row.id,x,s,v,(handoff (skim (WholeClickNaming.ready i) read)).saved,name,
         WholeClickNaming.asked x s v name⟩ := by
-  simp only [dispatch,WholeClickNaming.naming,chosen,if_pos unnamed]
+  simp only [dispatch,preflightOff,WholeClickNaming.naming,chosen,if_pos unnamed]
 
 namespace BudgetExample
 open WholeClick.Example (i₁ raw replies)
@@ -1095,7 +1116,7 @@ theorem badHash :
   have readEq : WholeClick.readBase start a (by decide) = afterFailure := by
     rw [show start = WholeClick.Example.atSave afterFailure from afterClick]
     rfl
-  simp only [r,click,once,Search.refusals,Search.count,handoff,List.isEmpty_nil,if_true,
+  simp only [r,click,preflightOff,once,Search.refusals,Search.count,handoff,List.isEmpty_nil,if_true,
     List.length_cons,List.length_nil,offer,List.countP_cons,List.countP_nil]
   refine ⟨?_,trivial,?_,trivial⟩
   · rw [bad]
@@ -1123,7 +1144,7 @@ theorem pickedAgain :
   dsimp only at next
   have change := recoveredStore
   dsimp only at change
-  simp only [click,store',loop,Search.count,Search.ids,handoff,List.isEmpty_nil,if_true,
+  simp only [click,preflightOff,store',loop,Search.count,Search.ids,handoff,List.isEmpty_nil,if_true,
     List.map_cons,List.map_nil,List.length_cons,List.length_nil,o.same]
   rw [eq]
   refine ⟨trivial,rfl,rfl,rfl,next.2.2.1,?_,next.2.2.2⟩
@@ -1898,7 +1919,7 @@ theorem oneTurn (v : SelectionSkim.Answer) :
       rw [h] at pick
       cases pick
       rfl
-  simp only [r,click,loop,handoff,List.head?_cons,Option.map_some]
+  simp only [r,click,preflightOff,loop,handoff,List.head?_cons,Option.map_some]
   refine ⟨trivial,trivial,trivial,?_⟩
   exact congrArg some (storeAfter v)
 
@@ -2193,10 +2214,10 @@ theorem yesWorks :
       have eq : {fresh with saved := (o.take (initialAnswer .yes)).2} = i := rfl
       rw [eq,show o.id = "a" from rfl]
       rw [show drive (initialAnswer .yes) i ((initial fresh).erase "a") = ⟨i,[],[]⟩ from by rw [drive,rest]]
-  simp only [click,store',loop,Search.count,Search.ids,handoff,List.isEmpty_nil,if_true,
+  simp only [click,preflightOff,store',loop,Search.count,Search.ids,handoff,List.isEmpty_nil,if_true,
     List.map_cons,List.map_nil,List.length_cons,List.length_nil,WholeClick.store']
   refine ⟨trivial,rfl,trivial,?_,rfl,rfl⟩
-  simp only [worked,dec,valid]
+  simp only [worked,WholeClick.admittedDecisionOff,dec,valid]
   change some ("a",best (cost (menu i.fed field) (menu i.fed field).feasible) (SelectionSkim.stopAt (menu i.fed field))) = _
   rw [samePrices]
   exact congrArg (fun x => some ("a",x)) yesAfter.1
@@ -2281,10 +2302,10 @@ theorem noWorks :
         (row "a" true) pin (by decide) |>.take (initialAnswer .no)).1],bids i field {2,3}⟩ = i := by
     unfold handoff
     split <;> rfl
-  simp only [click,store',loop,Search.count,Search.ids,List.map_cons,List.map_nil,
+  simp only [click,preflightOff,store',loop,Search.count,Search.ids,List.map_cons,List.map_nil,
     List.length_cons,List.length_nil]
   rw [endEq]
-  simp only [worked,WholeClick.click,WholeClick.decide,selectedNone]
+  simp only [worked,WholeClick.admittedDecisionOff,WholeClick.click,WholeClick.decide,selectedNone]
   exact ⟨trivial,rfl,rfl,trivial,rfl,rfl⟩
 
 end Three
@@ -2658,7 +2679,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     refine ⟨?_,(WholeClick.savedPrefix reply _ s v ps).subset seen⟩
     unfold WholeClick.TraceOn.saved
     split <;> exact link
-  rw [store',click,asked]
+  rw [store',click,preflightOff,asked]
   simp only [handoff,List.isEmpty_nil,if_true,WholeClick.click,chosen,WholeClick.complete,WholeClick.activeTablesOff,WholeClick.storeAt,
     show state.fuel = none from rfl,show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl,
     show state.preferences = LifecyclePreferenceTable.initial from rfl]
@@ -2671,7 +2692,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     dsimp only
     split <;> rfl
   change ∃ z, (match trace.ending with
-    | .returned _ | .lengthReached _ => Function.update
+    | .returned _ | .reviewerInstructions _ | .lengthReached _ => Function.update
         (if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some (WholeClick.persisted trace.last)))
         "b" (some (WholeClick.persisted ({trace with listIssue := WholeClick.startIssue state "b"} : WholeClick.TraceOn Unit).saved))
     | _ => if trace.moves.isEmpty then state.saved else Function.update state.saved "b" (some (WholeClick.persisted trace.last))) "b" =
@@ -2691,7 +2712,7 @@ theorem namedWork :
       ∃ s, WholeClick.storeAt r.search.last.saved r.work WholeClick.plannedLength "b" = some s ∧
         s.mission.entry.link = some (.inl answer.benefit) ∧ EntryOn.skim note ∈ s.trail := by
   have hand : handoff (skim input reader) = state := by rw [asked]; rfl
-  simp only [dispatch,show WholeClickNaming.ready WholeClickNaming.Example.next = input from rfl,
+  simp only [dispatch,preflightOff,show WholeClickNaming.ready WholeClickNaming.Example.next = input from rfl,
     hand,finalChoice]
   let start := LifecycleStart.fromRow namedB (state.text "b") (by decide)
   let s := LifecycleClick.resume start (some (LifecycleClick.appendPassive savedB (.skim note)))
@@ -2700,7 +2721,7 @@ theorem namedWork :
   let trace := WholeClick.drive reply WholeClick.plannedLength s v ps
   refine ⟨by rw [asked]; rfl,click input reader reply,run input.fed,WholeClick.plan s v ps,
     {trace with listIssue := WholeClick.startIssue state "b"},rfl,?_,?_,stored⟩
-  · simp only [click,hand,WholeClick.click,chosenState,WholeClick.complete,WholeClick.activeTablesOff,
+  · simp only [click,preflightOff,hand,WholeClick.click,chosenState,WholeClick.complete,WholeClick.activeTablesOff,
       show state.fuel = none from rfl,show state.frame = none from rfl,
       show state.costs = LifecycleCostLearning.initial from rfl,
       show state.preferences = LifecyclePreferenceTable.initial from rfl,still]
@@ -2755,7 +2776,7 @@ private theorem takesName (name : Proposal) :
     r.1.history = [] ∧ r.2 = .inl ⟨"b",xb,LifecycleClick.resume xb none,view,before.saved,name,
       WholeClickNaming.asked xb (LifecycleClick.resume xb none) view name⟩ := by
   have quiet := quietSkim before beforeField
-  simp only [dispatch,beforeFixed,quiet,handoff,List.isEmpty_nil,if_true,
+  simp only [dispatch,preflightOff,beforeFixed,quiet,handoff,List.isEmpty_nil,if_true,
     WholeClickNaming.naming,WholeClickNaming.Example.first,show SelectionMissionField.Example.b.kind = .none from rfl]
   exact ⟨trivial,rfl⟩
 
@@ -2921,7 +2942,7 @@ private theorem takesNameWithHistory (proposal : Proposal) :
     .work (WholeClickUnnamed.run WholeClickUnnamed.Example.after) 1 SelectionMissionField.Example.b
       xb start view (WholeClick.plan start view (withHistory.patterns "b") withHistory.fuel)
       (withHistory.patterns "b") at first
-  simp only [dispatch,fixed,quiet,handoff,List.isEmpty_nil,if_true,
+  simp only [dispatch,preflightOff,fixed,quiet,handoff,List.isEmpty_nil,if_true,
     WholeClickNaming.naming,first,show SelectionMissionField.Example.b.kind = .none from rfl]
   exact ⟨_,rfl⟩
 
@@ -4059,14 +4080,16 @@ private theorem opens (accepted₂ : LifecycleClick.Saved) (readyToOpen : CanOpe
     rfl
   dsimp only
   have ids : (dispatch (trial accepted₂) reader proposed reply).1.ids = ["b"] := by
-    rw [dispatch,show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,hand,(namedChoice accepted₂ readyToOpen),(readAgain₂ accepted₂ readyToOpen)]
-    rfl
+    simp only [dispatch,preflightOff,
+      show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,
+      readAgain₂ accepted₂ readyToOpen]
+    split <;> rfl
   refine ⟨ids,?_,?_,?_⟩
-  · simp only [dispatch,show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,hand,(namedChoice accepted₂ readyToOpen)]
+  · simp only [dispatch,preflightOff,show WholeClickNaming.ready (trial accepted₂) = (named accepted₂) from rfl,hand,(namedChoice accepted₂ readyToOpen)]
     let trace := WholeClick.drive reply WholeClick.plannedLength s ((heard accepted₂).view "b") ((heard accepted₂).patterns "b")
     refine ⟨click (named accepted₂) reader reply,run (heard accepted₂).fed,WholeClick.plan s ((heard accepted₂).view "b") ((heard accepted₂).patterns "b"),
       {trace with listIssue := WholeClick.startIssue (heard accepted₂) "b"},rfl,?_,?_⟩
-    · simp only [click,hand,WholeClick.click,ordinary,WholeClick.complete,
+    · simp only [click,preflightOff,hand,WholeClick.click,ordinary,WholeClick.complete,
         show (heard accepted₂).frame = none from rfl,show (heard accepted₂).costs = LifecycleCostLearning.initial from rfl,
         show (heard accepted₂).preferences = LifecyclePreferenceTable.initial from rfl]
       rfl

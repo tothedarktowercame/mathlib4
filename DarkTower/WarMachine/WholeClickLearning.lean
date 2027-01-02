@@ -760,7 +760,7 @@ theorem freshScores :
 /-- Prepared return after the two real fit and typing steps. This tests
 the ending readers on the same trace, without assuming a choice to return. -/
 def progress : WholeClick.Trace :=
-  ⟨[fitStep,typeStep],typeStep.after,LifecycleClick.seen x,.returned reason,some .noList,[],none,none⟩
+  ⟨[fitStep,typeStep],typeStep.after,LifecycleClick.seen x,.returned reason,some .noList,[],none,none,false⟩
 
 theorem typedReturn :
     progress.endingClass .focus = none ∧

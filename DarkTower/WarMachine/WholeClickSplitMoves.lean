@@ -422,7 +422,7 @@ theorem reasonedTail (es : List (EntryOn Bool)) (ps : WholeClick.Supply Bool)
       intro q o p b ids a h
       rcases quiet _ h with h|h <;> cases h
     · simp [trail]
-      intro b a d j k w h
+      intro b a d j k w _ h
       rcases quiet _ h with h|h <;> cases h
   exact narrowChoice view t narrowPattern ps cat openRow none (by simp [SituatedHandOver.free,rows,parent,LifecycleStart.row]) fresh blank extra requests order
 

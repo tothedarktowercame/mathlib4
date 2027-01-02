@@ -37,7 +37,8 @@ theorem driveFirstLesson (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : View
   | succ n ih =>
     rw [driveStepDefault,drive]
     simp only [WholeClickTables.readingInitial,WholeClickTables.attachNone,
-      WholeClickTables.fromCarrier,Option.bind_none,Option.map_none,Option.elim_none,WholeClickTables.nextTables]
+      WholeClickTables.fromCarrier,Option.bind_none,Option.map_none,Option.elim_none,WholeClickTables.nextTables,
+      WholeClickTables.reviewerNamedInitial,reviewedUnmarked,unprojectAfter,Bool.false_eq_true,if_false]
     cases choice : plan s c ps fuel <;> try rfl
     rename_i a p b
     dsimp only
@@ -69,8 +70,8 @@ theorem performedReplay (before : SavedOn V) (c : ViewOn V) (a : Action) (v : Ve
     (p : List (Option Action)) (b : List Action) (ps : Supply V) (fuel : Option ℕ)
     (read : Option LifecyclePreferenceTable.ChanceReadout) :
     let m := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
-    resultOf m.before c m.action m.verdict m.withdrawal m.comparison.isSome (read.map LifecyclePreferenceTable.ChanceReadout.attempt) = m.after := by
-  cases fuel <;> rfl
+    resultOf m.before c m.action m.verdict m.withdrawal m.comparison.isSome (read.map LifecyclePreferenceTable.ChanceReadout.attempt) read.isSome = m.after := by
+  cases fuel <;> cases read <;> rfl
 
 /-- The bounded route keeps its comparison record. Its attempt still
 uses the ordinary writer with the same projected prior. -/
@@ -80,12 +81,23 @@ theorem performedAttempt (s : SavedOn V) (c : ViewOn V) (i : String) (v : Verdic
     (performed (step s c (.attemptFill i) v p h (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read).after =
       LifecycleClick.apply c s (.attemptFill i) v (read.map LifecyclePreferenceTable.ChanceReadout.attempt) := by
   cases fuel with
-  | none => rfl
+  | none => cases read <;> rfl
   | some fuel =>
     have ordinary : SituatedRetyping.withdrawal c s ps (.attemptFill i) = none :=
       List.find?_eq_none.mpr fun _ _ => by simp
     simp only [performed,step,resultOf,ordinary,if_true,SituatedRetyping.write,
-      SituatedRetyping.remember,SituatedMove.step]
+      SituatedRetyping.remember,SituatedMove.step,WholeClickTables.reviewedTyping]
+    cases read <;> rfl
+
+private theorem performedBefore (m : MoveOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option LifecyclePreferenceTable.ChanceReadout) :
+    (performed m c ps fuel read).before = m.before := by
+  cases fuel <;> cases read <;> rfl
+
+private theorem performedVerdict (m : MoveOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option LifecyclePreferenceTable.ChanceReadout) :
+    (performed m c ps fuel read).verdict = m.verdict := by
+  cases fuel <;> cases read <;> rfl
 
 /-- Replay the readout used on each executed move. A cost receipt or a
 learned reading only changes the transient field between two moves. -/
@@ -117,21 +129,22 @@ theorem replay_prefix_learning (reply : ReplyOn V) (id : MissionId) (n k : ℕ) 
         · exact active
         · rw [← active]
       simp only [WholeClickTables.fromAttach]
-      cases h : plan before c ps fuel (read.map WholeClickTables.source) <;> try rfl
+      cases h : (reviewedPlan before c ps fuel (read.map WholeClickTables.source)
+        (WholeClickTables.reviewerNamed tables)).1 <;> try rfl
       rename_i a p b
-      let v := reply before c a
-      let m := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+      let v := reply s c a
+      let written := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+      let m := {written with after := unprojectAfter s read written.after}
       let next := (SituatedMove.step c before a v).2
       let supply := extend ps before c a v
-      let after := read.elim m.after (fun _ => {m.after with current := s.current})
-      have beforeEq : m.before = before := by cases fuel <;> rfl
-      have actionEq : m.action = a := by cases fuel <;> rfl
-      have verdictEq : m.verdict = v := by cases fuel <;> rfl
+      have beforeEq : m.before = before := performedBefore _ _ _ _ _
+      have actionEq : m.action = a := performedAction _ _ _ _ _
+      have verdictEq : m.verdict = v := performedVerdict _ _ _ _ _
       have wrote :
-          resultOf before c a v m.withdrawal m.comparison.isSome (read.map LifecyclePreferenceTable.ChanceReadout.attempt) = m.after := by
+          resultOf before c a v m.withdrawal m.comparison.isSome (read.map LifecyclePreferenceTable.ChanceReadout.attempt) read.isSome = written.after := by
         have eq := performedReplay before c a v p b ps fuel read
         change resultOf m.before c m.action m.verdict m.withdrawal m.comparison.isSome
-          (read.map LifecyclePreferenceTable.ChanceReadout.attempt) = m.after at eq
+          (read.map LifecyclePreferenceTable.ChanceReadout.attempt) read.isSome = written.after at eq
         rwa [beforeEq,actionEq,verdictEq] at eq
       have moveRead : WholeClickTables.reading before tables = read :=
         WholeClickTables.readingAttach s read tables
@@ -141,16 +154,17 @@ theorem replay_prefix_learning (reply : ReplyOn V) (id : MissionId) (n k : ℕ) 
             ((marked :: rest).map fun m => m.before.current) ((marked :: rest).map TraceStep)
             (WholeClickTables.attemptReadings tables (marked :: rest))).1 =
           (replay id (rest.map fun m => (m.action,m.verdict))
-            (Function.update st id (some (persisted m.after))) m.after next
+            (Function.update st id (some (persisted m.after))) written.after next
             (rest.map fun m => m.before.current) (rest.map TraceStep)
             (WholeClickTables.attemptReadings (WholeClickTables.nextTables tables {m with receipt := receipt}) rest)).1 := by
         simp only [List.map_cons,replay,List.tail_cons,List.head?_cons,Option.getD_some,
           WholeClickTables.attemptReadings,TraceStep]
-        rw [beforeEq,actionEq,verdictEq,based,moveRead,wrote]
+        rw [beforeEq,actionEq,verdictEq,based,moveRead,Option.isSome_map,wrote]
+        simp only [m,persistedUnprojectAfter]
+        rfl
       have aligned (current : Option LifecyclePreferenceTable.Readout) :
-          {m.after with current := current} = {after with current := current} := by
-        unfold after
-        cases read <;> rfl
+          {written.after with current := current} = {m.after with current := current} := by
+        cases h : read <;> simp only [m,unprojectAfter,h,Option.elim_none,Option.elim_some]
       have eta (u : SavedOn V) : SavedOn.mk u.mission u.trail u.splits u.current = u := by
         cases u
         rfl
@@ -158,30 +172,31 @@ theorem replay_prefix_learning (reply : ReplyOn V) (id : MissionId) (n k : ℕ) 
       | none =>
         dsimp only
         rw [List.take_succ_cons,one _ m.receipt]
-        exact ih k after next _ supply tab book _ m.after ((aligned after.current).trans (eta after))
+        exact ih k m.after next _ supply tab book _ written.after ((aligned m.after.current).trans (eta m.after))
       | some f =>
         dsimp only
-        let used := {m with receipt := measure (some f) before c a}
-        by_cases marked : (measure (some f) (WholeClickTables.attach s
-            (WholeClickTables.reading s tables)) c a).any (fun r => r.level.isNone) = true
+        let used := {m with receipt := measure (some f) s c a}
+        by_cases marked : (measure (some f) s c a).any (fun r => r.level.isNone) = true
         · rw [if_pos marked]
           simp only [List.take_succ_cons,List.take_nil]
           exact one [] used.receipt
         · rw [if_neg marked]
           simp only [List.take_succ_cons]
           rw [one _ used.receipt]
-          exact ih k _ next _ supply _ _ _ m.after (aligned _)
+          exact ih k _ next _ supply _ _ _ written.after (aligned _)
 
 /-- The first comparison that can differ is the one after the first
 changed table. The preceding moves include their full before and after
 saves, ties, receipts and comparison records. -/
-theorem clickFirstLesson (i : ClickInputOn V) (reply : ReplyOn V) :
+theorem clickFirstLesson (i : ClickInputOn V) (reply : ReplyOn V)
+    (clean : invalidSavedBelief i = none) :
     let old := click {i with tables := WholeClickTables.initial} reply
     let live := click {i with tables := WholeClickTables.initial} reply true
     live.moves.take (beforeFirstLesson old.moves) =
       old.moves.take (beforeFirstLesson old.moves) := by
   unfold click
-  rw [decideAtSeed]
+  rw [admittedDecisionClean _ (show invalidSavedBelief {i with tables := WholeClickTables.initial} = none from clean),
+    decideAtSeed]
   cases decide {i with tables := WholeClickTables.initial} with
   | noMission | error => rfl
   | work r t row x s c a ps =>
@@ -193,7 +208,7 @@ theorem firstLearningMove (i : ClickInputOn V) (reply : ReplyOn V)
     (r : RunRecord) (t : Target) (row : Row String) (x : StartInput)
     (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
     (a : Action) (p : List (Option Action)) (h : List Action)
-    (ready : decide i true = .work r t row x s c (openingPlan i s c ps true) ps)
+    (ready : admittedDecision i true = .work r t row x s c (openingPlan i s c ps true) ps)
     (chosen : openingPlan i s c ps true = .act a p h) :
     ((click i reply true).moves.head?).map MoveOn.action = some a := by
   rw [click,ready,complete]
@@ -204,9 +219,9 @@ theorem firstLearningMove (i : ClickInputOn V) (reply : ReplyOn V)
   dsimp only at chosen ⊢
   rw [chosen]
   cases f : i.frame
-  · cases e : i.fuel <;> rfl
+  · simp only [List.head?_cons, Option.map_some, performedAction, step]
   · dsimp only
-    split <;> cases e : i.fuel <;> rfl
+    split <;> simp only [List.head?_cons, Option.map_some, performedAction, step]
 
 private theorem frameCons (t : WholeClickTables.Tables) (first m : MoveOn V)
     (rest : List (MoveOn V)) (k : ℕ)
@@ -243,31 +258,31 @@ theorem moveFrameAt (reply : ReplyOn V) (n k : ℕ) (s : SavedOn V) (c : ViewOn 
     let read := WholeClickTables.reading s (some t)
     let before := WholeClickTables.attach s read
     simp only [WholeClickTables.fromAttach] at found ⊢
-    cases action : plan before c ps fuel (read.map WholeClickTables.source) <;>
+    cases action : (reviewedPlan before c ps fuel (read.map WholeClickTables.source)
+      (WholeClickTables.reviewerNamed (some t))).1 <;>
       simp only [read,before,action,WholeClickTables.nextTables,Option.map_some] at found ⊢
     all_goals try solve | simp at found
     rename_i a p b
-    let v := reply before c a
-    let used := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+    let v := reply s c a
+    let written := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+    let used := {written with after := unprojectAfter s read written.after}
     let next := (SituatedMove.step c before a v).2
     let supply := extend ps before c a v
-    let after := read.elim used.after (fun _ => {used.after with current := s.current})
-    have first : used.before = before := by cases fuel <;> rfl
+    have first : used.before = before := performedBefore _ _ _ _ _
     cases frame with
     | none =>
       exact frameCons t used m _ k ⟨s,first⟩
-        (fun j => ih j after next supply tab book (WholeClickTables.replayLive t [used])) found
+        (fun j => ih j used.after next supply tab book (WholeClickTables.replayLive t [used])) found
     | some f =>
-      let marked : MoveOn V := {used with receipt := measure (some f) before c a}
-      by_cases unknown : (measure (some f) (WholeClickTables.attach s
-          (WholeClickTables.reading s (some t))) c a).any (fun r => r.level.isNone) = true
+      let marked : MoveOn V := {used with receipt := measure (some f) s c a}
+      by_cases unknown : (measure (some f) s c a).any (fun r => r.level.isNone) = true
       · rw [if_pos unknown] at found ⊢
         exact frameCons t marked m [] k ⟨s,first⟩ (fun _ h => by simp at h) found
       · rw [if_neg unknown] at found ⊢
         let costs := marked.receipt.elim tab (LifecycleCostLearning.update tab)
         let learned := marked.learn book
         exact frameCons t marked m _ k ⟨s,first⟩
-          (fun j => ih j (afterReceipt after costs learned) next supply costs learned
+          (fun j => ih j (afterReceipt used.after costs learned) next supply costs learned
             (WholeClickTables.replayLive t [marked])) found
 
 /-- The active move's carrier is the one read by the corresponding
@@ -277,14 +292,14 @@ theorem learningAtMove (i : ClickInputOn V) (reply : ReplyOn V) (k : ℕ) (m : M
     ∃ base : SavedOn V, m.before = WholeClickTables.attach base
       (WholeClickTables.reading base (some (liveTablesAt i (click i reply true) k true))) := by
   unfold click at found ⊢
-  cases h : decide i true with
+  cases h : admittedDecision i true with
   | noMission | error => simp [h,complete,ClickRecordOn.moves] at found
   | work r t row x s c a ps =>
     simp only [h,complete,ClickRecordOn.moves,liveTablesAt,if_true] at found ⊢
     exact moveFrameAt reply plannedLength k s c ps i.frame i.costs i.preferences i.fuel i.tables m found
 
 theorem checkpointLearning (i : (ClickInputOn V)) (v : (ReplyOn V)) {r t row x s c a ps}
-    (h : decide i true = .work r t row x s c a ps) (k : ℕ) :
+    (h : admittedDecision i true = .work r t row x s c a ps) (k : ℕ) :
     let t := drive v plannedLength s c ps i.frame i.costs i.preferences i.fuel (i.activeTables true)
     let ms := t.moves.take k
     storeAt i.saved (click i v true) k = closeStore

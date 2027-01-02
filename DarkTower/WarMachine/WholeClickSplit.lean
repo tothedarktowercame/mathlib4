@@ -1227,7 +1227,7 @@ theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (s
   have m : ({follow with listIssue := some .alreadySaved} : TraceOn Bool).ending = .lengthReached 4 :=
     secondFour.2.2.1
   change (match ({follow with listIssue := some .alreadySaved} : TraceOn Bool).ending with
-    | .returned _ | .lengthReached _ => Function.update (saveMoves laterInput.saved "a" follow.moves) "a"
+    | .returned _ | .reviewerInstructions _ | .lengthReached _ => Function.update (saveMoves laterInput.saved "a" follow.moves) "a"
       (some (persisted ({follow with listIssue := some .alreadySaved} : TraceOn Bool).saved))
     | _ => _) = _
   rw [m,eq]
@@ -1353,6 +1353,7 @@ theorem thirdDecision : WholeClick.decide thirdInput =
     rw [same.1]; rfl)),final]
   rfl
 
+set_option maxHeartbeats 400000 in
 theorem third : WholeClick.click thirdInput reply =
     .work (run thirdInput.fed) "a" (.act tryB [] [])
       {drive reply 4 follow.saved v ps with listIssue := some .alreadySaved} ∧
@@ -1629,7 +1630,7 @@ theorem afterDiagnosis :
   have traceEq : t =
       ⟨[step listedStart catalog (.fitRow "initial") fitBoth, step checked catalog (.typeHole "initial" (key both)) typeBoth,
         step typed catalog (.attemptFill "initial") faultReply, step faulty catalog ask .nothing],
-        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none,none⟩ := by
+        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none,none,false⟩ := by
     simp only [t,driveStepDefault,driveZero,performed,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
       show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
       show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,

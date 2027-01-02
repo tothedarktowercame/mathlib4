@@ -1346,8 +1346,8 @@ theorem answerOnce :
       LifecycleClick.evidence]
 
 private def staleHalf : LifecyclePreferenceTable.ChanceReadout :=
-  ⟨1/2, ⟨1,by norm_num⟩, ⟨_,rfl⟩, fun _ => 1/2,
-    fun _ => ⟨0,by norm_num⟩, fun _ => ⟨0,by norm_num⟩⟩
+  ⟨1/2, ⟨1,by norm_num⟩, ⟨9/10,by norm_num⟩, (fun _ => 1/2),
+    (fun _ => ⟨0,by norm_num⟩), (fun _ => ⟨0,by norm_num⟩),none,false⟩
 
 /-- The actual failed-fill save, with a stale half-belief reading attached.
 The ordinary answer ignores the reading and saves the restored row. -/
@@ -1382,7 +1382,9 @@ theorem answerClearsStaleHalf :
       .fill q (LifecycleClick.evidence .recordedMismatch) (1/2) (1/10)] :=
     (LifecycleClick.run_failed_fill x q).1
   have win (j : String) : LifecycleClick.beats dirty j := by
-    change LifecycleClick.liveWins dirty.current (1/2)
+    unfold LifecycleClick.beats
+    rw [show LifecycleClick.prior dirty (.attemptFill j) = 1/2 from
+      WholeClickTables.attachedPrior afterFailure staleHalf j]
     apply LifecycleClick.liveHalf
     have curr : afterFailure.current = none := triedCurrent
     simp [dirty,WholeClickTables.attach,curr,LifecyclePreferenceTable.startReadout]
@@ -1419,7 +1421,7 @@ theorem answerClearsStaleHalf :
       reason,LifecycleClick.beforeFailures,LifecycleClick.closesFailures,LifecycleClick.failurePrior,
       LifecycleClick.putsBack,LifecycleClick.evidence]
     rfl
-  refine ⟨rfl,?_,old.2,accepted,?_,?_,answerOnce.2.1⟩
+  refine ⟨WholeClickTables.attachedPrior afterFailure staleHalf "initial",?_,old.2,accepted,?_,?_,answerOnce.2.1⟩
   · unfold LifecycleClick.storedPrior
     rw [old.1]
     simp [dirty,WholeClickTables.attach,afterFailure,LifecycleClick.appendReturn,triedState,state,row]
@@ -1993,7 +1995,7 @@ theorem firstRun :
         step afterFit view (.fitRow "initial") (altReply x q),
         step inHand view (.typeHole "initial" (key (alternative x))) (retry x q),
         step typed view (.attemptFill "initial") bad],
-        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x],none,none⟩ := by
+        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x],none,none,false⟩ := by
     rw [t,show plannedLength = 4 from rfl,driveStepDefault,show plan (LifecycleClick.resume x none) view [] =
       .act (.fitRow "initial") [] [] from freshPlan x () view]
     dsimp only [performed]
@@ -2683,7 +2685,7 @@ theorem failed (check : FillReview)
     (same : result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]))
     (no : (LifecycleClick.effectiveReview fail check).diagnosis = none ∨ ∃ d, (LifecycleClick.effectiveReview fail check).diagnosis = some d ∧ d.fault = .work) :
     WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none⟩ ∧
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none,false⟩ ∧
     store' i₁ (reply check) "a" = some (low check) ∧
     LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧ chance (read (low check)) = 2/11 := by
   have held : (attempt check).heldResult = true := by
@@ -2707,7 +2709,7 @@ theorem failed (check : FillReview)
       · simp [h]
       · simp [h,work]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none,false⟩ := by
     rw [firstMoves _ rfl rfl]
     simp only [driveStepDefault,performed,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
@@ -2790,7 +2792,7 @@ theorem passInstead :
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x],none,none⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x],none,none,false⟩ := by
     rw [firstMoves _ rfl rfl]
     simp only [driveStepDefault,performed,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =

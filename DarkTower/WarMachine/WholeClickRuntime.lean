@@ -1,6 +1,7 @@
 import DarkTower.WarMachine.WholeClickTablesCore
 import DarkTower.WarMachine.LifecycleCostLearning
 import DarkTower.WarMachine.LifecyclePreferenceTable
+import DarkTower.WarMachine.WholeClickBeliefCheck
 import DarkTower.WarMachine.SelectionFeasibilityTrail
 import DarkTower.WarMachine.SelectionRunRecord
 import DarkTower.WarMachine.SituatedMove
@@ -171,6 +172,7 @@ inductive Failure where
   | missingPin (id : MissionId)
   | staleReading (id : MissionId)
   | wrongSavedId (id : MissionId)
+  | invalidSavedBelief (id : MissionId)
   deriving DecidableEq
 
 inductive DecisionOn (V : Type) [Fintype V] [DecidableEq V] where
@@ -230,13 +232,59 @@ def ClickInputOn.activeTables (i : ClickInputOn V) (learnTables : Bool) : Option
 
 @[simp] theorem activeTablesOff (i : ClickInputOn V) : i.activeTables false = none := rfl
 
+/-- The scan is retained as run. The mark can remove approvals, while
+an exhausted scan keeps its existing attempt or ordinary return. -/
+def reviewedPlan (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ)
+    (read : Option (SituatedChancesChoice.Source V)) (named : Bool) : Result × Bool :=
+  if named then
+    if LifecycleClick.delivered s then (.heldAlready,false)
+    else
+      match compared s c ps fuel read with
+      | some (.exhausted _ _ exit) =>
+        match exit with
+        | .attempt id ties => (.act (.attemptFill id) [] ties,false)
+        | .returned rows => (.returned rows, !(decide (LifecycleTrustChoice.writeMenu c s).Nonempty))
+      | _ =>
+        match LifecycleTrustChoice.afterMark c s with
+        | .delivered => (.heldAlready,false)
+        | .attempt id => (.act (.attemptFill id) []
+            (SituatedMove.ties (SituatedNextMove.ordered c s ++ [.stop]) (SituatedNextMove.holeTies c s)),false)
+        | .write id => (.act (.writePattern id) [] [],false)
+        | .stop => (.returned (SituatedMove.reasons s),false)
+        | .fault _ => (.returned (SituatedMove.reasons s),true)
+  else (plan s c ps fuel read,false)
+
+theorem reviewedDelivered (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option (SituatedChancesChoice.Source V)) (named : Bool)
+    (done : LifecycleClick.delivered s = true) :
+    reviewedPlan s c ps fuel read named = (.heldAlready,false) := by
+  cases named <;> simp [reviewedPlan,done,planDelivered _ _ _ _ _ done]
+
+@[simp] theorem reviewedUnmarked (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option (SituatedChancesChoice.Source V)) :
+    reviewedPlan s c ps fuel read false = (plan s c ps fuel read,false) := rfl
+
+theorem reviewedAtAllowance (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option (SituatedChancesChoice.Source V))
+    (openMission : LifecycleClick.delivered s = false)
+    (r : SituatedPlanFuel.Record plannedLength) (left : r.result.scan.left ≠ [])
+    (exit : SituatedPlanFuel.Exit)
+    (used : compared s c ps fuel read = some (.exhausted r left exit)) :
+    reviewedPlan s c ps fuel read true =
+      (exit.move, match exit with
+        | .attempt .. => false
+        | .returned _ => !(decide (LifecycleTrustChoice.writeMenu c s).Nonempty)) := by
+  simp only [reviewedPlan,if_true,openMission,Bool.false_eq_true,if_false,used]
+  cases exit <;> rfl
+
 /-- This is the same comparison used by the drive for its first move. -/
 def openingPlan (i : ClickInputOn V) (s : SavedOn V) (c : ViewOn V) (ps : Supply V)
     (learnTables : Bool := false) :=
   let projected := WholeClickTables.reading s (i.activeTables learnTables)
   let before := WholeClickTables.attach s projected
   let read := WholeClickTables.fromCarrier before projected
-  plan before c ps i.fuel (read.map WholeClickTables.source)
+  (reviewedPlan before c ps i.fuel (read.map WholeClickTables.source)
+    (WholeClickTables.reviewerNamed (i.activeTables learnTables))).1
 
 @[simp] theorem openingPlanOff (i : ClickInputOn V) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
     openingPlan i s c ps = plan s c ps i.fuel := rfl
@@ -260,6 +308,33 @@ def decide (i : ClickInputOn V) (learnTables : Bool := false) : DecisionOn V :=
             if s.mission.entry.id ≠ row.id then .error r (.wrongSavedId row.id)
             else .work r t row x s (i.view row.id) (openingPlan i s (i.view row.id) (i.patterns row.id) learnTables) (i.patterns row.id)
 
+/-- The store is a lookup function. The finite input roster supplies its
+mission ids, including those that the selection run would skip. -/
+def invalidSavedBelief (i : ClickInputOn V) : Option MissionId :=
+  (i.raw.roster.find? fun row =>
+    (i.saved row.id).any (fun s => !WholeClickBeliefCheck.saved s)).map (·.id)
+
+@[reducible] def admittedDecision (i : ClickInputOn V) (learnTables : Bool) : DecisionOn V :=
+  if learnTables then
+    match invalidSavedBelief i with
+    | some id => .error (.savedBeliefRefusal (SelectionRunRecord.evidence i.raw) id)
+        (.invalidSavedBelief id)
+    | none => decide i true
+  else decide i
+
+@[simp] theorem admittedDecisionOff (i : ClickInputOn V) :
+    admittedDecision i false = decide i := rfl
+
+theorem admittedDecisionClean (i : ClickInputOn V) (clean : invalidSavedBelief i = none) :
+    admittedDecision i true = decide i true := by
+  simp [admittedDecision,clean]
+
+theorem refusesInvalidSavedBelief (i : ClickInputOn V) (id : MissionId)
+    (bad : invalidSavedBelief i = some id) :
+    admittedDecision i true =
+      .error (.savedBeliefRefusal (SelectionRunRecord.evidence i.raw) id) (.invalidSavedBelief id) := by
+  simp [admittedDecision,bad]
+
 abbrev ReplyOn (V : Type) [Fintype V] [DecidableEq V] := SavedOn V → ViewOn V → Action → VerdictOn V
 
 open LifecycleCostLearning (Table Receipt Measurement carry initial column)
@@ -272,18 +347,24 @@ def step (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
 
 def resultOf (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     (w : Option LifecycleRetype.Withdrawal) (bounded : Bool)
-    (attempt : Option (String → ℚ) := none) :=
-  if bounded then SituatedRetyping.remember c s a v (SituatedRetyping.write c s w a v attempt)
-  else (SituatedMove.step c s a v attempt).1
+    (attempt : Option (String → ℚ) := none) (stamp : Bool := false) :=
+  let after := if bounded then SituatedRetyping.remember c s a v (SituatedRetyping.write c s w a v attempt)
+    else (SituatedMove.step c s a v attempt).1
+  match stamp with
+  | false => after
+  | true => WholeClickTables.reviewedTyping a v s after
 
 def performed (m : MoveOn V) (c : ViewOn V) (ps : Supply V) (fuel : Option ℕ)
     (read : Option LifecyclePreferenceTable.ChanceReadout := none) :=
   match fuel with
-  | none => m
+  | none =>
+    match read with
+    | none => m
+    | some _ => {m with after := WholeClickTables.reviewedTyping m.action m.verdict m.before m.after}
   | some n =>
     let w := SituatedRetyping.withdrawal c m.before ps m.action
     {m with
-      after := resultOf m.before c m.action m.verdict w true (read.map LifecyclePreferenceTable.ChanceReadout.attempt)
+      after := resultOf m.before c m.action m.verdict w true (read.map LifecyclePreferenceTable.ChanceReadout.attempt) read.isSome
       comparison := compared m.before c ps (some n) (read.map WholeClickTables.source)
       withdrawal := w
       convention := SituatedRetyping.byConvention w m.planTies}
@@ -297,11 +378,18 @@ def extend (ps : Supply V) (s : SavedOn V) (c : ViewOn V) (a : Action) (v : Verd
   | .fit fs => ps ++ fs.map Prod.fst
   | _ => ps ++ LifecycleClick.proposed c s a v
 
+@[simp] theorem performedAction (m : MoveOn V) (c : ViewOn V) (ps : Supply V)
+    (fuel : Option ℕ) (read : Option LifecyclePreferenceTable.ChanceReadout) :
+    (performed m c ps fuel read).action = m.action := by
+  cases fuel <;> cases read <;> rfl
+
 inductive Ending where
   | delivered
   | missingPattern (row : String) (key : String × String)
   | returned (reasons : LifecycleClick.ReturnReasons)
   | lengthReached (n : ℕ)
+  /-- Keep the reasons read by the plan even after the working readout is discarded. -/
+  | reviewerInstructions (reasons : LifecycleClick.ReturnReasons)
   /-- The cost cut takes precedence over the next delivery check.
   Read delivery from the save: a passing last fill may have closed it. -/
   | unmeasured (mark : Measurement)
@@ -320,6 +408,7 @@ structure TraceOn (V : Type) [Fintype V] [DecidableEq V] where
   patterns : Supply V := []
   wait : Option Receipt := none
   terminal : Option Comparison := none
+  reviewerNamed : Bool := false
 
 def TraceOn.receipts (t : TraceOn V) := t.moves.filterMap MoveOn.receipt ++ t.wait.toList
 
@@ -328,7 +417,7 @@ def TraceOn.costs (t : TraceOn V) (start : Table) := carry start t.receipts
 def TraceOn.costIssue (t : TraceOn V) : Option Measurement :=
   match t.ending with
   | .unmeasured m => some m
-  | .returned _ => t.wait.bind fun r => if r.level.isNone then some r.mark else none
+  | .returned _ | .reviewerInstructions _ => t.wait.bind fun r => if r.level.isNone then some r.mark else none
   | _ => none
 
 def TraceOn.planTies (t : TraceOn V) := (t.moves.filter fun m => !m.planTies.isEmpty).length
@@ -409,6 +498,7 @@ def TraceOn.lengthEntry (t : TraceOn V) (n : ℕ) : EntryOn V :=
 def TraceOn.saved (t : TraceOn V) :=
   match t.ending with
   | .returned ds => LifecycleClick.appendReturn t.last ds (t.moves.any MoveOn.heldResult)
+  | .reviewerInstructions ds => LifecycleClick.appendReturn t.last ds (t.moves.any MoveOn.heldResult)
   | .lengthReached n => LifecycleClick.appendPassive t.last
       (t.lengthEntry n)
   | _ => t.last
@@ -490,47 +580,63 @@ def MoveOn.learn (b : Book) (m : MoveOn V) :=
     return (some x,k)
   LifecyclePreferenceTable.observe b m.receipt attempt false value
 
+/-- A move may record its working input. Its output keeps the original
+readout, including absence, before the next receipt updates it. -/
+def unprojectAfter (s : SavedOn V) (read : Option LifecyclePreferenceTable.ChanceReadout)
+    (after : SavedOn V) : SavedOn V :=
+  read.elim after (fun _ => {after with current := s.current})
+
+@[simp] theorem persistedUnprojectAfter (s after : SavedOn V)
+    (read : Option LifecyclePreferenceTable.ChanceReadout) :
+    persisted (unprojectAfter s read after) = persisted after := by
+  cases read <;> rfl
+
+/-- Only the comparison and writer receive the projected save. The
+reply and both measurements receive the original save verbatim. -/
 def drive (reply : ReplyOn V) : ℕ → SavedOn V → ViewOn V → (ps : Supply V := []) →
     (frame : Option (Frame V) := none) → (tab : Table := initial) →
     (book : Book := LifecyclePreferenceTable.initial) → (fuel : Option ℕ := none) →
     (tables : Option WholeClickTables.Tables := none) → (updateTables : Bool := true) → TraceOn V
-  | 0,s,c,ps,_,_,_,_,_,_ => ⟨[],s,c,if LifecycleClick.delivered s then .delivered else .lengthReached 0,some .noList,ps,none,none⟩
+  | 0,s,c,ps,_,_,_,_,tables,_ => ⟨[],s,c,if LifecycleClick.delivered s then .delivered else .lengthReached 0,
+    some .noList,ps,none,none,WholeClickTables.reviewerNamed tables⟩
   | n+1,s,c,ps,frame,tab,book,fuel,tables,updateTables =>
     let projected := WholeClickTables.reading s tables
     let before := WholeClickTables.attach s projected
     let read := WholeClickTables.fromCarrier before projected
     let source := read.map WholeClickTables.source
-    match plan before c ps fuel source with
-    | .heldAlready => ⟨[],before,c,.delivered,some .noList,ps,none,compared before c ps fuel source⟩
-    | .missingPattern id k => ⟨[],before,c,.missingPattern id k,some .noList,ps,none,compared before c ps fuel source⟩
-    | .returned ds => ⟨[],before,c,.returned ds,some .noList,ps,measure frame before c .stop,compared before c ps fuel source⟩
+    let named := WholeClickTables.reviewerNamed tables
+    let choice := reviewedPlan before c ps fuel source named
+    match choice.1 with
+    | .heldAlready => ⟨[],s,c,.delivered,some .noList,ps,none,compared before c ps fuel source,named⟩
+    | .missingPattern id k => ⟨[],s,c,.missingPattern id k,some .noList,ps,none,compared before c ps fuel source,named⟩
+    | .returned ds => ⟨[],s,c,(if choice.2 then .reviewerInstructions (SituatedMove.reasons before) else .returned ds),some .noList,ps,measure frame s c .stop,compared before c ps fuel source,named⟩
     | .act a p b =>
-      let v := reply before c a
-      let m := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+      let v := reply s c a
+      let written := performed (step before c a v p b (read.map LifecyclePreferenceTable.ChanceReadout.attempt)) c ps fuel read
+      let m := {written with after := unprojectAfter s read written.after}
       let next := (SituatedMove.step c before a v).2
       let supply := extend ps before c a v
-      let after := read.elim m.after (fun _ => {m.after with current := s.current})
       match frame with
       | none =>
         let tables' := if updateTables then WholeClickTables.nextTables tables m else tables
-        let rest := drive reply n after next supply none tab book fuel tables' updateTables
+        let rest := drive reply n m.after next supply none tab book fuel tables' updateTables
         {rest with moves := m :: rest.moves, ending := rest.ending.advance}
       | some _ =>
-        let recorded := {m with receipt := measure frame before c a}
+        let recorded := {m with receipt := measure frame s c a}
+        let tables' := if updateTables then WholeClickTables.nextTables tables recorded else tables
         if recorded.receipt.any (fun r => r.level.isNone) then
-          ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD (.unknown [])),some .noList,supply,none,none⟩
+          ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD (.unknown [])),some .noList,supply,none,none,WholeClickTables.reviewerNamed tables'⟩
         else
           let costs := recorded.receipt.elim tab (LifecycleCostLearning.update tab)
           let learned := recorded.learn book
-          let tables' := if updateTables then WholeClickTables.nextTables tables recorded else tables
-          let rest := drive reply n (afterReceipt after costs learned) next supply frame costs learned fuel tables' updateTables
+          let rest := drive reply n (afterReceipt m.after costs learned) next supply frame costs learned fuel tables' updateTables
           {rest with moves := recorded :: rest.moves, ending := rest.ending.advance}
 
 theorem driveZero (reply : ReplyOn V) (s : SavedOn V) (c : ViewOn V)
     (ps : Supply V) (frame : Option (Frame V)) (tab : Table) (book : Book) (fuel : Option ℕ)
     (tables : Option WholeClickTables.Tables) :
     drive reply 0 s c ps frame tab book fuel tables =
-      ⟨[],s,c,if LifecycleClick.delivered s then .delivered else .lengthReached 0,some .noList,ps,none,none⟩ :=
+      ⟨[],s,c,if LifecycleClick.delivered s then .delivered else .lengthReached 0,some .noList,ps,none,none,WholeClickTables.reviewerNamed tables⟩ :=
   rfl
 
 theorem driveAlreadyDelivered (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
@@ -544,7 +650,7 @@ theorem driveAlreadyDelivered (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c :
   · rw [drive]
     dsimp only
     have stays := (WholeClickTables.attachedDelivered s (WholeClickTables.reading s tables)).trans done
-    rw [planDelivered _ _ _ _ _ stays]
+    rw [reviewedDelivered _ _ _ _ _ _ stays]
     exact ⟨rfl,rfl⟩
 
 /-- The equation used in the earlier click proofs, with both learners off. -/
@@ -552,9 +658,9 @@ theorem driveStepDefault (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : View
     (ps : Supply V) (frame : Option (Frame V)) (tab : Table) (book : Book) (fuel : Option ℕ) :
     drive reply (n+1) s c ps frame tab book fuel =
       match plan s c ps fuel with
-      | .heldAlready => ⟨[],s,c,.delivered,some .noList,ps,none,compared s c ps fuel⟩
-      | .missingPattern id k => ⟨[],s,c,.missingPattern id k,some .noList,ps,none,compared s c ps fuel⟩
-      | .returned ds => ⟨[],s,c,.returned ds,some .noList,ps,measure frame s c .stop,compared s c ps fuel⟩
+      | .heldAlready => ⟨[],s,c,.delivered,some .noList,ps,none,compared s c ps fuel,false⟩
+      | .missingPattern id k => ⟨[],s,c,.missingPattern id k,some .noList,ps,none,compared s c ps fuel,false⟩
+      | .returned ds => ⟨[],s,c,.returned ds,some .noList,ps,measure frame s c .stop,compared s c ps fuel,false⟩
       | .act a p b =>
         let v := reply s c a
         let m := performed (step s c a v p b) c ps fuel
@@ -567,7 +673,7 @@ theorem driveStepDefault (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : View
         | some _ =>
           let recorded := {m with receipt := measure frame s c a}
           if recorded.receipt.any (fun r => r.level.isNone) then
-            ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD (.unknown [])),some .noList,supply,none,none⟩
+            ⟨[recorded],m.after,next,.unmeasured (recorded.receipt.map Receipt.mark |>.getD (.unknown [])),some .noList,supply,none,none,false⟩
           else
             let costs := recorded.receipt.elim tab (LifecycleCostLearning.update tab)
             let learned := recorded.learn book
@@ -621,7 +727,8 @@ def replay (id : MissionId) : List (Action × VerdictOn V) → StoreOn V → Sav
       | [] => s
       | t :: _ => {s with current := t}
     let op := changes.head?.getD (none,false)
-    let z := resultOf before c a v op.1 op.2 (attempts.head?.getD none)
+    let attempted := attempts.head?.getD none
+    let z := resultOf before c a v op.1 op.2 attempted attempted.isSome
     replay id vs (Function.update st id (some (persisted z))) z (SituatedMove.step c before a v).2
       reads.tail changes.tail attempts.tail
 
@@ -722,7 +829,7 @@ theorem replay_prefix (reply : ReplyOn V) (id : MissionId) (n k : ℕ) (s : Save
       cases h : plan s c ps fuel <;> try rfl
       rename_i a p b
       dsimp only
-      cases fuel <;> simp only [performed]
+      cases fuel <;> simp only [performed,Option.isSome_none]
       all_goals cases frame <;> dsimp only
       all_goals try split
       all_goals simp only [List.take_succ_cons,List.map_cons,saveMoves,List.foldl_cons,replay,List.tail_cons,step,active,
@@ -898,7 +1005,7 @@ theorem enoughRun (reply : ReplyOn V) (fuel n : ℕ) (s : SavedOn V) (c : ViewOn
         · obtain ⟨old,i,h',_⟩ := hit.1.1.1
           exact ordinary (.inl ⟨r,hr,old,i,h'⟩)
         · simp [SituatedRetyping.replacement,hit] at eq
-      simp only [performed,step,if_true,unchanged,resultOf,
+      simp only [performed,step,if_true,unchanged,resultOf,Option.isSome_none,
         SituatedRetyping.write,Option.map_none,ok.1.2,SituatedRetyping.byConvention,Option.bind_none] at rest ⊢
       cases frame <;> dsimp only at rest ⊢
       case' some =>
@@ -1023,6 +1130,21 @@ theorem legacyEnd (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (
     generalize he : (drive reply n _ _ _).ending = e at old ⊢
     cases e <;> simp_all [Ending.advance]
 
+theorem legacyReviewerEnd (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
+    (ps : Supply V) (ds : LifecycleClick.ReturnReasons) :
+    (drive reply n s c ps).ending ≠ .reviewerInstructions ds := by
+  induction n generalizing s c ps with
+  | zero => simp [drive]; split <;> simp
+  | succ n ih =>
+    rw [driveStepDefault]
+    cases h : plan s c ps <;> try simp
+    rename_i a p b
+    have old := ih (step s c a (reply s c a) p b).after (SituatedMove.step c s a (reply s c a)).2
+      (extend ps s c a (reply s c a))
+    simp only [performed]
+    generalize he : (drive reply n _ _ _).ending = e at old ⊢
+    cases e <;> simp_all [Ending.advance]
+
 theorem shortStop (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
     (short : (drive reply n s c).moves.length < n)
     (openRow : LifecycleClick.delivered (drive reply n s c).last = false) :
@@ -1035,6 +1157,7 @@ theorem shortStop (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
   | missingPattern => exact .inl ⟨_,_,h⟩
   | returned ds => exact .inr ⟨ds,h,((b.2.2.1 ds).mp h).2⟩
   | unmeasured m => exact (legacyEnd reply n s c [] m h).elim
+  | reviewerInstructions ds => exact (legacyReviewerEnd reply n s c [] ds h).elim
   | lengthReached m =>
     rw [lengthExact reply n m s c h] at h
     exact (short.ne (b.2.2.2.mp h).2).elim
@@ -1133,9 +1256,18 @@ def complete (d : (DecisionOn V)) (reply : (ReplyOn V))
     let trace := drive reply plannedLength s view ps frame tab book fuel tables updateTables
     .work r row.id a {trace with listIssue := issue row.id}
 
-def click (i : ClickInputOn V) (reply : ReplyOn V) (learnTables : Bool := false) :=
-  complete (decide i learnTables) reply (startIssue i) i.frame i.costs i.preferences i.fuel
-    (i.activeTables learnTables)
+def click (i : ClickInputOn V) (reply : ReplyOn V) : (learnTables : Bool := false) → ClickRecordOn V
+  | false => complete (decide i) reply (startIssue i) i.frame i.costs i.preferences i.fuel (i.activeTables false)
+  | true => complete (admittedDecision i true) reply (startIssue i) i.frame i.costs i.preferences i.fuel
+      (i.activeTables true)
+
+
+theorem clickRefusesInvalidBelief (i : ClickInputOn V) (reply : ReplyOn V) (id : MissionId)
+    (bad : invalidSavedBelief i = some id) :
+    click i reply true =
+      .error (.savedBeliefRefusal (SelectionRunRecord.evidence i.raw) id) (.invalidSavedBelief id) := by
+  rw [click, refusesInvalidSavedBelief _ _ bad]
+  rfl
 
 /-- Comparison with an input whose external store already has clean chances. -/
 abbrev ClickInputOn.clearChances (i : ClickInputOn V) : ClickInputOn V :=
@@ -1194,12 +1326,26 @@ private theorem decideClearChances (i : ClickInputOn V) (enabled : Bool) :
   simp only [fedClearChances,lookupSame,resumeClearChances,workingClearChances]
   rfl
 
+private theorem invalidBeliefClearChances (i : ClickInputOn V) :
+    invalidSavedBelief i.clearChances = invalidSavedBelief i := by
+  have same (s : SavedOn V) :
+      WholeClickBeliefCheck.saved (clearChances s) = WholeClickBeliefCheck.saved s := by
+    exact WholeClickBeliefCheck.setCurrentInRange s _
+  unfold invalidSavedBelief
+  simp only [Option.any_map,same]
+
+private theorem admittedClearChances (i : ClickInputOn V) (enabled : Bool) :
+    admittedDecision i.clearChances enabled = admittedDecision i enabled := by
+  simp only [admittedDecision,invalidBeliefClearChances,decideClearChances]
+
 /-- Neither the ordinary nor the learned click uses chances supplied in the store. -/
 theorem clickClearChances (i : ClickInputOn V) (reply : ReplyOn V) (enabled : Bool) :
     click i.clearChances reply enabled = click i reply enabled := by
-  unfold click
-  rw [decideClearChances,issueClearChances]
-  rfl
+  cases enabled
+  · rw [click,click,decideClearChances,issueClearChances]
+    rfl
+  · rw [click,click,admittedClearChances,issueClearChances]
+    rfl
 
 theorem openingAtSeed (i : ClickInputOn V) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) (enabled : Bool) :
     openingPlan {i with tables := WholeClickTables.initial} s c ps enabled =
@@ -1208,7 +1354,8 @@ theorem openingAtSeed (i : ClickInputOn V) (s : SavedOn V) (c : ViewOn V) (ps : 
   | false => rfl
   | true =>
     simp only [openingPlan,ClickInputOn.activeTables,if_true,WholeClickTables.readingInitial,
-      WholeClickTables.fromCarrier,WholeClickTables.attachNone,Option.bind_none,Option.map_none]
+      WholeClickTables.fromCarrier,WholeClickTables.attachNone,Option.bind_none,Option.map_none,
+      WholeClickTables.reviewerNamedInitial,reviewedUnmarked]
 
 theorem decideAtSeed (i : ClickInputOn V) :
     decide {i with tables := WholeClickTables.initial} true =
@@ -1227,7 +1374,8 @@ theorem driveFrozen (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
   | succ n ih =>
     rw [driveStepDefault,drive]
     simp only [WholeClickTables.readingInitial,WholeClickTables.attachNone,
-      WholeClickTables.fromCarrier,Option.bind_none,Option.map_none,Option.elim_none,
+      WholeClickTables.fromCarrier,Option.bind_none,Option.map_none,Option.elim_none,unprojectAfter,
+      WholeClickTables.reviewerNamedInitial,reviewedUnmarked,
       Bool.false_eq_true,if_false]
     cases choice : plan s c ps fuel <;> try rfl
     rename_i a p b
@@ -1280,7 +1428,7 @@ def clickWithFuel (i : ClickInputOn V) (reply : ReplyOn V) (fuel : ℕ) (learnTa
 def closeStore (st : StoreOn V) (id : MissionId) (t : TraceOn V) (k : ℕ) :=
   if t.moves.length ≤ k then
     match t.ending with
-    | .returned _ | .lengthReached _ => Function.update st id (some (persisted t.saved))
+    | .returned _ | .reviewerInstructions _ | .lengthReached _ => Function.update st id (some (persisted t.saved))
     | _ => st
   else st
 
@@ -1371,7 +1519,7 @@ def costAt (start : Table) (record : ClickRecordOn V) (k : ℕ) : Table :=
 
 def TraceOn.learnWait (t : TraceOn V) (b : Book) :=
   match t.ending with
-  | .returned _ =>
+  | .returned _ | .reviewerInstructions _ =>
     let value := (t.wait.bind Receipt.level).map fun k => (none,k)
     LifecyclePreferenceTable.observe b t.wait false true value
   | _ => b
@@ -1396,7 +1544,7 @@ def TraceOn.endingClass (t : TraceOn V) (rel : R20Step.TargetRelation) : Option 
     let failed := t.moves.any fun m =>
       m.heldResult && m.outcome != some .passingWitness
     let empty := match t.ending with
-      | .returned _ => !(t.moves.any MoveOn.heldResult) && !(t.moves.any MoveOn.typed)
+      | .returned _ | .reviewerInstructions _ => !(t.moves.any MoveOn.heldResult) && !(t.moves.any MoveOn.typed)
       | .lengthReached _ => !(t.moves.any MoveOn.heldResult) &&
           !(t.moves.any MoveOn.typed) && !(LifecycleClick.oneLengthGrace t.left (previousBare t.last.trail.reverse))
       | _ => false
@@ -1497,11 +1645,11 @@ theorem neverHigher (i : ClickInputOn V) (r : ClickRecordOn V) (k : ℕ)
       have h := ih (m.learn b)
       exact ⟨h.1.trans (move b m).1,h.2.trans (move b m).2⟩
   have wait (t : TraceOn V) (b : Book) : bound (t.learnWait b) b := by
-    unfold TraceOn.learnWait
-    split
-    · refine ⟨le_of_eq ?_,LifecyclePreferenceTable.moveBound _ _ _ _ _ y v⟩
-      rw [LifecyclePreferenceTable.moveKeepsUpper]
-    · exact ⟨le_rfl,le_rfl⟩
+    cases h : t.ending <;> simp only [TraceOn.learnWait,h]
+    all_goals first
+      | exact ⟨le_rfl,le_rfl⟩
+      | refine ⟨le_of_eq ?_,LifecyclePreferenceTable.moveBound _ _ _ _ _ y v⟩
+        rw [LifecyclePreferenceTable.moveKeepsUpper]
   have finish (b : Book) : bound (LifecyclePreferenceTable.closeClick b i.clickId (r.endingClass i.raw)) b := by
     refine ⟨LifecyclePreferenceTable.closeBound _ _ _ x u,le_of_eq ?_⟩
     rw [LifecyclePreferenceTable.closeKeepsLower]
@@ -1739,11 +1887,11 @@ theorem nothingLeft (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V)
 theorem savedPrefix (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn V) (ps : Supply V) :
     s.trail <+: (drive reply n s c ps).saved.trail := by
   apply (drivePrefix reply n s c ps).trans
-  unfold TraceOn.saved
-  split
-  · exact LifecycleClick.returnPrefix _ _ _
-  · exact List.prefix_append _ _
-  · exact List.prefix_rfl
+  cases h : (drive reply n s c ps).ending <;> simp only [TraceOn.saved,h]
+  all_goals first
+    | exact LifecycleClick.returnPrefix _ _ _
+    | exact List.prefix_append _ _
+    | exact List.prefix_rfl
 
 theorem readStored (st : StoreOn V) (id : MissionId) (x : StartInput) (v : V)
     (s : SavedOn V) (l : Option (LifecycleClick.JudgedList V))

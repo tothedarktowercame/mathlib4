@@ -22,8 +22,8 @@ def cleanAnswer : Answer V → Answer V
 def typingAt (b : TypingBreadcrumb) (k : CostBucket) :=
   {b with observation := {b.observation with evidence := level b.observation.evidence k}}
 def clean : EntryOn V → EntryOn V
-  | .typing b omitted said found covered words =>
-    .typing (typingAt b .low) omitted said found covered words
+  | .typing b omitted said found covered words reviewer =>
+    .typing (typingAt b .low) omitted said found covered words reviewer
   | .fill q o b n ids audit => .fill q (level o .low) b n ids
       (audit.map fun a => {a with first := level a.first .low, review := (reviewAt (some a.review) .low).getD a.review})
   | .rejected a why r => .rejected a why (cleanAnswer r)
@@ -192,8 +192,8 @@ theorem Same.offers (h : Same s t) (c : ViewOn V) (r : LifecycleHoleRows.Row) :
 The same comparison applies to one entry or to every typing in the trail. -/
 theorem typing (s : SavedOn V) (k : CostBucket) :
     Same {s with trail := s.trail.map fun e => match e with
-      | .typing b omitted said found covered words =>
-        .typing (typingAt b k) omitted said found covered words
+      | .typing b omitted said found covered words reviewer =>
+        .typing (typingAt b k) omitted said found covered words reviewer
       | e => e} s := by
   refine ⟨rfl,rfl,rfl,?_⟩
   rw [List.map_map]
@@ -619,7 +619,7 @@ theorem sample (m : Measurement) :
   let final (j : CostBucket) := afterReceipt (m₃ j).after (LifecycleCostLearning.update (two initial "a") r) ((m₃ j).learn b₂)
   have last (j : CostBucket) : drive (v j) 2 s c p (some f) (two initial "a") b₂ =
       ⟨[m₃ j],if r.level.isNone then (m₃ j).after else final j,c,
-        (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none,none⟩ := by
+        (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none,none,false⟩ := by
     rw [driveStepDefault,ready]
     dsimp only
     rw [show measure (some f) s c a = some r from rfl]

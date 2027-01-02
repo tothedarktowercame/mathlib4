@@ -627,7 +627,7 @@ private def borrowerSave (ids : List String) : SavedOn (Fin 3) :=
 
 private def borrowerReading (s : SavedOn (Fin 3)) : LifecyclePreferenceTable.ChanceReadout :=
   let ch := chances floor floorCounts (by norm_num [floor]) [] s
-  ⟨floor,⟨1,by norm_num⟩,⟨_,rfl⟩,ch.fill,ch.request,ch.question⟩
+  ⟨floor,⟨1,by norm_num⟩,⟨9/10,by norm_num⟩,ch.fill,ch.request,ch.question,none,false⟩
 
 private def borrowerWorking (ids : List String) : SavedOn (Fin 3) :=
   let s := borrowerSave ids

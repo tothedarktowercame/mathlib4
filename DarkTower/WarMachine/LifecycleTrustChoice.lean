@@ -137,10 +137,12 @@ theorem chanceToday (b : ℚ) :
 
 /-- With the half prior and the symmetric word table, the posterior is the
 read agreement for an approval and its complement for a refusal. -/
-def posterior (z : ℝ) (v : TypingVerdict) : ℚ :=
+@[simp] def posteriorAt (p : ℚ) (v : TypingVerdict) : ℚ :=
   match v with
-  | .adequate => readAgreement z
-  | .inadequate => 1 - readAgreement z
+  | .adequate => p
+  | .inadequate => 1 - p
+
+def posterior (z : ℝ) (v : TypingVerdict) := posteriorAt (readAgreement z) v
 
 theorem freshPosterior (z : ℝ) : posterior z .adequate = readAgreement z := rfl
 
@@ -148,10 +150,12 @@ theorem approvalReadsPosterior (z b : ℝ) :
     approval z b = b * (posterior z .adequate : ℝ) + (1-b) * (posterior z .inadequate : ℝ) := by
   simp [approval,posterior]
 
-def install (z : ℝ) (h : Hole) (o : TypingObservation) : Hole :=
-  if LifecycleFirstStep.Defaults.provisional.threshold.value ≤ posterior z o.verdict then
+@[simp] def installAt (p : ℚ) (h : Hole) (o : TypingObservation) : Hole :=
+  if LifecycleFirstStep.Defaults.provisional.threshold.value ≤ posteriorAt p o.verdict then
     { h with typing := .typed o.proposal }
   else h
+
+def install (z : ℝ) (h : Hole) (o : TypingObservation) : Hole := installAt (readAgreement z) h o
 
 theorem guardAccepts (z : ℝ) (h : Hole) (o : TypingObservation) (v : o.verdict = .adequate) :
     posterior z o.verdict = readAgreement z ∧ chance z (1/2) = 1/4 ∧
@@ -163,7 +167,7 @@ theorem guardAccepts (z : ℝ) (h : Hole) (o : TypingObservation) (v : o.verdict
     ring
   · have threshold : LifecycleFirstStep.Defaults.provisional.threshold.value ≤ readAgreement z :=
       (readAgreementBounds z).1
-    simp [install,v,posterior,threshold]
+    simp [install,v,threshold]
 
 theorem installToday (r : Row) (o : TypingObservation) :
     install 1 r.hole o = (LifecycleFirstFit.entryFor r o).after := by
@@ -172,9 +176,23 @@ theorem installToday (r : Row) (o : TypingObservation) :
   · norm_num [install,posterior,readAgreementAtStart,LifecycleFirstFit.entryFor,v,
       LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.threshold,show TypingVerdict.inadequate ≠ .adequate by decide]
 
+/-- The guarded rational reading changes the belief written beside the
+verdict. It keeps the legacy threshold decision for either verdict. -/
+theorem installAtAgrees (p : ℚ) (bounds : (4/5 : ℚ) ≤ p ∧ p ≤ 1) (r : Row)
+    (o : TypingObservation) : installAt p r.hole o = (LifecycleFirstFit.entryFor r o).after := by
+  rw [← installToday,install]
+  have yes : (4/5 : ℚ) ≤ p := bounds.1
+  have no : ¬ (4/5 : ℚ) ≤ 1-p := by
+    linarith [bounds.1]
+  cases h : o.verdict <;> norm_num [h,yes,no,readAgreementAtStart,
+    LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.threshold]
+
 /-- The fields the writer keeps together when a typing verdict is accepted. -/
-def typingBreadcrumb (z : ℝ) (h : Hole) (o : TypingObservation) : LifecycleHole.TypingBreadcrumb :=
-  ⟨h,o,1/2,posterior z o.verdict,LifecycleFirstStep.Defaults.provisional.threshold,install z h o⟩
+@[simp] def typingBreadcrumbAt (p : ℚ) (h : Hole) (o : TypingObservation) : LifecycleHole.TypingBreadcrumb :=
+  ⟨h,o,1/2,posteriorAt p o.verdict,LifecycleFirstStep.Defaults.provisional.threshold,installAt p h o⟩
+
+def typingBreadcrumb (z : ℝ) (h : Hole) (o : TypingObservation) :=
+  typingBreadcrumbAt (readAgreement z) h o
 
 theorem breadcrumbPosterior (z : ℝ) (h : Hole) (o : TypingObservation) :
     (typingBreadcrumb z h o).posteriorAdequate = posterior z o.verdict := rfl
@@ -187,23 +205,25 @@ theorem savedTypingBelief {V : Type} [Fintype V] [DecidableEq V]
     LifecycleClick.typingBelief t h.id = posterior z o.verdict := by
   have row : ∃ r ∈ s.mission.rows, r.hole.id = h.id ∧
       o.evidence.artifactRevision = r.hole.place.reading.contentHash := by simpa using sameText
-  simp [LifecycleClick.typingBelief,typingBreadcrumb,List.reverse_append,row]
+  simp [LifecycleClick.typingBelief,typingBreadcrumb,List.reverse_append,row,posterior]
 
-private def reviewLaw (z : ℝ) : SituatedChancesChoice.ReviewLaw where
-  adequate b := ⟨if b then (readAgreement z : ℝ) else 1 - (readAgreement z : ℝ), by
-    have lower : (0 : ℝ) ≤ readAgreement z := by
-      exact_mod_cast (show (0 : ℚ) ≤ readAgreement z from (by norm_num : (0 : ℚ) ≤ 4/5).trans (readAgreementBounds z).1)
-    have upper : (readAgreement z : ℝ) ≤ 1 := by exact_mod_cast (readAgreementBounds z).2
+def reviewLawAt (p : ℚ) (bounds : (4/5 : ℚ) ≤ p ∧ p ≤ 1) : SituatedChancesChoice.ReviewLaw where
+  adequate b := ⟨if b then (p : ℝ) else 1 - (p : ℝ), by
+    have lower : (0 : ℝ) ≤ p := by
+      exact_mod_cast (show (0 : ℚ) ≤ p from (by norm_num : (0 : ℚ) ≤ 4/5).trans bounds.1)
+    have upper : (p : ℝ) ≤ 1 := by exact_mod_cast bounds.2
     cases b
-    · change 0 ≤ 1 - (readAgreement z : ℝ) ∧ 1 - (readAgreement z : ℝ) ≤ 1
+    · change 0 ≤ 1 - (p : ℝ) ∧ 1 - (p : ℝ) ≤ 1
       exact ⟨sub_nonneg.mpr upper,by linarith⟩
     · exact ⟨lower,upper⟩⟩
+
+private abbrev reviewLaw (z : ℝ) := reviewLawAt (readAgreement z) (readAgreementBounds z)
 
 theorem reviewLawReads (z : ℝ) (b : Bool) (v : TypingVerdict) :
     (reviewLaw z).channel b v =
       (if b = decide (v = .adequate) then (readAgreement z : ℝ) else 1 - (readAgreement z : ℝ)) := by
   cases b <;> cases v <;>
-    simp [reviewLaw,SituatedChancesChoice.ReviewLaw.channel,
+    simp [reviewLaw,reviewLawAt,SituatedChancesChoice.ReviewLaw.channel,
       show TypingVerdict.inadequate ≠ .adequate by decide]
 
 def verdict {I J : Type} (z : ℝ) (p : Partial I J) (h : Bits I) : Option TypingVerdict → ℝ :=
@@ -564,6 +584,33 @@ def learnSavedReview (s : LearningRecord) (version : Option ReviewerVersion)
     (receipt : Receipt) : LearningRecord :=
   (savedReviewCall version receipt).elim s (learnStep s)
 
+/-- Only the pair stored on the original typing may identify the reviewer.
+An old entry without the pair cannot teach either learner. -/
+def versionAt {V : Type} [Fintype V] [DecidableEq V] (s : SavedOn V) (a : Receipt) : Option ReviewerVersion := do
+  let some (.typing b _ _ _ _ _ (some (seat, hash))) := s.trail[a.id.place]? | none
+  guard (seat = b.observation.evidence.judge ∧ seat = a.judgment.judge)
+  return ⟨seat,hash⟩
+
+def versionedCall {V : Type} [Fintype V] [DecidableEq V] (scheduled : Finset Key) (s : SavedOn V) (a : Receipt) :
+    Option LearningCall := do
+  let k ← versionAt s a
+  return if a.id ∈ scheduled then .audit a else .trust k a
+
+theorem versionlessDropped {V : Type} [Fintype V] [DecidableEq V] (scheduled : Finset Key) (s : SavedOn V) (a : Receipt)
+    (missing : versionAt s a = none) : versionedCall scheduled s a = none := by
+  simp [versionedCall, missing]
+
+theorem learnStepSchedule (s : LearningRecord) (call : LearningCall) :
+    (learnStep s call).scheduled = s.scheduled := by
+  cases call <;> simp only [learnStep,learn,acceptedAudit,recordCheck] <;> split_ifs <;> rfl
+
+theorem learnAllSchedule (s : LearningRecord) (calls : List LearningCall) :
+    (learnAll s calls).scheduled = s.scheduled := by
+  induction calls generalizing s with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [learnAll, List.foldl_cons, ← learnAll, ih, learnStepSchedule]
+
 theorem missingReviewer (s : LearningRecord) (receipt : Receipt) :
     learnSavedReview s none receipt = s := rfl
 
@@ -623,6 +670,100 @@ theorem learnAllRetains (s : LearningRecord) (calls : List LearningCall) :
   | cons a xs ih =>
     exact ⟨(learnStepRetains s a).1.trans (ih (learnStep s a)).1,
       (learnStepRetains s a).2.trans (ih (learnStep s a)).2⟩
+
+private def spent (s : LearningRecord) : LearningCall → Prop
+  | .audit a => a.id ∈ s.trustSeen ∨ a.id ∉ s.scheduled ∨ a.id ∈ s.audit.seen
+  | .trust k a => a.id ∈ s.audit.seen ∨ a.id ∈ s.scheduled ∨
+      (s.book k).named = true ∨ a.id ∈ s.trustSeen
+
+private theorem namedKeeps (s : LearningRecord) (call : LearningCall) (k : ReviewerVersion)
+    (marked : (s.book k).named = true) : ((learnStep s call).book k).named = true := by
+  cases call with
+  | audit a =>
+    simp only [learnStep,learn,acceptedAudit]
+    split_ifs <;> exact marked
+  | trust l a =>
+    by_cases same : l = k
+    · subst l
+      simp [learnStep,learn,recordCheck,marked]
+      split_ifs <;> exact marked
+    · simp only [learnStep,learn,recordCheck]
+      split_ifs <;> first
+      | exact marked
+      | change (putCheck s.book l a k).named = true
+        rw [keepOther _ _ _ _ (Ne.symm same)]
+        exact marked
+
+private theorem spentKeeps (s : LearningRecord) (call used : LearningCall)
+    (h : spent s used) : spent (learnStep s call) used := by
+  have keep := learnStepRetains s call
+  cases used with
+  | audit a =>
+    rcases h with h | h | h
+    · exact .inl (keep.2 h)
+    · exact .inr (.inl (by rw [learnStepSchedule]; exact h))
+    · exact .inr (.inr (keep.1 h))
+  | trust k a =>
+    rcases h with h | h | h | h
+    · exact .inl (keep.1 h)
+    · exact .inr (.inl (by rw [learnStepSchedule]; exact h))
+    · exact .inr (.inr (.inl (namedKeeps s call k h)))
+    · exact .inr (.inr (.inr (keep.2 h)))
+
+private theorem stepSpends (s : LearningRecord) (call : LearningCall) :
+    spent (learnStep s call) call := by
+  cases call with
+  | audit a =>
+    simp only [learnStep,learn,acceptedAudit]
+    split_ifs with h g
+    · exact .inl h
+    · exact .inr (.inr (by simp [auditSeen]))
+    · exact .inr (.inl g)
+  | trust k a =>
+    simp only [learnStep,learn,recordCheck]
+    split_ifs with h g used
+    · exact .inl h
+    · exact .inr (.inl g)
+    · exact .inr (.inr used)
+    · exact .inr (.inr (.inr (Finset.mem_insert_self _ _)))
+
+private theorem spentQuiet (s : LearningRecord) (call : LearningCall)
+    (h : spent s call) : learnStep s call = s := by
+  cases call with
+  | audit a =>
+    rcases h with h | h | h
+    · simp [learnStep,learn,acceptedAudit,h]
+    · simp [learnStep,learn,acceptedAudit,h]; split_ifs <;> rfl
+    · simp [learnStep,learn,acceptedAudit,LifecycleReviewerTable.update,h]
+      split_ifs <;> rfl
+  | trust k a =>
+    rcases h with h | h | h | h <;> simp [learnStep,learn,recordCheck,h] <;> split_ifs <;> rfl
+
+theorem learnAllOnce (s : LearningRecord) (calls : List LearningCall) :
+    learnAll (learnAll s calls) calls = learnAll s calls := by
+  have keep (s : LearningRecord) (calls : List LearningCall) (u : LearningCall)
+      (h : spent s u) : spent (learnAll s calls) u := by
+    induction calls generalizing s with
+    | nil => exact h
+    | cons c cs ih => exact ih _ (spentKeeps s c u h)
+  have spentAll (s : LearningRecord) (calls : List LearningCall) :
+      ∀ c ∈ calls, spent (learnAll s calls) c := by
+    induction calls generalizing s with
+    | nil => simp
+    | cons c cs ih =>
+      intro d hd
+      rcases List.mem_cons.mp hd with rfl | hd
+      · change spent (learnAll (learnStep s d) cs) d
+        exact keep _ _ _ (stepSpends s d)
+      · exact ih _ d hd
+  have quiet (s : LearningRecord) (calls : List LearningCall)
+      (h : ∀ c ∈ calls, spent s c) : learnAll s calls = s := by
+    induction calls with
+    | nil => rfl
+    | cons c cs ih =>
+      rw [learnAll, List.foldl_cons, spentQuiet s c (h c List.mem_cons_self), ← learnAll]
+      exact ih fun d hd => h d (List.mem_cons_of_mem _ hd)
+  exact quiet _ _ (spentAll s calls)
 
 theorem usedApartAcross (scheduled : Finset Key) (earlier later : List LearningCall) (k : ReviewerVersion) :
     let early := learnAll (startLearning scheduled) earlier

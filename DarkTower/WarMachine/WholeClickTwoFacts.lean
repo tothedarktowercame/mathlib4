@@ -135,7 +135,7 @@ theorem both : delivered m₂.after = true ∧ LifecycleClick.finish m₂.after 
     exact ca
 
 theorem whole : click input reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-    ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none⟩ ∧ store' input reply "a" = some m₂.after := by
+    ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none,false⟩ ∧ store' input reply "a" = some m₂.after := by
   have d : decide input = .work (run raw) 1 a x initial view (.act (.attemptFill "other") [] []) := by
     have fed : input.fed = raw := by
       simp [ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,input,raw,
@@ -156,7 +156,7 @@ theorem whole : click input reply = .work (run raw) "a" (.act (.attemptFill "oth
       else DecisionOn.work (run raw) 1 a x initial view (plan initial view [])) = _
     simp [firstMove.2,show initial.mission.entry.id = "a" from rfl]
   have eq : click input reply = .work (run raw) "a" (.act (.attemptFill "other") [] [])
-      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none⟩ := by
+      ⟨[m₁,m₂],m₂.after,view,.delivered,some .noList,[],none,none,false⟩ := by
     rw [click,d,complete]
     change ClickRecordOn.work _ _ _ {drive reply 4 initial view with listIssue := some .noList} = _
     simp only [driveStepDefault,performed,firstMove.2,secondMove.2,

@@ -31,7 +31,7 @@ theorem learnedHead :
     | cons h t =>
       simp only [beforeFirstLesson]
       split <;> omega
-  have sameMoves := clickFirstLesson startInput reply
+  have sameMoves := clickFirstLesson startInput reply rfl
   change (click startInput reply true).moves.take (beforeFirstLesson old) =
     old.take (beforeFirstLesson old) at sameMoves
   have first := congrArg (List.take 1) sameMoves
@@ -119,12 +119,12 @@ private def measuredOpening : MoveOn Bool :=
 theorem oneReply : (click oneQuestion reply true).moves = [measuredOpening] := by
   have today : decide oneQuestion true = decide startInput :=
     (decideAtSeed oneQuestion).trans rfl
-  rw [click,today,WholeClick.SplitExample.starts,complete]
+  rw [click,admittedDecisionClean _ rfl,today,WholeClick.SplitExample.starts,complete]
   change (drive reply 4 listedStart view [] oneQuestion.frame
     oneQuestion.costs oneQuestion.preferences oneQuestion.fuel (some initial)).moves = _
   rw [drive]
   simp only [readingInitial,fromCarrier,attachNone,Option.bind_none,Option.map_none,oneQuestion,
-    show startInput.fuel = none from rfl,initialMove]
+    show startInput.fuel = none from rfl,reviewerNamedInitial,reviewedUnmarked,initialMove]
   rfl
 
 /-- The caller of the following click receives the learned request

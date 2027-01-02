@@ -85,15 +85,16 @@ theorem selectionPositive (b : Book) (x : EndingClass) : 0 < (selectionC b 0).ma
 theorem positive (b : Book) (x : EndingClass) : 0 < (upperC b 0).mass () x :=
   (normalized selection b.upper.counts).1 x
 
-/-- The rates read for the next move. The reviewer is fixed for this
-unit, so its projected probability is the current instrument's value. -/
+/-- The rates and reviewer identity read for the next move. -/
 structure ChanceReadout where
   start : ℚ
   cover : {p : ℚ // 0 ≤ p ∧ p ≤ 1}
-  reviewer : {p : ℚ // p = LifecycleFirstStep.Defaults.provisional.instrument.reliability.probability}
+  reviewer : {p : ℚ // (4/5 : ℚ) ≤ p ∧ p ≤ 1}
   attempt : String → ℚ
   typing : String → {p : ℝ // 0 ≤ p ∧ p ≤ 1}
   question : String → {p : ℝ // 0 ≤ p ∧ p ≤ 1}
+  reviewerVersion : Option (String × String) := none
+  useReviewLaw : Bool := false
 
 /-- The working copy carries a projection only. Neither the two
 machine tables nor their histories belong to a saved mission. -/

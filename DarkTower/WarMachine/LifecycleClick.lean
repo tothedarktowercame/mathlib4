@@ -213,6 +213,7 @@ inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   /-- The caller supplies the judge's words with the receipt. An outside
   check compares them with that receipt. The words do not enter a score. -/
   | typing (p : FittedPattern V) (statement receipt : String) (d : TypingVerdict) (omitted : Finset V := ∅) (words : String := "")
+      (typingJudge : Option String := none)
   | fit (answers : List (FittedPattern V × String × FitReply))
   | noAnswer (who words : String)
   | noneFits (tension fitter textHash : String)
@@ -299,6 +300,7 @@ inductive Rejection where
   | tooManyNames | usedName
   | invalidDrafts | sharedPartIds | wrongDraft | noDraft | invalidSplit | splitReview | noRise
   | refusedBefore | invalidReading | noFitInHand | emptyFit | invalidFitJudge | writerJudged | invalidOmission
+  | wrongTypingReviewer
 
 inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | typing (cited : Citation) (statement fitter judge receipt : String) (d : TypingVerdict) (omitted : Finset V := ∅) (words : String := "")
@@ -487,6 +489,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | proposals (row textHash : String) (drafts : List (LifecycleSplit.Proposal V))
   | typing (b : TypingBreadcrumb) (omitted : Finset V := ∅) (said : TypingVerdict := b.observation.verdict)
       (found covered : Finset V := ∅) (words : String := "")
+      (reviewer : Option (String × String) := none)
   | fill (statement : HoleStatement) (o : HoleObservation) (prior posterior : ℚ) (assumptions : List String := [])
       (audit : Option FillAudit := none)
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String)
@@ -620,7 +623,7 @@ theorem oneReading (s : SavedOn V) (i : String)
       have mem := seen e (List.mem_cons_self)
       cases e <;> try exact tail
       case typing =>
-        rename_i b omitted said found covered words
+        rename_i b omitted said found covered words reviewer
         by_cases id : b.before.id = i
         · obtain ⟨r,hr,ri,hash⟩ := same b (List.mem_filterMap.mpr ⟨_,mem,rfl⟩) id
           have hit : s.mission.rows.any (fun r => r.hole.id == i &&
@@ -1348,7 +1351,7 @@ def narrow (s : SavedOn V) (r : Row) : List (HoleStatement × Citation × String
     | .typing b .. => !(b.before.id == r.hole.id && b.observation.verdict == .adequate)
     | _ => true
   recent.reverse.filterMap fun
-    | .typing b omitted _ found covered _ =>
+    | .typing b omitted _ found covered .. =>
       let o := b.observation
       if b.before.id = r.hole.id ∧ o.evidence.artifactRevision = c.textHash ∧
           leavesOut b (omitted ∪ found) covered ∧ (covered \ finish s).Nonempty then
@@ -1375,7 +1378,7 @@ theorem narrowAfterRefusal (s : SavedOn V) (r : Row) (b : TypingBreadcrumb)
 
 /-- The singleton test belongs to the judgment, not today's goal. -/
 def singleHistory (s : SavedOn V) (id : String) (v : V) :=
-  ∀ b named said found covered words, EntryOn.typing b named said found covered words ∈ s.trail →
+  ∀ b named said found covered words reviewer, EntryOn.typing b named said found covered words reviewer ∈ s.trail →
     b.before.id = id → named ∪ found ⊆ {v} ∧ covered ⊆ {v}
 
 theorem noSinglePart (s : SavedOn V) (r : Row) (v : V)
@@ -1384,12 +1387,12 @@ theorem noSinglePart (s : SavedOn V) (r : Row) (v : V)
   intro e mem
   have old := List.mem_reverse.mp ((List.takeWhile_prefix _).subset (List.mem_reverse.mp mem))
   cases e <;> try rfl
-  rename_i b named said found covered words
+  rename_i b named said found covered words reviewer
   dsimp only
   rw [if_neg]
   rintro ⟨id,_,⟨_,⟨x,hx⟩,disjoint⟩,y,hy⟩
   have hy := (Finset.mem_sdiff.mp hy).1
-  have sub := one b named said found covered words old id
+  have sub := one b named said found covered words reviewer old id
   have eq := (Finset.mem_singleton.mp (sub.1 hx)).trans (Finset.mem_singleton.mp (sub.2 hy)).symm
   exact Finset.disjoint_left.mp disjoint hx (eq.symm ▸ hy)
 
@@ -2263,7 +2266,7 @@ def ancestor (l : Ledger V) (i j : LifecycleHole.HoleId) :=
 
 def refusalText (s : SavedOn V) (r : Row) (i : Nat) (explanation : Bool) : Option String :=
   match s.trail[i]? with
-  | some (.typing b omitted _ found covered words) =>
+  | some (.typing b omitted _ found covered words _) =>
     if b.before.id = r.hole.id ∧ b.observation.evidence.artifactRevision = r.hole.place.reading.contentHash ∧
         leavesOut b (omitted ∪ found) covered then
       some (if explanation then words else b.observation.proposal)
@@ -2373,7 +2376,7 @@ def singleMiss (c : ViewOn V) (s : SavedOn V) (r : Row) :=
     | .fitted f .fits (some missed) =>
       f.positive ∧ f.cited.row = r.hole.id ∧ f.cited.textHash = c.textHash ∧
       missed = owed s r ∧ missed.Nonempty ∧ (owed s r \ f.thenFacts) = missed
-    | .typing b _ _ found _ _ =>
+    | .typing b _ _ found .. =>
       b.before.id = r.hole.id ∧ b.observation.evidence.artifactRevision = c.textHash ∧
       b.observation.verdict = .inadequate ∧ found = owed s r ∧ found.Nonempty
     | _ => False
@@ -3268,7 +3271,8 @@ def supplied (moves : List (MoveFor V)) : Answer V :=
   .supply (moves.filterMap fun m => match m with | .newPattern d => some (citation d.pattern) | _ => none)
 
 def describe : VerdictOn V → Answer V
-  | .typing p q receipt d omitted words => rendered p q receipt d omitted words
+  | .typing p q receipt d omitted words judge =>
+    .typing (citation p) q p.fitter (judge.getD p.judge) receipt d omitted words
   | .fit xs => .batch (xs.map fun (p,q,v) => (note p q p.judge v,v.read.1))
   | .noAnswer who words => .noAnswer who words
   | .noneFits t f h => .noneFits t f h
@@ -3551,12 +3555,15 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V)
   match a, v with
   | .fitRow id, .fit xs =>
     if xs.isEmpty then reject .emptyFit (describe v) else xs.foldl (recordFit c id) s
-  | .typeHole id k, .typing p q receipt d omitted words =>
+  | .typeHole id k, .typing p q receipt d omitted words judge =>
     if h : ∃ r, EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r ∧
-        r.hole.id = id ∧ heldFit c s id p q ∧ key p = k then
+        r.hole.id = id ∧ heldFit c s id p q ∧ key p = k ∧
+        judge.any (fun seat => !independentSeats p.fitter seat) = false then
       if omitted ⊆ s.mission.wantOf id then
-        let result := LifecycleFirstFit.write h.choose_spec.1 (fun _ => q) receipt (typingRead d (omitted ∪ missing s id p)).1
-        ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s id p) (partFacts s id p omitted) words,s.splits,s.current⟩
+        let result := LifecycleFirstFit.write h.choose_spec.1 (fun _ => q) receipt
+          (typingRead d (omitted ∪ missing s id p)).1 judge
+        ⟨result.1, s.trail ++ result.2.map (fun b =>
+          .typing b omitted d (missing s id p) (partFacts s id p omitted) words),s.splits,s.current⟩
       else reject .invalidOmission (rendered p q receipt d omitted words)
     else if p.patternHash ∈ refused id c.textHash s then
       reject .refusedBefore (rendered p q receipt d omitted words)
@@ -4738,21 +4745,24 @@ theorem applyTypingWith {s : SavedOn V} {p : FittedPattern V} {r : Row}
     (q receipt : String) (d : TypingVerdict) (omitted : Finset V)
     (named : heldFit c s r.hole.id p q)
     (ok : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) r)
-    (words : String := "") :
+    (words : String := "") (judge : Option String := none)
+    (independent : judge.any (fun seat => !independentSeats p.fitter seat) = false := by rfl) :
     let a := Action.typeHole r.hole.id (key p)
-    let v := VerdictOn.typing p q receipt d omitted words
+    let v := VerdictOn.typing p q receipt d omitted words judge
     apply c s a v =
       if omitted ⊆ s.mission.wantOf r.hole.id then
-        let result := LifecycleFirstFit.write ok (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1
+        let result := LifecycleFirstFit.write ok (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1 judge
         ⟨result.1, s.trail ++ result.2.map fun b => .typing b omitted d (missing s r.hole.id p) (partFacts s r.hole.id p omitted) words,s.splits,s.current⟩
       else {s with trail := s.trail ++ [.rejected a .invalidOmission (rendered p q receipt d omitted words)]} := by
   let h : ∃ t, EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t ∧
-      t.hole.id = r.hole.id ∧ heldFit c s r.hole.id p q ∧ True := ⟨r,ok,rfl,named,trivial⟩
+      t.hole.id = r.hole.id ∧ heldFit c s r.hole.id p q ∧ True ∧
+        judge.any (fun seat => !independentSeats p.fitter seat) = false :=
+    ⟨r,ok,rfl,named,trivial,independent⟩
   simp only [apply,dif_pos h]
   have same (t : Row) (e : EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t)
       (id : t.hole.id = r.hole.id) :
-      LifecycleFirstFit.write e (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1 =
-      LifecycleFirstFit.write ok (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1 := by
+      LifecycleFirstFit.write e (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1 judge =
+      LifecycleFirstFit.write ok (fun _ => q) receipt (typingRead d (omitted ∪ missing s r.hole.id p)).1 judge := by
     have eq := ok.unique t e.listed id
     subst t
     rfl
@@ -4833,7 +4843,9 @@ theorem refusedTyping (s : SavedOn V) (id : String) (p : FittedPattern V)
       {s with trail := s.trail ++ [.rejected (.typeHole id (key p)) .refusedBefore
         (rendered p q receipt d ∅)]} := by
   have bad : ¬ ∃ t, EligibleIndex c.text s.mission (judgments s.trail) (single p) (only p) t ∧
-      t.hole.id = id ∧ heldFit c s id p q ∧ True := fun ⟨_,_,_,ok,_⟩ => ok.2.2 old
+      t.hole.id = id ∧ heldFit c s id p q ∧ True ∧
+        Option.any (fun seat => !independentSeats p.fitter seat) (none : Option String) = false :=
+    fun ⟨_,_,_,ok,_⟩ => ok.2.2 old
   simp only [apply,dif_neg bad,if_pos old]
 
 theorem refusedFitAgain (s : SavedOn V) (id : String) (p : FittedPattern V)
@@ -5173,7 +5185,7 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
     · rw [fitKeeps]
   · split <;> rfl
   · split
-    · rename_i id k p q receipt d omitted words h
+    · rename_i id k p q receipt d omitted words typingJudge h
       split
       · rename_i valid
         by_cases yes : (typingRead d (omitted ∪ missing s id p)).1 = .adequate
@@ -5181,9 +5193,10 @@ theorem goalStable (s : SavedOn V) (a : Action) (v : VerdictOn V) (i : String)
           rw [yes]
           have diff : h.choose.hole.id ≠ i := by
             intro eq
-            exact no ⟨LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate,
+            exact no ⟨LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate typingJudge,
               omitted,d,_,_,words,rfl,eq,rfl⟩
-          simp [LifecycleFirstFit.write,Ne.symm diff]
+          change Function.update s.mission.wantOf h.choose.hole.id p.square.thenYields i = s.mission.wantOf i
+          exact Function.update_of_ne (Ne.symm diff) _ _
         · simp [LifecycleFirstFit.write,yes]
       · rfl
     · split <;> rfl
@@ -5570,7 +5583,7 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
     · rw [fitKeeps]; exact before
   · split <;> exact before
   · split
-    · rename_i id k p q receipt d omitted words h
+    · rename_i id k p q receipt d omitted words typingJudge h
       split
       · by_cases yes : (typingRead d (omitted ∪ missing s id p)).1 = .adequate
         · rw [yes]
@@ -5585,11 +5598,18 @@ theorem preservesDue (s : SavedOn V) (a : Action) (v : VerdictOn V) (x : V)
                 have give := need (Finset.mem_sdiff.mpr ⟨by rw [← key,← same]; exact w,held⟩)
                 refine .inr ⟨_,List.mem_map_of_mem (f := LifecycleFirstFit.replaceRow h.choose
                   (LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate)) hu,?_,?_⟩
-                · simp [LifecycleFirstFit.replaceRow,same,ok.fit.1]
+                · change (LifecycleFirstFit.replaceRow h.choose
+                    (LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate) u).scope = .inScope
+                  simpa only [LifecycleFirstFit.replaceRow,if_pos same] using ok.fit.1
                 · simpa [single,only,LifecycleFirstFit.write,LifecycleFirstFit.replaceRow,same,
                     LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal] using give
-            · refine .inr ⟨u,List.mem_map.mpr ⟨u,hu,by simp [LifecycleFirstFit.replaceRow,same]⟩,sc,?_⟩
-              simpa [LifecycleFirstFit.write,same] using w
+            · have sameRow : LifecycleFirstFit.replaceRow h.choose
+                  (LifecycleFirstFit.breadcrumb h.choose p (fun _ => q) receipt .adequate) u = u := by
+                simp only [LifecycleFirstFit.replaceRow,if_neg same]
+              refine .inr ⟨u,List.mem_map.mpr ⟨u,hu,sameRow⟩,sc,?_⟩
+              change x ∈ Function.update s.mission.wantOf h.choose.hole.id p.square.thenYields u.hole.id
+              rw [Function.update_of_ne same]
+              exact w
         · simp only [LifecycleFirstFit.write,if_neg yes]; exact before
       · exact before
     · split <;> exact before
@@ -6046,7 +6066,7 @@ theorem resetRefusal (s : SavedOn V) (id hash : String)
     simp [fits f _ _ he]
   · intro e he
     cases e <;> try rfl
-    · rename_i b omitted said found covered words
+    · rename_i b omitted said found covered words reviewer
       have h := old b (List.mem_filterMap.mpr ⟨_,he,rfl⟩)
       simp [h]
     · rename_i f d comparison
@@ -6227,7 +6247,8 @@ theorem selfJudged (x : StartInput) (q : String) :
         (rendered u q "receipt" .adequate)]} := by
   let u := {pattern x with judge := (pattern x).fitter}
   have bad : ¬ ∃ r, EligibleIndex (seen x).text (fitted x q).mission (judgments (fitted x q).trail)
-      (single u) (only u) r ∧ r.hole.id = "initial" ∧ heldFit (seen x) (fitted x q) "initial" u q ∧ key u = key (pattern x) :=
+      (single u) (only u) r ∧ r.hole.id = "initial" ∧ heldFit (seen x) (fitted x q) "initial" u q ∧ key u = key (pattern x) ∧
+      Option.any (fun seat => !independentSeats u.fitter seat) (none : Option String) = false :=
     fun ⟨_,ok,_⟩ => ok.fit.2.2.1.2.2.2.2.2 rfl
   have clear : u.patternHash ∉ refused "initial" (seen x).textHash (fitted x q) := by
     rw [fittedOne]

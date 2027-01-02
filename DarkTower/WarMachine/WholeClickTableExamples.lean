@@ -28,9 +28,9 @@ private theorem firstTryReading (n : ℕ) (bounded : n ≤ 20) (small : Lifecycl
     rw [LifecycleStartChoice.measuredPrefix n bounded]
     exact max_lt (by norm_num [floor])
       (((LifecycleStartLearning.enclosed n (by omega)).2).trans_lt small)
-  have notSeed : ¬ (firstPrior (firstTryHistory n).starts = 1/2 ∧
+  have notSeed : ¬ ((firstTryHistory n).reviewer = none ∧ firstPrior (firstTryHistory n).starts = 1/2 ∧
       LifecycleRequestChoice.law (firstTryHistory n).requests.counts .full = 1) :=
-    fun h => below.ne h.1
+    fun h => below.ne h.2.1
   simp only [reading,Option.bind_some,if_neg notSeed]
   exact ⟨_,rfl⟩
 
@@ -46,9 +46,9 @@ theorem firstTryThreshold :
   obtain ⟨nearRead, nearProjected⟩ := firstTryReading 13 (by decide) (by decide +kernel)
   obtain ⟨changedRead, changedProjected⟩ := firstTryReading 14 (by decide) (by decide +kernel)
   exact ⟨⟨nearRead,nearProjected,
-    (WholeClickLiveReadings.projectedHoles _ _ _ _ _ nearProjected).trans LifecycleStartChoice.near⟩,
+    (WholeClickLiveReadings.projectedHoles _ _ _ _ _ nearProjected rfl).trans LifecycleStartChoice.near⟩,
     ⟨changedRead,changedProjected,
-      (WholeClickLiveReadings.projectedHoles _ _ _ _ _ changedProjected).trans
+      (WholeClickLiveReadings.projectedHoles _ _ _ _ _ changedProjected rfl).trans
         LifecycleStartChoice.changes.2⟩⟩
 
 end StartThreshold

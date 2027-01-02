@@ -2,13 +2,13 @@ import DarkTower.WarMachine.WholeClickRuntime
 import DarkTower.WarMachine.LifecycleStartChoiceCore
 import DarkTower.WarMachine.LifecycleRequestChoicePlan
 
-/-! The two enabled table readers meet in the click's projection. The
-reviewer still uses the original instrument. -/
+/-! The checkpoint's projections with no reviewer version selected.
+The versioned comparison is identified by `WholeClickTables.sourceSelected`. -/
 namespace DarkTower.WarMachine.WholeClickLiveReadings
 open LifecycleClick (SavedOn)
 open LifecycleFirstFit (Catalogue)
 open SituatedChancesChoice (Chance Chances)
-open WholeClickTables (Tables reading source)
+open WholeClickTables (Tables reading source selectedReviewer)
 open scoped Classical
 noncomputable section
 
@@ -19,11 +19,11 @@ verified starting-belief comparison, including the split question. -/
 theorem startOnly (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     (read : LifecyclePreferenceTable.ChanceReadout)
     (projected : reading s (some t) = some read)
-    (unchanged : t.requests = LifecycleRequestChoice.initial) :
+    (unchanged : t.requests = LifecycleRequestChoice.initial) (legacy : t.reviewer = none) :
     source read fits =
       LifecycleStartChoice.chances LifecycleStartChoice.floor t.starts.counts
         (by norm_num [LifecycleStartChoice.floor]) fits s := by
-  simp only [reading,Option.bind_some] at projected
+  simp only [reading,Option.bind_some,legacy,Option.isNone_none,if_true] at projected
   split at projected
   · contradiction
   · cases projected
@@ -38,18 +38,19 @@ theorem startOnly (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     · rfl
     · rfl
     · rfl
-    · rfl
+    · simp [source,selectedReviewer,legacy,show LifecycleTrustChoice.learned LifecycleTrustChoice.initial = 1 from LifecycleReviewerTrust.startPrecision]
+      rfl
 
 /-- With the starting table unread, the recorded projection supplies the
 verified request comparison over the whole menu. -/
 theorem requestOnly (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     (read : LifecyclePreferenceTable.ChanceReadout)
     (projected : reading s (some t) = some read)
-    (unchanged : t.starts = LifecycleStartLearning.initial)
+    (unchanged : t.starts = LifecycleStartLearning.initial) (legacy : t.reviewer = none)
     (same : ∀ i, read.attempt i = LifecycleClick.prior s (.attemptFill i)) :
     source read fits = LifecycleRequestChoice.learnedChances fits s t.requests.counts := by
   have fill := funext same
-  simp only [reading,Option.bind_some] at projected
+  simp only [reading,Option.bind_some,legacy,Option.isNone_none,if_true] at projected
   split at projected
   · contradiction
   · cases projected
@@ -72,7 +73,8 @@ theorem requestOnly (t : Tables) (s : SavedOn V) (fits : Catalogue V)
       change LifecycleStartChoice.questionChance LifecycleStartChoice.floor t.starts.counts s i = _
       rw [seed,LifecycleStartChoice.questionChance,LifecycleStartChoice.seedStart]
       split <;> rfl
-    · rfl
+    · simp [source,selectedReviewer,legacy,show LifecycleTrustChoice.learned LifecycleTrustChoice.initial = 1 from LifecycleReviewerTrust.startPrecision]
+      rfl
 
 private theorem askedOnTable (c : LifecycleClick.ViewOn V) (s : SavedOn V) (i : String)
     (asked : i ∈ SituatedFitRow.requests c s) : i ∈ s.mission.rows.map (·.hole.id) := by
@@ -97,7 +99,7 @@ winners of the verified request-table comparison. -/
 theorem projectedRequests (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     (c : LifecycleClick.ViewOn V) (read : LifecyclePreferenceTable.ChanceReadout)
     {T : ℕ} (ht : 2 ≤ T) (projected : reading s (some t) = some read)
-    (unchanged : t.starts = LifecycleStartLearning.initial)
+    (unchanged : t.starts = LifecycleStartLearning.initial) (legacy : t.reviewer = none)
     (same : ∀ i, read.attempt i = LifecycleClick.prior s (.attemptFill i))
     (ordinary : SituatedNextMove.extra c s = [])
     (requests : SituatedFitRow.requests c s ≠ ∅) :
@@ -143,7 +145,7 @@ theorem projectedRequests (t : Tables) (s : SavedOn V) (fits : Catalogue V)
       (SituatedFitRow.allowed c fits s rs) ht = _
     rw [pred]
     all_goals rfl
-  rw [requestOnly t s fits read projected unchanged same]
+  rw [requestOnly t s fits read projected unchanged legacy same]
   simp only [SituatedChancesChoice.winners,ordinary,if_true,SituatedChancesChoice.ordinaryTrial,
     LifecycleRequestChoice.winners,LifecycleRequestChoice.trial,if_neg requests]
   change SituatedNextMove.winnersFor fits s ht rs (.inr (SituatedChancesChoice.requestedTrial c fits s used rs ht)) =
@@ -154,11 +156,11 @@ theorem projectedRequests (t : Tables) (s : SavedOn V) (fits : Catalogue V)
 as the separately verified first-try comparison. -/
 theorem projectedHoles (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     (c : LifecycleClick.ViewOn V) (read : LifecyclePreferenceTable.ChanceReadout)
-    (projected : reading s (some t) = some read) :
+    (projected : reading s (some t) = some read) (legacy : t.reviewer = none) :
     SituatedChancesChoice.holeTies c fits s (source read fits) =
       LifecycleStartChoice.holeTies LifecycleStartChoice.floor t.starts.counts c s := by
   have attempt (i : String) : read.attempt i = WholeClickTables.attemptPrior t.starts s i := by
-    simp only [reading,Option.bind_some] at projected
+    simp only [reading,Option.bind_some,legacy,Option.isNone_none,if_true] at projected
     split at projected
     · contradiction
     · cases projected
@@ -304,6 +306,7 @@ theorem openingWinner (i : WholeClick.ClickInputOn V) (s : SavedOn V)
     (c : LifecycleClick.ViewOn V) (ps : WholeClick.Supply V) (fits : Catalogue V)
     (read : LifecyclePreferenceTable.ChanceReadout) (a : LifecycleClick.Action)
     (unbounded : i.fuel = none)
+    (unmarked : WholeClickTables.reviewerNamed (some i.tables) = false)
     (projected : reading s (some i.tables) = some read)
     (available : SituatedMove.catalogue c (WholeClickTables.attach s (some read)) ps = .inr fits)
     (openRow : LifecycleClick.delivered s = false)
@@ -322,7 +325,8 @@ theorem openingWinner (i : WholeClick.ClickInputOn V) (s : SavedOn V)
     | some b => exact congrArg some (Finset.mem_singleton.mp (SituatedNextMove.member e))
   unfold WholeClick.openingPlan
   simp only [WholeClick.ClickInputOn.activeTables,if_true,projected,WholeClickTables.fromAttach,
-    Option.map_some,WholeClick.plan,unbounded,SituatedReplan.compare,SituatedMove.decideMove,
+    Option.map_some,unmarked,WholeClick.reviewedUnmarked,WholeClick.plan,unbounded,
+    SituatedReplan.compare,SituatedMove.decideMove,
     WholeClickTables.attachedDelivered,openRow,Bool.false_eq_true,if_false]
   have rewritten : SituatedMove.finish c before (show 2 ≤ WholeClick.plannedLength by decide)
       (SituatedMove.catalogue c before ps) (SituatedMove.inHand c before ps)
@@ -433,8 +437,15 @@ theorem firstLessonUsesScored (t : Tables) (s : SavedOn V) (fits : Catalogue V)
     (saved.trans (WholeClickTables.projectedFirstPrior _ _ _ _ projected fresh))
     within.1 within.2 whole⟩
 
-theorem reviewerFixed (r : LifecyclePreferenceTable.ChanceReadout) : r.reviewer.val = 9/10 :=
-  r.reviewer.property
+theorem reviewerFixed (s : SavedOn V) (t : Tables) (r : LifecyclePreferenceTable.ChanceReadout)
+    (legacy : t.reviewer = none) (projected : reading s (some t) = some r) :
+    r.reviewer.val = 9/10 := by
+  simp only [reading,Option.bind_some,legacy] at projected
+  split at projected
+  · contradiction
+  · cases projected
+    simp [selectedReviewer,legacy,show LifecycleTrustChoice.learned LifecycleTrustChoice.initial = 1 from LifecycleReviewerTrust.startPrecision,
+      LifecycleTrustChoice.readAgreementAtStart]
 
 end
 end DarkTower.WarMachine.WholeClickLiveReadings

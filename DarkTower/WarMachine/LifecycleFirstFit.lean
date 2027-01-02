@@ -92,11 +92,12 @@ theorem start_has_fit (x : StartInput) (q : FittedPattern Unit) (c : Cited body 
   rw [LifecyclePlanBoundary.startOf,LifecyclePlanBoundary.freeFacts _ free] at empty
   exact Finset.notMem_empty () (empty ▸ h (show () ∈ (start x).wantOf (row x).hole.id by simp [start]))
 
-/-- The independent judge supplies the receipt for the adequacy verdict. -/
-def proposal (p : FittedPattern V) (readThen : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
-    TypingObservation :=
+/-- The adequacy judge supplies this receipt. An older reply uses the
+earlier fit judge, while a new reply can name its own independent judge. -/
+def proposal (p : FittedPattern V) (readThen : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict)
+    (judge : Option String := none) : TypingObservation :=
   ⟨readThen p.square.thenYields, d, ⟨p.rowId,provisional.instrument,d.asObservationValue,
-    .low,p.reading.contentHash,p.fitter,p.judge,.externalJudgment receipt⟩,
+    .low,p.reading.contentHash,p.fitter,judge.getD p.judge,.externalJudgment receipt⟩,
     some (p.patternId,p.patternHash)⟩
 
 variable (x : StartInput) (h : CitedFit body ctx want (row x) p .fits)
@@ -294,7 +295,8 @@ def entryFor (t : Row) (o : TypingObservation) : TypingBreadcrumb :=
     if o.verdict = .adequate then { t.hole with typing := .typed o.proposal } else t.hole⟩
 
 def breadcrumb (t : Row) (p : FittedPattern V) (readThen : Finset V → HoleStatement)
-    (receipt : String) (d : TypingVerdict) := entryFor t (proposal p readThen receipt d)
+    (receipt : String) (d : TypingVerdict) (judge : Option String := none) :=
+  entryFor t (proposal p readThen receipt d judge)
 
 include ok in
 theorem validWrite (readThen : Finset V → HoleStatement) (receipt : String) (d : TypingVerdict) :
@@ -310,12 +312,12 @@ def replaceRow (t : Row) (b : TypingBreadcrumb) (u : Row) :=
   if u.hole.id = t.hole.id then { t with hole := b.after } else u
 
 def write (_ok : EligibleIndex body m trail cat i r) (readThen : Finset V → HoleStatement)
-    (receipt : String) (d : TypingVerdict) : Mission V B × List TypingBreadcrumb :=
+    (receipt : String) (d : TypingVerdict) (judge : Option String := none) : Mission V B × List TypingBreadcrumb :=
   let p := (cat.get i).1
   let b := breadcrumb r p readThen receipt d
   (if d = .adequate then
     { m with rows := m.rows.map (replaceRow r b), wantOf := Function.update m.wantOf r.hole.id p.square.thenYields }
-   else m, [b])
+   else m, [breadcrumb r p readThen receipt d judge])
 
 theorem fresh_agrees (x : StartInput) {q : FittedPattern Unit} {c : Context Unit} {w : Finset Unit}
     (h : CitedFit body c w (row x) q .fits)

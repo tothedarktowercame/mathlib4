@@ -1,7 +1,7 @@
 import DarkTower.WarMachine.WholeClickMove
 import DarkTower.WarMachine.LifecycleStartChoiceCore
 import DarkTower.WarMachine.LifecycleRequestChoiceCore
-import DarkTower.WarMachine.LifecycleReviewerTrust
+import DarkTower.WarMachine.LifecycleTrustChoice
 
 /-! Read and advance the machine tables from saved moves, below the click loop. -/
 namespace DarkTower.WarMachine.WholeClickTables
@@ -15,10 +15,12 @@ structure Tables where
   starts : LifecycleStartLearning.Table
   trust : LifecycleReviewerTrust.Table
   requests : LifecycleRequestChoice.Table
+  reviewLearning : LifecycleTrustChoice.LearningRecord := LifecycleTrustChoice.startLearning ∅
+  reviewer : Option LifecycleTrustChoice.ReviewerVersion := none
 
 def initial : Tables :=
   ⟨LifecycleStartLearning.initial, LifecycleReviewerTrust.initial LifecycleReviewerTrust.provisional,
-    LifecycleRequestChoice.initial⟩
+    LifecycleRequestChoice.initial,LifecycleTrustChoice.startLearning ∅,none⟩
 
 /-- At the ruled start the two available readers give today's prior,
 forecast and reviewer instrument. -/
@@ -252,23 +254,149 @@ def reviewerReceipts (m : MoveOn V) : List Receipt :=
       fun r => decide (m.before.trail.length ≤ r.later)
   | _ => []
 
+/-- Use only the original saved judgment's version. The schedule chooses
+which learner gets the receipt after its attribution has checked out. -/
+def reviewCalls (scheduled : Finset LifecycleReviewerTable.Key) (m : MoveOn V) :
+    List LifecycleTrustChoice.LearningCall :=
+  (reviewerReceipts m).filterMap (LifecycleTrustChoice.versionedCall scheduled m.after)
+
+def reviewerReplay (t : LifecycleTrustChoice.LearningRecord) (moves : List (MoveOn V)) :=
+  LifecycleTrustChoice.learnAll t (moves.flatMap (reviewCalls t.scheduled))
+
+theorem reviewerCut (t : LifecycleTrustChoice.LearningRecord) (xs ys : List (MoveOn V)) :
+    reviewerReplay t (xs ++ ys) = reviewerReplay (reviewerReplay t xs) ys := by
+  unfold reviewerReplay
+  rw [LifecycleTrustChoice.learnAllSchedule, List.flatMap_append]
+  simp only [LifecycleTrustChoice.learnAll, List.foldl_append]
+
+theorem reviewerReplayOnce (t : LifecycleTrustChoice.LearningRecord) (moves : List (MoveOn V)) :
+    reviewerReplay (reviewerReplay t moves) moves = reviewerReplay t moves := by
+  unfold reviewerReplay
+  rw [LifecycleTrustChoice.learnAllSchedule, LifecycleTrustChoice.learnAllOnce]
+
 def trustCarry (t : LifecycleReviewerTrust.Table) (rs : List Receipt) :=
   LifecycleReviewerTrust.carry LifecycleReviewerTrust.provisional LifecycleReviewerTable.seed t rs
 
-/-- The two enabled learners. The reviewer table travels with them at
-its start. The earlier reviewer replay remains an independent table reader. -/
+/-- Replay the three live learners in trail order. -/
 def replayLive (t : Tables) (moves : List (MoveOn V)) : Tables :=
   {t with
     starts := startReplay t.starts moves
     requests := LifecycleRequestChoice.carry LifecycleRequestTable.settings.2.2 t.requests
-      (moves.filterMap requestReceipt)}
+      (moves.filterMap requestReceipt)
+    reviewLearning := reviewerReplay t.reviewLearning moves}
 
 theorem replayLiveCut (t : Tables) (xs ys : List (MoveOn V)) :
     replayLive t (xs ++ ys) = replayLive (replayLive t xs) ys := by
-  simp only [replayLive, startCut, List.filterMap_append, LifecycleRequestChoice.betweenClicks]
+  simp only [replayLive, startCut, List.filterMap_append, LifecycleRequestChoice.betweenClicks, reviewerCut]
 
 def replay (t : Tables) (moves : List (MoveOn V)) : Tables :=
   {replayLive t moves with trust := trustCarry t.trust (moves.flatMap reviewerReceipts)}
+
+end
+end DarkTower.WarMachine.WholeClickTables
+
+namespace DarkTower.WarMachine.WholeClickLearnedReadings
+open LifecycleClick (SavedOn)
+open LifecycleFirstStep.Defaults (provisional)
+open LifecycleFirstFit (Catalogue)
+open LifecycleTrustChoice (learned)
+open SituatedTypingChoice.Forecast (pass passing)
+open SituatedChancesChoice (Chance Chances)
+open scoped Classical
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+/-- The later fill of an ordinary addition uses the learned start only for
+a fresh row, as in LifecycleStartChoice.requestChance. -/
+def futureFill (starts : LifecycleStartLearning.Table) (s : SavedOn V) (id : String) : ℚ :=
+  if LifecycleStartChoice.fresh s id then WholeClickTables.firstPrior starts
+  else provisional.adequacy
+
+theorem futureFillBounds (starts : LifecycleStartLearning.Table) (s : SavedOn V) (id : String) :
+    0 ≤ futureFill starts s id ∧ futureFill starts s id ≤ 1 := by
+  unfold futureFill
+  split
+  · exact LifecycleStartChoice.startBounds _ _ (by norm_num [LifecycleStartChoice.floor])
+  · norm_num [provisional]
+
+private theorem approvalBounds (z b : ℝ) (lo : 0 ≤ b) (hi : b ≤ 1) :
+    0 ≤ LifecycleTrustChoice.approval z b ∧ LifecycleTrustChoice.approval z b ≤ 1 := by
+  exact LifecycleTrustChoice.approvalBounds z b lo hi
+
+/-- The same guarded approval as LifecycleTrustChoice, with the fill
+component from LifecycleStartChoice. Named fits have no request factor. -/
+def typingChance (starts : LifecycleStartLearning.Table) (reviewer : LifecycleTrustChoice.TrustRecord)
+    (s : SavedOn V) (id : String) : Chance :=
+  let b : ℚ := SituatedHandOver.bound (LifecycleClick.typingBelief s id)
+  let f := futureFill starts s id
+  let a := LifecycleTrustChoice.approval (learned reviewer) b
+  have loB : (0 : ℝ) ≤ (SituatedHandOver.bound (LifecycleClick.typingBelief s id) : ℝ) := by
+    exact_mod_cast le_max_left (0:ℚ) (min 1 (LifecycleClick.typingBelief s id))
+  have hiB : (SituatedHandOver.bound (LifecycleClick.typingBelief s id) : ℝ) ≤ (1 : ℝ) := by
+    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 (LifecycleClick.typingBelief s id))
+  have ab : 0 ≤ a ∧ a ≤ 1 := approvalBounds _ _ loB hiB
+  have fb := futureFillBounds starts s id
+  have lo : (0:ℝ) ≤ f := by exact_mod_cast fb.1
+  have hi : (f:ℝ) ≤ 1 := by exact_mod_cast fb.2
+  have pb : 0 ≤ pass f ∧ pass f ≤ 1 := by rw [passing]; constructor <;> linarith
+  ⟨a * pass f, mul_nonneg ab.1 pb.1, mul_le_one₀ ab.2 pb.1 pb.2⟩
+
+def requestChance (starts : LifecycleStartLearning.Table) (requests : LifecycleRequestChoice.Table)
+    (reviewer : LifecycleTrustChoice.TrustRecord) (s : SavedOn V) (id : String) : Chance :=
+  let cover : ℝ := LifecycleRequestChoice.law requests.counts .full
+  let typing := typingChance starts reviewer s id
+  have b := LifecycleRequestChoice.lawBounds requests.counts .full
+  have lo : (0 : ℝ) ≤ (LifecycleRequestChoice.law requests.counts .full : ℝ) := by
+    exact_mod_cast b.1
+  have hi : (LifecycleRequestChoice.law requests.counts .full : ℝ) ≤ (1 : ℝ) := by
+    exact_mod_cast b.2
+  ⟨cover * typing.val, mul_nonneg lo typing.property.1,
+    mul_le_one₀ hi typing.property.1 typing.property.2⟩
+
+/-- Use one bounded scalar for the model and the result writer. -/
+def boundedAttempt (starts : LifecycleStartLearning.Table) (s : SavedOn V) (id : String) : ℚ :=
+  SituatedHandOver.bound (WholeClickTables.attemptPrior starts s id)
+
+theorem boundedAttemptBounds (starts : LifecycleStartLearning.Table) (s : SavedOn V) (id : String) :
+    0 ≤ boundedAttempt starts s id ∧ boundedAttempt starts s id ≤ 1 :=
+  ⟨le_max_left _ _, max_le zero_le_one (min_le_left _ _)⟩
+
+theorem boundedAttemptKeeps (starts : LifecycleStartLearning.Table) (s : SavedOn V) (id : String)
+    (lo : 0 ≤ WholeClickTables.attemptPrior starts s id)
+    (hi : WholeClickTables.attemptPrior starts s id ≤ 1) :
+    boundedAttempt starts s id = WholeClickTables.attemptPrior starts s id := by
+  simp [boundedAttempt,SituatedHandOver.bound,min_eq_right hi,max_eq_right lo]
+
+/-- Only the reading for the selected reviewer version is supplied.
+The review mark is a menu condition of the caller, not a probability. -/
+def chances (starts : LifecycleStartLearning.Table) (requests : LifecycleRequestChoice.Table)
+    (reviewer : LifecycleTrustChoice.TrustRecord) (fits : Catalogue V) (s : SavedOn V) : Chances fits :=
+  { request := requestChance starts requests reviewer s
+    typing := fun i => typingChance starts reviewer s (fits.get i).1.rowId
+    fill := boundedAttempt starts s
+    question := (LifecycleStartChoice.chances LifecycleStartChoice.floor starts.counts
+      (by norm_num [LifecycleStartChoice.floor]) fits s).question
+    review := (LifecycleTrustChoice.wholeChances fits s (learned reviewer)).review }
+
+end
+end DarkTower.WarMachine.WholeClickLearnedReadings
+
+namespace DarkTower.WarMachine.WholeClickTables
+open WholeClick (MoveOn)
+open LifecycleClick (Action)
+open LifecycleReviewerTable (Receipt)
+open scoped Classical
+noncomputable section
+variable {V : Type} [Fintype V] [DecidableEq V]
+
+def selectedReviewer (t : Tables) : LifecycleTrustChoice.TrustRecord :=
+  t.reviewer.elim LifecycleTrustChoice.initial t.reviewLearning.book
+
+def reviewerNamed (t : Option Tables) : Bool :=
+  t.any fun tables => (selectedReviewer tables).named
+
+@[simp] theorem reviewerNamedNone : reviewerNamed none = false := rfl
+@[simp] theorem reviewerNamedInitial : reviewerNamed (some initial) = false := rfl
 
 /-- Omit the projection when both rates are still at the starting
 readings. A first result can be recorded with precisely the old save. -/
@@ -277,12 +405,20 @@ def reading (s : LifecycleClick.SavedOn V) (t : Option Tables) :
   t.bind fun tables =>
     let b := firstPrior tables.starts
     let cover := LifecycleRequestChoice.law tables.requests.counts .full
-    if b = 1/2 ∧ cover = 1 then none
+    if tables.reviewer = none ∧ b = 1/2 ∧ cover = 1 then none
     else
+      let reviewer := selectedReviewer tables
+      let z := LifecycleTrustChoice.learned reviewer
       let ch := LifecycleStartChoice.chances LifecycleStartChoice.floor tables.starts.counts
         (by norm_num [LifecycleStartChoice.floor]) (V := V) [] s
+      let typing := match tables.reviewer with
+        | none => ch.request
+        | some _ => WholeClickLearnedReadings.typingChance tables.starts reviewer s
       some ⟨b, ⟨cover,LifecycleRequestChoice.lawBounds _ _⟩,
-        ⟨_,rfl⟩, ch.fill,ch.request,ch.question⟩
+        ⟨LifecycleTrustChoice.readAgreement z, LifecycleTrustChoice.readAgreementBounds _⟩,
+        (if tables.reviewer.isNone then ch.fill else WholeClickLearnedReadings.boundedAttempt tables.starts s),
+        typing,ch.question,tables.reviewer.map (fun k => (k.reviewer,k.instructionsHash)),
+        decide (z ≠ 1)⟩
 
 @[simp] theorem readingNone (s : LifecycleClick.SavedOn V) :
     reading s none = none := rfl
@@ -290,7 +426,7 @@ def reading (s : LifecycleClick.SavedOn V) (t : Option Tables) :
 @[simp] theorem readingInitial (s : LifecycleClick.SavedOn V) :
     reading s (some initial) = none := by
   simp only [reading, Option.bind_some]
-  exact if_pos ⟨LifecycleStartChoice.seedStart,LifecycleRequestChoice.startCover⟩
+  exact if_pos ⟨rfl,LifecycleStartChoice.seedStart,LifecycleRequestChoice.startCover⟩
 
 def source (read : LifecyclePreferenceTable.ChanceReadout) : SituatedChancesChoice.Source V :=
   fun fits =>
@@ -302,7 +438,175 @@ def source (read : LifecyclePreferenceTable.ChanceReadout) : SituatedChancesChoi
           mul_le_one₀ hi q.property.1 q.property.2⟩
       typing := fun i => read.typing (fits.get i).1.rowId
       fill := read.attempt
-      question := read.question }
+      question := read.question
+      review := if read.useReviewLaw then
+        some (LifecycleTrustChoice.reviewLawAt read.reviewer.val read.reviewer.property)
+        else none }
+
+/-- A versioned live projection supplies the very same comparison as
+the named readings proved separately for the Clojure entry point. -/
+theorem sourceSelected (s : LifecycleClick.SavedOn V) (t : Tables) (k : LifecycleTrustChoice.ReviewerVersion)
+    (picked : t.reviewer = some k) (read : LifecyclePreferenceTable.ChanceReadout)
+    (projected : reading s (some t) = some read) (fits : LifecycleFirstFit.Catalogue V) :
+    source read fits = WholeClickLearnedReadings.chances
+      t.starts t.requests (t.reviewLearning.book k) fits s := by
+  simp only [reading,Option.bind_some,picked,Option.some_ne_none,false_and,if_false] at projected
+  cases projected
+  have book : selectedReviewer t = t.reviewLearning.book k := by simp [selectedReviewer,picked]
+  rw [book]
+  apply SituatedChancesChoice.Chances.ext
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · simp only [source,WholeClickLearnedReadings.chances,LifecycleTrustChoice.wholeChances]
+    split_ifs <;> simp_all
+
+theorem sourceAttemptBounded (s : LifecycleClick.SavedOn V) (t : Tables)
+    (k : LifecycleTrustChoice.ReviewerVersion) (picked : t.reviewer = some k)
+    (read : LifecyclePreferenceTable.ChanceReadout) (projected : reading s (some t) = some read)
+    (id : String) : 0 ≤ read.attempt id ∧ read.attempt id ≤ 1 := by
+  let ps : LifecycleFirstFit.Catalogue V := []
+  have h := congrArg (fun ch : SituatedChancesChoice.Chances ps => ch.fill id)
+    (sourceSelected s t k picked read projected ps)
+  change read.attempt id = WholeClickLearnedReadings.boundedAttempt t.starts s id at h
+  rw [h]
+  exact WholeClickLearnedReadings.boundedAttemptBounds t.starts s id
+
+def stampTyping (read : LifecyclePreferenceTable.ChanceReadout) (e : LifecycleClick.EntryOn V) :
+    LifecycleClick.EntryOn V :=
+  match e,read.reviewerVersion with
+  | .typing b omitted said found covered words _, some (seat, hash) =>
+    if seat = b.observation.evidence.judge then
+      .typing (LifecycleTrustChoice.typingBreadcrumbAt read.reviewer.val b.before b.observation)
+        omitted said found covered words (some (seat,hash))
+    else e
+  | _,_ => e
+
+theorem stampedBelief (read : LifecyclePreferenceTable.ChanceReadout)
+    (b : LifecycleHole.TypingBreadcrumb) (omitted found covered : Finset V)
+    (said : LifecycleHole.TypingVerdict) (words seat hash : String)
+    (version : read.reviewerVersion = some (seat,hash)) (judge : seat = b.observation.evidence.judge) :
+    stampTyping read (.typing b omitted said found covered words : LifecycleClick.EntryOn V) =
+      .typing (LifecycleTrustChoice.typingBreadcrumbAt read.reviewer.val b.before b.observation)
+        omitted said found covered words (some (seat,hash)) := by
+  simp [stampTyping,version,judge]
+
+/-- At the seed the new provenance is already observable on the first
+accepted typed entry, before any check could teach the reviewer. -/
+theorem seededStampChangesEntry (read : LifecyclePreferenceTable.ChanceReadout)
+    (b : LifecycleHole.TypingBreadcrumb) (omitted found covered : Finset V)
+    (said : LifecycleHole.TypingVerdict) (words seat hash : String)
+    (version : read.reviewerVersion = some (seat,hash)) (judge : seat = b.observation.evidence.judge) :
+    stampTyping read (.typing b omitted said found covered words : LifecycleClick.EntryOn V) ≠
+      .typing b omitted said found covered words := by
+  rw [stampedBelief _ _ _ _ _ _ _ _ _ version judge]
+  intro eq
+  injection eq
+  contradiction
+
+/-- The selected reviewer is checked before keeping any result of the
+ordinary or replacement writer. A different seat leaves the row as it was. -/
+def reviewedTyping (action : Action) (verdict : LifecycleClick.VerdictOn V)
+    (before after : LifecycleClick.SavedOn V) : LifecycleClick.SavedOn V :=
+  match action, verdict, LifecycleClick.chanceReading before with
+  | .typeHole .., .typing p _ _ _ _ _ judge, some read =>
+    match read.reviewerVersion with
+    | none => after
+    | some (seat, _) =>
+      let who := judge.getD p.judge
+      if who ≠ seat then
+        {before with trail := before.trail ++
+          [.rejected action .wrongTypingReviewer (LifecycleClick.describe verdict)]}
+      else {after with trail := after.trail.take before.trail.length ++
+        (after.trail.drop before.trail.length).map (stampTyping read)}
+  | _,_,_ => after
+
+theorem wrongTypingReviewer (action : Action) (i : String) (key : String × String)
+    (p : LifecyclePatternInput.FittedPattern V) (q receipt words : String)
+    (v : LifecycleHole.TypingVerdict) (omitted : Finset V) (judge : Option String)
+    (before after : LifecycleClick.SavedOn V) (read : LifecyclePreferenceTable.ChanceReadout)
+    (seat hash : String) (typed : action = .typeHole i key)
+    (projected : LifecycleClick.chanceReading before = some read)
+    (selected : read.reviewerVersion = some (seat, hash)) (wrong : judge.getD p.judge ≠ seat) :
+    let verdict := LifecycleClick.VerdictOn.typing p q receipt v omitted words judge
+    reviewedTyping action verdict before after =
+      {before with trail := before.trail ++
+        [.rejected action .wrongTypingReviewer (LifecycleClick.describe verdict)]} := by
+  subst action
+  simp only [reviewedTyping, projected, selected, if_pos wrong]
+
+
+
+/-- The shared ordinary writer takes the evidence judge from the typing
+reply. Retyping calls the same writer after clearing the old statement. -/
+theorem typingWriterEvidence (c : LifecycleClick.ViewOn V) (before : LifecycleClick.SavedOn V)
+    (id : String) (key : String × String) (p : LifecyclePatternInput.FittedPattern V)
+    (q receipt words : String) (d : LifecycleHole.TypingVerdict) (omitted : Finset V)
+    (judge : Option String) (attempt : Option (String → ℚ)) (b : LifecycleHole.TypingBreadcrumb)
+    (so ff cc : Finset V) (said : LifecycleHole.TypingVerdict) (ws : String)
+    (pair : Option (String × String))
+    (written : (LifecycleClick.apply c before (.typeHole id key)
+      (.typing p q receipt d omitted words judge) attempt).trail =
+      before.trail ++ [.typing b so said ff cc ws pair]) :
+    b.observation.evidence.judge = judge.getD p.judge := by
+  simp only [LifecycleClick.apply] at written
+  split at written
+  · split at written
+    · simp only [LifecycleFirstFit.write,List.map_cons,List.map_nil,
+        List.append_cancel_left_eq,List.cons.injEq,LifecycleClick.EntryOn.typing.injEq] at written
+      rw [← written.1.1]
+      rfl
+    · simp at written
+  · split at written <;> simp at written
+
+/-- On an accepted typing, the entry uses the exact guarded, rounded
+rational carried in the same live readout as the plan's likelihood. -/
+theorem reviewedTypingWrites (i : String) (key : String × String)
+    (p : LifecyclePatternInput.FittedPattern V) (q receipt words : String)
+    (v : LifecycleHole.TypingVerdict) (omitted found covered : Finset V) (judge : Option String)
+    (before after : LifecycleClick.SavedOn V) (read : LifecyclePreferenceTable.ChanceReadout)
+    (seat hash : String) (b : LifecycleHole.TypingBreadcrumb)
+    (projected : LifecycleClick.chanceReading before = some read)
+    (selected : read.reviewerVersion = some (seat, hash))
+    (right : judge.getD p.judge = seat)
+    (evidence : b.observation.evidence.judge = seat)
+    (written : after.trail = before.trail ++ [.typing b omitted v found covered words]) :
+    let a := LifecycleClick.Action.typeHole i key
+    let verdict := LifecycleClick.VerdictOn.typing p q receipt v omitted words judge
+    reviewedTyping a verdict before after =
+      {after with trail := before.trail ++ [.typing
+        (LifecycleTrustChoice.typingBreadcrumbAt read.reviewer.val b.before b.observation)
+        omitted v found covered words (some (seat,hash))]} := by
+  simp only [reviewedTyping, projected, selected, if_neg (not_not_intro right), written,
+    List.take_left,List.drop_left,List.map_cons,List.map_nil]
+  rw [stampedBelief _ _ _ _ _ _ _ _ _ selected evidence.symm]
+
+
+
+/-- For an accepted typed entry, the newest trail value and the next
+reader's belief are the selected rate for an approval, its complement
+for a refusal. The text test is the ordinary reader's test. -/
+theorem carriedTypedBelief (s : LifecycleClick.SavedOn V)
+    (read : LifecyclePreferenceTable.ChanceReadout) (b : LifecycleHole.TypingBreadcrumb)
+    (omitted found covered : Finset V) (said : LifecycleHole.TypingVerdict)
+    (words seat hash : String)
+    (same : ∃ r ∈ s.mission.rows, r.hole.id = b.before.id ∧
+      b.observation.evidence.artifactRevision = r.hole.place.reading.contentHash) :
+    let written := LifecycleTrustChoice.typingBreadcrumbAt read.reviewer.val b.before b.observation
+    let t := {s with trail := s.trail ++ [.typing written omitted said found covered words (some (seat,hash))]}
+    LifecycleClick.typingBelief t b.before.id = written.posteriorAdequate ∧
+      written.posteriorAdequate = LifecycleTrustChoice.posteriorAt read.reviewer.val b.observation.verdict := by
+  refine ⟨?_,rfl⟩
+  simp [LifecycleClick.typingBelief,List.reverse_append,same]
+
+theorem scoredReviewerAgreement (read : LifecyclePreferenceTable.ChanceReadout)
+    (enabled : read.useReviewLaw = true) (fits : LifecycleFirstFit.Catalogue V) :
+    ∃ law, (source read fits).review = some law ∧
+      law.channel true .adequate = (read.reviewer.val : ℝ) ∧
+      law.channel true .inadequate = 1 - (read.reviewer.val : ℝ) := by
+  refine ⟨LifecycleTrustChoice.reviewLawAt read.reviewer.val read.reviewer.property,?_,rfl,rfl⟩
+  simp [source,enabled]
 
 def attach (s : LifecycleClick.SavedOn V) (read : Option LifecyclePreferenceTable.ChanceReadout) :
     LifecycleClick.SavedOn V :=
@@ -342,12 +646,13 @@ theorem applyAttached (s : LifecycleClick.SavedOn V) (read : LifecyclePreference
 
 theorem projectedSeedAttempt (t : Tables) (s : LifecycleClick.SavedOn V)
     (read : LifecyclePreferenceTable.ChanceReadout) (projected : reading s (some t) = some read)
-    (seed : t.starts = LifecycleStartLearning.initial) (id : String) :
+    (seed : t.starts = LifecycleStartLearning.initial) (legacy : t.reviewer = none) (id : String) :
     read.attempt id = LifecycleClick.storedPrior s id := by
   simp only [reading,Option.bind_some] at projected
   split at projected
   · contradiction
   · cases projected
+    simp only [legacy,Option.isNone_none,if_true]
     change attemptPrior t.starts s id = _
     rw [seed]
     exact priorAsStored s id
@@ -412,7 +717,12 @@ theorem projectedFirstPrior (t : Tables) (s : LifecycleClick.SavedOn V)
   split at projected
   · contradiction
   · cases projected
-    simp [LifecycleStartChoice.chances,LifecycleStartChoice.prior,fresh,firstPrior]
+    cases version : t.reviewer
+    · simp [LifecycleStartChoice.chances,LifecycleStartChoice.prior,fresh,firstPrior]
+    · have h := LifecycleStartChoice.startBounds LifecycleStartChoice.floor t.starts.counts
+          (by norm_num [LifecycleStartChoice.floor])
+      simp [WholeClickLearnedReadings.boundedAttempt,attemptPrior,LifecycleStartChoice.prior,
+        fresh,firstPrior,SituatedHandOver.bound,h.2,max_eq_right h.1]
 
 structure DroppedFirstLesson where
   savedPrior : ℚ

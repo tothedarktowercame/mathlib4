@@ -240,15 +240,16 @@ theorem rowStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V) (p
       exact same
   · split <;> exact same
   · split
-    · rename_i keyId k p q receipt d omitted words h
+    · rename_i keyId k p q receipt d omitted words _ h
       split
       · cases (typingRead d (omitted ∪ LifecycleClick.missing s keyId p)).1
         · have e := h.choose_spec.1.listed
           rw [rows] at e
           have eq := List.mem_singleton.mp e
-          simp [oneRow,LifecycleFirstFit.write,rows,eq,LifecycleFirstFit.replaceRow,
-            LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
-            id,scope,empty]
+          simp only [LifecycleFirstFit.write]
+          rw [eq]
+          simp [oneRow,rows,LifecycleFirstFit.replaceRow,LifecycleFirstFit.breadcrumb,
+            LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,id,scope,empty]
         · exact same
       · exact same
     · split <;> exact same
@@ -333,11 +334,11 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
     (one : ∀ r ∈ s.mission.rows, r.hole.id = i → r.hole.typing = .untyped →
       s.mission.wantOf i = {x}) :
     LifecycleClick.singleHistory (apply c s a v) i x := by
-  intro b named said found covered words mem id
+  intro b named said found covered words reviewer mem id
   have batch (r : String) (xs : List (LifecyclePatternInput.FittedPattern V × String × LifecycleClick.FitReply))
-      (t : SavedOn V) (m : EntryOn.typing b named said found covered words ∈
+      (t : SavedOn V) (m : EntryOn.typing b named said found covered words reviewer ∈
         (xs.foldl (LifecycleClick.recordFit c r) t).trail) :
-      EntryOn.typing b named said found covered words ∈ t.trail := by
+      EntryOn.typing b named said found covered words reviewer ∈ t.trail := by
     induction xs generalizing t with
     | nil => exact m
     | cons hd tl ih =>
@@ -345,33 +346,33 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       simp only [LifecycleClick.recordFit,List.mem_append,List.mem_singleton] at h
       exact h.resolve_right (by split_ifs <;> simp)
   have noTyping (row : String) (moves : List (LifecycleClick.MoveFor V)) :
-      EntryOn.typing b named said found covered words ∉ LifecycleClick.supplyTrail c s row moves := by
+      EntryOn.typing b named said found covered words reviewer ∉ LifecycleClick.supplyTrail c s row moves := by
     unfold LifecycleClick.supplyTrail
     dsimp only
     split_ifs <;> simp
   cases a <;> cases v <;> dsimp only [apply] at mem <;>
-    try exact old _ _ _ _ _ _ mem id
+    try exact old _ _ _ _ _ _ _ mem id
   all_goals try exact (plain : False).elim
   all_goals try
     rw [List.mem_append,or_iff_left (noTyping _ _)] at mem
-    exact old _ _ _ _ _ _ mem id
+    exact old _ _ _ _ _ _ _ mem id
   all_goals try split at mem
   all_goals try split at mem
-  all_goals try exact old _ _ _ _ _ _ (batch _ _ _ mem) id
+  all_goals try exact old _ _ _ _ _ _ _ (batch _ _ _ mem) id
   all_goals try split at mem
   all_goals try split at mem
   all_goals try rw [LifecycleSplit.restoreTrail] at mem
   all_goals try
     simp only [writeFill,List.mem_append,List.mem_singleton] at mem
-    have prev : EntryOn.typing b named said found covered words ∈ s.trail := by
+    have prev : EntryOn.typing b named said found covered words reviewer ∈ s.trail := by
       rcases mem with prev|new
       · exact prev
       · cases new
-    exact old _ _ _ _ _ _ prev id
-  · rename_i row k p q receipt d omitted words h valid
+    exact old _ _ _ _ _ _ _ prev id
+  · rename_i row k p q receipt d omitted words _ h valid
     simp only [LifecycleFirstFit.write,List.map_cons,List.map_nil,List.mem_append,List.mem_singleton] at mem
     rcases mem with prev|new
-    · exact old _ _ _ _ _ _ prev id
+    · exact old _ _ _ _ _ _ _ prev id
     · cases new
       have eq := h.choose_spec.2.1
       have same : row = i := eq.symm.trans id
@@ -384,10 +385,10 @@ theorem singleStep (s : SavedOn V) (c : ViewOn V) (a : Action) (v : VerdictOn V)
       · exact Finset.sdiff_subset.trans Finset.inter_subset_left
   · simp only [LifecycleSplit.askReply] at mem
     split at mem
-    · exact old _ _ _ _ _ _ (by simpa using mem) id
-    · exact old _ _ _ _ _ _ (by simpa using mem) id
+    · exact old _ _ _ _ _ _ _ (by simpa using mem) id
+    · exact old _ _ _ _ _ _ _ (by simpa using mem) id
   · simp [LifecycleSplit.reviewReply,closed] at mem
-    exact old _ _ _ _ _ _ mem id
+    exact old _ _ _ _ _ _ _ mem id
 
 /-- A typed row can be split after a worker report. Neither a child
 nor a restored parent can be an untyped row in a reached history. -/

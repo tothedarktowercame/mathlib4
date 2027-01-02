@@ -94,7 +94,7 @@ abbrev requestBounds (s : SavedOn V) (i : String) := SituatedHandOver.requestBou
 theorem freshRequestChance (i : String)
     (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
       o.holeId = i → a.typingAfter = none)
-    (h : ∀ b omitted said found covered words, LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
+    (h : ∀ b omitted said found covered words reviewer, LifecycleClick.EntryOn.typing b omitted said found covered words reviewer ∈ s.trail → b.before.id ≠ i) :
     requestChance s i = added := by
   unfold requestChance SituatedHandOver.requestChance LifecycleClick.typingBelief
   rw [List.findSome?_eq_none_iff.mpr]
@@ -102,8 +102,8 @@ theorem freshRequestChance (i : String)
   intro a ha
   cases a <;> try rfl
   case typing =>
-    rename_i b omitted said found covered words
-    exact if_neg (fun m => h b omitted said found covered words (List.mem_reverse.mp ha) m.1)
+    rename_i b omitted said found covered words reviewer
+    exact if_neg (fun m => h b omitted said found covered words reviewer (List.mem_reverse.mp ha) m.1)
   case fill =>
     rename_i q o p b ids audit
     cases audit with
@@ -135,10 +135,10 @@ def prediction := SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate
 theorem freshPrediction
     (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
       a.typingAfter = none)
-    (named : ∀ i : I fits, ∀ b omitted said found covered words,
-    LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ (fits.get i).1.rowId)
-    (h : ∀ i ∈ rs, ∀ b omitted said found covered words,
-    LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
+    (named : ∀ i : I fits, ∀ b omitted said found covered words reviewer,
+    LifecycleClick.EntryOn.typing b omitted said found covered words reviewer ∈ s.trail → b.before.id ≠ (fits.get i).1.rowId)
+    (h : ∀ i ∈ rs, ∀ b omitted said found covered words reviewer,
+    LifecycleClick.EntryOn.typing b omitted said found covered words reviewer ∈ s.trail → b.before.id ≠ i) :
     prediction c fits s rs = SituatedHandOver.predict (attempts c s) s.mission.wantOf (rate s)
       (yields fits s rs) (fun _ => added) (SituatedHandOver.rateBounds s)
       (by intro; rw [added,SituatedTypingChoice.Forecast.fresh]; norm_num)

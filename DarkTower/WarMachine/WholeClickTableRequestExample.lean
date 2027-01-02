@@ -56,10 +56,21 @@ private theorem requestField (n : ℕ) : (requestInput n).fed = WholeClick.Split
     dsimp only [requestInput]
     split <;> rfl
 
+theorem requestClean (n : ℕ) : invalidSavedBelief (requestInput n) = none := by
+  have invariant : WholeClickBeliefCheck.saved mission = true := by
+    rw [WholeClickBeliefCheck.saved]
+    norm_num [mission,mixed,LifecycleFirstFit.Example.two,other,LifecycleStart.row,
+      LifecycleFirstFit.Example.mission,LifecycleFirstFit.Example.ctx0,
+      WholeClickBeliefCheck.row,WholeClickBeliefCheck.entry,WholeClickBeliefCheck.probability]
+  unfold invalidSavedBelief
+  simp [requestInput,WholeClick.SplitExample.freshRaw,
+    WholeClick.SplitExample.mission,WholeClick.Example.raw,SelectionMissionField.Example.row,
+    a,b,e,SelectionMissionField.Row.id,invariant]
+
 /-- The scored field actually dispatches the constructed request
 fixture. Its saved fit and table remain the input of the opening plan. -/
 theorem requestReady (n : ℕ) :
-    WholeClick.decide (requestInput n) true = .work (run WholeClick.SplitExample.freshRaw) 1
+    WholeClick.admittedDecision (requestInput n) true = .work (run WholeClick.SplitExample.freshRaw) 1
       WholeClick.SplitExample.mission input mission requestView
       (openingPlan (requestInput n) mission requestView [alt] true) [alt] := by
   have found : lookup (requestInput n) 1 = some WholeClick.SplitExample.mission := by
@@ -72,6 +83,7 @@ theorem requestReady (n : ℕ) :
     simp only [LifecycleRequestTable.Example.mission,mixed,LifecycleFirstFit.Example.two,
       List.mem_cons,List.not_mem_nil,or_false] at hr
     rcases hr with rfl | rfl <;> exact ⟨rfl,rfl⟩
+  rw [admittedDecisionClean _ (requestClean n)]
   unfold WholeClick.decide
   dsimp only
   simp only [requestField,WholeClick.SplitExample.pickedFirst,found]
@@ -168,7 +180,7 @@ private theorem openingRequestWinners (n : ℕ) (read : LifecyclePreferenceTable
     rw [SituatedFitRow.requests,offers]
     exact nonempty
   have h := WholeClickLiveReadings.projectedRequests (requestHistory n) before catalogue requestView
-    read h4 readBefore rfl (fun i => (attachedPrior mission read i).symm) (requestPlain read) requested
+    read h4 readBefore rfl rfl (fun i => (attachedPrior mission read i).symm) (requestPlain read) requested
   exact h.trans (WholeClickLiveReadings.requestsIgnoreCarrier (requestHistory n).requests
     mission catalogue requestView read h4 nonempty (requestPriorSame n read projected))
 
@@ -181,7 +193,7 @@ private theorem openingRequest (n : ℕ) (reply : ReplyOn (Fin 3)) (chosen : Lif
     ((click (requestInput n) reply true).moves.head?).map MoveOn.action = some chosen := by
   have choice := (openingRequestWinners n read projection).trans wins
   obtain ⟨p,h,picked⟩ := WholeClickLiveReadings.openingWinner (requestInput n) mission requestView
-    [alt] catalogue read chosen rfl projection (requestCatalogue read (requestPriorSame n read projection)) requestOpen choice
+    [alt] catalogue read chosen rfl rfl projection (requestCatalogue read (requestPriorSame n read projection)) requestOpen choice
     (by rw [WholeClickLiveReadings.attachedActions _ _ _ (requestPriorSame n read projection)]; exact offered) work
   exact firstLearningMove (requestInput n) reply (run WholeClick.SplitExample.freshRaw)
     1 WholeClick.SplitExample.mission input mission requestView [alt] chosen p h (requestReady n) picked

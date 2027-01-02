@@ -57,7 +57,7 @@ def failedTrace (fill wait : Measurement) : Trace :=
     else afterReceipt tried (attemptCost fill)), LifecycleClick.seen x,
    if receipt.level.isNone then .unmeasured fill else .returned reason,
    some .noList,[LifecycleClick.pattern x],
-   if receipt.level.isNone then none else some ⟨"return",.stop,wait⟩,none⟩
+   if receipt.level.isNone then none else some ⟨"return",.stop,wait⟩,none,false⟩
 
 theorem typeStepFor (x : StartInput) (cost : Option LifecyclePreferenceTable.Readout) :
     let start := {LifecycleClick.fitted x q with current := cost}
@@ -311,13 +311,13 @@ theorem nextPlan (ps : Supply Unit) : plan attempt.after (seen x) ps = .act ques
 /-- The scripted caller repeats the worker report instead of answering the new split question. -/
 theorem whole :
     click i₁ reply = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt,asked],asked.after,seen x,.lengthReached 4,some .noList,[pattern x],none,none⟩ ∧
+      ⟨[fitStep,typeStep,attempt,asked],asked.after,seen x,.lengthReached 4,some .noList,[pattern x],none,none,false⟩ ∧
     storeAt i₁.saved (click i₁ reply) 3 "a" = some attempt.after ∧
     store' i₁ reply "a" = some saved ∧
     (replay "a" [(fitStep.action,v₀),(typeStep.action,v₁),(.attemptFill "initial",answer)]
       i₁.saved (LifecycleClick.resume x none) (seen x)).1 "a" = some attempt.after := by
   have eq : click i₁ reply = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt,asked],asked.after,seen x,.lengthReached 4,some .noList,[pattern x],none,none⟩ := by
+      ⟨[fitStep,typeStep,attempt,asked],asked.after,seen x,.lengthReached 4,some .noList,[pattern x],none,none,false⟩ := by
     rw [firstMoves reply rfl rfl]
     simp only [driveStepDefault,driveZero,performed,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") answer = attempt from rfl,
       show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") answer).2 = seen x from rfl,
@@ -371,7 +371,7 @@ theorem whole :
       List.append_nil,gone]
     rw [persistedPassive _ _ askedCurrent]
     rfl
-  simp only [replay,List.tail_nil,List.head?_nil,Option.getD_none,resultOf,Bool.false_eq_true,if_false,show (SituatedMove.step (seen x) (LifecycleClick.resume x none) fitStep.action v₀).1 =
+  simp only [replay,List.tail_nil,List.head?_nil,Option.getD_none,resultOf,Option.isSome_none,Bool.false_eq_true,if_false,show (SituatedMove.step (seen x) (LifecycleClick.resume x none) fitStep.action v₀).1 =
       LifecycleClick.fitted x q from firstSteps.1,
     show (SituatedMove.step (seen x) (LifecycleClick.resume x none) fitStep.action v₀).2 = seen x from rfl,
     show (SituatedMove.step (seen x) (LifecycleClick.fitted x q) typeStep.action v₁).1 =

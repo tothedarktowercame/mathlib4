@@ -32,22 +32,22 @@ theorem requestReading (n : ℕ) (positive : 0 < n) :
     · have h : (0 : ℚ) < n := by exact_mod_cast positive
       linarith
     · positivity
-  have notSeed : ¬ (firstPrior (requestHistory n).starts = 1/2 ∧
+  have notSeed : ¬ ((requestHistory n).reviewer = none ∧ firstPrior (requestHistory n).starts = 1/2 ∧
       LifecycleRequestChoice.law (requestHistory n).requests.counts .full = 1) :=
-    fun h => below.ne h.2
+    fun h => below.ne h.2.2
   simp only [reading,Option.bind_some,if_neg notSeed]
   exact ⟨_,rfl⟩
 
 theorem requestPriorSame (n : ℕ) (read : LifecyclePreferenceTable.ChanceReadout)
     (projected : reading mission (some (requestHistory n)) = some read) (i : String) :
     read.attempt i = LifecycleClick.prior mission (.attemptFill i) :=
-  (projectedSeedAttempt _ _ _ projected rfl i).trans (LifecycleClick.priorWithoutReading _ _ rfl).symm
+  (projectedSeedAttempt _ _ _ projected rfl rfl i).trans (LifecycleClick.priorWithoutReading _ _ rfl).symm
 
 theorem actualWinners (n : ℕ) (read : LifecyclePreferenceTable.ChanceReadout)
     (readout : reading mission (some (requestHistory n)) = some read) :
     SituatedChancesChoice.winners requestView catalogue mission (source read catalogue) h4 =
       LifecycleRequestChoice.winners requestView catalogue mission h4 (requestHistory n).requests := by
-  apply WholeClickLiveReadings.projectedRequests _ _ _ _ _ _ readout rfl (requestPriorSame n read readout)
+  apply WholeClickLiveReadings.projectedRequests _ _ _ _ _ _ readout rfl rfl (requestPriorSame n read readout)
     LifecycleRequestChoice.OrderedExample.noExtra
   change LifecycleRequestChoice.OrderedExample.requests ≠ ∅
   rw [LifecycleRequestChoice.OrderedExample.requestList]

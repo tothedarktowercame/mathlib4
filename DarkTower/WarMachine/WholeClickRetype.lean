@@ -1169,7 +1169,7 @@ theorem transition (n : ℕ) (firstTies nextTies : List (Option Action))
         (SituatedRetyping.byConvention (some w) nextTies).toList ∧
       (trace n).moves.length = 4 := by
     unfold chose at startChoice workChoice changeChoice passChoice
-    simp only [trace,show plannedLength = 4 from rfl,driveStepDefault,driveZero,Option.map_none,startChoice,workChoice,changeChoice,passChoice,
+    simp only [trace,show plannedLength = 4 from rfl,driveStepDefault,driveZero,Option.map_none,Option.isSome_none,startChoice,workChoice,changeChoice,passChoice,
       performed,step,onlyOld,firstWork,change,lastWork,v,v',
       show reply ready view old = firstAnswer from rfl,show reply failed view fresh = answer from rfl,
       show resultOf ready view old firstAnswer none true = typed from rfl,

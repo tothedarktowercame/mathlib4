@@ -33,7 +33,7 @@ theorem operatorReturn :
     let s := SituatedMove.Example.operator x
     let ds : LifecycleClick.ReturnReasons := [("initial",[.operator])]
     click (atSave s) replies = .work (run raw) "a" (.returned ds)
-      ⟨[],s,fixtureView "a",.returned ds,some .noList,[],none,none⟩ ∧
+      ⟨[],s,fixtureView "a",.returned ds,some .noList,[],none,none,false⟩ ∧
     store' (atSave s) replies "a" = some (LifecycleClick.appendReturn s ds false) :=
   stoppedAt _ (by simp [atSave,ClickInputOn.fed,WholeClickDelivered.feedOn,WholeClickDelivered.markOn,
     input3,i₁,raw,show a.id = "a" from rfl,show b.id = "b" from rfl,show e.id = "e" from rfl,
@@ -48,7 +48,7 @@ theorem missingFit :
     let s := LifecycleClick.fitted x q
     let k := LifecycleClick.key (LifecycleClick.pattern x)
     click (atSave s) replies = .work (run raw) "a" (.missingPattern "initial" k)
-      ⟨[],s,fixtureView "a",.missingPattern "initial" k,some .noList,[],none,none⟩ ∧
+      ⟨[],s,fixtureView "a",.missingPattern "initial" k,some .noList,[],none,none,false⟩ ∧
     store' (atSave s) replies = (atSave s).saved := by
   let s := LifecycleClick.fitted x q
   have id : s.mission.entry.id = "a" := by rw [show s = _ from LifecycleClick.fittedOne x q]; rfl

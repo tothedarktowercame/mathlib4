@@ -221,7 +221,7 @@ def typingChance (i : String) := SituatedFitRow.requestChance s i
 theorem fresh (i : String)
     (noFault : ∀ q o p b ids a, LifecycleClick.EntryOn.fill q o p b ids (some a) ∈ s.trail →
       o.holeId = i → a.typingAfter = none)
-    (h : ∀ b omitted said found covered words, LifecycleClick.EntryOn.typing b omitted said found covered words ∈ s.trail → b.before.id ≠ i) :
+    (h : ∀ b omitted said found covered words reviewer, LifecycleClick.EntryOn.typing b omitted said found covered words reviewer ∈ s.trail → b.before.id ≠ i) :
     typingChance s i = added :=
   SituatedFitRow.freshRequestChance s i noFault h
 

@@ -252,7 +252,7 @@ theorem refusedFirst :
       let b := step (state x .untyped (1/2) l) (seen x) (.fitRow "initial") .nothing
       let c := step (state x .untyped (1/2) (l ++ [mismatch])) (seen x) (.fitRow "initial") .nothing
       let e := step (state x .untyped (1/2) (l ++ [mismatch,mismatch])) (seen x) (.fitRow "initial") .nothing
-      ⟨[a,b,c,e],before,seen x,.lengthReached 4,some .noList,[pattern x],none,none⟩ := by
+      ⟨[a,b,c,e],before,seen x,.lengthReached 4,some .noList,[pattern x],none,none,false⟩ := by
     have later (t : List LifecycleClick.Entry) (k : ℕ)
         (no : LifecycleClick.fitsInHand (seen x) (state x .untyped (1/2) t) (row x) = [])
         (clear : LifecycleClick.needsWrite "initial" (seen x).textHash t.reverse = false)
@@ -472,7 +472,7 @@ theorem secondClick :
       let a := step revised (seen y) (.fitRow "initial") (LifecycleClick.fitReply y q)
       let b := step fitted₂ (seen y) (.typeHole "initial" (key (pattern y))) (LifecycleClick.proposal y q .adequate)
       let c := step typed₂ (seen y) (.attemptFill "initial") v₂
-      ⟨[a,b,c],passed₂,seen y,.delivered,some .noList,[pattern y],none,none⟩ := by
+      ⟨[a,b,c],passed₂,seen y,.delivered,some .noList,[pattern y],none,none,false⟩ := by
     rw [show plannedLength = 4 from rfl,driveStepDefault,revisedFit.1]
     dsimp only [performed]
     rw [show v revised (seen y) (.fitRow "initial") = LifecycleClick.fitReply y q from rfl,
@@ -554,7 +554,7 @@ theorem keepStatement :
   rw [store',eq]
   have trace : drive replies plannedLength s (seen y) =
       ⟨[step s (seen y) (.attemptFill "initial") v₂],LifecycleClick.second x q,
-        seen y,.delivered,some .noList,[],none,none⟩ := by
+        seen y,.delivered,some .noList,[],none,none,false⟩ := by
     rw [show plannedLength = 4 from rfl,driveStepDefault,pick]
     dsimp only [performed]
     rw [show replies s (seen y) (.attemptFill "initial") = v₂ from rfl,finish,

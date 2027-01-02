@@ -59,7 +59,7 @@ theorem failedPlan (ps : Supply Unit) : plan tried (LifecycleClick.seen x) ps = 
 theorem failedRun :
     click i₁ misses = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       ⟨[fitStep,typeStep,step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") bad],
-       tried, LifecycleClick.seen x, .returned reason,some .noList,[LifecycleClick.pattern x],none,none⟩ ∧
+       tried, LifecycleClick.seen x, .returned reason,some .noList,[LifecycleClick.pattern x],none,none,false⟩ ∧
     LifecycleClick.prior tried (.attemptFill "initial") = 1/10 ∧
     plan tried (LifecycleClick.seen x) [] = .returned reason := by
   have t := LifecycleClick.run_two x q
@@ -84,10 +84,10 @@ theorem stoppedAt (s : Saved) (fed : (atSave s).fed = raw) (id : s.mission.entry
     (same : LifecycleClick.refresh x s = s)
     (ds : LifecycleClick.ReturnReasons) (h : plan (clearChances s) (fixtureView "a") [] = .returned ds) :
     click (atSave s) v = .work (run raw) "a" (.returned ds)
-      ⟨[],clearChances s,fixtureView "a",.returned ds,some .noList,[],none,none⟩ ∧
+      ⟨[],clearChances s,fixtureView "a",.returned ds,some .noList,[],none,none,false⟩ ∧
     store' (atSave s) v "a" = some (persisted (LifecycleClick.appendReturn (clearChances s) ds false)) := by
   have eq : click (atSave s) v = .work (run raw) "a" (.returned ds)
-      ⟨[],clearChances s,fixtureView "a",.returned ds,some .noList,[],none,none⟩ := by
+      ⟨[],clearChances s,fixtureView "a",.returned ds,some .noList,[],none,none,false⟩ := by
     rw [click,atSave,handoff _ fed (clearChances s) (by rw [Function.update_self]; exact congrArg clearChances same) id,complete,h]
     simp only [show plannedLength = 4 from rfl,activeTablesOff,driveStepDefault,show (input3 (Function.update i₁.saved "a" (some s))).fuel = none from rfl,h]
     rfl

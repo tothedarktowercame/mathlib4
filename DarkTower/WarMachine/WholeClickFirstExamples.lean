@@ -374,14 +374,14 @@ theorem firstMoves (v : Reply) (f : v (LifecycleClick.resume x none) (LifecycleC
 theorem fixture_click1 :
     click i₁ replies = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       ⟨[fitStep,typeStep,step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") v₂],
-       LifecycleClick.second x q, LifecycleClick.seen x, .delivered,some .noList,[LifecycleClick.pattern x],none,none⟩ ∧
+       LifecycleClick.second x q, LifecycleClick.seen x, .delivered,some .noList,[LifecycleClick.pattern x],none,none,false⟩ ∧
     storeAt i₁.saved (click i₁ replies) 2 = i₂.saved ∧ store' i₁ replies = i₃.saved := by
   have t := LifecycleClick.run_two x q
   have finish : (step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") v₂).after =
         LifecycleClick.second x q := by rw [LifecycleClick.second,LifecycleClick.click,t.2.2.2.2.1.1]; rfl
   have eq : click i₁ replies = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       ⟨[fitStep,typeStep,step (LifecycleClick.first x q) (LifecycleClick.seen x) (.attemptFill "initial") v₂],
-       LifecycleClick.second x q, LifecycleClick.seen x, .delivered,some .noList,[LifecycleClick.pattern x],none,none⟩ := by
+       LifecycleClick.second x q, LifecycleClick.seen x, .delivered,some .noList,[LifecycleClick.pattern x],none,none,false⟩ := by
     rw [firstMoves replies rfl rfl]
     simp only [driveStepDefault,performed,attemptFit,replies,finish,
       show (SituatedMove.step (LifecycleClick.seen x) (LifecycleClick.first x q) (.attemptFill "initial") v₂).2 = LifecycleClick.seen x from rfl,

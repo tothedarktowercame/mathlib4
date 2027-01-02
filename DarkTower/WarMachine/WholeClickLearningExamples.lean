@@ -34,9 +34,11 @@ private def requestMove (answered : Bool) (p : List (Option LifecycleClick.Actio
     (h : List LifecycleClick.Action) : MoveOn (Fin 3) :=
   let read := reading mission (singleRequest.activeTables true)
   let before := attach mission read
-  {step before requestView rb (requestReply answered before requestView rb) p h
-    (read.map LifecyclePreferenceTable.ChanceReadout.attempt) with
-    receipt := measure singleRequest.frame before requestView rb}
+  let m := step before requestView rb (requestReply answered mission requestView rb) p h
+    (read.map LifecyclePreferenceTable.ChanceReadout.attempt)
+  {m with
+    after := unprojectAfter mission read m.after
+    receipt := measure singleRequest.frame mission requestView rb}
 
 private theorem requestPicked : ∃ p h,
     openingPlan (requestInput 4) mission requestView [alt] true = .act rb p h := by
@@ -48,6 +50,8 @@ private theorem requestPicked : ∃ p h,
       MoveOn.action = some rb at observed
   rw [show plannedLength = 4 from rfl,drive] at observed
   unfold openingPlan
+  have unmarked : reviewerNamed ((requestInput 4).activeTables true) = false := rfl
+  simp only [unmarked,reviewedUnmarked] at observed ⊢
   generalize equation : plan (attach mission (reading mission ((requestInput 4).activeTables true)))
     requestView [alt] (requestInput 4).fuel
     ((fromCarrier (attach mission (reading mission ((requestInput 4).activeTables true)))
@@ -58,6 +62,8 @@ private theorem requestPicked : ∃ p h,
   | missingPattern _ _ => simp at observed
   | returned _ => simp at observed
   | act a p h =>
+    rw [show (requestInput 4).frame = none from rfl] at observed
+    simp only [List.head?_cons,Option.map_some,performedAction,step] at observed
     change some a = some rb at observed
     cases Option.some.inj observed
     exact ⟨p,h,rfl⟩
@@ -66,7 +72,7 @@ private def requestTrace (answered : Bool) (p : List (Option LifecycleClick.Acti
     (h : List LifecycleClick.Action) : TraceOn (Fin 3) :=
   let m := requestMove answered p h
   ⟨[m],m.after,requestView,.unmeasured (.unknown ["reader"]),some .noList,
-    extend [alt] m.before requestView rb m.verdict,none,none⟩
+    extend [alt] m.before requestView rb m.verdict,none,none,false⟩
 
 private theorem requestRun (answered : Bool) :
     ∃ p h, click singleRequest (requestReply answered) true =
@@ -74,7 +80,7 @@ private theorem requestRun (answered : Bool) :
         (requestTrace answered p h) := by
   obtain ⟨p,h,picked⟩ := requestPicked
   refine ⟨p,h,?_⟩
-  have ready : decide singleRequest true = decide (requestInput 4) true := rfl
+  have ready : admittedDecision singleRequest true = admittedDecision (requestInput 4) true := rfl
   rw [click,ready,requestReady,complete,picked]
   change ClickRecordOn.work _ _ _ ({drive (requestReply answered) 4 mission requestView
     [alt] singleRequest.frame singleRequest.costs singleRequest.preferences singleRequest.fuel
@@ -84,7 +90,17 @@ private theorem requestRun (answered : Bool) :
   dsimp only at picked ⊢
   rw [show singleRequest.activeTables true = (requestInput 4).activeTables true from rfl,
     show singleRequest.fuel = (requestInput 4).fuel from rfl,picked,fromAttach]
-  rfl
+  have noMark (m : MoveOn (Fin 3)) :
+      reviewerNamed (nextTables ((requestInput 4).activeTables true) m) = false := rfl
+  simp only [show singleRequest.frame = some (fun _ _ _ =>
+      ("threshold-request",LifecycleCostLearning.Measurement.unknown ["reader"])) from rfl,
+    WholeClick.measure,show LifecycleCostLearning.column rb = some .fitRow from rfl,
+    Option.bind_some,Option.map_some,LifecycleCostLearning.Receipt.level,Option.isNone_none,
+    Option.any_some,noMark,if_true]
+  unfold requestTrace requestMove
+  rw [show singleRequest.activeTables true = (requestInput 4).activeTables true from rfl]
+  generalize reading mission ((requestInput 4).activeTables true) = read
+  cases read <;> cases answered <;> rfl
 
 private theorem oneRequest (answered : Bool) :
     ∃ p h, (click singleRequest (requestReply answered) true).moves = [requestMove answered p h] := by
@@ -133,6 +149,7 @@ private theorem answeredAfter (p : List (Option LifecycleClick.Action))
     simp [LifecycleClick.mayJudge,LifecycleClick.listedWriter,LifecycleClick.writtenBy,sameTrail,
       requestView,SituatedFitRow.Example.view,LifecycleClick.samples,partialPattern,alt,
       LifecycleFirstFit.Example.pattern,mission,SituatedFitRow.Example.mixed]
+  simp only [requestMove,persistedUnprojectAfter]
   change persisted (LifecycleClick.apply requestView before (.fitRow "other")
     (.fit [(partialPattern,"One fact",.fits)])
     ((reading mission (singleRequest.activeTables true)).map LifecyclePreferenceTable.ChanceReadout.attempt)) = _
@@ -187,7 +204,9 @@ private theorem quietReceipt (p : List (Option LifecycleClick.Action))
     split <;> rfl
   have afterTrail : (requestMove false p h).after.trail =
       before.trail ++ [.rejected (.fitRow "other") .wrongAction .nothing] := by
-    rfl
+    simp only [requestMove,unprojectAfter]
+    rw [beforeTrail]
+    cases reading mission (singleRequest.activeTables true) <;> rfl
   have receipt := unansweredReceipt (requestMove false p h) "other" rfl
     (by change before.trail.length < _; rw [afterTrail,beforeTrail]; decide)
     (by
@@ -268,7 +287,7 @@ theorem carriedOpeningReading (answered : Bool) (reply : ReplyOn (Fin 3)) (m : M
       LifecycleRequestChoice.law next.tables.requests.counts .full = 1) := by
     rw [law]
     cases answered <;> norm_num
-  rw [reading,Option.bind_some,if_neg nonseed] at attached
+  rw [reading,Option.bind_some,if_neg (fun h => nonseed h.2)] at attached
   exact ⟨_,by rw [attached]; rfl,law⟩
 
 private def trainedSave (answered : Bool) : LifecycleClick.SavedOn (Fin 3) :=
@@ -291,7 +310,8 @@ private theorem carriedState (answered : Bool) :
   rw [run]
   have saved : persisted (requestMove answered p h).after = trainedSave answered := by
     cases answered
-    · change persisted (LifecycleClick.apply requestView
+    · simp only [requestMove,persistedUnprojectAfter]
+      change persisted (LifecycleClick.apply requestView
         (attach mission (reading mission (singleRequest.activeTables true)))
         (.fitRow "other") .nothing
         ((reading mission (singleRequest.activeTables true)).map LifecyclePreferenceTable.ChanceReadout.attempt)) = _
@@ -334,10 +354,24 @@ private theorem allOpen (r : LifecycleHoleRows.Row) (listed : r ∈ mission.miss
     rcases listed with rfl | rfl <;> exact (by decide : ¬ (_ : Finset (Fin 3)) ⊆ ∅) covered
 
 private theorem trainedReady (answered : Bool) :
-    decide (carried answered) true = .work (run WholeClick.SplitExample.freshRaw) 1
+    admittedDecision (carried answered) true = .work (run WholeClick.SplitExample.freshRaw) 1
       WholeClick.SplitExample.mission input (trainedWork answered) requestView
       (openingPlan (carried answered) (trainedWork answered) requestView [alt] true) [alt] := by
   obtain ⟨saved,cost,seen,readout⟩ := carriedState answered
+  have clean : invalidSavedBelief (carried answered) = none := by
+    have cleanSave : WholeClickBeliefCheck.saved (trainedSave answered) = true := by
+      rw [WholeClickBeliefCheck.saved]
+      cases answered <;> norm_num [trainedSave,mission,SituatedFitRow.Example.mixed,
+        LifecycleFirstFit.Example.two,WholeClickBeliefCheck.entry,
+        WholeClickBeliefCheck.row,WholeClickBeliefCheck.probability,LifecycleFirstFit.Example.other,
+        LifecycleStart.row]
+    unfold invalidSavedBelief
+    rw [saved,show (carried answered).raw = singleRequest.raw from rfl]
+    simp [singleRequest,requestInput,WholeClick.SplitExample.freshRaw,
+      WholeClick.SplitExample.mission,WholeClick.Example.raw,SelectionMissionField.Example.row,
+      a,b,e,SelectionMissionField.Row.id]
+    simpa [one_div] using cleanSave
+  rw [admittedDecisionClean _ clean]
   have openRow : LifecycleClick.delivered (trainedSave answered) = false := by
     change LifecycleClick.delivered mission = false
     unfold LifecycleClick.delivered
@@ -682,8 +716,14 @@ theorem carriedNextAction (answered : Bool) (nextReply : ReplyOn (Fin 3)) :
       LifecycleRequestChoice.law t.requests.counts .full = 1) := by
     rw [law]
     cases answered <;> norm_num
+  have legacy : t.reviewer = none := by
+    obtain ⟨p,h,run⟩ := requestRun answered
+    unfold t i carried carryTo machineAt
+    dsimp only
+    rw [run]
+    rfl
   have projected : ∃ read, reading s (some t) = some read := by
-    simp only [reading,Option.bind_some,if_neg nonseed]
+    simp only [reading,Option.bind_some,legacy,Option.isNone_none,true_and,if_neg nonseed]
     exact ⟨_,rfl⟩
   obtain ⟨read,projected⟩ := projected
   let before := attach s (some read)
@@ -692,7 +732,7 @@ theorem carriedNextAction (answered : Bool) (nextReply : ReplyOn (Fin 3)) :
   have beforeForm : before = requestState answered
       (some {LifecyclePreferenceTable.startReadout with chances := some read}) := rfl
   have same (j : String) : read.attempt j = LifecycleClick.prior s (.attemptFill j) :=
-    (projectedSeedAttempt _ _ _ projected starts j).trans
+    (projectedSeedAttempt _ _ _ projected starts legacy j).trans
       (LifecycleClick.priorWithoutReading _ _ rfl).symm
   have offered := trainedMenu answered (some {LifecyclePreferenceTable.startReadout with chances := some read})
   have menu : LifecycleClick.actions requestView before = {ra,rb,.stop} := offered
@@ -706,7 +746,7 @@ theorem carriedNextAction (answered : Bool) (nextReply : ReplyOn (Fin 3)) :
       rw [SituatedFitRow.offered,menu]; simp
     exact Finset.ne_empty_of_mem mem
   have projection := WholeClickLiveReadings.projectedRequests t before catalogue requestView
-    read h4 readBefore starts (fun j => (attachedPrior s read j).symm)
+    read h4 readBefore starts legacy (fun j => (attachedPrior s read j).symm)
     (by rw [beforeForm]; exact trainedPlain _ _) asks
   have original := WholeClickLiveReadings.requestsIgnoreCarrier t.requests s catalogue requestView
     read h4 requests same
@@ -727,8 +767,12 @@ theorem carriedNextAction (answered : Bool) (nextReply : ReplyOn (Fin 3)) :
       change LifecycleStart.row input ∈ [LifecycleStart.row input,other]; simp
     rw [Bool.eq_false_iff]
     exact fun h => (allOpen _ listed).1 (of_decide_eq_true (List.all_eq_true.mp h _ listed) rfl)
+  have unmarked : reviewerNamed (i.activeTables true) = false := by
+    change (selectedReviewer t).named = false
+    rw [show selectedReviewer t = LifecycleTrustChoice.initial by simp [selectedReviewer,legacy]]
+    rfl
   obtain ⟨p,h,picked⟩ := WholeClickLiveReadings.openingWinner i s requestView [alt] catalogue
-    read a rfl projected (show SituatedMove.catalogue requestView before [alt] = _ from trainedCatalogue _ _) openRow
+    read a rfl unmarked projected (show SituatedMove.catalogue requestView before [alt] = _ from trainedCatalogue _ _) openRow
     (projection.trans (original.trans wins₀))
     (by rw [menu]; cases answered <;> simp [a]) (by cases answered <;> decide)
   exact firstLearningMove i nextReply _ _ _ _ s requestView [alt] a p h
@@ -1029,9 +1073,20 @@ private theorem cheapStop (b : ℚ) (bounded : (1/5 : ℚ) ≤ b) :
   nlinarith [Real.log_pos (by norm_num : (1:ℝ) < 2)]
 
 private theorem trialReady (n : ℕ) :
-    decide (startTrials n) true = .work (run WholeClick.SplitExample.freshRaw) 1
+    admittedDecision (startTrials n) true = .work (run WholeClick.SplitExample.freshRaw) 1
       WholeClick.SplitExample.mission input (contenders (1/2) [] none) requestView
       (openingPlan (startTrials n) (contenders (1/2) [] none) requestView [] true) [] := by
+  have clean : invalidSavedBelief (startTrials n) = none := by
+    have cleanSave : WholeClickBeliefCheck.saved (contenders (1/2) [] none) = true := by
+      rw [WholeClickBeliefCheck.saved]
+      norm_num [WholeClickBeliefCheck.row,WholeClickBeliefCheck.probability,
+        contenders,trainer,typedRow,another,other,LifecycleStart.row]
+    unfold invalidSavedBelief
+    simp [startTrials,requestInput,WholeClick.SplitExample.freshRaw,
+      WholeClick.SplitExample.mission,WholeClick.Example.raw,SelectionMissionField.Example.row,
+      a,b,e,SelectionMissionField.Row.id,one_div]
+    simpa [one_div] using cleanSave
+  rw [admittedDecisionClean _ clean]
   have fed : (startTrials n).fed = WholeClick.SplitExample.freshRaw := by
     change WholeClickDelivered.feedOn (startTrials n).saved WholeClick.SplitExample.freshRaw = _
     unfold WholeClickDelivered.feedOn
@@ -1092,7 +1147,7 @@ private theorem measureLesson (p : ℚ) (read : LifecyclePreferenceTable.ChanceR
 private def startChance (c : LifecycleStartLearning.Counts) := LifecycleStartChoice.start floor c
 
 private theorem trialProjection (s : SavedOn (Fin 3)) (t : Tables) (n : ℕ)
-    (lo : 12 ≤ n) (hi : n ≤ 14) (counts : t.starts.counts = sequence n) :
+    (lo : 12 ≤ n) (hi : n ≤ 14) (counts : t.starts.counts = sequence n) (legacy : t.reviewer = none) :
     ∃ read, reading s (some t) = some read ∧
       ∀ j, read.attempt j = LifecycleStartChoice.prior floor (sequence n) s j := by
   have below : firstPrior t.starts < 1/2 := by
@@ -1103,7 +1158,7 @@ private theorem trialProjection (s : SavedOn (Fin 3)) (t : Tables) (n : ℕ)
     exact e.trans_lt (by interval_cases n <;> decide +kernel)
   have notSeed : ¬ (firstPrior t.starts = 1/2 ∧
       LifecycleRequestChoice.law t.requests.counts .full = 1) := fun h => below.ne h.1
-  simp only [reading,Option.bind_some,if_neg notSeed]
+  simp only [reading,Option.bind_some,legacy,Option.isNone_none,true_and,if_neg notSeed]
   refine ⟨_,rfl,fun j => ?_⟩
   change LifecycleStartChoice.prior floor t.starts.counts s j = _
   rw [counts]
@@ -1331,7 +1386,7 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
   let old := contenders (1/2) [] none
   let t := firstTryHistory n
   let b := startChance (sequence n)
-  obtain ⟨read,projected,attempt⟩ := trialProjection old t n n₁ (by omega) (seedStartCounts n (by omega))
+  obtain ⟨read,projected,attempt⟩ := trialProjection old t n n₁ (by omega) (seedStartCounts n (by omega)) rfl
   let before := attach old (some read)
   obtain ⟨p,h,picked⟩ := firstPlanAt n n₁ n₂ read attempt
   have training : read.attempt "initial" = b := by
@@ -1339,13 +1394,17 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
     rfl
   let receipt : LifecycleCostLearning.Receipt := ⟨"threshold-first",.attemptFill,.whole .low⟩
   let m₀ := step before requestView (.attemptFill "initial")
-    (trainingReply before requestView (.attemptFill "initial")) p h (some read.attempt)
-  let m : MoveOn (Fin 3) := {m₀ with receipt := some receipt}
-  have after : m.after = postMiss b before.current := by
-    simpa only [m,m₀,step] using
+    (trainingReply old requestView (.attemptFill "initial")) p h (some read.attempt)
+  let m : MoveOn (Fin 3) := {m₀ with
+    after := {m₀.after with current := old.current}
+    receipt := some receipt}
+  have raw : m₀.after = postMiss b before.current := by
+    simpa only [m₀,step,trainingReply] using
       (show (step before requestView (.attemptFill "initial")
           (trainingReply before requestView (.attemptFill "initial")) [] [] (some read.attempt)).after =
           postMiss b before.current from measureLesson b read training)
+  have after : m.after = postMiss b old.current :=
+    congrArg (fun u : SavedOn (Fin 3) => {u with current := old.current}) raw
   let lesson : FirstReading := ⟨⟨("a","initial"),some receipt,.recordedMismatch⟩,b⟩
   have recorded : readFirst m = some lesson := by
     have first : LifecycleStartChoice.readFirst (startMove m) = some lesson.receipt := by
@@ -1397,10 +1456,10 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
       LifecyclePreferenceTable.project,LifecyclePreferenceTable.observe,i,startTrials,requestInput,
       LifecyclePreferenceTable.initial,LifecycleGuardedPreference.ready,LifecycleGuardedPreference.update]
   let next := postMiss b (some ⟨cheapCost,none,none⟩)
-  obtain ⟨read',projected',attempt'⟩ := trialProjection next t' (n+1) (by omega) (by omega) updated
+  obtain ⟨read',projected',attempt'⟩ := trialProjection next t' (n+1) (by omega) (by omega) updated rfl
   have bounds := startRange n n₁ (by omega)
   obtain ⟨ps,hs,picked'⟩ := afterPlanAt n n₁ n₂ b (le_trans (by norm_num) bounds.1) bounds.2 read' attempt'
-  have boundary : afterReceipt {m₀.after with current := old.current} tab book = next := by
+  have boundary : afterReceipt m.after tab book = next := by
     unfold afterReceipt
     change {m.after with current := some (LifecyclePreferenceTable.project tab.counts book)} = _
     rw [after,preference]
@@ -1411,21 +1470,23 @@ theorem firstTryNextAction (n : ℕ) (n₁ : 12 ≤ n) (n₂ : n ≤ 13) :
   rw [drive]
   dsimp only
   have picked₀ : plan before requestView [] none (some (source read)) = .act (.attemptFill "initial") p h := picked
-  rw [projected,fromAttach,show i.fuel = none from rfl,Option.map_some,picked₀]
+  rw [projected,fromAttach,show i.fuel = none from rfl,Option.map_some,
+    show reviewerNamed (some t) = false from rfl,reviewedUnmarked,picked₀]
   change ((m :: (drive trainingReply 3
-    (afterReceipt {m₀.after with current := old.current} tab book) requestView []
+    (afterReceipt m.after tab book) requestView []
     i.frame tab book none (some t')).moves).take 2).map MoveOn.action = _
   rw [boundary,drive]
   dsimp only
   have picked₁ : plan (attach next (some read')) requestView [] none (some (source read')) =
       .act (fallback n) ps hs := picked'
-  rw [projected',fromAttach,Option.map_some,picked₁]
+  rw [projected',fromAttach,Option.map_some,
+    show reviewerNamed (some t') = false from rfl,reviewedUnmarked,picked₁]
   have other : fallback n ≠ .attemptFill "initial" := by interval_cases n <;> decide
   have col : LifecycleCostLearning.column (fallback n) = some .attemptFill := by
     unfold fallback
     split <;> rfl
   simp [i,startTrials,WholeClick.measure,col,other,
-    LifecycleCostLearning.Receipt.level,m,m₀,step,performed]
+    LifecycleCostLearning.Receipt.level,m,m₀,step,performed,unprojectAfter]
 
 /-- At the near history the second move tries the other fresh row. At
 the threshold it tries the row whose own record is a quarter. -/
