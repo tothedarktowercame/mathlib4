@@ -976,7 +976,7 @@ theorem noEntries (s : SavedOn Bool) (v : ViewOn Bool) (ps : Supply Bool) (openR
     | none => exact (SituatedNextMove.firstMiss e (SituatedNextMove.covers v s mem idle)
         (only a ha ▸ ha)).elim
     | some a => exact congrArg some (only _ (SituatedNextMove.member e))
-  rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow table]
+  rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow table]
   change SituatedMove.move v s ht hand = _
   simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,miss,
     SituatedNextMove.handOver,hit,Option.getD_some,if_neg idle,SituatedNextMove.handChosen _ _ _ _ hand miss]
@@ -1029,22 +1029,6 @@ theorem same : resumed.trail = drafted.trail ∧ resumed.splits = drafted.splits
 
 theorem onOffer :
     pending sent.2 resumed "initial" = [offeredDraft] ∧ canAsk sent.2 resumed row := by
-  have p : pending sent.2 resumed "initial" = pending sent.2 drafted "initial" := by
-    have eq (a : Action) : prior resumed a = prior drafted a := refreshPrior moved drafted a
-    unfold pending
-    rw [same.1]
-    apply congrArg (fun f => drafted.trail.flatMap f)
-    funext e
-    cases e <;> try rfl
-    simp only
-    split <;> try rfl
-    apply List.filter_congr
-    intro t _
-    apply Bool.eq_iff_iff.mpr
-    have ids : used ⟨resumed⟩ = used ⟨drafted⟩ := by
-      simp [used,Ledger.splits,resumed,refresh,List.map_map,Function.comp_def,(reanchorFields moved _).1]
-    simp [reviewedName,sharesMatch,same.1,same.2.1,eq,ids]
-  refine ⟨p.trans pendingDraft,?_⟩
   have h := LifecycleSplit.Example.Refusal.ready
   have old : drafted.mission.rows = [parent] := by rw [afterDraft.1,rowList.1,rowList.2.1]
   have clear : ¬ workerReady sent.2 drafted parent := by simp [workerReady,canFill,parent,LifecycleStart.row]
@@ -1065,6 +1049,36 @@ theorem onOffer :
       exact listed.1.2.2.2.1
     · simp [LifecycleHoleWork.CanWork,Available,rows,row,LifecycleStart.row]
     · simpa [parentStatement,same.1,same.2.2,row,parent,LifecycleStart.row,moved] using listed.2.2
+  have present : availableParent resumed offeredDraft.parent := by
+    obtain ⟨ls,statement,issue,eq⟩ := listed'.2.2
+    have first : parentStatement resumed row = some conditions := by
+      simp [parentStatement,same.1,afterDraft.2,refusalOnList.1,mark,row,LifecycleStart.row,moved,conditions]
+    rw [first] at statement
+    cases statement
+    refine ⟨⟨row,⟨by simp [rows],rfl⟩,.inr
+      ⟨rfl,conditions,first,issue,eq,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
+    simp [namesPresent,rows,row,LifecycleStart.row]
+  have p : pending sent.2 resumed "initial" = pending sent.2 drafted "initial" := by
+    have eq (a : Action) : prior resumed a = prior drafted a := refreshPrior moved drafted a
+    have ids : used ⟨resumed⟩ = used ⟨drafted⟩ := by
+      simp [used,Ledger.splits,resumed,refresh,List.map_map,Function.comp_def,(reanchorFields moved _).1]
+    rw [pendingDraft]
+    simp only [pending,same.1,afterDraft.2,refusalOnList.1,mark,List.flatMap_append,List.flatMap_cons,
+      List.flatMap_nil,List.nil_append,List.append_nil]
+    have fresh : ∀ a ∈ offeredDraft.parts, a.id ∉ used ⟨resumed⟩ := by
+      rw [ids]
+      have earlier := pendingDraft
+      have mem : offeredDraft ∈ pending sent.2 drafted "initial" := by rw [earlier];simp
+      exact ((pendingIff _ _ _ _).mp mem).2.2.2.1
+    have can : sharesMatch resumed offeredDraft := by
+      unfold sharesMatch
+      rw [eq]
+      exact ((pendingIff _ _ _ _).mp (by rw [pendingDraft];simp : offeredDraft ∈ pending sent.2 drafted "initial")).2.2.1
+    simp [reviewedName,same.1,same.2.1,present,can,afterDraft.2,refusalOnList.1,mark,wrote.1,writtenView]
+    have mem : offeredDraft ∈ pending sent.2 drafted "initial" := by rw [pendingDraft]; simp
+    have history := ((pendingIff _ _ _ _).mp mem).2.1
+    exact ⟨fun x h id name => history (.inl ⟨x,h,id,name⟩),fresh⟩
+  refine ⟨p.trans pendingDraft,?_⟩
   exact .inl listed'
 
 theorem valid : accepts ⟨resumed⟩ answer := by

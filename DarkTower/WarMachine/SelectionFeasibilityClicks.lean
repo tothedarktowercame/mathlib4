@@ -174,7 +174,7 @@ theorem writing :
             Finset.subset_iff,LifecycleClick.state,LifecycleStart.row,LifecycleStart.start,
             LifecycleHoleWork.CanWork,LifecycleClick.canFill,LifecycleHoleRows.Available] at offer ⊢
           exact (congrArg (fun z => insert Action.stop z.toFinset) offer).trans (Finset.pair_comm _ _)
-        simp only [drive,choose,writer,emptyReply,step,SituatedMove.step,extend,LifecycleClick.apply,
+        simp only [drive,performed,choose,writer,emptyReply,step,SituatedMove.step,extend,LifecycleClick.apply,
           LifecycleClick.proposed,List.nil_append]
         have t := ih (l ++ [.rejected (.writePattern "initial") .noUsablePattern (.supply [])])
           (by simpa [LifecycleClick.needsWrite] using h)
@@ -186,7 +186,7 @@ theorem writing :
   dsimp only at h ⊢
   rw [show plannedLength = 4 from rfl,drive,show plan (LifecycleClick.resume x none) emptyView [] =
     .act (.fitRow "initial") [] [] from freshPlan x () emptyView]
-  dsimp only
+  dsimp only [performed]
   rw [show (step (LifecycleClick.resume x none) emptyView (.fitRow "initial")
       (writer (LifecycleClick.resume x none) emptyView (.fitRow "initial"))).after =
       LifecycleClick.state x .untyped (1/2) [asked] from rfl,
@@ -274,7 +274,7 @@ theorem writerAnswer :
     exact Finset.pair_comm _ _
   have reply₁ : (step (LifecycleClick.resume x none) emptyView (.fitRow "initial")
       (noPattern (LifecycleClick.resume x none) emptyView (.fitRow "initial"))).after = pendingWrite := rfl
-  simp only [writerTrace,plannedLength,drive,show plan (LifecycleClick.resume x none) emptyView [] = .act (.fitRow "initial") [] [] from freshPlan x () emptyView,reply₁,
+  simp only [writerTrace,plannedLength,drive,performed,show plan (LifecycleClick.resume x none) emptyView [] = .act (.fitRow "initial") [] [] from freshPlan x () emptyView,reply₁,
     show (SituatedMove.step emptyView (LifecycleClick.resume x none) (.fitRow "initial")
       (noPattern (LifecycleClick.resume x none) emptyView (.fitRow "initial"))).2 = emptyView from rfl,
     show extend [] (LifecycleClick.resume x none) emptyView (.fitRow "initial")
@@ -630,7 +630,7 @@ theorem afterOperator :
     rw [h,show plan operator (fixtureView "a") [] = .returned causes from
       SituatedMove.Example.onlyOperator x (by decide)]
     rfl
-  refine ⟨by rw [store',click,d,WholeClick.complete]; simp only [show plannedLength = 4 from rfl,drive,show plan operator (fixtureView "a") [] = .returned causes from SituatedMove.Example.onlyOperator x (by decide)]; rfl,?_⟩
+  refine ⟨by rw [store',click,d,WholeClick.complete]; simp only [show plannedLength = 4 from rfl,drive,show blocked.fuel = none from rfl,show plan operator (fixtureView "a") [] = .returned causes from SituatedMove.Example.onlyOperator x (by decide)]; rfl,?_⟩
   apply second closed ?_ rfl (SelectionR1.belowMass R1ThreeAxesWitness.uniform) rfl (by rw [SelectionMissionReading.priorQ]; norm_num)
   have openRow : LifecycleClick.delivered operator = false := by
     simp [operator,SituatedMove.Example.operator,SituatedMove.Example.initial,LifecycleClick.resume,
@@ -716,7 +716,7 @@ theorem done : delivered finish = false ∧ plan finish view [] = .returned ds :
       simp [menu] at m
   have table : SituatedMove.catalogue view finish [] = .inr [] := by rw [SituatedMove.catalogue,no]; rfl
   refine ⟨openRow,?_⟩
-  rw [plan,SituatedMove.resolved _ _ _ _ openRow table,SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) (by
+  rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow table,SituatedMove.returning _ _ _ _ openRow (.inl menu) (by simp [menu]) (by
     apply SituatedNextMove.noExtra
     intro r hr
     rw [eq] at hr
@@ -790,7 +790,7 @@ theorem rejected (n : ℕ) (h : n < 3) (k : ℕ) :
   have next : (step (before n) view action .nothing).after = before (n+1) := by
     simp [step,SituatedMove.step,LifecycleClick.unanswered,action,before,rejection,List.replicate_succ']
   rw [drive,choose]
-  simp only [a,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
+  simp only [performed,a,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
     show extend [] (before n) view action .nothing = [] from rfl]
 
 theorem passStep (k : ℕ) :
@@ -798,7 +798,7 @@ theorem passStep (k : ℕ) :
     drive reply (k+1) (before 3) view =
       {t with moves := step (before 3) view action pass :: t.moves, ending := t.ending.advance} := by
   rw [drive,choose]
-  simp only [show reply (before 3) view action = pass from rfl,show (step (before 3) view action pass).after = finish from rfl,
+  simp only [performed,show reply (before 3) view action = pass from rfl,show (step (before 3) view action pass).after = finish from rfl,
     show (SituatedMove.step view (before 3) action pass).2 = view from rfl,
     show extend [] (before 3) view action pass = [] from rfl]
 
@@ -814,7 +814,7 @@ theorem outcome :
       LifecycleClick.writeFill,before,start,op,WholeClick.Example.TwoFacts.initial,other,row,canFill,Available,
       LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleTurn.Examples.obs,LifecycleSplit.repeatedRevision,rejection,List.replicate_succ]
-  simp only [WholeClick.complete,show plannedLength = 4 from rfl,show (input (before 0)).frame = none from rfl,show (input (before 3)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,show (input (before 3)).costs = LifecycleCostLearning.initial from rfl,
+  simp only [WholeClick.complete,show plannedLength = 4 from rfl,show (input (before 0)).fuel = none from rfl,show (input (before 0)).frame = none from rfl,show (input (before 3)).fuel = none from rfl,show (input (before 3)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,show (input (before 3)).costs = LifecycleCostLearning.initial from rfl,
     show (input (before 0)).preferences = LifecyclePreferenceTable.initial from rfl,
     show (input (before 3)).preferences = LifecyclePreferenceTable.initial from rfl]
   rw [rejected 0 (by decide) 3,rejected 1 (by decide) 2,rejected 2 (by decide) 1,passStep 0,passStep 3]
@@ -1035,6 +1035,7 @@ theorem repeated (l : List (EntryOn Bool)) (n : ℕ) (h : ∀ e ∈ l, e = refus
       dsimp only [step,stateAt]
       rw [← List.cons_append,← List.cons_append,List.getLast?_concat]; rfl
     rw [drive,chosen _ (asks _ h)]
+    dsimp only [performed]
     simp only [show tell (stateAt (passEntry :: fail :: l)) view a = v from rfl,onceMore,
       show (SituatedMove.step view (stateAt (passEntry :: fail :: l)) a v).2 = view from rfl,
       show extend [] (stateAt (passEntry :: fail :: l)) view a v = [] from rfl]
@@ -1155,7 +1156,7 @@ theorem loop (n k : ℕ) :
     have next : (step (before n) view action .nothing).after = before (n+1) := by
       simp [step,SituatedMove.step,LifecycleClick.unanswered,action,before,rejection,List.replicate_succ']
     rw [drive,choose]
-    simp only [unanswered,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
+    simp only [performed,unanswered,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
       show extend [] (before n) view action .nothing = [] from rfl]
     obtain ⟨moves,save,ending,typed,result⟩ := ih (n+1)
     simp only [List.map_cons,moves,List.replicate_succ,save,ending,List.any_cons,typed,result]
@@ -1179,7 +1180,7 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
         rw [drive,choose]
         have next : (step (before n) view action .nothing).after = before (n+1) := by
           simp [step,SituatedMove.step,LifecycleClick.unanswered,action,before,rejection,List.replicate_succ']
-        simp only [unanswered,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
+        simp only [performed,unanswered,next,show (SituatedMove.step view (before n) action .nothing).2 = view from rfl,
           show extend [] (before n) view action .nothing = [] from rfl,List.flatMap_cons,ih]
         rfl
     rw [TraceOn.left,left]; rfl
@@ -1188,7 +1189,7 @@ theorem once : store' (input (before 0)) unanswered "a" = some last ∧
     rfl
   refine ⟨?_,reads,by rw [read,reads,mismatch]⟩
   rw [store',click,starts,WholeClick.complete]
-  simp only [show (input (before 0)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,
+  simp only [show (input (before 0)).fuel = none from rfl,show (input (before 0)).frame = none from rfl,show (input (before 0)).costs = LifecycleCostLearning.initial from rfl,
     show (input (before 0)).preferences = LifecyclePreferenceTable.initial from rfl,show plannedLength = 4 from rfl,storeAt,closeStore,List.take_of_length_le count.le,
     count,le_refl,if_true,show SelectionMissionField.Example.a.id = "a" from rfl]
   rw [h.2.2.1]
@@ -1233,7 +1234,7 @@ theorem returnClick (s : SavedOn Bool) (fixed : s.current = none) (openRow : del
     (id : s.mission.entry.id = "a") (planEq : plan s view [] = .returned ds) :
     store' (input s) reply "a" = some (LifecycleClick.appendReturn s ds false) := by
   rw [store',click,pick _ choice (by rw [fed s pending openRow]; exact disposed3) same id,planEq,WholeClick.complete]
-  simp only [show plannedLength = 4 from rfl,drive,planEq]
+  simp only [show plannedLength = 4 from rfl,drive,show (input s).fuel = none from rfl,planEq]
   exact congrArg some (persistedReturn _ _ _ fixed)
 
 theorem histories :
@@ -1502,11 +1503,11 @@ theorem success :
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
       LifecycleSplit.repeatedRevision,LifecycleSplit.restoreCompleted]
   have endStep : plan (step₂ .passingWitness).after (seen x) [] = .heldAlready := by
-    simp [plan,SituatedMove.decideMove,ok]
+    simp [plan,SituatedReplan.compare,SituatedMove.decideMove,ok]
   dsimp only
   rw [saved,show input3 (atSave again).saved = atSave again from rfl,retryTrial,store',retryTrial]
   refine ⟨rfl,?_,?_,?_⟩ <;>
-    simp only [show plannedLength = 4 from rfl,drive,show plan again (seen x) [] =
+    simp only [show plannedLength = 4 from rfl,drive,performed,show plan again (seen x) [] =
       .act (.attemptFill "initial") [] [] from by rw [againState]; apply retryPlan; unfold afterFailure tried bad; rw [(LifecycleClick.run_failed_fill x q).1]; simp [LifecycleClick.reported,LifecycleClick.workerHistory,state,row,mark,LifecycleClick.answerFor,LifecycleClick.appendReturn,reason,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,LifecycleClick.evidence],
       show (SituatedMove.step (seen x) again (.attemptFill "initial")
         (result .passingWitness again (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
@@ -1561,7 +1562,7 @@ theorem failedTwice :
       simp [step₂,step,result,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,
         LifecycleClick.canFill,LifecycleHoleRows.Available,againState,state,row,LifecycleStart.start,evidence₂,
         LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleSplit.repeatedRevision,secondEntry]
-    simp only [show plannedLength = 4 from rfl,drive,show plan again (seen x) [] =
+    simp only [show plannedLength = 4 from rfl,drive,performed,show plan again (seen x) [] =
       .act (.attemptFill "initial") [] [] from by rw [againState]; apply retryPlan; unfold afterFailure tried bad; rw [(LifecycleClick.run_failed_fill x q).1]; simp [LifecycleClick.reported,LifecycleClick.workerHistory,state,row,mark,LifecycleClick.answerFor,LifecycleClick.appendReturn,reason,LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,LifecycleClick.evidence],
       show (SituatedMove.step (seen x) again (.attemptFill "initial")
         (result .recordedMismatch again (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
@@ -1896,26 +1897,26 @@ theorem firstRun :
         step afterFit view (.fitRow "initial") (altReply x q),
         step inHand view (.typeHole "initial" (key (alternative x))) (retry x q),
         step typed view (.attemptFill "initial") bad],
-        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x],none⟩ := by
+        low,view,.lengthReached 4,some .noList,[LifecycleClick.pattern x,alternative x],none,none⟩ := by
     rw [t,show plannedLength = 4 from rfl,drive,show plan (LifecycleClick.resume x none) view [] =
       .act (.fitRow "initial") [] [] from freshPlan x () view]
-    dsimp only
+    dsimp only [performed]
     rw [show tryFour (LifecycleClick.resume x none) view (.fitRow "initial") = oldFit from rfl,a,
       show (SituatedMove.step view (LifecycleClick.resume x none) (.fitRow "initial") oldFit).2 = view from rfl,
       show extend [] (LifecycleClick.resume x none) view (.fitRow "initial") oldFit = [LifecycleClick.pattern x] from rfl,
       drive,fits.1]
-    dsimp only
+    dsimp only [performed]
     rw [show tryFour afterFit view (.fitRow "initial") = altReply x q from rfl,fits.2,
       show (SituatedMove.step view afterFit (.fitRow "initial") (altReply x q)).2 = view from rfl,
       show extend [LifecycleClick.pattern x] afterFit view (.fitRow "initial") (altReply x q) =
         [LifecycleClick.pattern x,alternative x] from rfl,drive,typedStep.1]
-    dsimp only
+    dsimp only [performed]
     rw [show tryFour inHand view (.typeHole "initial" (key (alternative x))) = retry x q from rfl,
       typedStep.2,show (SituatedMove.step view inHand (.typeHole "initial" (key (alternative x)))
         (retry x q)).2 = view from rfl,
       show extend [LifecycleClick.pattern x,alternative x] inHand view (.typeHole "initial" (key (alternative x)))
         (retry x q) = [LifecycleClick.pattern x,alternative x] from rfl,drive,fourth.1]
-    dsimp only
+    dsimp only [performed]
     rw [show tryFour typed view (.attemptFill "initial") = bad from rfl,fourth.2.1,
       show (SituatedMove.step view typed (.attemptFill "initial") bad).2 = view from rfl,
       show extend [LifecycleClick.pattern x,alternative x] typed view (.attemptFill "initial") bad =
@@ -2189,7 +2190,7 @@ theorem hand (s : SavedOn Bool) (fixed : s.current = none) (outstanding : delive
       by_cases good : LifecycleClick.beats s "initial"
       · simp [SituatedNextMove.handOver,e,eq,good]
       · exact (noStop (by simpa [eq,good] using List.mem_of_find?_eq_some e)).elim
-  rw [plan,SituatedMove.resolved _ _ _ _ outstanding table]
+  rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ outstanding table]
   simp only [SituatedMove.move,SituatedNextMove.choose,outstanding,Bool.false_eq_true,if_false,miss,
     Option.getD_none,chosen,SituatedNextMove.handChosen _ _ _ _ ok miss]
   rw [noTies _ _ (by simp),noTies _ _ (fun u hu v hv => (only u hu).trans (only v hv).symm)]
@@ -2243,7 +2244,7 @@ theorem ask :
         (SituatedNextMove.covers _ _ (by simp [menu] : Action.fitRow "other" ∈ actions library written)
           (by simp)) win).elim
     | some a => exact one _ ((SituatedNextMove.addition _ _ _ _ ok _).mp (SituatedNextMove.member h))
-  rw [plan,SituatedMove.resolved _ _ _ _ openRows.2.2.1 table]
+  rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRows.2.2.1 table]
   simp only [SituatedMove.move,SituatedNextMove.choose,openRows.2.2.1,Bool.false_eq_true,if_false,choose,
     Option.getD_some,noTies _ _ (fun u hu v hv => (one u hu).trans (one v hv).symm)]
   rfl
@@ -2322,7 +2323,7 @@ theorem missing :
     | cons hd tl =>
       have eq := only hd (by simp [h])
       simp [SituatedMove.scan,eq,SituatedMove.test,no]
-  rw [plan,SituatedMove.decideMove,if_neg (by simp [openRows.2.2.2])]
+  rw [plan,SituatedReplan.compare,SituatedMove.decideMove,if_neg (by simp [openRows.2.2.2])]
   exact SituatedMove.finishEq _ _ _ table _ (fun _ e => by cases e)
 
 theorem firstStep :
@@ -2395,10 +2396,10 @@ theorem runClick :
     (LifecycleClick.refreshSame _ _ (by simp [start,a,b,row,WholeClick.Example.TwoFacts.initial])) rfl
   refine ⟨?_,?_⟩
   · rw [click,input,d,firstStep.1]
-    simp only [WholeClick.complete,show SelectionMissionField.Example.a.id = "a" from rfl,
+    simp only [WholeClick.complete,show (OpenRow.input start).fuel = none from rfl,show SelectionMissionField.Example.a.id = "a" from rfl,
       show startIssue (OpenRow.input start) "a" = some .noList from rfl,trace]
     exact congrArg (ClickRecordOn.work _ _ _) (by rw [← driveIssue reply plannedLength start view []]; rfl)
-  · simp only [trace,show plannedLength = 4 from rfl,drive,firstStep.1,
+  · simp only [trace,show plannedLength = 4 from rfl,drive,performed,firstStep.1,
       show reply start view (.attemptFill "initial") = failed from rfl,firstStep.2,
       show (SituatedMove.step view start (.attemptFill "initial") failed).2 = view from rfl,
       show extend [] start view (.attemptFill "initial") failed = [] from rfl,secondStep.1,
@@ -2415,7 +2416,7 @@ theorem saved :
   rw [cut,ended,store',runClick.1]
   have three : trace.moves.length = 3 := by simpa using congrArg List.length runClick.2.1
   have checkpoint : trace.moves.take 1 = [step start view (.attemptFill "initial") failed] := by
-    simp only [trace,show plannedLength = 4 from rfl,drive,firstStep.1,
+    simp only [trace,show plannedLength = 4 from rfl,drive,performed,firstStep.1,
       show reply start view (.attemptFill "initial") = failed from rfl,List.take_succ_cons,List.take_zero]
   have last : saveMoves input.saved "a" trace.moves = Function.update input.saved "a" (some fitted) := by
     have e : saveMoves input.saved "a" trace.moves =
@@ -2579,7 +2580,7 @@ theorem failed (check : FillReview)
     (same : result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]))
     (no : check.diagnosis = none ∨ ∃ d, check.diagnosis = some d ∧ d.fault = .work) :
     WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none⟩ ∧
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none⟩ ∧
     store' i₁ (reply check) "a" = some (low check) ∧
     LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧ chance (read (low check)) = 2/11 := by
   have held : (attempt check).heldResult = true := by
@@ -2602,9 +2603,9 @@ theorem failed (check : FillReview)
       · simp [h]
       · simp [h,work]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none⟩ := by
     rw [firstMoves _ rfl rfl]
-    simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
+    simp only [drive,performed,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
       seen x from rfl,show extend [pattern x] (first x q) (seen x) (.attemptFill "initial") (answer check) =
       [pattern x] from rfl,show (attempt check).after = result check from rfl,next]
@@ -2663,9 +2664,9 @@ theorem passInstead :
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,
       LifecycleHoleContext.Filled,Finset.subset_iff,row,LifecycleStart.start]
   have eq : WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
-      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x],none⟩ := by
+      ⟨[fitStep,typeStep,attempt check],result check,seen x,.delivered,some .noList,[pattern x],none,none⟩ := by
     rw [firstMoves _ rfl rfl]
-    simp only [drive,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
+    simp only [drive,performed,attemptFit,reply,show step (first x q) (seen x) (.attemptFill "initial") (answer check) =
       attempt check from rfl,show (SituatedMove.step (seen x) (first x q) (.attemptFill "initial") (answer check)).2 =
       seen x from rfl,show extend [pattern x] (first x q) (seen x) (.attemptFill "initial") (answer check) =
       [pattern x] from rfl,show (attempt check).after = result check from rfl,
@@ -2873,7 +2874,7 @@ theorem recoveredNext :
   have final : store' (atSave recovered) (result .recordedMismatch) "a" =
       some (LifecycleClick.appendReturn f reason true) := by
     rw [store',go]
-    simp only [show plannedLength = 4 from rfl,drive,planEq,show (SituatedMove.step (seen x) recovered (.attemptFill "initial")
+    simp only [show plannedLength = 4 from rfl,drive,performed,planEq,show (SituatedMove.step (seen x) recovered (.attemptFill "initial")
         (result .recordedMismatch recovered (seen x) (.attemptFill "initial"))).2 = seen x from rfl,
       show extend [] recovered (seen x) (.attemptFill "initial")
         (result .recordedMismatch recovered (seen x) (.attemptFill "initial")) = [] from rfl,

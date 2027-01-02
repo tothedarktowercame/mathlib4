@@ -287,7 +287,41 @@ theorem superseded {c : ViewOn V} {s : SavedOn V} {id : String}
   cases e <;> try simp at hp
   rename_i row pin ds
   obtain ⟨_,_,openName⟩ := hp
-  exact openName.2.2 a ha taken
+  exact openName.2.2.1 a ha taken
+theorem stillAvailable {c : ViewOn V} {s : SavedOn V} {id : String} {p : Proposal V}
+    (h : p ∈ pending c s id) : availableParent s p.parent := by
+  obtain ⟨e,_,hp⟩ := List.mem_flatMap.mp h
+  cases e <;> try simp at hp
+  rename_i row pin ds
+  obtain ⟨_,_,openName⟩ := hp
+  exact openName.2.2.2
+
+theorem pendingIff (c : ViewOn V) (s : SavedOn V) (id : String) (p : Proposal V) :
+    p ∈ pending c s id ↔
+      (∃ drafts, EntryOn.proposals id c.textHash drafts ∈ s.trail ∧ p ∈ drafts) ∧
+        ¬reviewedName s id p.name ∧ sharesMatch s p ∧ (∀ a ∈ p.parts, a.id ∉ used ⟨s⟩) ∧ availableParent s p.parent := by
+  constructor
+  · intro h
+    obtain ⟨e,he,hp⟩ := List.mem_flatMap.mp h
+    cases e <;> try simp at hp
+    rename_i row pin drafts
+    obtain ⟨⟨rfl,rfl⟩,mem,ok⟩ := hp
+    exact ⟨⟨drafts,he,mem⟩,ok⟩
+  · rintro ⟨⟨drafts,he,mem⟩,ok⟩
+    refine List.mem_flatMap.mpr ⟨_,he,?_⟩
+    dsimp only
+    rw [if_pos (show id = id ∧ c.textHash = c.textHash from ⟨rfl,rfl⟩)]
+    exact List.mem_filter.mpr ⟨mem,decide_eq_true ok⟩
+
+theorem absentDraft (c : ViewOn V) (s : SavedOn V) (id : String) (p : Proposal V)
+    (gone : ∀ r ∈ s.mission.rows, r.hole.id ≠ p.parent.hole.id) :
+    p ∉ pending c s id := by
+  intro h
+  obtain ⟨⟨r,hr,hit⟩,_⟩ := stillAvailable h
+  apply gone r hr.1
+  rcases hit with same|⟨_,list,_,_,_,old,_,eq⟩
+  · exact congrArg (·.hole.id) same
+  · rw [eq];rfl
 
 theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :
@@ -319,7 +353,34 @@ theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Propos
       · exact .inr old
   have shares : sharesMatch {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} =
       sharesMatch s := rfl
-  simp only [same,shares,names]
+  have keep : availableParent {s with trail := s.trail ++ [.proposals r.hole.id c.textHash ds]} =
+      availableParent s := by
+    have sameList (t : Row) : parentStatement {s with trail := s.trail ++
+        [.proposals r.hole.id c.textHash ds]} t = parentStatement s t := by
+      let read (l : List (EntryOn V)) :=
+        match l.head? with
+        | some (.conditions a) =>
+          if t.hole.id = "initial" ∧ t.hole.place.reading.contentHash = a.textHash then some a else none
+        | _ => none
+      have observe (p : Prop) [Decidable p] (x y : List (EntryOn V)) :
+          read (if p then x else y) = if p then read x else read y := by
+        by_cases hp : p
+        · exact (congrArg read (if_pos hp)).trans (if_pos hp).symm
+        · exact (congrArg read (if_neg hp)).trans (if_neg hp).symm
+      have eq (es : List (EntryOn V)) (named : Bool) :
+          read (preamble (es ++ [.proposals r.hole.id c.textHash ds]) named) =
+            read (preamble es named) := by
+        induction es generalizing named with
+        | nil => rfl
+        | cons e es ih =>
+          cases e <;> simp only [List.cons_append,preamble,observe] <;> try split
+          all_goals first | exact ih _ | rfl
+      exact eq s.trail false
+    funext row
+    unfold availableParent parentOn
+    simp only [sameList]
+    rfl
+  simp only [same,shares,names,keep]
   change pending c s r.hole.id ++ _ = ds
   rw [ok.1.2.1]
   simp only [List.nil_append,List.flatMap_cons,List.flatMap_nil,List.append_nil]
@@ -327,7 +388,8 @@ theorem pendingAfter {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Propos
   intro p hp
   have d := ok.2.2.2.2 p hp
   have valid := d.2.2.2.2.2
-  exact decide_eq_true ⟨d.2.2.2.1,valid.shares,fun a ha => (valid.parts a ha).2.1⟩
+  refine decide_eq_true ⟨d.2.2.2.1,valid.shares,fun a ha => (valid.parts a ha).2.1,?_⟩
+  exact valid.available
 
 theorem noSecondAsk {c : ViewOn V} {s : SavedOn V} {r : Row} {ds : List (Proposal V)}
     (ok : draftBatch c s r ds) :

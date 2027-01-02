@@ -16,7 +16,7 @@ noncomputable section
 
 
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
 def laterInput : ClickInputOn Bool :=
   {startInput with saved := store' startInput reply, view := fun _ => afterWriting.2, patterns := fun _ => [narrowPattern,splitPattern]}
 
@@ -43,7 +43,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
     firstTrace.moves.any MoveOn.heldResult = false ∧ firstTrace.planTies = 2 := by
   have v : reply afterWriting.1 afterWriting.2 ask = .proposals [proposed] := by
     simp [reply,ask,wrotePart.2,negative,firstNote]
-  simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+  simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
     show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,show plan onList view [narrowPattern] = _ from reasoned 0 _,
@@ -110,7 +110,7 @@ theorem nextQuestionAfterWrite : WholeClick.plan rejoined sent.2 [narrowPattern,
 theorem nextFour : nextTrace.moves.map MoveOn.action = [ask,review,tryA,tryB] ∧ nextTrace.last = filledB ∧
     nextTrace.ending = .delivered := by
   have v : oldReply rejoined sent.2 ask = .proposals [offeredDraft] := by simp [oldReply]
-  simp only [nextTrace,drive,nextQuestionAfterWrite,v,show (step rejoined sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
+  simp only [nextTrace,drive,performed,nextQuestionAfterWrite,v,show (step rejoined sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
     show (SituatedMove.step sent.2 rejoined ask (.proposals [offeredDraft])).2 = sent.2 from rfl,
     show extend [narrowPattern,q] rejoined sent.2 ask (.proposals [offeredDraft]) = [narrowPattern,q] from rfl,
     reviewPlan,show oldReply drafted sent.2 review = .review answer from rfl,
@@ -180,7 +180,7 @@ theorem firstWorkLeft : firstTrace.left =
         .written "initial" view.textHash [(key splitPattern,"writer")],
         .proposals "initial" view.textHash [proposed]] := by
     unfold firstTrace
-    simp only [drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+    simp only [drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
       show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
       show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
       show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,
@@ -377,6 +377,7 @@ theorem failed (n k : ℕ) :
       rw [apply,h]
       simp [again,List.replicate_succ']
     rw [drive,asksAgain]
+    dsimp only [performed]
     simp only [show v (again n) sent.2 ask = .proposals ds from rfl,step',
       show (SituatedMove.step sent.2 (again n) ask (.proposals ds)).2 = sent.2 from rfl,
       show extend [narrowPattern,q] (again n) sent.2 ask (.proposals ds) = [narrowPattern,q] from rfl]
@@ -520,7 +521,7 @@ theorem ownStore :
     simpa [noneLeft,apply,findNone,oneFit,needsWrite] using third
   have firstThree : ((drive askFitter 4 start view []).moves.take 3).map MoveOn.action =
       [.fitRow "initial",.fitRow "initial",.writePattern "initial"] := by
-    simp only [drive,show WholeClick.plan start view [] = _ from first,
+    simp only [drive,performed,show WholeClick.plan start view [] = _ from first,
       show askFitter start view (.fitRow "initial") = fit from rfl,
       show (step start view (.fitRow "initial") fit).after = held from rfl,
       show (SituatedMove.step view start (.fitRow "initial") fit).2 = view from rfl,
@@ -586,7 +587,7 @@ theorem four :
   have openEnd : delivered askedAgain = false := by
     change delivered refusedOnList = false
     exact (noOffer refusedOnList view rfl clearFit (by simp [needsWrite,refusalOnList.1]) (by simp [refusalOnList.1])).2.1
-  simp only [report,drive,asks,
+  simp only [report,drive,performed,asks,
     show seek refusedOnList view ask = whyNot from rfl,
     show (step refusedOnList view ask whyNot).after = done from rfl,
     show (SituatedMove.step view refusedOnList ask whyNot).2 = view from rfl,
@@ -627,7 +628,7 @@ theorem onChanged (z : LifecycleStart.StartInput) (h : z.text.contentHash ≠ in
     · simp [workerReady,canFill,LifecycleStart.row]
   · apply newText
     · simp [resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1]
-      intro i f t _ e; exact (h e).elim
+      intro i f t _ _ e; exact (h e).elim
     · simp [resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1,
         note,citation,narrowPattern,patternOn,Ne.symm h]
     · simp [resumeOn,refresh,recorded,appendPassive,askedAgain,done,ask,whyNot,apply,refusalOnList.1]
@@ -748,7 +749,7 @@ theorem delayedFit :
   have same : drive fullNext 4 listedStart view [] = firstTrace := by
     have v : reply afterWriting.1 afterWriting.2 ask = .proposals [proposed] := by
       simp [reply,ask,wrotePart.2,negative,firstNote]
-    simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+    simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
       show fullNext listedStart view (.fitRow "initial") = fit from rfl,
       show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
       show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
@@ -892,6 +893,9 @@ theorem ready : pending v shut "initial" = [proposed] ∧ SituatedSplitRow.ready
   simp [pending,v,wrotePart.1,writtenView,trails.2,trails.1,proposedTrail,endMark,reviewedName,nothing,ok]
   simp [used,mentioned,Ledger.splits,nothing,same.1,rowList.2.1,parent,LifecycleStart.row,
     proposed,offeredDraft,a,b,trails.2,trails.1,proposedTrail,endMark,note,narrowPattern,patternOn,citation]
+  have valid := (readyBatch.2.2.2.2 proposed (by simp)).2.2.2.2.2
+  simpa [availableParent,parentOn,parentStatement,same.1,trails.2,trails.1,proposedTrail,
+    wrotePart.2,negative,firstNote,namesPresent,proposed,offeredDraft,parent,LifecycleStart.row] using valid.available
 
 theorem reviewNext : WholeClick.plan shut v ps = .act review [] [] := by
   have rows : shut.mission.rows = [parent] := by rw [same.1,rowList.2.1]
@@ -1156,7 +1160,7 @@ theorem secondFour : follow.moves.map MoveOn.action =
   have no : reply requested v (.writePattern "initial") = declineWrite := by
     simp [reply,declineWrite,trails.1,proposedTrail]
   change (drive reply 4 endedSave v ps).moves.map MoveOn.action = _ ∧ (drive reply 4 endedSave v ps).last = _ ∧ (drive reply 4 endedSave v ps).ending = _ ∧ (drive reply 4 endedSave v ps).moves.any MoveOn.typed = _ ∧ (drive reply 4 endedSave v ps).moves.any MoveOn.heldResult = _
-  simp only [drive,show plan endedSave v ps = _ from onResume,show reply endedSave v (.fitRow "initial") = findNone by
+  simp only [drive,performed,show plan endedSave v ps = _ from onResume,show reply endedSave v (.fitRow "initial") = findNone by
       simp [reply,endedSave,appendPassive,proposedTrail],
     show (step endedSave v (.fitRow "initial") findNone).after = requested from rfl,
     show (SituatedMove.step v endedSave (.fitRow "initial") findNone).2 = v from rfl,
@@ -1374,7 +1378,7 @@ theorem third : WholeClick.click thirdInput reply =
       have work := preamblePassive _ _ h _ (List.mem_append_right installedNew.trail List.mem_cons_self)
       simp [Passive] at work)]
     rfl
-  · simp only [drive,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
+  · simp only [drive,performed,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
       show (SituatedMove.step v follow.saved tryB (LifecycleSplit.Example.pass b)).2 = v from rfl,
       show extend ps follow.saved v tryB (LifecycleSplit.Example.pass b) = ps from rfl]
     have stop (n : ℕ) (s : SavedOn Bool) (c : ViewOn Bool) (qs : Supply Bool) (d : delivered s = true) :
@@ -1382,7 +1386,7 @@ theorem third : WholeClick.click thirdInput reply =
           (drive reply n s c qs).last = s := by
       cases n
       · simp [drive,d]
-      · simp [drive,WholeClick.plan,SituatedMove.decideMove,d]
+      · simp [drive,WholeClick.plan,SituatedReplan.compare,SituatedMove.decideMove,d]
     have h := stop 3 _ v ps done
     change (List.cons _ (drive reply 3 _ v ps).moves).map _ = _ ∧ (drive reply 3 _ v ps).ending.advance = _ ∧ (drive reply 3 _ v ps).last.mission = _
     rw [h.1,h.2.1,h.2.2]
@@ -1440,7 +1444,7 @@ theorem firstWork : trace.moves.map MoveOn.action =
     unfold MoveOn.heldResult
     rw [show (step typed catalog (.attemptFill "initial") report).after = afterReport from rfl,beforeAsk.1]
     rfl
-  simp only [trace,TraceOn.saved,drive,firstChoice,show workerReply listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+  simp only [trace,TraceOn.saved,drive,performed,firstChoice,show workerReply listedStart catalog (.fitRow "initial") = fitBoth from rfl,
     show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
     show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,supply,typeChoice,
     show workerReply checked catalog (.typeHole "initial" (key both)) = typeBoth from rfl,
@@ -1610,8 +1614,8 @@ theorem afterDiagnosis :
   have traceEq : t =
       ⟨[step listedStart catalog (.fitRow "initial") fitBoth, step checked catalog (.typeHole "initial" (key both)) typeBoth,
         step typed catalog (.attemptFill "initial") faultReply, step faulty catalog ask .nothing],
-        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none⟩ := by
-    simp only [t,drive,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+        apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none,none⟩ := by
+    simp only [t,drive,performed,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
       show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
       show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,
       show extend [] listedStart catalog (.fitRow "initial") fitBoth = [both] from rfl,typeChoice,

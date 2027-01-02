@@ -1040,11 +1040,11 @@ theorem offers : extra view both = [.inr left,.inr right] := by
   obtain ⟨x,y⟩ := questions both rfl rfl rfl (.inr (.inr rfl))
   have p : pending view both "A" = [left] := by
     simp [pending,both,firstSave,startSave,view,report,reviewedName,left,draft,a,typedRow]
-    refine ⟨sharesHere.1,?_⟩
+    refine ⟨sharesHere.1,?_,(firstBatch.2.2.2.2 left (by simp)).2.2.2.2.2.available⟩
     simp [used,mentioned,Ledger.splits,b,typedRow,part]
   have q : pending view both "B" = [right] := by
     simp [pending,both,firstSave,startSave,view,report,reviewedName,right,draft,b,typedRow]
-    refine ⟨sharesHere.2,?_⟩
+    refine ⟨sharesHere.2,?_,(secondBatch.2.2.2.2 right (by simp)).2.2.2.2.2.available⟩
     simp [used,mentioned,Ledger.splits,a,typedRow,part]
   have ra : pending view both a.hole.id = [left] := p
   have rb : pending view both b.hole.id = [right] := q
@@ -1086,6 +1086,35 @@ theorem crossNeeds :
     ((installAll waiting [.inr distinct,.inr dependent]).mission.rows.map Row.needs) =
       [some ["B"],some ["B"],some [],some ["Z"]] := by
   constructor <;> rfl
+
+/-- The earlier draft for A no longer matches the row with the new
+need. Its historical entry is still there and the same draft is
+pending again when the row returns unchanged. -/
+theorem suspended : left ∉ pending view waiting "A" ∧ left ∈ pending view both "A" := by
+  constructor
+  · intro h
+    obtain ⟨⟨row,hr,hit⟩,_⟩ := LifecycleSplit.stillAvailable h
+    have rows : row ∈ [dependent.parent,b] := hr.1
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at rows
+    rcases rows with rfl|rfl <;> simp [parentOn,dependent,left,draft,a,b,typedRow,LifecycleStart.row] at hit
+  · have first : pending view both "A" = [left] := by
+      simp [pending,both,firstSave,startSave,view,report,reviewedName,left,draft,a,typedRow]
+      refine ⟨sharesHere.1,?_,(firstBatch.2.2.2.2 left (by simp)).2.2.2.2.2.available⟩
+      simp [used,mentioned,Ledger.splits,b,typedRow,part]
+    rw [first]
+    exact List.mem_singleton_self _
+
+theorem noCross (proposals : Finset (Candidate F)) (sq : Finset (Entry cat rs proposals))
+    (ok : allowed view waiting cat rs proposals sq ∅)
+    (i j : ↥proposals) (hi : Sum.inr i ∈ sq) (hj : Sum.inr j ∈ sq)
+    (first : i.val = .inr dependent) (second : j.val = .inr distinct) : False := by
+  have dep : related cat rs proposals (.inr i) (.inr j) := by
+    simp only [related,first,second,dependsOn]
+    exact List.mem_singleton_self _
+  have eq := congrArg Subtype.val (Sum.inr.inj (ok.2.2 _ hi _ hj (.inr (.inr (.inr dep)))))
+  rw [first,second] at eq
+  have bad := congrArg (fun p => p.parent.hole.id) (Sum.inr.inj eq)
+  exact (by decide : "A" ≠ "B") bad
 
 end SharedName
 end

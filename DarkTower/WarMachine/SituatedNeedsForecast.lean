@@ -104,7 +104,7 @@ theorem unchangedMass (fits : LifecycleFirstFit.Catalogue V) (rs : Finset String
     intro k hk
     obtain ⟨i,_,rfl⟩ := Finset.mem_image.mp hk
     exact plans _ i.property
-  simp only [SituatedSplitRow.prediction,if_neg (not_not.mpr simple),SituatedSplitRow.ordinary,
+  simp only [SituatedSplitRow.prediction,SituatedSplitRow.retain,if_neg (not_not.mpr simple),SituatedSplitRow.ordinary,
     SituatedHandOver.contextFree _ _ free]
 
 theorem unchangedTrial (fits : LifecycleFirstFit.Catalogue V) (rs : Finset String)

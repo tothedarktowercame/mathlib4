@@ -37,7 +37,7 @@ def duplicateFit : EntryOn Bool := .rejected (.fitRow "initial") .refusedBefore
 def retry := apply view asked (.fitRow "initial") fit
 def again := apply view retry (.fitRow "initial") fit
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
 def reply : ReplyOn Bool := fun _ _ m => match m with
   | .fitRow _ => fit
   | .askSplit _ => .proposals [draft]
@@ -474,7 +474,7 @@ theorem requestOne (s : SavedOn Bool) (item : SituatedSplitRow.Candidate Bool) (
     (facts : s.mission.wantOf "initial" = {true}) (z : Fct) :
     predictionAfter (planDist view s item) (request item) z =
       (if z = ∅ then 3/4 else 0) + (if z = {true} then 1/4 else 0) := by
-  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
     SituatedSplitRow.q,SituatedFitRow.yields,request,DarkTower.AIF.CascadeBuild.step,DarkTower.AIF.CascadeBuild.start,none,SituatedHandOver.contextFree _ _ free]
@@ -520,7 +520,7 @@ theorem jointChoice (t : SavedOn Bool) (none : SituatedHandOver.attempts view t 
   have yes : SituatedSplitRow.choices [] oneSet (items item) d = items item := by
     rw [SituatedSplitRow.choices,active,Finset.image_singleton]
   change (SituatedSplitRow.prediction view t [] oneSet (items item)).mass d ∅ z = _
-  simp only [SituatedSplitRow.prediction,active,Finset.singleton_ne_empty,show d.phase = .justHanded from rfl,
+  simp only [SituatedSplitRow.prediction,SituatedSplitRow.retain,active,Finset.singleton_ne_empty,show d.phase = .justHanded from rfl,
     ne_eq,not_true_eq_false,or_false,if_false,yes,if_pos no,none,proj]
 
 theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
@@ -550,7 +550,14 @@ theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
     all_goals refine ⟨reviewSame.not.mpr old.1,matchShares.mpr old.2.1,?_⟩
     all_goals rw [e]
     all_goals simp [duplicateFit,narrowPattern,patternOn,note,citation]
-    all_goals exact old.2.2
+    all_goals refine ⟨old.2.2.1,?_⟩
+    all_goals
+      have parentEq : parentStatement t = parentStatement asked := by
+        funext row
+        simp [parentStatement,e,onReview.2.2.2.2]
+      unfold availableParent parentOn namesPresent
+      simp only [same,parentEq]
+      exact old.2.2.2
   have extra : SituatedNextMove.extra view t = [item] := by
     have ready : canAsk view t parent := by
       rw [onReview.2.2.2.2] at log
@@ -669,7 +676,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
     nextFit _ _ rfl (.inl rfl) rfl rfl
   have second : plan retry view [narrowPattern,narrowPattern] = .act (.fitRow "initial") [] [] :=
     nextFit _ _ (by rw [retrySave]) (.inr (by rw [retrySave])) (by rw [retrySave]) (by rw [retrySave])
-  simp only [firstTrace,drive,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+  simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
     show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,

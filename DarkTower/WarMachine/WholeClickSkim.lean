@@ -2084,7 +2084,7 @@ theorem yesWorks :
       (LifecycleClick.resumeOn (LifecycleStart.fromRow r (i.text r.id) (by decide)) (i.fact r.id)
         (i.saved r.id) (i.conditions r.id)) (i.view r.id)
       (WholeClick.plan (LifecycleClick.resumeOn (LifecycleStart.fromRow r (i.text r.id) (by decide))
-        (i.fact r.id) (i.saved r.id) (i.conditions r.id)) (i.view r.id) (i.patterns r.id))
+        (i.fact r.id) (i.saved r.id) (i.conditions r.id)) (i.view r.id) (i.patterns r.id) i.fuel)
       (i.patterns r.id) := by
     have kind : r.kind ≠ .set [] := by decide
     have no : ¬ ((i.text r.id).source ≠ pin ∨ (i.text r.id).contentHash ≠ pin.sha256) :=
@@ -2567,7 +2567,7 @@ private theorem stored : ∃ s, store' input reader reply "b" = some s ∧
     split <;> exact link
   rw [store',click,asked]
   simp only [handoff,List.isEmpty_nil,if_true,WholeClick.click,chosen,WholeClick.complete,WholeClick.storeAt,
-    show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl,
+    show state.fuel = none from rfl,show state.frame = none from rfl,show state.costs = LifecycleCostLearning.initial from rfl,
     show state.preferences = LifecyclePreferenceTable.initial from rfl]
   rw [List.take_of_length_le (WholeClick.bounded reply _ s v ps).1,
     WholeClick.savedLast reply WholeClick.plannedLength s v state.saved namedB.id ps]

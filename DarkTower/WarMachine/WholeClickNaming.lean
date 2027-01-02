@@ -941,7 +941,7 @@ theorem beforeField : (WholeClickDelivered.ready before).raw = after := by
 theorem firstWith (costs : LifecycleCostLearning.Table) :
     let i := {before with costs}
     let s := WholeClick.working i (LifecycleClick.resume xb none)
-    decide i = .work (run after) 1 b xb s view (WholeClick.plan s view (i.patterns "b")) (i.patterns "b") := by
+    decide i = .work (run after) 1 b xb s view (WholeClick.plan s view (i.patterns "b") i.fuel) (i.patterns "b") := by
   intro i s
   have same : ready i = i := (noChange i (by
     intro r hr
@@ -1155,7 +1155,7 @@ theorem second :
     let s := LifecycleClick.resume start (some savedB)
     (startingHole start).2 = .unrealised [answer.benefit] ∧
     decide next = .work (run field) 1 namedB start s view
-      (WholeClick.plan s view (next.patterns "b")) (next.patterns "b") := by
+      (WholeClick.plan s view (next.patterns "b") next.fuel) (next.patterns "b") := by
   refine ⟨rfl,?_⟩
   let start := fromRow namedB (next.text "b") (by decide)
   have no : ¬ ∀ r ∈ (ready next).raw.roster, r.kind ≠ .none := by

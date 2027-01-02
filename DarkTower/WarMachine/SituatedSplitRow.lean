@@ -69,9 +69,9 @@ theorem freshBounds (a : LifecycleSplit.Part V) (current : Option LifecyclePrefe
   · exact bounds _
   · simp
 
-/-- Gain from the proposal's own parts on acceptance. This alone does
-not measure the whole table: a filled outside row waiting for the parent
-can also gain credit. Use prediction (joint for dependent work) for that. -/
+/-- The stand-alone accepted law covers the proposal's own parts.
+The independent draw is the simple branch. For credit released outside
+the proposal, including dependent work, use the joint result of prediction. -/
 def accepted :=
   if flatPart p then
     mass (fun i => (p.parts.get i).goal) (fun i => fillChance (p.parts.get i) s.current) Finset.univ ∅
@@ -367,16 +367,26 @@ theorem jointPreserves (rows : Finset String) (o : Finset (Base fits rs))
 def choices (d : Partial (Entry fits rs ps) Empty) :=
   (active fits rs ps d).image (fun i => i.val)
 
+/-- A replacement takes the place of the old attempt. Only the combined
+trial supplies a displacement function. The split's declined branch still
+keeps the ordinary parent draw. -/
+abbrev retain {fits : Catalogue V} {rs : Finset String} (rows : Finset String) (hide : Option (Finset (Base fits rs) → Finset String))
+    (sq : Finset (Base fits rs)) :=
+  match hide with
+  | none => rows
+  | some f => rows \ f sq
+
 /-- Without a need or a built part the original independent union applies.
 Otherwise the draws share one table, including outside rows and their fills. -/
-def prediction : EndPrediction V (Entry fits rs ps) Empty where
+def prediction (hide : Option (Finset (Base fits rs) → Finset String) := none) :
+    EndPrediction V (Entry fits rs ps) Empty where
   mass d x z :=
     let a := active fits rs ps d
-    let m := ordinary s fits rs (remaining c s fits rs ps d)
     let b := project fits rs ps d
+    let m := ordinary s fits rs (retain (remaining c s fits rs ps d) hide b.squares)
     if a = ∅ ∨ d.phase ≠ .justHanded then m.mass b x z else
     if ¬simple s (choices fits rs ps d) then
-      joint fits rs s (attempts c s) b.squares (choices fits rs ps d) x z else
+      joint fits rs s (retain (attempts c s) hide b.squares) b.squares (choices fits rs ps d) x z else
       ∑ y : ↥a → Finset V, (∏ i, chanceFor c s i.val.val (y i)) *
         m.mass b (x ∪ Finset.univ.biUnion y) z
   nonneg d x z := by
@@ -402,7 +412,7 @@ theorem noProposals (d : Partial (Entry fits rs ∅) Empty) (x z : Finset V) :
     (prediction c s fits rs ∅).mass d x z =
       (ordinary s fits rs (attempts c s)).mass (project fits rs ∅ d) x z := by
   have empty : active fits rs ∅ d = ∅ := by ext i; exact (Finset.notMem_empty _ i.property).elim
-  simp [prediction,remaining,empty]
+  simp [prediction,remaining,empty,retain]
 
 theorem unchanged :
     ordinary s fits rs (attempts c s) = SituatedFitRow.prediction c fits s rs := by
@@ -429,6 +439,16 @@ def partNames : Candidate V → Finset String
 def namedIds : Entry fits rs ps → Finset String :=
   Sum.elim (fun _ => ∅) fun i => partNames i.val
 
+/-- Installation redirects live needs, but reads each draft's original
+parent. Two reviews with a dependency must wait for separate choices. -/
+def dependsOn : Candidate V → Candidate V → Prop
+  | .inr a, .inr b => b.parent.hole.id ∈ a.parent.needs.getD []
+  | _, _ => False
+
+def related : Entry fits rs ps → Entry fits rs ps → Prop
+  | .inr i, .inr j => dependsOn i.val j.val
+  | _, _ => False
+
 /-- Two reviews may be offered separately. They cannot both succeed in
 one plan if they share a part id: the first puts it in used, and Valid.parts
 forbids the second. draftBatch already separates names within one batch. -/
@@ -437,7 +457,7 @@ def allowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
   (∀ i : ↥ps, Sum.inr i ∈ sq → readyEntry s i.val) ∧
   ∀ i ∈ sq, ∀ j ∈ sq, owner fits rs ps i = owner fits rs ps j ∨
     yields s fits rs ps i = yields s fits rs ps j ∨
-    ¬ Disjoint (namedIds fits rs ps i) (namedIds fits rs ps j) → i = j
+    (¬ Disjoint (namedIds fits rs ps i) (namedIds fits rs ps j) ∨ related fits rs ps i j) → i = j
 
 def oldAllowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
   (∀ i, Sum.inl (Sum.inl i) ∈ sq → ∃ r, eligible c fits s i r) ∧
@@ -446,7 +466,7 @@ def oldAllowed (sq : Finset (Entry fits rs ps)) (_ : Finset Empty) :=
     yields s fits rs ps i = yields s fits rs ps j → i = j
 
 def separate (ps : Finset (Candidate V)) :=
-  ∀ i ∈ ps, ∀ j ∈ ps, i ≠ j → Disjoint (partNames i) (partNames j)
+  ∀ i ∈ ps, ∀ j ∈ ps, i ≠ j → Disjoint (partNames i) (partNames j) ∧ ¬ dependsOn i j
 
 theorem sameAllowed (h : separate ps) :
     allowed c s fits rs ps = oldAllowed c s fits rs ps := by
@@ -460,14 +480,16 @@ theorem sameAllowed (h : separate ps) :
     rcases e with own|yield|overlap
     · exact ok.2.2 i hi j hj (.inl own)
     · exact ok.2.2 i hi j hj (.inr yield)
-    · cases i <;> cases j <;> simp [namedIds] at overlap
+    · cases i <;> cases j <;> simp [namedIds,related] at overlap
       rename_i a b
-      exact congrArg Sum.inr (Subtype.ext (by_contra fun ne => overlap (h a.val a.property b.val b.property ne)))
+      exact congrArg Sum.inr (Subtype.ext (by_contra fun ne =>
+        let apart := h a.val a.property b.val b.property ne
+        overlap.elim (fun hd => hd apart.1) apart.2))
 
 theorem onePerName {sq : Finset (Entry fits rs ps)} (ok : allowed c s fits rs ps sq ∅)
     {i j : ↥ps} (hi : Sum.inr i ∈ sq) (hj : Sum.inr j ∈ sq)
     {x : String} (a : x ∈ partNames i.val) (b : x ∈ partNames j.val) : i = j :=
-  Sum.inr.inj (ok.2.2 _ hi _ hj (.inr (.inr (fun dis => Finset.disjoint_left.mp dis a b))))
+  Sum.inr.inj (ok.2.2 _ hi _ hj (.inr (.inr (.inl (fun dis => Finset.disjoint_left.mp dis a b)))))
 
 theorem uniqueName {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
     {ks : Finset (Candidate V)} (sub : ks ⊆ choices fits rs ps d)
@@ -655,6 +677,50 @@ theorem installOrder {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fi
         intro x hx hy
         exact same (uniqueName c s fits rs ps ok (ks := choices fits rs ps d) (fun _ h => h)
           (sub _ hi) (sub _ hj) (by simpa [partNames] using hx) (by simpa [partNames] using hy))
+
+theorem separateParents {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    {a b : Proposal V} (ha : Sum.inr a ∈ choices fits rs ps d)
+    (hb : Sum.inr b ∈ choices fits rs ps d) (different : a ≠ b) :
+    b.parent.hole.id ∉ a.parent.needs.getD [] := by
+  obtain ⟨i,hi,ei⟩ := Finset.mem_image.mp ha
+  obtain ⟨j,hj,ej⟩ := Finset.mem_image.mp hb
+  intro need
+  have dep : related fits rs ps (.inr i) (.inr j) := by
+    simp only [related,ei,ej,dependsOn]
+    exact need
+  have eq := Sum.inr.inj (ok.2.2 _ (Finset.mem_filter.mp hi).2 _ (Finset.mem_filter.mp hj).2
+    (.inr (.inr (.inr dep))))
+  exact different (Sum.inr.inj (ei.symm.trans ((congrArg Subtype.val eq).trans ej)))
+
+/-- The approved subset inherits both exclusions. A single draft's
+own Valid.parentNotSelf covers the diagonal of installOrder. -/
+theorem forecastOrder {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    {ks ls : List (Candidate V)} (perm : ks.Perm ls) (sub : ∀ k ∈ ks, k ∈ choices fits rs ps d)
+    (valid : ∀ a : Proposal V, Sum.inr a ∈ ks → Valid ⟨s⟩ a) :
+    installAll s ks = installAll s ls := by
+  apply installOrder c s fits rs ps ok perm sub valid
+  intro a b ha hb
+  by_cases eq : a = b
+  · subst b
+    exact (valid _ ha).parentNotSelf
+  exact separateParents c s fits rs ps ok (sub _ ha) (sub _ hb) eq
+
+/-- The order of installations can be replaced inside the summand
+itself. Entry rates, the selected set, the grants and the refusal
+branch continue to use the same sets. -/
+theorem branchOrder {d : Partial (Entry fits rs ps) Empty} (ok : allowed c s fits rs ps d.squares ∅)
+    (rows : Finset String) (u : Finset (Base fits rs)) (yes : Finset (Candidate V))
+    (sub : yes ⊆ choices fits rs ps d) (ls : List (Candidate V)) (perm : yes.toList.Perm ls)
+    (valid : ∀ a : Proposal V, Sum.inr a ∈ yes → Valid ⟨s⟩ a) (x : Finset V) :
+    branch fits rs s rows u (choices fits rs ps d) yes x =
+      massBy (Sum.elim (fun i => if i ∈ freshWork yes then partRate s yes i else rate s i) (q s fits rs))
+        ((work rows (choices fits rs ps d) yes).image Sum.inl ∪ u.image Sum.inr)
+        (fun v => result s (installAll s ls)
+          (v.biUnion fun k => Sum.elim (fun i => {i}) (fun _ => ∅) k)
+          (grants fits rs s yes (v.biUnion fun k => Sum.elim (fun _ => ∅) (fun j => {j}) k)) x) := by
+  unfold branch
+  rw [forecastOrder c s fits rs ps ok perm
+    (fun k h => sub (Finset.mem_toList.mp h)) (fun k h => valid k (Finset.mem_toList.mp h))]
 
 end Installation
 

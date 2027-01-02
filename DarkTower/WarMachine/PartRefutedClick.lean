@@ -61,7 +61,7 @@ theorem firstMoves :
       exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
     exact final
   rw [drive,move]
-  simp [answers,step]
+  simp [answers,step,performed]
 
 def partRow := child proofReply partB
 def failed := {partRow with belief := some (2/3)}
@@ -121,7 +121,7 @@ theorem throughStore :
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,TraceOn.lengthEntry]
     exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
-  simp only [drive,move,answers,if_true]
+  simp only [drive,performed,move,answers,if_true]
   exact ⟨rfl,congrArg some stepTaken.1⟩
 
 def entry : LifecycleSplit.Entry Bool := ⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior],false⟩
@@ -301,7 +301,7 @@ theorem nextMove : plan afterWrite v ps = .returned (SituatedMove.reasons afterW
       simp [menu] at mem
   have catalog : SituatedMove.catalogue v afterWrite ps = .inr [] := by
     rw [SituatedMove.catalogue,noNames]; rfl
-  rw [plan,SituatedMove.resolved _ _ _ _ openMission catalog]
+  rw [plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openMission catalog]
   exact SituatedMove.returning _ _ _ _ openMission (.inl menu) (by simp [menu]) extra
 
 theorem thirdMoves :
@@ -312,7 +312,7 @@ theorem thirdMoves :
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,TraceOn.lengthEntry]
     exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
-  simp only [drive,move,show answers follow.saved v tryB = response by simp [answers],
+  simp only [drive,performed,move,show answers follow.saved v tryB = response by simp [answers],
     show (step follow.saved v tryB response).after = afterWrite from stepTaken.1,
     show (SituatedMove.step v follow.saved tryB response).2 = v from rfl,
     show extend ps follow.saved v tryB response = ps from rfl,nextMove,Ending.advance]
@@ -329,7 +329,7 @@ theorem savedAfter :
       exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
     obtain ⟨n,h,_,_⟩ := writtenNote afterReport "B" 0 diagnosis
     rw [show t = drive answers 4 follow.saved v ps from rfl,drive,move]
-    simp only [List.any_cons,show answers follow.saved v tryB = response by simp [answers]]
+    simp only [List.any_cons,performed,show answers follow.saved v tryB = response by simp [answers]]
     have first : (step follow.saved v tryB response).heldResult = true := by
       unfold MoveOn.heldResult
       rw [show (step follow.saved v tryB response).after = afterWrite from stepTaken.1,afterWrite,h]

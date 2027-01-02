@@ -923,16 +923,16 @@ theorem expandedNoHand (h : SituatedFitRow.InHand c fits s)
   have idle (d : Partial (SituatedSplitRow.Entry fits rs ps) Empty) (y z : Finset V)
       (hp : d.phase ≠ .justHanded ∨ d.squares = ∅) : q.mass d y z = if z = y then 1 else 0 := by
     rcases hp with a|a
-    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
         SituatedSplitRow.project,a]
-    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+    · simp [q,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
         SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,noneLeft,a,
         SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
         SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
       split <;> simp
   have pos (d : Partial (SituatedSplitRow.Entry fits rs ps) Empty) (y z : Finset V)
       (hp : 0 < q.mass d y z) : y ⊆ z := by
-    simp only [q,SituatedSplitRow.prediction] at hp
+    simp only [q,SituatedSplitRow.prediction,SituatedSplitRow.retain] at hp
     split at hp
     · exact preserves _ _ _ _ _ _ _ _ _ _ hp
     · split at hp

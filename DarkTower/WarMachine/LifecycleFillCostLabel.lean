@@ -540,7 +540,7 @@ theorem realClick (k : CostBucket) (m : Measurement) :
     simp [WholeClick.lookup,WholeClickDelivered.ready,WholeClickDelivered.readyFed,
       show (WholeClickDelivered.readyOn i).raw = raw4 from rawEq,waiting]
     rfl
-  have h := freshAt i _ (answerAt k) (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
+  have h := freshAt i _ (answerAt k) rfl (by rw [rawEq]; exact preChoice) atOne (by decide) rfl rfl rfl rfl rfl
   rw [rawEq] at h
   exact h
 set_option maxHeartbeats 800000 in
@@ -604,7 +604,7 @@ theorem sample (m : Measurement) :
   let final (j : CostBucket) := afterReceipt (m₃ j).after (LifecycleCostLearning.update (two initial "a") r) ((m₃ j).learn b₂)
   have last (j : CostBucket) : drive (v j) 2 s c p (some f) (two initial "a") b₂ =
       ⟨[m₃ j],if r.level.isNone then (m₃ j).after else final j,c,
-        (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none⟩ := by
+        (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none,none⟩ := by
     rw [drive,ready]
     dsimp only
     rw [show measure (some f) s c a = some r from rfl]

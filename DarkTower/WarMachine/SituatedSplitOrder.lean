@@ -227,9 +227,9 @@ theorem pickIdle (none : SituatedHandOver.attempts v s = ∅)
     (hp : d.phase ≠ .justHanded ∨ d.squares = ∅) :
     (pickDist v s p).mass d y z = if z = y then 1 else 0 := by
   rcases hp with a|a
-  · simp [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+  · simp [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,a]
-  · simp [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+  · simp [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,none,a,
       SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
       SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
@@ -237,7 +237,7 @@ theorem pickIdle (none : SituatedHandOver.attempts v s = ∅)
 
 theorem pickPos (d : B (picks p)) (y z : Finset V)
     (hp : 0 < (pickDist v s p).mass d y z) : y ⊆ z := by
-  simp only [pickDist,SituatedSplitRow.prediction] at hp
+  simp only [pickDist,SituatedSplitRow.prediction,SituatedSplitRow.retain] at hp
   split at hp
   · exact preserves _ _ _ _ _ _ _ _ _ _ hp
   · split at hp
@@ -264,7 +264,7 @@ theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅) (free : Situat
     SituatedTypingChoice.Forecast.mix
       (SituatedSplitRow.q s (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} k) ∅
       (SituatedFitRow.yields (([] : LifecycleFirstFit.Catalogue V)) s {p.rowId} k) z := by
-  simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
   rw [show ({x : SituatedFitRow.Entry (([] : LifecycleFirstFit.Catalogue V)) {p.rowId} | x = k} : Finset _) = {k} by ext; simp]
@@ -274,7 +274,7 @@ theorem ordinaryDist (none : SituatedHandOver.attempts v s = ∅) (free : Situat
 theorem splitDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedHandOver.free s) (z : Finset V) :
     predictionAfter (pickDist v s p) (divideOne p) z =
       SituatedSplitRow.chanceFor v s (.inl p.rowId) z := by
-  simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,pickDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
     divideOne,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free,SituatedSplitRow.simple,free,SituatedSplitRow.choices,SituatedSplitRow.active]
@@ -407,7 +407,7 @@ theorem narrowChoice (ps : Supply V) (cat : SituatedMove.catalogue v s ps = .inr
     rfl
   have add : SituatedNextMove.additions v l s ht hand = {.fitRow p.rowId,.askSplit p.rowId} := by
     simp [SituatedNextMove.additions,win]
-  rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow cat]
+  rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow cat]
   change SituatedMove.move v s ht hand = _
   unfold SituatedMove.move SituatedNextMove.choose
   simp [openRow,order,add,win,SituatedNextMove.first,SituatedMove.ties]
@@ -524,9 +524,9 @@ theorem idleDist (none : SituatedHandOver.attempts v s = ∅)
     (hp : p.phase ≠ .justHanded ∨ p.squares = ∅) :
     (planDist v s item).mass p y z = if z = y then 1 else 0 := by
   rcases hp with a|a
-  · simp [planDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+  · simp [planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,a]
-  · simp [planDist,SituatedSplitRow.prediction,SituatedSplitRow.ordinary,SituatedHandOver.predict,
+  · simp [planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.ordinary,SituatedHandOver.predict,
       SituatedSplitRow.project,SituatedSplitRow.active,SituatedSplitRow.remaining,none,a,
       SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,SituatedHandOver.context,
       SituatedHandOver.massBy,SituatedHandOver.emptyEndpoint]
@@ -534,7 +534,7 @@ theorem idleDist (none : SituatedHandOver.attempts v s = ∅)
 
 theorem posDist (p : B (options item)) (y z : Fct)
     (hp : 0 < (planDist v s item).mass p y z) : y ⊆ z := by
-  simp only [planDist,SituatedSplitRow.prediction] at hp
+  simp only [planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain] at hp
   split at hp
   · exact preserves _ _ _ _ _ _ _ _ _ _ hp
   · split at hp
@@ -560,7 +560,7 @@ theorem requestDist (none : SituatedHandOver.attempts v s = ∅) (free : Situate
       (if z = ∅ then 91/100 else 0) + (if z = {true,false} then 9/100 else 0) := by
   have only : Finset.univ.filter (fun x : SituatedSplitRow.Base [] oneSet => Sum.inl x ∈ ({request item} : Finset (options item))) = {Sum.inr ⟨"initial",by simp⟩} := by
     ext x; simp [request]
-  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
     SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
@@ -577,7 +577,7 @@ theorem requestFull (none : SituatedHandOver.attempts v s = ∅) (free : Situate
       (if z = ∅ then 3/4 else 0) + (if z = {true,false} then 1/4 else 0) := by
   have only : Finset.univ.filter (fun x : SituatedSplitRow.Base [] oneSet => Sum.inl x ∈ ({request item} : Finset (options item))) = {Sum.inr ⟨"initial",by simp⟩} := by
     ext x; simp [request]
-  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
     SituatedSplitRow.q,SituatedFitRow.yields,request,CascadeBuild.step,start,none,SituatedHandOver.contextFree _ _ free]
@@ -590,7 +590,7 @@ theorem requestFull (none : SituatedHandOver.attempts v s = ∅) (free : Situate
 theorem choiceDist (none : SituatedHandOver.attempts v s = ∅) (free : SituatedSplitRow.simple s (items item)) (z : Fct) :
     predictionAfter (planDist v s item) (choice item) z =
       SituatedSplitRow.chanceFor v s item z := by
-  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.active,
+  simp [predictionAfter,planDist,SituatedSplitRow.prediction,SituatedSplitRow.retain,SituatedSplitRow.active,
     SituatedSplitRow.ordinary,SituatedSplitRow.project,SituatedSplitRow.remaining,
     SituatedHandOver.predict,SituatedHandOver.units,SituatedHandOver.mass,SituatedHandOver.weight,
     choice,CascadeBuild.step,start,none,items,SituatedHandOver.contextFree _ _ free.1]
@@ -684,7 +684,7 @@ theorem pickedBy (ps : Supply Bool) (cat : SituatedMove.catalogue v s ps = .inr 
           simp
       exact (SituatedNextMove.firstMiss e mem (by simp [add])).elim
     | some a => exact congrArg some (by simpa [add] using SituatedNextMove.member e)
-  rw [WholeClick.plan,SituatedMove.resolved _ _ _ _ openRow cat]
+  rw [WholeClick.plan,SituatedReplan.compare,SituatedMove.resolved _ _ _ _ openRow cat]
   change SituatedMove.move v s ht h = _
   simp only [SituatedMove.move,SituatedNextMove.choose,openRow,Bool.false_eq_true,if_false,hit,Option.getD_some,
     reduceCtorEq,w]

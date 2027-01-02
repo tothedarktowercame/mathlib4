@@ -64,7 +64,7 @@ theorem firstChoice : selected (run start.fed) = some 1 := by
 
 theorem first : WholeClick.click start (respond x) = .work (run start.fed) "a"
     (.act (.fitRow "initial") [] []) (runPart x LifecycleCostLearning.initial "a" (.whole .low)) := by
-  have h := freshAt start a (respond x) firstChoice
+  have h := freshAt start a (respond x) rfl firstChoice
     (by simp [WholeClick.lookup,WholeClickDelivered.ready,WholeClickDelivered.readyFed,
       show (WholeClickDelivered.readyOn start).raw = start.fed from rfl,beforeAccount]; rfl)
     (by decide) rfl rfl rfl rfl rfl
@@ -759,7 +759,7 @@ theorem freshScores :
 /-- Prepared return after the two real fit and typing steps. This tests
 the ending readers on the same trace, without assuming a choice to return. -/
 def progress : WholeClick.Trace :=
-  ⟨[fitStep,typeStep],typeStep.after,LifecycleClick.seen x,.returned reason,some .noList,[],none⟩
+  ⟨[fitStep,typeStep],typeStep.after,LifecycleClick.seen x,.returned reason,some .noList,[],none,none⟩
 
 theorem typedReturn :
     progress.endingClass .focus = none ∧

@@ -240,6 +240,11 @@ structure Citation where
 def citation {V : Type} [Fintype V] [DecidableEq V] (p : FittedPattern V) : Citation :=
   ⟨p.rowId,p.patternId,p.patternHash,p.reading.contentHash⟩
 
+/-- Which keys were still unjudged when the request went out, and
+the most recent statement fault on this row and text, if any.
+Absence in an old save is unknown, never an empty set of keys. -/
+abbrev FitQuestion := Finset (String × String) × Option ℕ
+
 structure FitNote (V : Type) [Fintype V] [DecidableEq V] where
   cited : Citation
   reading : MissionReading
@@ -251,6 +256,7 @@ structure FitNote (V : Type) [Fintype V] [DecidableEq V] where
   thenFacts : Finset V
   statement : String
   judgment : FitReply
+  asked : Option FitQuestion := none
 
 variable {V : Type} [Fintype V] [DecidableEq V]
 
@@ -272,7 +278,7 @@ def note (p : FittedPattern V) (q : String) (judge : String := p.judge)
     spansFor p p.square.ifHolds (by intro v hv; simp [hv]),
     spansFor p p.square.howeverHolds (by intro v hv; simp [hv]),
     spansFor p p.square.becauseHolds (by intro v hv; simp [hv]),
-    p.square.thenYields,q,judgment⟩
+    p.square.thenYields,q,judgment,none⟩
 
 @[simp] theorem defaultFits (p : FittedPattern V) (q j : String) :
     (note p q j).judgment.read.1 = .fits := rfl
@@ -303,7 +309,7 @@ inductive Answer (V : Type) [Fintype V] [DecidableEq V] where
   | typing (cited : Citation) (statement fitter judge receipt : String) (d : TypingVerdict) (omitted : Finset V := ∅) (words : String := "")
   | fit (data : FitNote V) (verdict : CascadeBuild.Verdict)
   | batch (data : List (FitNote V × CascadeBuild.Verdict))
-  | unjudged (cited : Citation) (fitter : String)
+  | unjudged (cited : Citation) (fitter : String) (asked : Option FitQuestion := none)
   | noAnswer (who words : String)
   | noneFits (tension fitter textHash : String)
   | supply (cited : List Citation)
@@ -491,7 +497,7 @@ inductive EntryOn (V : Type) [Fintype V] [DecidableEq V] where
   | notDone (row : String) (statement : HoleStatement) (worker reason receipt : String)
       (prior posterior : ℚ) (assumptions : List String := []) (textHash : String := "")
   | noAnswer (request : Request) (row textHash who words : String)
-  | noneFits (row textHash fitter tension : String)
+  | noneFits (row textHash fitter tension : String) (asked : Option FitQuestion := none)
   | written (row textHash : String) (patterns : List ((String × String) × String))
   | fitted (data : FitNote V) (verdict : CascadeBuild.Verdict)
       (comparison : Option (Finset V) := none)
@@ -1305,7 +1311,7 @@ when a later fit of the written pattern is refused. -/
 def needsWrite (id hash : String) : List (EntryOn V) → Bool
   | [] => false
   | .noAnswer k i h _ _ :: rest => if k = .write ∧ i = id ∧ h = hash then false else needsWrite id hash rest
-  | .noneFits i h _ _ :: rest => if i = id ∧ h = hash then true else needsWrite id hash rest
+  | .noneFits i h _ _ _ :: rest => if i = id ∧ h = hash then true else needsWrite id hash rest
   | .written i h _ :: rest => if i = id ∧ h = hash then false else needsWrite id hash rest
   | _ :: rest => needsWrite id hash rest
 
@@ -2524,7 +2530,7 @@ def pending (c : ViewOn V) (s : SavedOn V) (id : String) : List (Proposal V) :=
     | .proposals row pin drafts =>
       if row = id ∧ pin = c.textHash then
         drafts.filter fun p => decide (¬ reviewedName s id p.name ∧ sharesMatch s p ∧
-          ∀ a ∈ p.parts, a.id ∉ used ⟨s⟩)
+          (∀ a ∈ p.parts, a.id ∉ used ⟨s⟩) ∧ availableParent s p.parent)
       else []
     | _ => []
 
@@ -5641,21 +5647,21 @@ theorem eligible (x : StartInput) (l : List Entry)
     fun _ => ⟨⟨List.mem_singleton_self _,rfl⟩,by simp [row],rfl,rfl⟩,out,fresh,fun t ht _ ne => (ne (congrArg (·.hole.id) (List.mem_singleton.mp ht))).elim⟩
 
 theorem newText (c : ViewOn V) (s : SavedOn V) (r : Row)
-    (different : ∀ i f t, EntryOn.noneFits i c.textHash f t ∉ s.trail)
+    (different : ∀ i f t stamp, EntryOn.noneFits i c.textHash f t stamp ∉ s.trail)
     (fresh : ∀ (f : FitNote V) comparison, EntryOn.fitted f .fits comparison ∈ s.trail → f.cited.textHash ≠ c.textHash)
     (openWrite : ¬ closed s r.hole.id c.textHash .write) :
     offer c s r = [.fitRow r.hole.id] := by
-  have clear (l : List (EntryOn V)) (h : ∀ i f t, EntryOn.noneFits i c.textHash f t ∉ l) :
+  have clear (l : List (EntryOn V)) (h : ∀ i f t stamp, EntryOn.noneFits i c.textHash f t stamp ∉ l) :
       needsWrite r.hole.id c.textHash l = false := by
     induction l with
     | nil => rfl
     | cons e l ih =>
-      have tail := ih fun i f t he => h i f t (List.mem_cons_of_mem _ he)
+      have tail := ih fun i f t stamp he => h i f t stamp (List.mem_cons_of_mem _ he)
       cases e <;> simp [needsWrite,tail]
-      rename_i i hash f t
+      rename_i i hash f t stamp
       intro _ eq
       subst hash
-      exact h i f t (List.mem_cons_self)
+      exact h i f t stamp (List.mem_cons_self)
   have noFits : fitsInHand c s r = [] := by
     apply List.filterMap_eq_nil_iff.mpr
     intro e he

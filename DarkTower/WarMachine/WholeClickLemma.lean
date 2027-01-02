@@ -4,7 +4,8 @@ import DarkTower.WarMachine.WholeClickSplit
 the last step's credit only with its lemma. The click checks the recorded need.
 The second attempt has its own receipt. A positive answer between clicks
 restores the chance to one half. The plan retries, and the original draft
-is pending again when its shares match the new belief. -/
+is pending again here when its shares match the new belief, the
+parent still matches and the part names are still free. -/
 namespace DarkTower.WarMachine.WholeClick.SplitExample.LemmaRun
 open scoped Classical
 open LifecycleClick hiding answer
@@ -52,7 +53,7 @@ def proofLast : VerdictOn Bool := .fill last.statement
 def proved := apply view installed fillLemma proofLemma
 def finished := apply view proved fillLast proofLast
 def startCase : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
 def reply : ReplyOn Bool := fun s _ m => match m with
   | .fitRow _ => fit
   | .typeHole .. => typing
@@ -276,7 +277,7 @@ theorem againReview : accepts ⟨again⟩ proposal ∧ pending view again "initi
       simpa [sharesMatch,prior,eq] using q
     simp [pending,history,nos,secondLog,firstLog,panel,mark,continued,typedTrail,reportedEntry,
       reviewedName,draft,Proposal.draft,proposal]
-    refine ⟨matchShares,?_⟩
+    refine ⟨matchShares,?_,ok.1.available⟩
     simpa [draft,Proposal.draft,proposal,lem,last,a,b] using
       (show "B" ∉ used ⟨again⟩ ∧ "A" ∉ used ⟨again⟩ from by
         simp [used,mentioned,Ledger.splits,nos,eq,rows,history,secondLog,firstLog,panel,mark,continued,
@@ -714,7 +715,7 @@ theorem firstWork : trace.moves.map MoveOn.action =
     rw [show (step typed view (.attemptFill "initial") (blocked "first")).after = low from rfl,reportedSave.2.1]
     rfl
   have first : reply typed view (.attemptFill "initial") = blocked "first" := by rw [typedSave]; rfl
-  simp only [trace,TraceOn.saved,drive,firstPlan,show reply initial view (.fitRow "initial") = fit from rfl,
+  simp only [trace,TraceOn.saved,drive,performed,firstPlan,show reply initial view (.fitRow "initial") = fit from rfl,
     show (step initial view (.fitRow "initial") fit).after = checked from rfl,
     show (SituatedMove.step view initial (.fitRow "initial") fit).2 = view from rfl,supply,show plan checked view [full] = .act (.typeHole "initial" (key full)) [] [] from typedChoice,
     show reply checked view (.typeHole "initial" (key full)) = typing from rfl,
@@ -905,7 +906,7 @@ theorem nextReady : nextCase.saved = Function.update startCase.saved "a" (some r
 theorem nextWork : nextTrace.moves.map MoveOn.action = [attempt,propose,fillLemma,fillLast] ∧
     nextTrace.last = finished ∧ nextTrace.ending = .delivered := by
   have retried : reply restoredSave view attempt = blocked "second" := by simp [reply,attempt,reopened.2.1,firstLog,panel,typedTrail]
-  simp only [nextTrace,drive,retryChoice,retried,
+  simp only [nextTrace,drive,performed,retryChoice,retried,
     show (step restoredSave view attempt (blocked "second")).after = again from rfl,
     show (SituatedMove.step view restoredSave attempt (blocked "second")).2 = view from rfl,
     show extend [full] restoredSave view attempt (blocked "second") = [full] from rfl,splitChoice,
