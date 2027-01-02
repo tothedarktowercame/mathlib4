@@ -464,6 +464,35 @@ def checkpoint (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit))
   | .inl turn => turn.storeAt k
   | .inr r => WholeClick.storeAt r.search.last.saved r.work k
 
+/-- Each naming checkpoint uses the turn's own store and carries both tables unchanged. -/
+def machineAt (i : WholeClick.ClickInput)
+    (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)) (k : ℕ) :=
+  match result.2 with
+  | .inl turn => (turn.storeAt k, i.costs, i.preferences)
+  | .inr r => WholeClick.machineAt r.search.last r.work k
+
+def carryTo (i : WholeClick.ClickInput)
+    (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit))
+    (frame : Option (WholeClick.Frame Unit)) (clickId : Option String := none) :=
+  let after := machineAt i result WholeClick.plannedLength
+  {i with saved := after.1, costs := after.2.1, preferences := after.2.2, frame := frame, clickId := clickId}
+
+theorem namingKeepsTables (i : WholeClick.ClickInput) (s : Search Unit)
+    (t : WholeClickNaming.Turn) (k : ℕ) :
+    (machineAt i (s,.inl t) k).2 = (i.costs, i.preferences) := rfl
+
+theorem workMachine (i : WholeClick.ClickInput) (s : Search Unit) (r : Record Unit) (k : ℕ) :
+    machineAt i (s,.inr r) k = WholeClick.machineAt r.search.last r.work k := rfl
+
+theorem checkpointStore (i : WholeClick.ClickInput)
+    (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)) (k : ℕ) :
+    (machineAt i result k).1 = checkpoint result k := by
+  rcases result with ⟨_, _ | _⟩ <;> rfl
+
+theorem namingPreference (i : WholeClick.ClickInput) (s : Search Unit)
+    (t : WholeClickNaming.Turn) (frame : Option (WholeClick.Frame Unit)) (id : Option String) :
+    (carryTo i (s,.inl t) frame id).fed.C = i.fed.C := rfl
+
 def waitingCount (i : WholeClick.ClickInput) (result : Search Unit × Sum WholeClickNaming.Turn (Record Unit)) :=
   WholeClickNaming.awaiting {i with saved := checkpoint result WholeClick.plannedLength}
 
@@ -2797,6 +2826,92 @@ theorem anotherMission :
   rw [List.filter_cons]
   simp [show b.id = "b" from rfl,show afterReturn "b" = some z from saved,
     show b.mission.inScope = true from rfl,show b.mission.delivered = false from rfl,h,wait]
+
+theorem carryNamedTrail :
+    ((carryTo before (dispatch before reader answer reply) none).saved "b").map (·.trail) =
+      some [.naming (.judged answer true)] := by
+  change ((machineAt before (dispatch before reader answer reply) WholeClick.plannedLength).1
+    "b").map (·.trail) = _
+  rw [checkpointStore]
+  exact namingClick.2
+
+theorem carryPurposeTrail :
+    ((carryTo before returned none).saved "b").map (·.trail) =
+      some [.naming (.noneStated xb.text "author" "no benefit in this text"),
+        .returned WholeClickNaming.purpose false] := by
+  change ((machineAt before returned WholeClick.plannedLength).1 "b").map (·.trail) = _
+  rw [checkpointStore]
+  exact purposeReturn.2.1
+
+private def earlierCosts :=
+  LifecycleCostLearning.update LifecycleCostLearning.initial ⟨"earlier step",.fitRow,.whole .low⟩
+
+private def earlierBook := LifecyclePreferenceTable.closeClick LifecyclePreferenceTable.initial none none
+
+private def withHistory : WholeClick.ClickInput :=
+  {before with costs := earlierCosts, preferences := earlierBook}
+
+private theorem takesNameWithHistory (proposal : Proposal) :
+    ∃ t, (dispatch withHistory reader proposal reply).2 = .inl t := by
+  have fixed : WholeClickNaming.ready withHistory = withHistory :=
+    congrArg (fun i : WholeClick.ClickInput =>
+      {i with costs := earlierCosts, preferences := earlierBook}) beforeFixed
+  have quiet := quietSkim withHistory beforeField
+  have first := WholeClickNaming.Example.firstWith earlierCosts
+  let start := WholeClick.working withHistory (LifecycleClick.resume xb none)
+  change WholeClickNaming.decide withHistory =
+    .work (WholeClickUnnamed.run WholeClickUnnamed.Example.after) 1 SelectionMissionField.Example.b
+      xb start view (WholeClick.plan start view (withHistory.patterns "b") withHistory.fuel)
+      (withHistory.patterns "b") at first
+  simp only [dispatch,fixed,quiet,handoff,List.isEmpty_nil,if_true,
+    WholeClickNaming.naming,first,show SelectionMissionField.Example.b.kind = .none from rfl]
+  exact ⟨_,rfl⟩
+
+/-- An accepted naming and a purpose return carry both prior tables. -/
+theorem namingCarriesHistory :
+    earlierCosts ≠ LifecycleCostLearning.initial ∧
+    earlierBook ≠ LifecyclePreferenceTable.initial ∧
+    ∀ proposal ∈ [(.propose answer : Proposal), noneStated],
+      let result := dispatch withHistory reader proposal reply
+      let next := carryTo withHistory result none (some "next click")
+      (∀ k, (machineAt withHistory result k).2 = (earlierCosts, earlierBook)) ∧
+      next.costs = earlierCosts ∧ next.preferences = earlierBook ∧
+      next.saved = checkpoint result WholeClick.plannedLength ∧
+      next.fed.C = withHistory.fed.C := by
+  refine ⟨?_,?_,?_⟩
+  · intro h
+    have seen := congrArg LifecycleCostLearning.Table.seen h
+    simp [earlierCosts,LifecycleCostLearning.update,LifecycleCostLearning.initial] at seen
+  · intro h
+    have count := congrArg LifecyclePreferenceTable.Book.unclassified h
+    change 1 = 0 at count
+    cases count
+  · intro proposal _
+    let result := dispatch withHistory reader proposal reply
+    obtain ⟨t, h⟩ := takesNameWithHistory proposal
+    have pair : result = (result.1,.inl t) := Prod.ext rfl h
+    change (∀ k, (machineAt withHistory result k).2 = (earlierCosts, earlierBook)) ∧
+      (carryTo withHistory result none (some "next click")).costs = earlierCosts ∧
+      (carryTo withHistory result none (some "next click")).preferences = earlierBook ∧
+      (carryTo withHistory result none (some "next click")).saved = checkpoint result WholeClick.plannedLength ∧
+      (carryTo withHistory result none (some "next click")).fed.C = withHistory.fed.C
+    rw [pair]
+    exact ⟨fun _ => rfl,rfl,rfl,rfl,rfl⟩
+
+theorem workCarriesMachine :
+    let i := WholeClickNaming.Example.next
+    let result := dispatch i reader answer reply
+    let next := carryTo i result none (some "next click")
+    ∃ r runRecord act trace, result.2 = .inr r ∧ r.work = .work runRecord "b" act trace ∧
+      (∀ k, machineAt i result k = WholeClick.machineAt r.search.last r.work k) ∧
+      (next.saved, next.costs, next.preferences) =
+        WholeClick.machineAt r.search.last r.work WholeClick.plannedLength := by
+  obtain ⟨r,runRecord,act,trace,h,work,_⟩ := namedWork.2
+  have sameMachine (k : ℕ) :
+      machineAt WholeClickNaming.Example.next (dispatch WholeClickNaming.Example.next reader answer reply) k =
+        WholeClick.machineAt r.search.last r.work k := by
+    rw [machineAt,h]
+  exact ⟨r,runRecord,act,trace,h,work,sameMachine,sameMachine WholeClick.plannedLength⟩
 
 theorem operatorWork :
     ∃ runRecord act trace, WholeClick.click (WholeClickNaming.ready answered) reply =
