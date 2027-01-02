@@ -1,5 +1,6 @@
 import DarkTower.WarMachine.LifecycleRequestTable
 import DarkTower.WarMachine.PatternUse
+import DarkTower.WarMachine.LifecycleRetype
 
 /-!
 One row's fit request, read from the before and after saves and the view
@@ -8,12 +9,16 @@ in the view's order. The save alone does not retain that order or the
 unjudged offers. The caller must supply the view from that move.
 
 A missing judgment is not a negative judgment. A whole-request answer
-belongs to the request alone. No chooser reads this record.
+belongs to the request alone. Refused replies stay in the save with their
+reasons and are left out here. A judged pattern is guaranteed to have
+been offered only when reading a real move with its own view.
+No chooser reads this record.
 -/
 namespace DarkTower.WarMachine.PatternOffers
 open DarkTower.AIF.CascadeBuild (Verdict)
 open LifecycleClick (Action EntryOn FitNote SavedOn ViewOn)
 open LifecyclePatternInput (FittedPattern)
+open LifecycleHole (HoleStatement)
 open scoped Classical
 noncomputable section
 
@@ -52,15 +57,32 @@ structure Record where
   notJudged : List Key
   answer : Option NoneFits
 
-/-- An accepted division also installed statements on its parts. Use the
-latest accepted installation, even when it did not name a pattern. -/
-def installed (row : String) (u : PatternUse.Use) : Bool :=
-  u.accepted && (u.row == row || match u.purpose with
-    | .split _ _ _ parts => parts.any (fun p => p.1 == row)
-    | _ => false)
+def statementAt (s : SavedOn V) (row : String) : Option HoleStatement :=
+  (s.mission.rows.find? (fun r => r.hole.id == row)).bind LifecycleSplit.Refuted.claim
 
+/-- Only the current statement can name a pattern in use. The latest
+matching installation wins, even when it did not name a pattern.
+The owner test uses just the row and statement of its work argument. -/
 def inUse (s : SavedOn V) (row : String) : Option Key :=
-  ((PatternUse.read s).uses.reverse.find? (installed row)).bind (·.pattern)
+  (statementAt s row).bind fun q =>
+    (PatternUse.owner (PatternUse.read s).uses ⟨row,q,.notDone "" ""⟩).bind (·.pattern)
+
+theorem noStatement (s : SavedOn V) (row : String) (h : statementAt s row = none) :
+    inUse s row = none := by simp [inUse,h]
+
+theorem currentInstallation (s : SavedOn V) (row : String) (k : Key)
+    (h : inUse s row = some k) :
+    ∃ q u, statementAt s row = some q ∧ u ∈ (PatternUse.read s).uses ∧ u.pattern = some k ∧
+      u.accepted = true ∧ u.matches ⟨row,q,.notDone "" ""⟩ = true := by
+  cases current : statementAt s row with
+  | none => simp [inUse,current] at h
+  | some q =>
+    cases owner : PatternUse.owner (PatternUse.read s).uses ⟨row,q,.notDone "" ""⟩ with
+    | none => simp [inUse,current,owner] at h
+    | some u =>
+      have hit := PatternUse.matched _ _ _ owner
+      exact ⟨q,u,rfl,hit.1,by simpa [inUse,current,owner] using h,
+        (Bool.and_eq_true _ _ |>.mp hit.2).1,hit.2⟩
 
 def offers (c : ViewOn V) (s : SavedOn V) (row : String) : List Key :=
   c.library.filter fun k => decide (k.2 ∉ LifecycleClick.answered row c.textHash s)
@@ -211,6 +233,24 @@ theorem noJudgments :
     unanswered,added,judgments,word,requestAnswer,library,LifecycleClick.answered,
     LifecycleClick.refused,mixed,LifecycleClick.note,LifecycleClick.citation,
     LifecycleFirstFit.Example.alt,yesKey,noKey,unreadKey,LifecycleFirstFit.Example.pattern]
+
+open LifecycleSplit.Refuted.Cases.Again (backA reopens beforeB)
+
+theorem returnedParent : inUse backA "initial" = none := by
+  apply noStatement
+  rw [statementAt,reopens.1]
+  rfl
+
+theorem retainedPart : inUse backA "B" = some ("split","split-v1") := by
+  rw [inUse,statementAt,reopens.1]
+  simp only [PatternUse.read,PatternUse.events,reopens.2.2.2.2.1,reopens.2.2.2.2.2.1,
+    beforeB.2.2.2.2]
+  rfl
+
+theorem inadequateRetyping : inUse (LifecycleRetype.Example.result .inadequate) "initial" = none := by
+  apply noStatement
+  rw [LifecycleRetype.Example.written .inadequate]
+  rfl
 
 end Example
 end
