@@ -52,13 +52,15 @@ operational-level channels already typed there.
 
 ## Learning C — the constitutional constraint
 
-AIF permits Dirichlet-learning the preference parameters. In this stack
-that is deliberately split (C591 "discovery, not invention"; the
-Institutions verdict's constitutional level): the model may GENERATE
-`PreferenceProposal`s from evidence, and this module intentionally defines
-**no** `adopt : PreferenceProposal → Preference`. Adoption is the
-operator's ruling — the absence of that function is the specification,
-not an omission.
+Joe ruled on 2026-12-13 that C is learned. On 2027-01-01 he agreed
+to guarded and learned outcomes. The War Machine uses
+LifecycleGuardedPreference: observations increment learned counts,
+guarded weights stay fixed, and the read normalises both together.
+The guard constrains preference ratios alone.
+
+PreferenceProposal is the evidence-bearing proposal from C591. This
+module defines no adoption function for proposals. Learning a count
+within an existing outcome type needs no such function.
 
 ## Implementation evidence (why these types and not others)
 
@@ -155,12 +157,11 @@ theorem Habit.le_accumulate {P : Type*} (E : Habit P) (post : P → ℝ)
     E.weight p ≤ (E.accumulate post h).weight p :=
   le_add_of_nonneg_right (h p)
 
-/-! ## Learning C: proposals only, adoption is constitutional -/
+/-! ## Preference proposals and learned counts -/
 
-/-- An evidence-derived preference proposal (C591's extractor output shape:
-the proposal plus the evidence it derives from). There is deliberately no
-`adopt` function in this module — adoption of preference content is the
-operator's ruling (Institutions verdict, constitutional level). -/
+/-- The proposal and its evidence from C591. The operator rules on
+adopting a proposal. Count updates on the stated outcomes are learned
+separately, with fixed weights for guarded outcomes in the click. -/
 structure PreferenceProposal (O Ev : Type*) where
   proposal : Preference O
   evidence : Ev

@@ -92,26 +92,21 @@ def ModelTypingObligationsD (m : ModelledClickFacts) (d : Belief SliceState) (id
 def ModelOutcomeObligationsD (m : ModelledClickFacts) (d : Belief SliceState) : Prop :=
   match m.facts.outcome with
   | .holeTyped id b => ModelTypingObligationsD m d id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      b.observation.value = .passingWitness ∧
       ∃ proposal, m.facts.selectedAction = .typeHole id proposal ∧
         ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
           m.facts.after.holes = m.facts.before.holes.map (fun current =>
             if current.id = id then { current with typing := .typed proposal } else current)
   | .typingObserved id b => ModelTypingObligationsD m d id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      b.observation.value = .recordedMismatch ∧
       (∃ proposal, m.facts.selectedAction = .typeHole id proposal) ∧
       m.facts.after.holes = m.facts.before.holes
   | .holeFilled id b => ModelObservedObligationsD m d id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      (∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
-        hole.typing = .typed statement ∧
-        m.facts.after.holes = m.facts.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)) ∧
-      TypingBeliefsUnchanged m.facts.before m.facts.after
+      b.observation.value = .passingWitness ∧ FilledRows m.facts.before.holes m.facts.after.holes id ∧
+      FillTyping m.facts.before.typingBelief m.facts.after.typingBelief b.observation b.diagnosis
   | .holeObserved id b => ModelObservedObligationsD m d id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      m.facts.after.holes = m.facts.before.holes ∧
-      TypingBeliefsUnchanged m.facts.before m.facts.after
+      b.observation.value = .recordedMismatch ∧ m.facts.after.holes = m.facts.before.holes ∧
+      FillTyping m.facts.before.typingBelief m.facts.after.typingBelief b.observation b.diagnosis
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransitionD m d
@@ -308,13 +303,14 @@ private theorem update_calc (d : Belief SliceState) (a : ℝ)
     have hal (t : ClaimTruth) : leakSensitiveModel.A (t, .notProbed) (none, .low) = (1/4 : ℝ) := by
       norm_num [leakSensitiveModel, loopModel, ClickModel.exact, LifecycleTurnModel.likelihood, LifecycleTurn.adapterLikelihood, quarterMass]
     have hz : observationProbability leakSensitiveModel.A leakSensitiveB (none, .low) d.p = 1/4 := by
-      simp [observationProbability, sum_states, hd, hal, np, pn, hf, fh]
+      simp [observationProbability, sum_states, hd, hal, np, fh]
       ring
     rw [exactUpdate, hz, if_neg (by norm_num : (1/4 : ℝ) ≠ 0)]
     congr 1
     funext s
     obtain ⟨t,p⟩ := s
-    cases p <;> simp [hd, hal, np] <;> ring
+    cases p <;> simp [hd, hal, np]
+    ring
   have hmap := bayesUpdate_p (forwardModelD leakSensitiveModel d) (leakSensitiveModel.B .returnToOperator)
     (leakSensitiveModel.B_nonneg _) (none, .low) d
   rw [exactBeliefUpdate_def] at hmap
@@ -473,7 +469,8 @@ open LifecycleTurn LifecycleTurn.Examples LifecycleTurnModel LifecycleClickModel
 theorem goodReturnAdapter : ModelAdapterConsistent ⟨goodReturnClick, loopModel⟩ := by
   have hbound : ClaimBeliefsBounded goodReturnState := by
     intro id
-    by_cases hid : id = "r" <;> simp [goodReturnState, state, hid] <;> norm_num
+    by_cases hid : id = "r" <;> simp [goodReturnState, state, hid]
+    norm_num
   refine ⟨?_, LiveField.Examples.good_accepted, hbound, hbound, ?_, ?_, ?_, ?_⟩
   · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
       goodReturnClick, loopReading, LiveField.Examples.pinA]⟩

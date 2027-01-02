@@ -99,7 +99,22 @@ theorem fill (c : ViewOn V) (s : SavedOn V) (i q : String) (o : HoleObservation)
       have a (b n : ℚ) : clean (EntryOn.fill (V := V) q f b n ids (auditOf s row (level o k) (reviewAt r l))) =
           clean (.fill q g b n ids (auditOf s row o r)) := by
         simp only [clean,eq,auditOf]
-        rcases r with _|⟨_|⟨w,_|u⟩,d⟩ <;> rfl
+        rcases r with _|⟨_|⟨w,_|u⟩,_|d⟩ <;> try rfl
+        all_goals
+          simp only [reviewAt,Option.map_some,effectiveReview,omittedFault,Option.bind_some,level]
+          by_cases hj : d.judge ≠ o.judge
+          · simp only [if_pos hj]
+            rfl
+          · simp only [if_neg hj]
+            by_cases hw : d.judge = o.author
+            · simp only [if_pos hw]
+              rfl
+            · simp only [if_neg hw]
+              by_cases hr : d.receipt = ""
+              · simp only [if_pos hr]
+                rfl
+              · simp only [if_neg hr]
+                rfl
       simp only [show (finalVerdict {o with cost := k} (reviewAt r l)).value = (finalVerdict o r).value from v]
       split <;> first | apply Same.restore | skip
       all_goals exact ⟨rfl,rfl,rfl,by simp only [writeFill,List.map_append,List.map_singleton]; exact congrArg (fun e => s.trail.map clean ++ [e]) (a _ _)⟩

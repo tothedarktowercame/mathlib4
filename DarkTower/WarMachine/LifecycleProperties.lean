@@ -226,7 +226,7 @@ theorem holeChangingClick_not_conform : ¬ ModelConforms holeChangingClick := by
   have hrules := h.2.2.2.2.2.2.2
   obtain ⟨_, hholes⟩ := hrules.2.2.1 .low (by
     simp [holeChangingClick, operatorClick, base])
-  simpa [holeChangingClick, changedHoleState, loopState, state] using hholes
+  simp [holeChangingClick, changedHoleState, loopState, state] at hholes
 
 /-! ## L3b: non-vacuous observed and return witnesses -/
 
@@ -263,9 +263,11 @@ private theorem goodResolvedClick_adapter_components :
   · exact ⟨LiveField.Examples.pinA, rfl, by
       simp [MissionReading.FreshFor, goodResolvedClick, loopReading, LiveField.Examples.pinA]⟩
   · intro id
-    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodBefore, state, hid] <;> norm_num
+    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodBefore, state, hid]
+    norm_num
   · intro id
-    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid] <;> norm_num
+    by_cases hid : id = "r" <;> simp [goodResolvedClick, goodAfter, state, hid]
+    norm_num
   · norm_num [StepCostValid, goodResolvedClick, resolvedClick, base]
   · simp [BoundaryValid, goodResolvedClick, resolvedClick, base, goodBefore, goodAfter,
       agentHole, goodObservation, obs]
@@ -273,22 +275,14 @@ private theorem goodResolvedClick_adapter_components :
   · simp [OutcomeObligations, goodResolvedClick, goodBreadcrumb, goodBefore, goodAfter,
       goodObservation, resolvedClick, base, ObservedObligations, Breadcrumb.Valid,
       ClaimBeliefTransition, bayesClaim, instrumentLikelihood, state, obs, instrument, crumb,
-      Resolved, threshold]
-    constructor
-    · constructor
-      · intro id; by_cases hid : id = "r" <;> simp [hid] <;> norm_num
-      · constructor
-        · intro id; by_cases hid : id = "r" <;> simp [hid] <;> norm_num
-        · constructor
-          · norm_num
-          · constructor
-            · norm_num
-            · intro id hid; simp [hid]
-    · constructor
-      · norm_num
-      · constructor
-        · simp [agentHole]
-        · simp [TypingBeliefsUnchanged, goodBefore, goodAfter]
+      FilledRows, FillTyping, agentHole]
+    norm_num
+    refine ⟨?_,?_,?_⟩
+    · intro id; by_cases h : id = "r" <;> simp [h]
+      norm_num
+    · intro id; by_cases h : id = "r" <;> simp [h]
+      norm_num
+    · intro id ne; simp [ne]
 
 theorem goodResolvedClick_conforms : ModelConforms goodResolvedClick := by
   refine ⟨loopModel, ?_⟩
@@ -329,7 +323,8 @@ def goodReturnClick : LifecycleClickFacts :=
 theorem goodReturnClick_conforms : ModelConforms goodReturnClick := by
   have hbound : ClaimBeliefsBounded goodReturnState := by
     intro id
-    by_cases hid : id = "r" <;> simp [goodReturnState, state, hid] <;> norm_num
+    by_cases hid : id = "r" <;> simp [goodReturnState, state, hid]
+    norm_num
   refine ⟨loopModel, ?_, LiveField.Examples.good_accepted, hbound, hbound, ?_, ?_, ?_, ?_⟩
   · exact ⟨LiveField.Examples.pinA, rfl, by simp [MissionReading.FreshFor,
       goodReturnClick, loopReading, LiveField.Examples.pinA]⟩
@@ -402,8 +397,8 @@ def staleReadingClick : LifecycleClickFacts :=
 theorem staleReadingClick_not_conform : ¬ ModelConforms staleReadingClick := by
   intro hc
   have hfresh := modelConforms_reading_fresh staleReadingClick LiveField.Examples.pinA hc rfl
-  exact (by simpa [MissionReading.FreshFor, staleReadingClick, staleReading,
-    goodResolvedClick, loopReading, LiveField.Examples.pinA] using hfresh : False)
+  simp [MissionReading.FreshFor, staleReadingClick, staleReading,
+    goodResolvedClick, loopReading, LiveField.Examples.pinA] at hfresh
 
 def badResolved : LifecycleClickFacts :=
   { goodResolvedClick with stepTokenCost := 0 }
@@ -437,7 +432,7 @@ private theorem dropLast_sublist (run : List LifecycleClickFacts) :
       | nil => simp
       | cons d ds =>
           simp only [List.dropLast_cons_cons]
-          exact ih.cons₂ c
+          exact ih.cons_cons c
 
 theorem two_returns_refused_by_terminal_run :
     ¬ RespectsTerminalOutcome [goodReturnClick, goodReturnClick] := by

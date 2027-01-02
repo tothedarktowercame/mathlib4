@@ -794,7 +794,7 @@ def oldTrail : List (EntryOn Unit) :=
   [.fitted (note (pattern x) q) .fits (some ∅),altNote x new,.typing (judge x q .adequate)]
 def faultEntry (fault : LifecycleClick.Fault) : EntryOn Unit :=
   .fill q fail (1/2) (1/10) [] (some ⟨fail,claim fault,x.text.contentHash,
-    if fault = .statement then some (1/2) else none⟩)
+    if fault = .statement then some (1/2) else none,none⟩)
 def failed := tried .statement
 def target := {row x with hole := {(row x).hole with typing := .typed q}, belief := some (1/10)}
 def choice := record target q 3 (alternative x) new
@@ -837,7 +837,7 @@ theorem diagnosed (fault : LifecycleClick.Fault) :
     LifecycleClick.finalVerdict,LifecycleClick.writeFill,LifecycleClick.state,LifecycleClick.canFill,
     LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
     LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-    LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+    LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
     LifecycleClick.typingBelief,oldTrail,altNote,judge,LifecycleFirstFit.breadcrumb,
     LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,LifecycleClick.patternOn,faultEntry,q]
   all_goals norm_num
@@ -1077,7 +1077,7 @@ theorem delivery :
     simp [LifecycleClick.apply,pass,fail,LifecycleClick.writeFill,LifecycleClick.state,LifecycleClick.canFill,
       LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
       oldTrail,altNote,judge,faultEntry,new,q]
     norm_num
   rw [endState]
@@ -1157,7 +1157,7 @@ theorem ledgerChange :
     simp [LifecycleClick.apply,pass,fail,LifecycleClick.writeFill,LifecycleClick.state,LifecycleClick.canFill,
       LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
       oldTrail,altNote,judge,faultEntry,new,q]
     norm_num
   rw [endState]
@@ -1197,7 +1197,7 @@ theorem twiceOpen :
       LifecycleClick.finalVerdict,LifecycleClick.writeFill,LifecycleClick.state,LifecycleClick.canFill,
       LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-      LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+      LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
       LifecycleClick.typingBelief,oldTrail,altNote,judge,LifecycleFirstFit.breadcrumb,
       LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,LifecycleClick.patternOn,faultEntry,q]
     norm_num
@@ -1237,7 +1237,7 @@ def p := patternOn x true
 def c := oneView x true
 def r := Example.target
 def fault : EntryOn Bool := .fill q fail (1/2) (1/10) []
-  (some ⟨fail,claim .statement,x.text.contentHash,some (1/2)⟩)
+  (some ⟨fail,claim .statement,x.text.contentHash,some (1/2),none⟩)
 def s : SavedOn Bool :=
   {startTwo x with
     mission := {(startTwo x).mission with rows := [r]}
@@ -1355,7 +1355,7 @@ theorem diagnosedAgain :
     bad.mission.rows = [target,keptB] ∧ bad.mission.wantOf = backA.mission.wantOf ∧
     bad.mission.stated = backA.mission.stated ∧ bad.splits = [outerEntry] ∧
     bad.trail = first.trail ++ [.fill "Combination" fail (9/20) (1/12) []
-      (some ⟨fail,claim .statement,view.textHash,some (1/2)⟩)] := by
+      (some ⟨fail,claim .statement,view.textHash,some (1/2),none⟩)] := by
   have rows : first.mission.rows = [typed,keptB] := by rw [typedFirst.1]; rfl
   have prior : typed.belief = some (9/20) := reopens.2.2.2.2.2.2.1
   have work : LifecycleClick.canFill first typed "initial" :=
@@ -1381,8 +1381,8 @@ theorem diagnosedAgain :
     LifecycleClick.finalVerdict,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
     LifecycleTurn.JudgeIndependent,provisional]; rfl)]
   simp [LifecycleClick.finalVerdict,claim,fail,LifecycleClick.evidence,LifecycleClick.writeFill,prior,target,
-    LifecycleClick.auditOf,before,LifecycleClick.update,provisional,LifecycleTurn.Examples.instrument,
-    typedFirst.2.1,typedFirst.1,show typed.hole.id = "initial" from rfl]
+    LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,before,LifecycleClick.update,provisional,LifecycleTurn.Examples.instrument,
+    LifecycleTurn.Examples.obs,typedFirst.2.1,typedFirst.1,show typed.hole.id = "initial" from rfl]
   norm_num
   exact ⟨rfl,rfl,rfl,rfl⟩
 

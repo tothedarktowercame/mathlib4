@@ -120,26 +120,21 @@ def ModelTypingObligations (m : ModelledClickFacts) (id : HoleId)
 def ModelOutcomeObligations (m : ModelledClickFacts) : Prop :=
   match m.facts.outcome with
   | .holeTyped id b => ModelTypingObligations m id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      b.observation.value = .passingWitness ∧
       ∃ proposal, m.facts.selectedAction = .typeHole id proposal ∧
         ∃ hole ∈ m.facts.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
           m.facts.after.holes = m.facts.before.holes.map (fun current =>
             if current.id = id then { current with typing := .typed proposal } else current)
   | .typingObserved id b => ModelTypingObligations m id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.typingBelief id) ∧
+      b.observation.value = .recordedMismatch ∧
       (∃ proposal, m.facts.selectedAction = .typeHole id proposal) ∧
       m.facts.after.holes = m.facts.before.holes
   | .holeFilled id b => ModelObservedObligations m id b ∧
-      Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      (∃ hole ∈ m.facts.before.holes, hole.id = id ∧ ∃ statement,
-        hole.typing = .typed statement ∧
-        m.facts.after.holes = m.facts.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)) ∧
-      TypingBeliefsUnchanged m.facts.before m.facts.after
+      b.observation.value = .passingWitness ∧ FilledRows m.facts.before.holes m.facts.after.holes id ∧
+      FillTyping m.facts.before.typingBelief m.facts.after.typingBelief b.observation b.diagnosis
   | .holeObserved id b => ModelObservedObligations m id b ∧
-      ¬ Resolved m.facts.after.threshold.value (m.facts.after.claimBelief id) ∧
-      m.facts.after.holes = m.facts.before.holes ∧
-      TypingBeliefsUnchanged m.facts.before m.facts.after
+      b.observation.value = .recordedMismatch ∧ m.facts.after.holes = m.facts.before.holes ∧
+      FillTyping m.facts.before.typingBelief m.facts.after.typingBelief b.observation b.diagnosis
   | .operatorReturn .. => OutcomeObligations m.facts ∧
       ClaimBeliefsBounded m.facts.before ∧ ClaimBeliefsBounded m.facts.after ∧
       ModelClaimBeliefTransition m
@@ -298,7 +293,7 @@ theorem exact_modelTypingTransition_of_legacy (c : LifecycleClickFacts)
   have htransition : ClaimBeliefTransition c'.before c'.after o := by
     exact ⟨hlegacy.1, hlegacy.2.1, hlegacy.2.2.1⟩
   have hbound : ClaimBeliefsBounded c'.before := hbounded
-  have hm := exact_modelTransition_of_legacy c' o (by simpa [c', hreceived]) rfl
+  have hm := exact_modelTransition_of_legacy c' o (by simp [c', hreceived]) rfl
     htransition hbound attemptCostMass returnCostMass ha0 ha1 hr0 hr1 hk
   unfold ModelClaimBeliefTransition at hm
   unfold ModelTypingBeliefTransition

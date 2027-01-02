@@ -68,11 +68,10 @@ trials". "Trial" here is that term. It is not a test run of a machine.
 
 * Nothing here is about the War Machine's code or records.
 * C is learned from counts (Joe, 2026-12-13: "I do want it to be learned").
-  `AIF.Learning` still carries preference change as a proposal adopted by
-  ruling, with no update; that module is not changed here and is superseded
-  on this point. What the outcomes of C are, how its counts are seeded, and
-  whether it is read as the mean (here) or through digamma functions as in
-  SPM, are tuning still to be attended to.
+  This module counts every observation. For the War Machine, Joe's
+  2027-01-01 ruling distinguishes guarded and learned outcomes.
+  LifecycleGuardedPreference counts only the latter and reads both
+  together. AIF.Learning retains the separate evidence-bearing proposal.
 * The reference adds a count only where the prior count is positive
   (`da.*(a > 0)` and the like). Every count in `Concentrations` is positive,
   so the mask removes nothing here; a model with structural zeros in its

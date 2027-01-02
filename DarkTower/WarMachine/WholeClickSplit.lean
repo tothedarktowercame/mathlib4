@@ -1656,7 +1656,7 @@ theorem afterDiagnosis :
     rw [faulty,typedSaved,fitSaved]
     simp [SelectionFeasibility.readings,SelectionFeasibility.scan,SelectionFeasibility.observation,
       SelectionFeasibility.keep,SelectionFeasibility.reset,apply,ask,faultReply,faultNote,LifecycleClick.validReview,
-      finalVerdict,auditOf,writeFill,canFill,Available,waitingNeed,hole,parent,LifecycleStart.row,evidence,
+      finalVerdict,auditOf,effectiveReview,omittedFault,writeFill,canFill,Available,waitingNeed,hole,parent,LifecycleStart.row,evidence,
       LifecycleTurn.Examples.obs,JudgeIndependent,provisional,LifecycleTurn.Examples.instrument]
   dsimp only
   rw [stored]

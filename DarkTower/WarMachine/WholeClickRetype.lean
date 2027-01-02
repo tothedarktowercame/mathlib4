@@ -218,7 +218,7 @@ theorem bad : failed = state X (.typed Q) (1/10) diagnoses := by
     LifecycleClick.finalVerdict,LifecycleClick.writeFill,state,LifecycleClick.canFill,
     LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
     LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-    LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+    LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
     LifecycleClick.typingBelief,diagnoses,trail,notes,altNote,judge,LifecycleFirstFit.breadcrumb,
     LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,pattern,LifecycleClick.patternOn,
     faultEntry,LifecycleRetype.Example.x,LifecycleRetype.Example.q,Q,p,next,X,
@@ -320,7 +320,7 @@ theorem lastFill :
   simp [LifecycleClick.apply,passAnswer,LifecycleRetype.Example.pass,fail,LifecycleClick.writeFill,state,LifecycleClick.canFill,
       LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
-      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.update,LifecycleTurn.Examples.instrument,
+      LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
       diagnoses,trail,notes,altNote,judge,faultEntry,other,p,alternative,pattern,LifecycleClick.patternOn,
       LifecycleRetype.Example.q,Q,next,WholeClick.Example.q,attempt]
   norm_num
@@ -791,7 +791,7 @@ theorem active : extra view failed = [.inl "initial"] ∧ ordered view failed = 
     · rw [bad]
       simp [LifecycleClick.finish,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,
         LifecycleHoleContext.Filled,state,target,row,LifecycleStart.start,LifecycleHoleContext.contextOf]
-    · refine .inr ⟨Q,fail,1/2,1/10,[],⟨fail,claim .statement,LifecycleRetype.Example.x.text.contentHash,some (1/2)⟩,
+    · refine .inr ⟨Q,fail,1/2,1/10,[],⟨fail,claim .statement,LifecycleRetype.Example.x.text.contentHash,some (1/2),none⟩,
         ⟨.statement,"judge","second receipt","The wrong thing was checked."⟩,?_,rfl,rfl,rfl,rfl⟩
       rw [bad]
       simp [LifecycleClick.workerHistory,state,diagnoses,trail,notes,target,judge,faultEntry,claim,

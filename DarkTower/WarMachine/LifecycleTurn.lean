@@ -18,6 +18,18 @@ meet them because action selection and the resulting reading occupy consecutive
 record steps.
 -/
 
+namespace DarkTower.WarMachine.LifecycleClick
+inductive Fault where
+  | work | statement
+  deriving DecidableEq
+
+structure Diagnosis where
+  fault : Fault
+  judge : String
+  receipt : String
+  words : String
+end DarkTower.WarMachine.LifecycleClick
+
 namespace DarkTower.WarMachine.LifecycleTurn
 open DarkTower.AIF DarkTower.WarMachine.LiveField
 open DarkTower.WarMachine.LifecycleHole
@@ -109,6 +121,8 @@ structure Breadcrumb where
   posterior : LifecycleState
   accountHash : String
   hazelReceipt : String
+  /-- A second reading on the final mismatch, kept with that observation. -/
+  diagnosis : Option LifecycleClick.Diagnosis := none
 
 /-- One local action actually considered before returning, with the hole
 it addressed and the stated reason it cannot settle that hole. -/
@@ -179,6 +193,8 @@ def ClaimBeliefsBounded (s : LifecycleState) : Prop :=
   ∀ id, 0 ≤ s.claimBelief id ∧ s.claimBelief id ≤ 1
 def TypingBeliefsBounded (s : LifecycleState) : Prop :=
   ∀ id, 0 ≤ s.typingBelief id ∧ s.typingBelief id ≤ 1
+/-- Either end of the belief scale can settle the question. A settled
+negative answer is not permission to type or fill a hole. -/
 def Resolved (τ b : ℚ) : Prop := τ ≤ b ∨ b ≤ 1-τ
 def BeliefsUnchanged (a b : LifecycleState) : Prop := ∀ id, b.claimBelief id = a.claimBelief id
 def TypingBeliefsUnchanged (a b : LifecycleState) : Prop :=
@@ -290,28 +306,45 @@ def TypingObligations (c : LifecycleClickFacts) (id : HoleId)
     b.posterior = c.after ∧ b.observation = o ∧ b.TypingValid ∧
     0 < c.stepTokenCost
 
+/-- The fault note belongs to the judge of the final mismatch. -/
+def _root_.DarkTower.WarMachine.LifecycleClick.Diagnosis.Valid
+    (d : LifecycleClick.Diagnosis) (o : HoleObservation) : Prop :=
+  o.value = .recordedMismatch ∧ d.judge = o.judge ∧ d.judge ≠ o.author ∧ d.receipt ≠ ""
+
+-- Only statement fault supplies an additional reading. The same instrument
+-- reads a mismatch on the typing, and the claim has its own single update.
+def FillTyping (a b : HoleId → ℚ) (o : HoleObservation)
+    (note : Option LifecycleClick.Diagnosis) : Prop :=
+  (∀ d, note = some d → d.Valid o) ∧
+  ∀ i, (b i : ℝ) = if i = o.holeId ∧ note.map (·.fault) = some .statement
+    then bayesClaim o.instrument .recordedMismatch (a i) else (a i : ℝ)
+
+/-- The row part of a successful attempt. The unsuccessful branch
+keeps the previous holes verbatim. -/
+def FilledRows (before after : List Hole) (id : HoleId) : Prop :=
+  ∃ hole ∈ before, hole.id = id ∧ ∃ statement,
+    hole.typing = .typed statement ∧
+    after = before.map (fun current =>
+      if current.id = id then { current with typing := .filled statement } else current)
+
 def OutcomeObligations (c : LifecycleClickFacts) : Prop :=
   match c.outcome with
   | .holeTyped id b => TypingObligations c id b ∧
-      Resolved c.after.threshold.value (c.after.typingBelief id) ∧
+      b.observation.value = .passingWitness ∧
       ∃ proposal, c.selectedAction = .typeHole id proposal ∧
         ∃ hole ∈ c.before.holes, hole.id = id ∧ hole.typing = .untyped ∧
           c.after.holes = c.before.holes.map (fun current =>
             if current.id = id then { current with typing := .typed proposal } else current)
   | .typingObserved id b => TypingObligations c id b ∧
-      ¬ Resolved c.after.threshold.value (c.after.typingBelief id) ∧
+      b.observation.value = .recordedMismatch ∧
       (∃ proposal, c.selectedAction = .typeHole id proposal) ∧
       c.after.holes = c.before.holes
   | .holeFilled id b => ObservedObligations c id b ∧
-      Resolved c.after.threshold.value (c.after.claimBelief id) ∧
-      (∃ hole ∈ c.before.holes, hole.id = id ∧ ∃ statement,
-        hole.typing = .typed statement ∧
-        c.after.holes = c.before.holes.map (fun current =>
-          if current.id = id then { current with typing := .filled statement } else current)) ∧
-      TypingBeliefsUnchanged c.before c.after
+      b.observation.value = .passingWitness ∧ FilledRows c.before.holes c.after.holes id ∧
+      FillTyping c.before.typingBelief c.after.typingBelief b.observation b.diagnosis
   | .holeObserved id b => ObservedObligations c id b ∧
-      ¬ Resolved c.after.threshold.value (c.after.claimBelief id) ∧
-      c.after.holes = c.before.holes ∧ TypingBeliefsUnchanged c.before c.after
+      b.observation.value = .recordedMismatch ∧ c.after.holes = c.before.holes ∧
+      FillTyping c.before.typingBelief c.after.typingBelief b.observation b.diagnosis
   | .operatorReturn id request state => c.after = state ∧
       c.selectedAction = .returnToOperator id request ∧
       (∃ hole ∈ c.before.holes, hole.id = id ∧
@@ -335,11 +368,31 @@ theorem typing_outcome_claimBelief_unchanged (c : LifecycleClickFacts) (id : Hol
 theorem fill_outcome_typingBelief_unchanged (c : LifecycleClickFacts) (id : HoleId)
     (b : Breadcrumb)
     (houtcome : c.outcome = .holeFilled id b ∨ c.outcome = .holeObserved id b)
-    (hvalid : OutcomeObligations c) : TypingBeliefsUnchanged c.before c.after := by
+    (hvalid : OutcomeObligations c) (ordinary : b.diagnosis.map (·.fault) ≠ some .statement) :
+    TypingBeliefsUnchanged c.before c.after := by
   unfold OutcomeObligations at hvalid
   rcases houtcome with h | h <;> rw [h] at hvalid
-  · exact hvalid.2.2.2
-  · exact hvalid.2.2.2
+  all_goals
+    intro i
+    have eq := hvalid.2.2.2.2 i
+    simp [ordinary] at eq
+    exact_mod_cast eq
+
+theorem fill_outcome_statementFault (c : LifecycleClickFacts) (id : HoleId)
+    (b : Breadcrumb) (houtcome : c.outcome = .holeObserved id b)
+    (hvalid : OutcomeObligations c) (fault : b.diagnosis.map (·.fault) = some .statement) :
+    (c.after.typingBelief id : ℝ) =
+      bayesClaim b.observation.instrument .recordedMismatch (c.before.typingBelief id) ∧
+    ∀ j, j ≠ id → c.after.typingBelief j = c.before.typingBelief j := by
+  unfold OutcomeObligations at hvalid
+  rw [houtcome] at hvalid
+  obtain ⟨o, _, hid, _, _, obs, _⟩ := hvalid.1
+  have eq := hvalid.2.2.2.2
+  rw [obs,← hid] at eq
+  refine ⟨by simpa [fault,obs] using eq id, fun j ne => ?_⟩
+  have same := eq j
+  simp [ne] at same
+  exact_mod_cast same
 
 def adapterLikelihood (instrument : Instrument) (attemptCostMass returnCostMass : CostBucket → ℚ)
     (truth : ClaimTruth) (probe : Probe) (value : Option ObservationValue)
@@ -407,7 +460,7 @@ def state (b : ℚ) : LifecycleState :=
     fun _ => 0,threshold,[]⟩
 def obs (r : ℚ) (h : 1/2 < r) (h1 : r ≤ 1) : HoleObservation :=
   ⟨"r",instrument r h h1,.passingWitness,.low,"commit","author","judge",.independentReplay "proof"⟩
-def crumb (a b : LifecycleState) (o : HoleObservation) : Breadcrumb := ⟨a,o,b,"a","h"⟩
+def crumb (a b : LifecycleState) (o : HoleObservation) : Breadcrumb := ⟨a,o,b,"a","h",none⟩
 def base (before after : LifecycleState) (received : ClickReceived) (out : LifecycleOutcome)
     (action : LifecycleAction) (cost : Nat) : LifecycleClickFacts :=
   ⟨LiveField.Examples.publication,LiveField.Examples.good,reading,before,action,received,after,out,action,
@@ -421,9 +474,17 @@ def resolvedClick : LifecycleClickFacts := by
   let o:=obs (9/10) (by norm_num) (by norm_num)
   exact base a b (.observed o) (.holeFilled "r" (crumb a b o)) (.attemptFill "r") 3
 def observedClick : LifecycleClickFacts := by
-  let a:=state (1/2); let b:=state (3/5)
-  let o:=obs (3/5) (by norm_num) (by norm_num)
+  let a := state (1/2)
+  let b := state (1/10)
+  let o := {obs (9/10) (by norm_num) (by norm_num) with value := .recordedMismatch}
   exact base a b (.observed o) (.holeObserved "r" (crumb a b o)) (.attemptFill "r") 3
+
+def lowPass : LifecycleClickFacts := by
+  let a := state (1/2)
+  let b := {state (3/5) with holes := [{operatorHole with typing := .filled "claim"}]}
+  let o := obs (3/5) (by norm_num) (by norm_num)
+  exact base a b (.observed o) (.holeFilled "r" (crumb a b o)) (.attemptFill "r") 3
+
 def reservedRequest : OperatorReturnRequest :=
   ⟨"Which external judgment settles r?", reading.contentHash, [⟨0, 4⟩], .operatorReserved⟩
 def operatorClick := base (state (1/2)) (state (1/2)) (.nothing .low)
@@ -432,50 +493,50 @@ def operatorClick := base (state (1/2)) (state (1/2)) (.nothing .low)
 
 theorem example_resolved : OutcomeObligations resolvedClick := by
   simp [OutcomeObligations,resolvedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
-    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
-  constructor
-  · constructor
-    · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
-    · constructor
-      · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
-      · constructor
-        · norm_num
-        · constructor
-          · norm_num
-          · intro id h; simp [h]
-  · constructor
-    · norm_num
-    · constructor
-      · constructor
-        · rfl
-        · refine ⟨"claim", ?_⟩
-          simp [operatorHole, holePlace]
-      · simp [TypingBeliefsUnchanged]
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,FilledRows,FillTyping,
+    operatorHole,holePlace]
+  norm_num
+  refine ⟨?_,?_,?_⟩
+  · intro id; split <;> norm_num
+  · intro id; split <;> norm_num
+  · intro id ne; simp [ne]
+
 theorem example_observed : OutcomeObligations observedClick := by
   simp [OutcomeObligations,observedClick,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
-    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,Resolved,threshold]
-  constructor
-  · constructor
-    · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
-    · constructor
-      · intro id; by_cases h : id = "r" <;> simp [h] <;> norm_num
-      · constructor
-        · norm_num
-        · constructor
-          · norm_num
-          · intro id h; simp [h]
-  · constructor
-    · norm_num
-    · simp [TypingBeliefsUnchanged]
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,FillTyping]
+  norm_num
+  refine ⟨?_,?_,?_⟩
+  · intro id; split <;> norm_num
+  · intro id; split <;> norm_num
+  · intro id ne; simp [ne]
+
+/-- The old observed branch required the negation of this two-sided test.
+It rejected a valid failure while the old filled branch demanded a fill. -/
+theorem oldFailure : Resolved threshold.value (observedClick.after.claimBelief "r") ∧
+    observedClick.after.holes = observedClick.before.holes ∧ OutcomeObligations observedClick := by
+  refine ⟨?_,rfl,example_observed⟩
+  norm_num [Resolved,threshold,observedClick,base,state]
+
+theorem lowPassFills : ¬ Resolved threshold.value (lowPass.after.claimBelief "r") ∧
+    OutcomeObligations lowPass := by
+  refine ⟨by norm_num [Resolved,threshold,lowPass,base,state],?_⟩
+  simp [OutcomeObligations,lowPass,base,ObservedObligations,Breadcrumb.Valid,ClaimBeliefsBounded,
+    ClaimBeliefTransition,bayesClaim,instrumentLikelihood,state,obs,instrument,crumb,FilledRows,FillTyping,
+    operatorHole,holePlace]
+  norm_num
+  refine ⟨?_,?_,?_⟩
+  · intro id; split <;> norm_num
+  · intro id; split <;> norm_num
+  · intro id ne; simp [ne]
+
 theorem example_operator : OutcomeObligations operatorClick := by
   simp [OutcomeObligations, operatorClick, base, state,
     operatorHole, reservedRequest, OperatorReturnValid, TypingBeliefsUnchanged, reading]
 
 def badResolved := { resolvedClick with stepTokenCost := 0 }
 def badObserved : LifecycleClickFacts := by
-  let o := obs (3/5) (by norm_num) (by norm_num)
-  exact { observedClick with outcome :=
-    (LifecycleOutcome.holeFilled "r" (crumb (state (1/2)) (state (3/5)) o)) }
+  let o := {obs (9/10) (by norm_num) (by norm_num) with value := .recordedMismatch}
+  exact { observedClick with outcome := .holeFilled "r" (crumb (state (1/2)) (state (1/10)) o) }
 def badOperator := base operatorClick.before operatorClick.after
   (.observed (obs (9/10) (by norm_num) (by norm_num)))
   operatorClick.outcome operatorClick.selectedAction operatorClick.stepTokenCost
@@ -484,9 +545,8 @@ theorem example_bad_resolved : ¬OutcomeObligations badResolved := by
     Breadcrumb.Valid,ClaimBeliefTransition,state,obs,instrument,crumb,threshold]
 theorem example_bad_observed : ¬OutcomeObligations badObserved := by
   intro h
-  have hresolved := h.2.1
-  simp [badObserved, observedClick, base, Resolved, state, threshold] at hresolved
-  norm_num at hresolved
+  simp [OutcomeObligations,badObserved,crumb,obs] at h
+
 theorem example_bad_operator : ¬BoundaryValid badOperator := by
   simp [BoundaryValid, badOperator, operatorClick, base]
 
@@ -525,18 +585,12 @@ theorem example_typing_resolved : OutcomeObligations typingClick := by
   simp [OutcomeObligations, typingClick, TypingObligations, typingBreadcrumb,
     Breadcrumb.TypingValid, TypingBeliefsBounded, TypingBeliefTransition,
     BeliefsUnchanged, typingBefore, typingAfter, typingObservation, base, state,
-    obs, instrument, crumb, bayesClaim, instrumentLikelihood, Resolved, threshold,
+    obs, instrument, crumb, bayesClaim, instrumentLikelihood,
     agentHole, operatorHole, holePlace]
-  constructor
-  · refine ⟨?_, ?_, by norm_num, by norm_num, ?_⟩
-    · intro id
-      by_cases h : id = "r" <;> simp [h] <;> norm_num
-    · intro id
-      by_cases h : id = "r" <;> simp [h] <;> norm_num
-    · intro id h
-      simp [h]
-  · constructor
-    · norm_num
+  refine ⟨?_, ?_, by norm_num, by norm_num, ?_⟩
+  · intro id; split <;> norm_num
+  · intro id; split <;> norm_num
+  · intro id h; simp [h]
 
 def typedTypingAttempt : LifecycleClickFacts :=
   { typingClick with before := typingAfter }

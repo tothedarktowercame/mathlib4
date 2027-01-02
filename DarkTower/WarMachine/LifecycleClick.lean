@@ -12,9 +12,12 @@ Offers use the current goal and facts, not the historical comparison.
 A fill can carry a judge's diagnosis
 and one worker argument with a second verdict. The final verdict replaces
 the first before the single update. The trail preserves both, with no
-learning of reliability yet. This extends the saved click beyond
-LifecycleTurn.fill_outcome_typingBelief_unchanged for statement fault.
-The ordinary trial's outcome rule is separate. A diagnosed split part
+learning of reliability yet. LifecycleTurn.OutcomeObligations reads the
+same final verdict and the optional fault note on the breadcrumb.
+A failed attempt with an unusable note keeps the failure. The audit
+keeps that note and the reason in omitted. Only the effective diagnosis
+can change the typing belief, supply a citation or open a split.
+A diagnosed split part
 without a typing entry starts at the same provisional adequacy prior.
 Work and its revision arrive after choice,
 so the repeat guard runs on the answer. It checks all saved results, including
@@ -192,16 +195,6 @@ inductive Request where
   | write | split
   deriving DecidableEq, Repr
 
-inductive Fault where
-  | work | statement
-  deriving DecidableEq
-
-structure Diagnosis where
-  fault : Fault
-  judge : String
-  receipt : String
-  words : String
-
 /-- The worker's argument is not an observation. A second verdict is
 optional, but can appear only with an argument. -/
 structure FillReview where
@@ -213,6 +206,8 @@ structure FillAudit where
   review : FillReview
   textHash : String
   typingAfter : Option ℚ
+  /-- A fault left out of the effective review, with the reason. -/
+  omitted : Option (Diagnosis × String) := none
 
 inductive VerdictOn (V : Type) [Fintype V] [DecidableEq V] where
   /-- The caller supplies the judge's words with the receipt. An outside
@@ -640,20 +635,25 @@ theorem oneReading (s : SavedOn V) (i : String)
         | some a => exact (ordinary _ _ _ _ _ _ mem).elim
   rw [eq _ (fun _ h => List.mem_reverse.mp h)]
 
-theorem typingOrder (s t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+theorem typingByHoles (s t : SavedOn V)
+    (perm : (s.mission.rows.map (·.hole)).Perm (t.mission.rows.map (·.hole)))
     (trail : s.trail = t.trail) : typingBelief s = typingBelief t := by
   funext i
   have rows (hash : String) :
       s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) =
       t.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash) := by
-    apply Bool.eq_iff_iff.mpr
-    simp only [List.any_eq_true,perm.mem_iff]
+    have h := perm.any_eq (f := fun r => r.id == i && hash == r.place.reading.contentHash)
+    simpa only [List.any_map,Function.comp_def] using h
   have typedRows (hash q : String) :
       s.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) =
       t.mission.rows.any (fun r => r.hole.id == i && hash == r.hole.place.reading.contentHash && r.hole.typing == .typed q) := by
-    apply Bool.eq_iff_iff.mpr
-    simp only [List.any_eq_true,perm.mem_iff]
+    have h := perm.any_eq (f := fun r => r.id == i && hash == r.place.reading.contentHash && r.typing == .typed q)
+    simpa only [List.any_map,Function.comp_def] using h
   simp only [typingBelief,trail,rows,typedRows]
+
+theorem typingOrder (s t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (trail : s.trail = t.trail) : typingBelief s = typingBelief t :=
+  typingByHoles s t (perm.map _) trail
 
 /-- The selected mission starts with one row and no held facts. -/
 abbrev freshFor (x : StartInput) (goal : Finset V) : SavedOn V :=
@@ -3439,17 +3439,53 @@ def validReview (o : HoleObservation) : Option FillReview → Prop
     final.holeId = o.holeId ∧ final.artifactRevision = o.artifactRevision ∧
     final.author = o.author ∧ final.judge = o.judge ∧
     JudgeIndependent final ∧ final.instrument = provisional.instrument ∧
-    ∀ d, review.diagnosis = some d → final.value = .recordedMismatch ∧ d.judge = o.judge ∧
-      d.judge ≠ o.author ∧ d.receipt ≠ ""
+    ∀ d, review.diagnosis = some d → final.value = .recordedMismatch
 
 @[simp] theorem ordinaryVerdict (o : HoleObservation) :
     finalVerdict o none = o ∧ validReview o none := ⟨rfl,trivial⟩
 
+/-- A note on a mismatch may be unusable even when the observation is
+good. Only the note is left out. A note on a pass still fails validation. -/
+def omittedFault (o : HoleObservation) (check : FillReview) : Option (Diagnosis × String) :=
+  check.diagnosis.bind fun d =>
+    if d.judge ≠ o.judge then some (d,"wrong judge")
+    else if d.judge = o.author then some (d,"judge is the worker")
+    else if d.receipt = "" then some (d,"missing receipt")
+    else none
+
+def effectiveReview (o : HoleObservation) (check : FillReview) :=
+  if (omittedFault o check).isSome then {check with diagnosis := none} else check
+
 def auditOf (s : SavedOn V) (r : Row) (o : HoleObservation) (review : Option FillReview) :=
   review.map fun check =>
-    let typing := check.diagnosis.bind fun d =>
+    let used := effectiveReview o check
+    let typing := used.diagnosis.bind fun d =>
       if d.fault = .statement then some (update (typingBelief s r.hole.id) .recordedMismatch) else none
-    FillAudit.mk o check r.hole.place.reading.contentHash typing
+    FillAudit.mk o used r.hole.place.reading.contentHash typing (omittedFault o check)
+
+theorem suppliedReview (s : SavedOn V) (r : Row) (o : HoleObservation) (check : FillReview) :
+    (auditOf s r o (some check)).map (fun a =>
+      {a.review with diagnosis := (a.omitted.map Prod.fst).orElse (fun _ => a.review.diagnosis)}) = some check := by
+  cases h : check.diagnosis with
+  | none => simp [auditOf,effectiveReview,omittedFault,h]
+            cases check; simp_all
+  | some d =>
+    simp only [auditOf,effectiveReview,omittedFault,h,Option.bind_some,Option.map_some]
+    split_ifs <;> simp [h] <;> cases check <;> simp_all
+
+theorem acceptedNote (s : SavedOn V) (r : Row) (o : HoleObservation) (check : FillReview)
+    (well : ∀ d, check.diagnosis = some d → d.judge = o.judge ∧ d.judge ≠ o.author ∧ d.receipt ≠ "") :
+    (auditOf s r o (some check)) = some ⟨o,check,r.hole.place.reading.contentHash,
+      check.diagnosis.bind (fun d => if d.fault = .statement then
+        some (update (typingBelief s r.hole.id) .recordedMismatch) else none),none⟩ := by
+  have clear : omittedFault o check = none := by
+    cases h : check.diagnosis with
+    | none => simp [omittedFault,h]
+    | some d =>
+      obtain ⟨same,independent,receipt⟩ := well d h
+      rw [same] at independent
+      simp [omittedFault,h,same,independent,receipt]
+  simp [auditOf,effectiveReview,clear]
 
 @[simp] theorem ordinaryAudit (s : SavedOn V) (r : Row) (o : HoleObservation) :
     auditOf s r o none = none := rfl
@@ -3463,10 +3499,10 @@ theorem onRebuttal (o second : HoleObservation) (words : String) (d : Option Dia
     finalVerdict o (some ⟨some (words,some second),d⟩) = second := rfl
 
 theorem typingOnFault (s : SavedOn V) (r : Row) (o : HoleObservation) (check : FillReview)
-    (d : Diagnosis) (fault : check.diagnosis = some d) :
+    (d : Diagnosis) (fault : check.diagnosis = some d) (usable : omittedFault o check = none) :
     (auditOf s r o (some check)).bind FillAudit.typingAfter =
       if d.fault = .statement then some (update (typingBelief s r.hole.id) .recordedMismatch) else none := by
-  simp [auditOf,fault]
+  simp [auditOf,effectiveReview,usable,fault]
 
 def VerdictOn.plain : VerdictOn V → Prop
   | .withReading .. => False
@@ -3545,6 +3581,205 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V) : SavedOn V :=
   | .done, _ | .stop, .nothing => s
   | _, _ => reject .wrongAction (describe v)
 termination_by structural v
+
+/-- The pre-existing test for a usable note is sufficient for the old
+write. No extra entry is made and no omitted fault is recorded. -/
+theorem validNoteWrite (s : SavedOn V) (r : Row) (q : String) (o : HoleObservation)
+    (ids : List String) (check : FillReview)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (good : canFill s r r.hole.id ∧ r.hole.typing = .typed q ∧ o.holeId = r.hole.id ∧
+      JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r)
+    (fresh : ¬ repeatedRevision s r.hole.id o) (unused : seenFill s r.hole.id q o.artifactRevision = false)
+    (valid : validReview o (some check))
+    (well : ∀ d, check.diagnosis = some d → d.judge = o.judge ∧ d.judge ≠ o.author ∧ d.receipt ≠ "") :
+    let final := finalVerdict o (some check)
+    let b := r.belief.getD provisional.adequacy
+    let next := update b final.value
+    let hole := if final.value = .passingWitness then {r.hole with typing := .filled q} else r.hole
+    let a : FillAudit := ⟨o,check,r.hole.place.reading.contentHash,
+      check.diagnosis.bind (fun d => if d.fault = .statement then
+        some (update (typingBelief s r.hole.id) .recordedMismatch) else none),none⟩
+    let saved := writeFill s {r with hole,belief := some next} (.fill q final b next ids (some a))
+    apply c s (.attemptFill r.hole.id) (.fill q o ids (some check)) =
+      if final.value = .passingWitness then restoreCompleted saved else saved := by
+  dsimp only
+  have yes : canFill s r r.hole.id ∧ r.hole.typing = .typed q ∧ o.holeId = r.hole.id ∧
+      JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r ∧
+      validReview o (some check) := by
+    exact ⟨good.1,good.2.1,good.2.2.1,good.2.2.2.1,good.2.2.2.2.1,good.2.2.2.2.2,valid⟩
+  simp only [apply,found,unused,Bool.false_eq_true,or_false,fresh,and_false,if_false,yes,if_true,
+    acceptedNote s r o check well]
+  all_goals rfl
+
+/-- The trial reads the holes and attempt beliefs from the written rows.
+Read the new trail against the statement and text that were judged.
+After a pass the live typing lookup can hide a previous diagnosis because
+the row is now filled. Parent restoration is a subsequent operation.
+Phase, publication, grounded commit, enactment and costs are outside
+this projection. -/
+def fillProjection (base : LifecycleState) (s t : SavedOn V) : LifecycleState :=
+  {base with holes := t.mission.rows.map (·.hole)
+             claimBelief := fun i => prior t (.attemptFill i)
+             typingBelief := typingBelief {s with trail := t.trail}}
+
+theorem fillPrior (s : SavedOn V) (r u : Row) (e : EntryOn V)
+    (id : u.hole.id = r.hole.id)
+    (found : s.mission.rows.find? (fun v => v.hole.id == r.hole.id) = some r)
+    (i : String) :
+    prior (writeFill s u e) (.attemptFill i) =
+      if i = r.hole.id then u.belief.getD provisional.adequacy else prior s (.attemptFill i) := by
+  let f := fun t : Row => if t.hole.id = u.hole.id then u else t
+  have same (t : Row) : (f t).hole.id = t.hole.id := by
+    unfold f
+    split
+    · exact Eq.symm ‹t.hole.id = u.hole.id›
+    · rfl
+  rw [prior,prior]
+  change ((s.mission.rows.map f).find? (fun v => v.hole.id == i) |>.bind Row.belief).getD _ = _
+  rw [List.find?_map,show (fun v : Row => v.hole.id == i) ∘ f = (fun v => v.hole.id == i)
+    from funext fun v => by simp [same]]
+  by_cases eq : i = r.hole.id
+  · rw [eq,found]
+    simp [f,id]
+  · rw [if_neg eq]
+    cases h : s.mission.rows.find? (fun t => t.hole.id == i) with
+    | none => rfl
+    | some t =>
+      have key := List.find?_some h
+      simp [f,id,show t.hole.id ≠ r.hole.id from fun e => eq ((beq_iff_eq.mp key).symm.trans e)]
+
+theorem fillTypingRead (s : SavedOn V) (r : Row) (q : String) (o : HoleObservation)
+    (review : Option FillReview) (ids : List String) (b next : ℚ)
+    (listed : r ∈ s.mission.rows) (typed : r.hole.typing = .typed q)
+    (id : (finalVerdict o review).holeId = r.hole.id) (valid : validReview o review) :
+    let final := finalVerdict o review
+    let e := EntryOn.fill (V := V) q final b next ids (auditOf s r o review)
+    FillTyping (typingBelief s) (typingBelief {s with trail := s.trail ++ [e]})
+      final (review.bind fun v => (effectiveReview o v).diagnosis) := by
+  dsimp only
+  cases review with
+  | none => simp [FillTyping,typingBelief,ordinaryAudit]
+  | some check =>
+    have judge := valid.2.2.2.2.1
+    refine ⟨?_,?_⟩
+    · intro d hd
+      change (effectiveReview o check).diagnosis = some d at hd
+      unfold effectiveReview at hd
+      split at hd
+      · contradiction
+      · rename_i clear
+        have no : omittedFault o check = none := by simpa using clear
+        simp only [omittedFault,hd,Option.bind_some] at no
+        split_ifs at no with wrong author missing
+        exact ⟨valid.2.2.2.2.2.2.2 d hd,(not_not.mp wrong).trans judge.symm,
+          by rw [valid.2.2.2.1]; exact author,missing⟩
+    · intro i
+      have matchRow : ∃ t ∈ s.mission.rows,
+          (t.hole.id = r.hole.id ∧ r.hole.place.reading.contentHash = t.hole.place.reading.contentHash) ∧
+          t.hole.typing = .typed q := ⟨r,listed,⟨rfl,rfl⟩,typed⟩
+      cases h : (effectiveReview o check).diagnosis with
+      | none => simp [typingBelief,auditOf,h]
+      | some d =>
+        by_cases eq : i = r.hole.id
+        · subst i
+          have instrument := valid.2.2.2.2.2.2.1
+          cases fault : d.fault
+          · simp [typingBelief,auditOf,h,fault]
+          · simp [typingBelief,auditOf,h,id,matchRow,instrument,marginal,fault]
+        · simp [typingBelief,auditOf,h,id,eq,Ne.symm eq]
+
+/-- The local write satisfies the outcome clauses for the final verdict.
+The full action keeps that trail, and on a pass also restores completed
+parents. The two projections coincide on the holes if none is restored. -/
+theorem fillOutcome (base : LifecycleState) (s : SavedOn V) (r : Row) (q : String)
+    (o : HoleObservation) (review : Option FillReview) (ids : List String)
+    (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup)
+    (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q)
+    (id : o.holeId = r.hole.id) (independent : JudgeIndependent o)
+    (instrument : o.instrument = provisional.instrument) (needs : ids = assumed s r)
+    (fresh : ¬ repeatedRevision s r.hole.id o)
+    (unused : seenFill s r.hole.id q o.artifactRevision = false)
+    (valid : validReview o review)
+    (bounds : 0 ≤ r.belief.getD provisional.adequacy ∧ r.belief.getD provisional.adequacy ≤ 1) :
+    let final := finalVerdict o review
+    let b := r.belief.getD provisional.adequacy
+    let next := update b final.value
+    let hole := if final.value = .passingWitness then {r.hole with typing := .filled q} else r.hole
+    let u := {r with hole, belief := some next}
+    let written := writeFill s u (.fill q final b next ids (auditOf s r o review))
+    let actual := apply c s (.attemptFill r.hole.id) (.fill q o ids review)
+    let before := fillProjection base s s
+    let after := fillProjection base s written
+    actual = (if final.value = .passingWitness then restoreCompleted written else written) ∧
+    actual.trail = written.trail ∧
+    ClaimBeliefTransition before after final ∧
+    FillTyping before.typingBelief after.typingBelief final (review.bind fun v => (effectiveReview o v).diagnosis) ∧
+    (final.value = .passingWitness → FilledRows before.holes after.holes r.hole.id) ∧
+    (final.value = .recordedMismatch → after.holes = before.holes ∧
+      typingBelief actual = after.typingBelief) := by
+  intro final b next hole u written actual before after
+  have listed := List.mem_of_find?_eq_some found
+  have key : final.holeId = r.hole.id := by
+    cases review with
+    | none => exact id
+    | some check => exact valid.2.1.trans id
+  have used : final.instrument = provisional.instrument := by
+    cases review with
+    | none => exact instrument
+    | some check => exact valid.2.2.2.2.2.2.1
+  have uid : u.hole.id = r.hole.id := by
+    dsimp only [u,hole]
+    split <;> rfl
+  have acted : actual = (if final.value = .passingWitness then restoreCompleted written else written) := by
+    simp only [actual,apply,found,id,unused,Bool.false_eq_true,or_false,fresh,
+      true_and,and_true,if_false,openRow,typed,independent,instrument,needs,valid,if_true]
+    rw [← needs]
+  have post (i : String) : after.claimBelief i =
+      if i = r.hole.id then next else before.claimBelief i :=
+    fillPrior s r u _ uid found i
+  have priorAt : before.claimBelief r.hole.id = b := by
+    simp [before,fillProjection,prior,found,b]
+  refine ⟨acted,by rw [acted]; split <;> simp,?_,fillTypingRead s r q o review ids b next listed typed key valid,?_,?_⟩
+  · rw [ClaimBeliefTransition,key,used,priorAt,post,if_pos rfl]
+    refine ⟨?_,marginal _ _,fun i ne => by rw [post,if_neg ne]⟩
+    have lo : 0 ≤ (b : ℝ) := by exact_mod_cast bounds.1
+    have hi : (b : ℝ) ≤ 1 := by exact_mod_cast bounds.2
+    cases final.value <;> norm_num [instrumentLikelihood,provisional,LifecycleTurn.Examples.instrument] <;> linarith
+  · intro pass
+    refine ⟨r.hole,List.mem_map_of_mem listed,rfl,q,typed,?_⟩
+    simp only [after,before,fillProjection,written,writeFill,List.map_map,Function.comp_def,uid]
+    apply List.map_congr_left
+    intro t ht
+    by_cases same : t.hole.id = r.hole.id
+    · have eq := List.inj_on_of_nodup_map unique ht listed same
+      subst t
+      simp [u,hole,pass]
+    · simp [same]
+  · intro fail
+    have same : actual = written := by rw [acted,if_neg (by simp [fail])]
+    have rows : written.mission.rows = s.mission.rows.map (fun t =>
+        if t.hole.id = r.hole.id then {r with belief := some next} else t) := by
+      simp [written,writeFill,u,hole,fail]
+    have unchanged : written.mission.rows = s.mission.rows.map (fun t =>
+        if t.hole.id = r.hole.id then {t with belief := some next} else t) := by
+      rw [rows]
+      apply List.map_congr_left
+      intro t ht
+      by_cases eq : t.hole.id = r.hole.id
+      · rw [List.inj_on_of_nodup_map unique ht listed eq]
+      · simp [eq]
+    constructor
+    · simp only [after,before,fillProjection,unchanged,List.map_map,Function.comp_def]
+      apply List.map_congr_left
+      intro t _
+      split <;> rfl
+    · rw [same]
+      apply typingByHoles
+      · simp only [unchanged,List.map_map,Function.comp_def]
+        rw [show (fun t : Row => (if t.hole.id = r.hole.id then {t with belief := some next} else t).hole) =
+          (fun t => t.hole) from funext fun _ => by split <;> rfl]
+      · rfl
 
 def reviewMove : Action → VerdictOn V → Prop
   | .splitBy .., .review _ => True
@@ -5766,6 +6001,19 @@ theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v :
   simp only [apply,fresh,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
   cases v <;> simp [state, row, canFill, Available, writeFill, evidence, JudgeIndependent,
     provisional, LifecycleTurn.Examples.obs, show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
+
+/-- A low prior can remain below the resolution threshold even on a
+pass. This is the write on a supplied attempt, not a claim that the
+current policy offers that attempt. -/
+theorem lowPass (x : StartInput) (q : String) :
+    let s := state x (.typed q) (1/10) []
+    let t := apply (seen x) s (.attemptFill "initial") (.fill q (evidence .passingWitness))
+    prior t (.attemptFill "initial") = 1/2 ∧
+    t.mission.rows.map (·.hole.typing) = [.filled q] := by
+  simp [apply,state,row,canFill,Available,writeFill,evidence,JudgeIndependent,
+    provisional,LifecycleTurn.Examples.obs,prior,update,LifecycleTurn.Examples.instrument,
+    LifecycleSplit.repeatedRevision,restoreCompleted]
+  norm_num
 
 def fitReply (x : StartInput) (q : String) : Verdict := .fit [(pattern x,q,.fits)]
 def fitted (x : StartInput) (q : String) := click (seen x) (resume x none) (fitReply x q)

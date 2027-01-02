@@ -1663,7 +1663,7 @@ theorem diagnosed :
     typingBelief typed "initial" = 9/10 ∧ typingBelief faulty "initial" = 1/2 ∧
     askNow catalog faulty hole ∧ sourceText faulty hole catalog.text (.reason 3) = some faultNote.words := by
   rw [faulty,typedSaved,fitSaved]
-  simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,typingBelief,both,
+  simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,effectiveReview,omittedFault,typingBelief,both,
     LifecycleSplit.Example.pattern,writeFill,prior,askNow,
     canAsk,listedAsk,workerReady,reported,workerHistory,sourceText,canFill,Available,waitingNeed,
     pending,LifecycleClick.closed,needsWrite,settled,finish,LifecycleHoleContext.contextOf,
@@ -1677,7 +1677,7 @@ theorem diagnosed :
 theorem faultChoice : WholeClick.plan faulty catalog [both] = .act ask [] [] := by
   have same : faulty.mission = afterReport.mission := by
     rw [faulty,afterReport,typedSaved,fitSaved]
-    simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,report,writeFill,
+    simp [apply,faultReply,faultNote,LifecycleClick.validReview,finalVerdict,auditOf,effectiveReview,omittedFault,report,writeFill,
       canFill,Available,waitingNeed,settled,LifecycleHoleContext.contextOf,listedStart,resumeOn,
       conditions,JudgedList.issue,JudgedList.goals,hole,parent,LifecycleStart.row,
       LifecycleStart.start,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,

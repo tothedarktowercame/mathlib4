@@ -752,7 +752,7 @@ lower click's actual typed instrument reading for `r`. -/
 theorem projection_same_reading_refused : ¬ StepAnswerOk fieldR readingR [issued] (outsideReply 0) := by
   intro h
   have hex := ((h.2 reply rfl).2.2).1
-    (obs (3/5) (by norm_num) (by norm_num)) rfl
+    {obs (9/10) (by norm_num) (by norm_num) with value := .recordedMismatch} rfl
   exact hex rfl
 
 /-- Projection (iii): absence of a retained receipt forbids a supplied vector. -/

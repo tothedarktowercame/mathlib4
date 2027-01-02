@@ -2555,11 +2555,12 @@ def low (check : FillReview) := LifecycleClick.appendReturn (result check) reaso
 def typedRow := {row x with hole := {(row x).hole with typing := .typed q}}
 
 def entry (check : FillReview) : EntryOn Unit :=
-  .fill q fail (1/2) (1/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)
+  .fill q fail (1/2) (1/10) [] (some ⟨fail,LifecycleClick.effectiveReview fail check,
+    x.text.contentHash,none,LifecycleClick.omittedFault fail check⟩)
 
 theorem failedState (check : FillReview) (ok : LifecycleClick.validReview fail (some check))
-    (final : LifecycleClick.finalVerdict fail (some check) = fail) (no : check.diagnosis = none ∨
-      ∃ d, check.diagnosis = some d ∧ d.fault = .work) :
+    (final : LifecycleClick.finalVerdict fail (some check) = fail) (no : (LifecycleClick.effectiveReview fail check).diagnosis = none ∨
+      ∃ d, (LifecycleClick.effectiveReview fail check).diagnosis = some d ∧ d.fault = .work) :
     result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]) := by
   rw [result,attempt,(LifecycleClick.run_two x q).2.1]
   have clear : LifecycleClick.validReview (LifecycleClick.evidence .recordedMismatch) (some check) := ok
@@ -2572,13 +2573,17 @@ theorem failedState (check : FillReview) (ok : LifecycleClick.validReview fail (
     LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
     LifecycleSplit.repeatedRevision,LifecycleClick.update,LifecycleTurn.Examples.instrument]
   norm_num
+  intro a ha
+  change (LifecycleClick.effectiveReview fail check).diagnosis = some a at ha
   rcases no with h|⟨d,h,work⟩
-  · simp [h]
-  · simp [h,work]
+  · rw [h] at ha; contradiction
+  · rw [h] at ha
+    cases ha
+    simp [work]
 
 theorem failed (check : FillReview)
     (same : result check = LifecycleClick.state x (.typed q) (1/10) ((first x q).trail ++ [entry check]))
-    (no : check.diagnosis = none ∨ ∃ d, check.diagnosis = some d ∧ d.fault = .work) :
+    (no : (LifecycleClick.effectiveReview fail check).diagnosis = none ∨ ∃ d, (LifecycleClick.effectiveReview fail check).diagnosis = some d ∧ d.fault = .work) :
     WholeClick.click i₁ (reply check) = .work (run raw) "a" (.act (.fitRow "initial") [] [])
       ⟨[fitStep,typeStep,attempt check],result check,seen x,.returned reason,some .noList,[pattern x],none,none⟩ ∧
     store' i₁ (reply check) "a" = some (low check) ∧
@@ -2599,6 +2604,7 @@ theorem failed (check : FillReview)
       simp [LifecycleClick.reported,LifecycleClick.workerHistory,LifecycleClick.state,row,entry,fail,
         LifecycleClick.judge,LifecycleFirstFit.breadcrumb,LifecycleFirstFit.entryFor,LifecycleFirstFit.proposal,
         LifecycleClick.evidence]
+      simp [fail,LifecycleClick.evidence] at no
       rcases no with h|⟨d,h,work⟩
       · simp [h]
       · simp [h,work]
@@ -2615,6 +2621,28 @@ theorem failed (check : FillReview)
   simp [storeAt,closeStore,plannedLength,TraceOn.saved,low,held,
     persistedReturn _ _ _ (show (result check).current = none by rw [same]; rfl),
     show fitStep.heldResult = false from rfl,show typeStep.heldResult = false from rfl]
+
+def damaged : LifecycleClick.Diagnosis := ⟨.statement,"judge","","The statement is wrong."⟩
+def unusable : FillReview := {diagnosis := some damaged}
+
+/-- The bad note remains available for checking. It supplies neither a
+second update nor a source for a split. The work has been seen. -/
+theorem unusableNote :
+    store' i₁ (reply unusable) "a" = some (low unusable) ∧
+    (low unusable).trail[2]? = some (.fill q fail (1/2) (1/10) []
+      (some ⟨fail,{},x.text.contentHash,none,some (damaged,"missing receipt")⟩)) ∧
+    LifecycleClick.prior (result unusable) (.attemptFill "initial") = 1/10 ∧
+    typingBelief (result unusable) "initial" = 9/10 ∧
+    readings (low unusable) = [.recordedMismatch] ∧ chance (read (low unusable)) = 2/11 ∧
+    LifecycleClick.seenFill (low unusable) "initial" q fail.artifactRevision = true := by
+  have same := failedState unusable
+    (by simp [unusable,damaged,fail,LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.evidence,
+      LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional]) rfl
+    (.inl rfl)
+  have h := failed unusable same (.inl rfl)
+  refine ⟨h.2.1,?_,h.2.2.1,?_,?_,h.2.2.2,?_⟩
+  all_goals simp only [low,same,(LifecycleClick.run_two x q).2.1]
+  all_goals rfl
 
 theorem workFault :
     let check := claim .work
@@ -2634,7 +2662,7 @@ theorem failedAgain :
     LifecycleClick.prior (result check) (.attemptFill "initial") = 1/10 ∧
     chance (read (low check)) = 2/11 ∧
     workerHistory (low check) typedRow =
-      [.fill q fail (1/2) (1/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)] := by
+      [.fill q fail (1/2) (1/10) [] (some ⟨fail,check,x.text.contentHash,none,none⟩)] := by
   have same := failedState (argument fail)
     (by simp [argument,fail,LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional]) rfl
@@ -2649,13 +2677,13 @@ theorem passInstead :
     LifecycleClick.prior s (.attemptFill "initial") = 9/10 ∧ readings s = [.passingWitness] ∧ chance (read s) = 18/19 := by
   let check := argument pass
   have passed : result check = LifecycleClick.state x (.filled q) (9/10)
-      ((first x q).trail ++ [.fill q pass (1/2) (9/10) [] (some ⟨fail,check,x.text.contentHash,none⟩)]) := by
+      ((first x q).trail ++ [.fill q pass (1/2) (9/10) [] (some ⟨fail,check,x.text.contentHash,none,none⟩)]) := by
     rw [result,attempt,(LifecycleClick.run_two x q).2.1]
     simp [step,SituatedMove.step,LifecycleClick.apply,answer,check,argument,pass,fail,
       LifecycleClick.validReview,LifecycleClick.finalVerdict,LifecycleClick.writeFill,LifecycleClick.state,
       LifecycleClick.canFill,LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,
-      LifecycleSplit.repeatedRevision,LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,
+      LifecycleSplit.repeatedRevision,LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,
       LifecycleClick.update,LifecycleTurn.Examples.instrument]
     norm_num
   have done : LifecycleClick.delivered (result check) = true := by

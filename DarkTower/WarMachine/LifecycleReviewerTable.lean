@@ -305,7 +305,7 @@ def later := {success with judge := "later"}
 def mismatch := {failure with judge := "later"}
 def diagnosis (f : LifecycleClick.Fault) : LifecycleClick.FillAudit :=
   ⟨mismatch, ⟨none, some ⟨f,"later","diagnosis","statement checked"⟩⟩,
-    first.observation.evidence.artifactRevision, none⟩
+    first.observation.evidence.artifactRevision, none, none⟩
 
 /-- These are reader fixtures, not a claim that the click produced them. -/
 theorem linked :
