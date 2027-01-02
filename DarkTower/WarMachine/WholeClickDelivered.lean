@@ -128,7 +128,7 @@ theorem delivered_next (i : WholeClick.ClickInputOn V) (v : WholeClick.ReplyOn V
     have hd := bound.2 done
     let t := WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame (readyOn i).costs (readyOn i).preferences (readyOn i).fuel
     have saved : storeOn i v row.id = (if t.moves.isEmpty then i.saved row.id else some (WholeClick.persisted t.last)) := by
-      rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,
+      rw [storeOn,WholeClick.store',WholeClick.click,d,WholeClick.complete,WholeClick.storeAt,WholeClick.activeTablesOff,
           List.take_of_length_le bound.1,WholeClick.savedLast v _ s c _ _ ps (readyOn i).frame (readyOn i).costs (readyOn i).preferences (readyOn i).fuel]
       have ending : (WholeClick.drive v WholeClick.plannedLength s c ps (readyOn i).frame (readyOn i).costs (readyOn i).preferences (readyOn i).fuel).ending = .delivered := done
       simp only [WholeClick.closeStore,if_pos bound.1,ending]
@@ -604,6 +604,7 @@ theorem freshAt (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (full :
     have library : (ready i).view z.id = LifecycleClick.seen start := by
       change i.view z.id = LifecycleClick.seen (LifecycleStart.fromRow z _ nonempty)
       rw [← text]; exact view
+    rw [WholeClick.openingPlanOff]
     rw [show (ready i).fuel = none from full]
     change (if (WholeClick.working i (LifecycleClick.resume start none)).mission.entry.id ≠ z.id then
       WholeClick.Decision.error (run (ready i).raw) (.wrongSavedId z.id)
@@ -615,14 +616,14 @@ theorem freshAt (i : ClickInput) (z : Row String) (v : WholeClick.Reply) (full :
     split <;> rfl
   rw [click,WholeClick.click,decision,show i.text z.id = ⟨pin,pin.sha256,"receipt"⟩ from text]
   simp only [show (ready i).preferences = i.preferences from rfl,show (ready i).costs = i.costs from rfl,show (ready i).frame = i.frame from rfl]
-  simp only [WholeClick.complete,show (ready i).fuel = none from full,full,WholeClick.startIssue,show (ready i).conditions z.id = none from noList]
+  simp only [WholeClick.complete,WholeClick.activeTablesOff,show (ready i).fuel = none from full,full,WholeClick.startIssue,show (ready i).conditions z.id = none from noList]
   have ok (n : ℕ) (s : LifecycleClick.Saved) (c : LifecycleClick.View) (ps : WholeClick.Supply Unit)
       (tab : LifecycleCostLearning.Table) (book : LifecyclePreferenceTable.Book) :
       (WholeClick.drive v n s c ps i.frame tab book).listIssue = some .noList := by
     induction n generalizing s c ps tab book with
     | zero => rfl
     | succ n ih =>
-      rw [WholeClick.drive]
+      rw [WholeClick.driveStepDefault]
       split <;> try rfl
       cases e : i.frame <;> dsimp only <;> rw [e] at ih
       · exact ih _ _ _ _ _
@@ -874,7 +875,7 @@ theorem oneMeasured (v : WholeClick.Reply) (n : ℕ) (s : LifecycleClick.Saved)
     WholeClick.drive v (n+1) s c ps (some f) tab book =
       {rest with moves := m :: rest.moves, ending := rest.ending.advance} := by
   have known : r.level.isNone = false := by cases h : r.level <;> simp [h] at whole ⊢
-  simp only [WholeClick.drive,WholeClick.performed,pick,mark,Option.any_some,Option.elim_some,known,Bool.false_eq_true,if_false]
+  simp only [WholeClick.driveStepDefault,WholeClick.performed,pick,mark,Option.any_some,Option.elim_some,known,Bool.false_eq_true,if_false]
 
 set_option maxHeartbeats 1200000 in
 theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (cost : Measurement)
@@ -912,16 +913,16 @@ theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (
       (LifecycleClick.proposal z q .adequate)).after = {LifecycleClick.first z q with current := s.current} :=
     typeStepFor z _
   have work : WholeClick.plan t c [LifecycleClick.pattern z] = .act (.attemptFill "initial") [] [] :=
-    attemptWhen z _ _ win
+    attemptWhen z _ _ win rfl
   have last : (WholeClick.step t c (.attemptFill "initial") v₂).after =
       {LifecycleClick.second z q with current := t.current} := by
     unfold t c WholeClick.afterReceipt WholeClick.step SituatedMove.step
     rw [(LifecycleClick.run_two z q).2.1,(LifecycleClick.run_two z q).2.2.2.2.2.1]
-    simp [LifecycleClick.apply,LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,
+    simp [LifecycleClick.apply,LifecycleClick.prior,LifecycleClick.state,LifecycleStart.row,LifecycleClick.canFill,
       LifecycleHoleRows.Available,LifecycleClick.writeFill,LifecycleClick.evidence,
       LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
       LifecycleClick.update,LifecycleSplit.repeatedRevision,LifecycleClick.seenFill,v₂]
-    norm_num [LifecycleTurn.Examples.instrument]
+    norm_num [LifecycleTurn.Examples.instrument,LifecyclePreferenceTable.project]
   let r₁ : Receipt := ⟨id ++ "/fit",.fitRow,.whole .low⟩
   let r₂ : Receipt := ⟨id ++ "/type",.typeHole,.whole .low⟩
   let r₃ : Receipt := ⟨id ++ "/attempt",.attemptFill,cost⟩
@@ -964,7 +965,7 @@ theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (
       ⟨[m₃],(if r₃.level.isNone then m₃.after else
         WholeClick.afterReceipt m₃.after (LifecycleCostLearning.update (two tab id) r₃) (m₃.learn (beforeAttempt book id))),
         c,(match cost with | .whole _ => .delivered | _ => .unmeasured cost),some .noList,p,none,none⟩ := by
-    rw [WholeClick.drive,work]
+    rw [WholeClick.driveStepDefault,work]
     dsimp only
     rw [show WholeClick.measure frame t c (.attemptFill "initial") = some r₃ from rfl]
     cases cost <;> simp only [frame,r₃,Option.any_some,Option.elim_some,Receipt.level,Option.isNone_some,Option.isNone_none,
@@ -982,7 +983,7 @@ theorem twoMovesAt (z : LifecycleStart.StartInput) (tab : Table) (id : String) (
         (LifecycleCostLearning.update (two tab id) r₃) (m₃.learn (beforeAttempt book id))
       change {u with moves := m₃ :: u.moves, ending := u.ending.advance} = _
       unfold u
-      rw [WholeClick.drive,show WholeClick.plan _ _ _ = .heldAlready from done]
+      rw [WholeClick.driveStepDefault,show WholeClick.plan _ _ _ = .heldAlready from done]
       rfl
     all_goals rfl
   rw [firstStep,secondStep,thirdStep]
@@ -1079,6 +1080,7 @@ theorem firstSaved : more.saved = next.saved ∧ more.costs = firstTable := by
   change WholeClick.click (ready one) (respond x) = _ at e
   unfold more WholeClick.carryTo WholeClick.machineAt
   rw [e]
+  dsimp only
   have last : t.moves.length = 3 := h.1
   have finish : t.ending = .delivered := h.2.2.2.2
   constructor
@@ -1109,6 +1111,7 @@ theorem afterPass :
   have lower : more.preferences.lower = book.lower := by
     unfold more WholeClick.carryTo WholeClick.machineAt
     rw [show WholeClick.click (ready one) (respond x) = _ from actualFirst]
+    dsimp only
     have h := twoMoves x LifecycleCostLearning.initial "a" (.whole .high)
     dsimp only at h
     rw [WholeClick.finalPreferences _ _ _ (by simp [WholeClick.ClickRecordOn.closedAt,h.1,WholeClick.plannedLength]),
@@ -1173,6 +1176,7 @@ theorem secondClick :
     have h : more.preferences.upper.history = [] := by
       unfold more WholeClick.carryTo WholeClick.machineAt
       rw [show WholeClick.click (ready one) (respond x) = _ from actualFirst]
+      dsimp only
       have t := twoMoves x LifecycleCostLearning.initial "a" (.whole .high)
       dsimp only at t
       rw [WholeClick.finalPreferences _ _ _ (by simp [WholeClick.ClickRecordOn.closedAt,t.1,WholeClick.plannedLength])]

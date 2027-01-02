@@ -948,9 +948,26 @@ theorem released (s : SavedOn V) (r : Row) (listed : r ∈ s.mission.rows)
     s.mission.wantOf r.hole.id ⊆ finish s :=
   fun _ hv => factsHeld.mpr (sources s r listed (filledDone s r h ready) hv)
 
+/-- The row's recorded belief, before any comparison reading. Split
+shares account for this saved belief. -/
+@[simp] def storedPrior (s : SavedOn V) (i : String) : ℚ :=
+  ((s.mission.rows.find? (fun r => r.hole.id == i)).bind Row.belief).getD provisional.adequacy
+
+@[simp] def chanceReading (s : SavedOn V) := s.current.bind (·.chances)
+
+/-- The single attempt reading during comparison and work. Off the
+comparison path the saved or provisional belief is the same as before. -/
 def prior (s : SavedOn V) : Action → ℚ
-  | .attemptFill i => ((s.mission.rows.find? (fun r => r.hole.id == i)).bind Row.belief).getD provisional.adequacy
+  | .attemptFill i => (chanceReading s).elim (storedPrior s i) (fun read => read.attempt i)
   | _ => provisional.adequacy
+
+theorem priorWithoutReading (s : SavedOn V) (i : String) (plain : chanceReading s = none) :
+    prior s (.attemptFill i) = storedPrior s i := by
+  simp only [prior,plain,Option.elim_none]
+
+theorem priorWithReading (s : SavedOn V) (i : String) (read : LifecyclePreferenceTable.ChanceReadout)
+    (active : chanceReading s = some read) : prior s (.attemptFill i) = read.attempt i := by
+  simp only [prior,active,Option.elim_some]
 
 section Resume
 variable (x : StartInput) (s : SavedOn V)
@@ -1093,7 +1110,7 @@ theorem refreshMet (i : String) : met (refresh x s) i ↔ met s i := by
 
 theorem refreshPrior (a : Action) : prior (refresh x s) a = prior s a := by
   cases a <;> try rfl
-  simp only [prior,refresh,List.find?_map,Function.comp_def,(reanchorFields x _).1,Option.bind_map]
+  simp only [prior,chanceReading,storedPrior,refresh,List.find?_map,Function.comp_def,(reanchorFields x _).1,Option.bind_map]
   rename_i i
   cases s.mission.rows.find? (fun r => r.hole.id == i) with
   | none => rfl
@@ -1109,6 +1126,7 @@ def wins (b : ℚ) :=
 
 theorem half : direct (1/2) = base provisional := LifecycleCostLearning.fixedHalf
 
+set_option maxHeartbeats 600000 in
 @[simp] theorem winsHalf : wins (1/2) := by
   have h := LifecycleFirstStep.scores LifecycleStart.Example.single
   rw [LifecycleFirstStep.projection] at h
@@ -1161,7 +1179,7 @@ def waitingNeed (s : SavedOn V) (r : Row) :=
 /-- A settled row has no outstanding work to wait for. -/
 def waits (s : SavedOn V) (r : Row) := ¬ settled s r ∧ waitingNeed s r
 
-/-- A saved row without a scalar gets the same prior as a fresh row. -/
+/-- An available typed row may be attempted when it has no need left waiting. -/
 def canFill (s : SavedOn V) (r : Row) (i : String) : Prop :=
   Available s.mission.rows r ∧ r.hole.resolver ≠ .operator ∧ i = r.hole.id ∧
     (∃ q, r.hole.typing = .typed q) ∧ ¬ waitingNeed s r
@@ -1948,8 +1966,10 @@ open scoped Classical
 noncomputable section
 variable {V : Type} [Fintype V] [DecidableEq V]
 
+/-- A restored parent uses the beliefs written on its parts, including the
+part just filled. The comparison projection still describes the old rows. -/
 def belief (s : SavedOn V) (p : Proposal V) :=
-  (p.parts.map fun a => prior s (.attemptFill a.id)).prod
+  (p.parts.map fun a => storedPrior s a.id).prod
 
 def complete (s : SavedOn V) (p : Proposal V) :=
   ∀ a ∈ p.parts, ∃ r ∈ s.mission.rows, r.hole.id = a.id ∧ r.scope = .inScope ∧ settled s r
@@ -2324,7 +2344,7 @@ def namesPresent (s : SavedOn V) :=
 
 /-- The list itself stays in the original save. Its words in order give
 the parent's statement for restoration. The proposed parent takes its
-belief from the existing row, using the same prior as the hole trial. -/
+belief from the existing row's saved state. -/
 def fromList (r : Row) (list : JudgedList V) : Row :=
   let quoted := if list.goals.card = 1 then list.conditions.filter (fun q => !q.ticked) else list.conditions
   let words := String.intercalate "\n" (quoted.map (·.words))
@@ -2491,8 +2511,8 @@ theorem parentFields (s : SavedOn V) (r parent : Row) (h : parentOn s r parent) 
     r.hole.id = parent.hole.id ∧ r.scope = parent.scope ∧ r.needs = parent.needs := by
   rcases h with rfl|⟨_,_,_,_,_,_,_,rfl⟩ <;> exact ⟨rfl,rfl,rfl⟩
 
-theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
-    before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
+theorem Valid.startingStored {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
+    before p = LifecycleClick.storedPrior l.saved p.parent.hole.id := by
   obtain ⟨r,here,matchRow⟩ := ok.available.1
   have id := (parentFields _ _ _ matchRow).1
   have found : l.saved.mission.rows.find? (fun t => t.hole.id == p.parent.hole.id) = some r := by
@@ -2502,7 +2522,7 @@ theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
       have same := List.inj_on_of_nodup_map ok.unique (List.mem_of_find?_eq_some h) here.1
         ((beq_iff_eq.mp (List.find?_some (p := fun (t : Row) => t.hole.id == p.parent.hole.id) h)).trans id.symm)
       rw [same]
-  rw [LifecycleClick.prior,found]
+  rw [LifecycleClick.storedPrior,found]
   have b := ok.prior
   rcases matchRow with rfl|⟨_,_,_,_,_,_,_,same⟩
   · simp [b]
@@ -2510,15 +2530,21 @@ theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     simp [fromList] at b
     simpa using b.symm
 
+theorem Valid.starting {l : Ledger V} {p : Proposal V} (ok : Valid l p)
+    (plain : chanceReading l.saved = none) :
+    before p = LifecycleClick.prior l.saved (.attemptFill p.parent.hole.id) := by
+  rw [priorWithoutReading _ _ plain]
+  exact ok.startingStored
+
 /-- The trial and the list of pending drafts use the same starting shares.
-A change of belief leaves the draft in the trail but opens the question again. -/
+A change to the recorded belief leaves the draft in the trail but opens the question again. -/
 def sharesMatch (s : SavedOn V) (p : Proposal V) :=
-  p.parts ≠ [] ∧ before p = prior s (.attemptFill p.parent.hole.id) ∧
+  p.parts ≠ [] ∧ before p = storedPrior s p.parent.hole.id ∧
   ∀ a ∈ p.parts, 0 ≤ a.share ∧ a.share ≤ 1
 
 theorem Valid.shares {l : Ledger V} {p : Proposal V} (ok : Valid l p) :
     sharesMatch l.saved p := by
-  refine ⟨?_,ok.starting,fun a ha => ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1⟩⟩
+  refine ⟨?_,ok.startingStored,fun a ha => ⟨(ok.parts a ha).2.2.2.1,(ok.parts a ha).2.2.2.2.1⟩⟩
   intro empty
   have := ok.size
   simp [empty] at this
@@ -3553,7 +3579,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V)
       if canFill s r i ∧ r.hole.typing = .typed q ∧
           o.holeId = i ∧ JudgeIndependent o ∧ o.instrument = provisional.instrument ∧ ids = assumed s r ∧ validReview o review then
         let final := finalVerdict o review
-        let b := attempt.elim (r.belief.getD provisional.adequacy) (fun read => read i)
+        let b := attempt.elim (prior s (.attemptFill i)) (fun read => read i)
         let next := update b final.value
         let hole := if final.value = .passingWitness then { r.hole with typing := .filled q } else r.hole
         let written := writeFill s { r with hole, belief := some next } (.fill q final b next ids (auditOf s r o review))
@@ -3565,7 +3591,7 @@ def apply (s : SavedOn V) (a : Action) (v : VerdictOn V)
     | none => reject .wrongRow (describe v)
     | some r =>
       if canFill s r i ∧ r.hole.typing = .typed q ∧ id = i ∧ ¬ settled s r ∧ ids = assumed s r then
-        let b := attempt.elim (r.belief.getD provisional.adequacy) (fun read => read i)
+        let b := attempt.elim (prior s (.attemptFill i)) (fun read => read i)
         let next := update b .recordedMismatch
         writeFill s { r with belief := some next } (.notDone id q worker reason receipt b next ids r.hole.place.reading.contentHash)
       else reject (if id = i then .invalidFill else .wrongRow) (describe v)
@@ -3589,23 +3615,12 @@ termination_by structural v
 including a rejection, a report, or a separately checked part. -/
 theorem applyAtToday (s : SavedOn V) (a : Action) (v : VerdictOn V) :
     apply c s a v (some (fun i => prior s (.attemptFill i))) = apply c s a v := by
-  induction v with
-  | fill q o ids review =>
+  cases v with
+  | fill q o ids review => cases a <;> rfl
+  | notDone id q worker reason receipt ids => cases a <;> rfl
+  | withReading reply index o =>
     cases a <;> try rfl
-    simp only [apply]
-    split <;> try rfl
-    split <;> simp_all only [prior, Option.bind_some, Option.elim_some, Option.elim_none]
-  | notDone id q worker reason receipt ids =>
-    cases a <;> try rfl
-    simp only [apply]
-    split <;> try rfl
-    split <;> simp_all only [prior, Option.bind_some, Option.elim_some, Option.elim_none]
-  | withReading reply index o ih =>
-    cases a <;> try rfl
-    rename_i id
-    cases reply <;> first
-      | rfl
-      | exact congrArg (fun t => if failedAttempt t id then LifecycleSplit.Refuted.recorded t id index o else t) ih
+    cases reply <;> rfl
   | _ => cases a <;> rfl
 
 /-- The selected rational prior is stored with an accepted fill, including
@@ -3639,7 +3654,7 @@ theorem validNoteWrite (s : SavedOn V) (r : Row) (q : String) (o : HoleObservati
     (valid : validReview o (some check))
     (well : ∀ d, check.diagnosis = some d → d.judge = o.judge ∧ d.judge ≠ o.author ∧ d.receipt ≠ "") :
     let final := finalVerdict o (some check)
-    let b := r.belief.getD provisional.adequacy
+    let b := prior s (.attemptFill r.hole.id)
     let next := update b final.value
     let hole := if final.value = .passingWitness then {r.hole with typing := .filled q} else r.hole
     let a : FillAudit := ⟨o,check,r.hole.place.reading.contentHash,
@@ -3671,7 +3686,7 @@ def fillProjection (base : LifecycleState) (s t : SavedOn V) : LifecycleState :=
 theorem fillPrior (s : SavedOn V) (r u : Row) (e : EntryOn V)
     (id : u.hole.id = r.hole.id)
     (found : s.mission.rows.find? (fun v => v.hole.id == r.hole.id) = some r)
-    (i : String) :
+    (i : String) (plain : chanceReading s = none) :
     prior (writeFill s u e) (.attemptFill i) =
       if i = r.hole.id then u.belief.getD provisional.adequacy else prior s (.attemptFill i) := by
   let f := fun t : Row => if t.hole.id = u.hole.id then u else t
@@ -3680,7 +3695,9 @@ theorem fillPrior (s : SavedOn V) (r u : Row) (e : EntryOn V)
     split
     · exact Eq.symm ‹t.hole.id = u.hole.id›
     · rfl
-  rw [prior,prior]
+  have keeps : chanceReading (writeFill s u e) = none := plain
+  rw [priorWithoutReading _ _ keeps,priorWithoutReading _ _ plain]
+  unfold storedPrior
   change ((s.mission.rows.map f).find? (fun v => v.hole.id == i) |>.bind Row.belief).getD _ = _
   rw [List.find?_map,show (fun v : Row => v.hole.id == i) ∘ f = (fun v => v.hole.id == i)
     from funext fun v => by simp [same]]
@@ -3746,7 +3763,7 @@ theorem fillOutcome (base : LifecycleState) (s : SavedOn V) (r : Row) (q : Strin
     (instrument : o.instrument = provisional.instrument) (needs : ids = assumed s r)
     (fresh : ¬ repeatedRevision s r.hole.id o)
     (unused : seenFill s r.hole.id q o.artifactRevision = false)
-    (valid : validReview o review)
+    (valid : validReview o review) (plain : chanceReading s = none)
     (bounds : 0 ≤ r.belief.getD provisional.adequacy ∧ r.belief.getD provisional.adequacy ≤ 1) :
     let final := finalVerdict o review
     let b := r.belief.getD provisional.adequacy
@@ -3779,13 +3796,15 @@ theorem fillOutcome (base : LifecycleState) (s : SavedOn V) (r : Row) (q : Strin
     split <;> rfl
   have acted : actual = (if final.value = .passingWitness then restoreCompleted written else written) := by
     simp only [actual,apply,found,id,unused,Bool.false_eq_true,or_false,fresh,
-      true_and,and_true,if_false,openRow,typed,independent,instrument,needs,valid,if_true,Option.elim_none]
-    rw [← needs]
+      true_and,and_true,if_false,openRow,typed,independent,instrument,needs,valid,if_true,Option.elim_none,prior,plain,storedPrior]
+    rw [← needs]; rfl
   have post (i : String) : after.claimBelief i =
       if i = r.hole.id then next else before.claimBelief i :=
-    fillPrior s r u _ uid found i
+    fillPrior s r u _ uid found i plain
   have priorAt : before.claimBelief r.hole.id = b := by
-    simp [before,fillProjection,prior,found,b]
+    change prior s (.attemptFill r.hole.id) = b
+    rw [priorWithoutReading _ _ plain]
+    simp [found,b]
   refine ⟨acted,by rw [acted]; split <;> simp,?_,fillTypingRead s r q o review ids b next listed typed key valid,?_,?_⟩
   · rw [ClaimBeliefTransition,key,used,priorAt,post,if_pos rfl]
     refine ⟨?_,marginal _ _,fun i ne => by rw [post,if_neg ne]⟩
@@ -4058,7 +4077,7 @@ theorem wroteNotDone (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reaso
     (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
     (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬ settled s r)
     (freshReport : seenReport s r.hole.id worker receipt = false) :
-    let b := r.belief.getD provisional.adequacy
+    let b := prior s (.attemptFill r.hole.id)
     let next := update b .recordedMismatch
     apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r)) =
       writeFill s {r with belief := some next} (.notDone r.hole.id q worker reason receipt b next (assumed s r) r.hole.place.reading.contentHash) := by
@@ -4589,7 +4608,10 @@ theorem beliefFacts (s : SavedOn V) (r : Row) (b : ℚ) (e : EntryOn V)
   · intro u hu ne
     refine ⟨?_,List.mem_map.mpr ⟨u,hu,by simp [ne]⟩⟩
     change prior t (.attemptFill u.hole.id) = _
-    rw [prior,prior,rows]
+    have kept : chanceReading t = chanceReading s := rfl
+    simp only [prior,kept]
+    cases active : chanceReading s <;> try rfl
+    simp only [Option.elim_none,storedPrior,rows]
     clear credit facts same rows hu unique
     generalize s.mission.rows = rs
     induction rs with
@@ -4626,12 +4648,12 @@ theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reas
   let t := apply c s (.attemptFill r.hole.id) (.notDone r.hole.id q worker reason receipt (assumed s r))
   have facts := notDoneFacts c s r q worker reason receipt found openRow typed outstanding freshReport unique
   have trail : t.trail = s.trail ++ [.notDone r.hole.id q worker reason receipt
-      (r.belief.getD provisional.adequacy) (update (r.belief.getD provisional.adequacy) .recordedMismatch) (assumed s r) r.hole.place.reading.contentHash] := by
+      (prior s (.attemptFill r.hole.id)) (update (prior s (.attemptFill r.hole.id)) .recordedMismatch) (assumed s r) r.hole.place.reading.contentHash] := by
     unfold t
     rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding freshReport]
     rfl
   have rows : t.mission.rows = s.mission.rows.map (fun v =>
-      if v.hole.id = r.hole.id then {r with belief := some (update (r.belief.getD provisional.adequacy) .recordedMismatch)} else v) := by
+      if v.hole.id = r.hole.id then {r with belief := some (update (prior s (.attemptFill r.hole.id)) .recordedMismatch)} else v) := by
     unfold t
     rw [wroteNotDone c _ _ _ _ _ _ found openRow typed outstanding freshReport]
     rfl
@@ -4697,7 +4719,7 @@ theorem notDoneOffers (s : SavedOn V) (r : Row) (q : HoleStatement) (worker reas
   have same : closed t u.hole.id c.textHash .write ↔ closed s u.hole.id c.textHash .write := by simp [closed,trail]
   rw [same]
   have judgeEq : judgments (s.trail ++ [.notDone r.hole.id q worker reason receipt
-      (r.belief.getD provisional.adequacy) (update (r.belief.getD provisional.adequacy) .recordedMismatch) (assumed s r) r.hole.place.reading.contentHash]) =
+      (prior s (.attemptFill r.hole.id)) (update (prior s (.attemptFill r.hole.id)) .recordedMismatch) (assumed s r) r.hole.place.reading.contentHash]) =
       judgments s.trail := by simp [judgments]
   rw [trail,judgeEq] at eligible
   simp only [trail,judgeEq,eligible,mayJudge,writtenBy,List.any_append,List.any_cons,List.any_nil,Bool.or_false,List.filterMap_append,List.filterMap_cons,List.filterMap_nil,List.append_nil,List.mem_append,List.mem_singleton,reduceCtorEq,or_false]
@@ -6059,7 +6081,7 @@ theorem fillClick (c : View) (x : StartInput) (q : String) (l : List Entry) (v :
         (l ++ [.fill q (evidence v) (1/2) (update (1/2) v)]) := by
   rw [click, (fillChoice c _ _ _ _ rfl).1]
   simp only [apply,fresh,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
-  cases v <;> simp [state, row, canFill, Available, writeFill, evidence, JudgeIndependent,
+  cases v <;> simp [state, row, canFill, Available, writeFill, evidence, JudgeIndependent, prior,
     provisional, LifecycleTurn.Examples.obs, show ObservationValue.recordedMismatch ≠ .passingWitness by decide]
 
 /-- A low prior can remain below the resolution threshold even on a
@@ -6848,7 +6870,7 @@ theorem deliveredSecond :
     simpa [s,prior,done,other,row] using h
   refine ⟨a,b,by rw [eq],?_⟩
   rw [filled,click,b.1,eq]
-  simp [s,apply,writeFill,canFill,Available,JudgeIndependent,witness,evidence,LifecycleTurn.Examples.obs,provisional,
+  simp [s,apply,writeFill,canFill,Available,JudgeIndependent,witness,evidence,LifecycleTurn.Examples.obs,provisional,prior,
     done,other,row,delivered,settled,LifecycleHoleContext.Filled,update,LifecycleTurn.Examples.instrument]
   norm_num
 /-- Fit the second row, fill the first, then type the second. Its IF
@@ -6883,7 +6905,7 @@ theorem firstSuppliesIf :
         change ({2} : Finset (Fin 3)) ⊆ {2}; exact Finset.Subset.rfl))]
     rfl
   have fill : apply library a (.attemptFill "initial") (.fill "checked" (evidence .passingWitness)) = b := by
-    simp [apply,a,s,t,b,e,l,done,before,row,canFill,Available,writeFill,evidence,JudgeIndependent,provisional,
+    simp [apply,a,s,t,b,e,l,done,before,row,canFill,Available,writeFill,evidence,JudgeIndependent,provisional,prior,
       LifecycleTurn.Examples.obs,update,LifecycleTurn.Examples.instrument]
     norm_num
   have heldA : heldFit library a "other" p statement := ⟨named.1,⟨_,_,_,List.mem_singleton_self _,⟨rfl,rfl⟩,rfl⟩,by simp [a,l,refused]⟩
@@ -7050,8 +7072,11 @@ theorem withoutNeeds (s : SavedOn V) (free : ∀ r ∈ s.mission.rows, r.needs.g
     rw [choose,del]
     exact fun _ => rfl
 
-/-- The trial reads the rows, their settled and waiting flags, and the offers independently of fact type. -/
+set_option maxHeartbeats 600000 in
+/-- The trial reads the rows and their attempt projection, settled and
+waiting flags, and offers independently of fact type. -/
 theorem sameTrial {U : Type} [Fintype U] [DecidableEq U] (d : ViewOn U) (s : SavedOn V) (t : SavedOn U) (h : s.mission.rows = t.mission.rows)
+    (reading : chanceReading s = chanceReading t)
     (flags : ∀ r ∈ s.mission.rows, settled s r ↔ settled t r)
     (offersAgree : ∀ r ∈ s.mission.rows, offer c s r = offer d t r)
     (waiting : ∀ r ∈ s.mission.rows, waits s r ↔ waits t r) :
@@ -7073,12 +7098,13 @@ theorem sameTrial {U : Type} [Fintype U] [DecidableEq U] (d : ViewOn U) (s : Sav
     rw [← h]
     simp only [List.all_eq, decide_eq_decide, decide_eq_true_eq]
     exact forall_congr' fun r => imp_congr_ctx Iff.rfl fun hr => by simp [flags r hr]
+  have priors : prior s = prior t := by
+    funext a
+    cases a <;> try rfl
+    simp only [prior,reading,storedPrior,h]
   have scores : scoreOn s = scoreOn t := by
-    obtain ⟨⟨_,rs,_,_⟩,_,_,_⟩ := s
-    obtain ⟨⟨_,ts,_,_⟩,_,_,_⟩ := t
-    change rs = ts at h
-    subst ts
-    rfl
+    funext m a
+    simp only [scoreOn,trialOn,forecast,priors]
   have equal (m n : Finset Action) (eq : m = n)
       (hs : ∃ a, ∀ b, scoreOn s m a ≤ scoreOn s m b)
       (ht : ∃ a, ∀ b, scoreOn t n a ≤ scoreOn t n b) :
@@ -7101,6 +7127,10 @@ def reply (r : Row) (v : ObservationValue) (ids : List String := []) : VerdictOn
   .fill (match r.hole.typing with | .typed q => q | _ => "") {evidence v with holeId := r.hole.id} ids
 def failedA1 (v : ViewOn (Fin 3)) (k : String) :=
   apply v (overlap k) (.attemptFill "A1") (reply (a1 k) .recordedMismatch)
+private theorem failedCurrent (v : ViewOn (Fin 3)) (k : String) : (failedA1 v k).current = none := by
+  simp [failedA1,overlap,apply,writeFill,reply,startState,rows,a1,canFill,Available,
+    JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional]
+
 def pendingA9 (v : ViewOn (Fin 3)) (k : String) :=
   apply v (overlap k) (.attemptFill "A9") (reply (a9 k) .passingWitness ["A1"])
 def fixedA1 (v : ViewOn (Fin 3)) (k : String) :=
@@ -7168,7 +7198,7 @@ theorem overlapOpen (v : ViewOn (Fin 3)) (k : String) :
     simp [finish,factsHeld,rs,none,stated,statedFacts,
       a1,a5,LifecycleHoleContext.Filled]
   refine ⟨?_,?_,?_,empty,?_,by simp [LifecycleHoleContext.Filled,passed,LifecycleHoleContext.fill,a9]⟩
-  · simp [prior,(rowsAfter v k).1,low,a1]
+  · simp [prior,(rowsAfter v k).1,failedCurrent,low,a1]
   · have r := (rowsAfter v k).1
     simp [beats,liveWins,show (failedA1 v k).current = Option.none by simp [failedA1,overlap,apply,writeFill,reply,startState,rows,a1,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional],prior,assumed,met,settled,r,low,a1,a5,a9,LifecycleFirstFit.facts,creditedRows,
       LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,List.idxOf_cons,
@@ -7255,14 +7285,14 @@ theorem offeredAgain (v : ViewOn (Fin 3)) (k : String) :
       {evidence .recordedMismatch with holeId := "A1"} (1/2) (1/10)] := by
     simp [failedA1,overlap,apply,writeFill,reply,startState,rows,a1,a5,a9,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,canFill,Available,waitingNeed,
-      assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,
+      assumed,met,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,prior,
       LifecycleHoleContext.Filled,statedFacts,wants,List.idxOf_cons,Finset.subset_iff,update,
       LifecycleTurn.Examples.instrument]
     norm_num
   have rs : s.mission.rows = [{repaired k with belief := some (1/2)},a5 k,a9 k] := by
     simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _ (by simp [reply,reviewMove]),(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,repaired,LifecycleHoleContext.fill,
-      update,LifecycleTurn.Examples.instrument]
+      update,LifecycleTurn.Examples.instrument,prior,failedCurrent]
     norm_num
   have g : s.mission.wantOf = (overlap k).mission.wantOf := by
     simp [s,apply,writeFill,repairReply,old,show (failedA1 v k).splits = [] from applySplits _ _ _ _ (by simp [reply,reviewMove]),(rowsAfter v k).1,low,a1,a5,a9,canFill,Available,
@@ -7270,6 +7300,11 @@ theorem offeredAgain (v : ViewOn (Fin 3)) (k : String) :
   have st : s.mission.stated = statedFacts := by
     simp [s,apply,writeFill,repairReply,reply,a1,a5,a9,canFill,Available,
       JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,failedA1,overlap,startState,rows]
+  have ordinary : s.current = none := by
+    simp [s,apply,writeFill,repairReply,old,
+      show (failedA1 v k).splits = [] from applySplits _ _ _ _ (by simp [reply,reviewMove]),
+      (rowsAfter v k).1,low,a1,a5,a9,canFill,Available,JudgeIndependent,evidence,
+      LifecycleTurn.Examples.obs,provisional,failedCurrent]
   have no : ¬ credited s.mission (a9 k) := noCredit _ _
   simp [a9] at no
   have menuEq : actions v s = {.attemptFill "A9",.stop} := by
@@ -7280,7 +7315,7 @@ theorem offeredAgain (v : ViewOn (Fin 3)) (k : String) :
   · simp [delivered,settled,rs,g,st,no,repaired,LifecycleHoleContext.fill,a1,a5,a9,
       LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
       statedFacts,overlap,wants,Finset.subset_iff]
-  · simp [prior,rs,repaired,LifecycleHoleContext.fill,a1,a5,a9]
+  · simp [prior,rs,ordinary,repaired,LifecycleHoleContext.fill,a1,a5,a9]
 
 end NeedsExample
 
@@ -7308,7 +7343,7 @@ theorem matchingAnswer (s : SavedOn V) (r : Row) (q : HoleStatement) (o : HoleOb
     (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q)
     (id : o.holeId = r.hole.id) (judge : JudgeIndependent o) (instrument : o.instrument = provisional.instrument)
     (fresh : ¬ repeatedRevision s r.hole.id o) (freshFill : seenFill s r.hole.id q o.artifactRevision = false) :
-    let b := r.belief.getD provisional.adequacy
+    let b := prior s (.attemptFill r.hole.id)
     (apply c s (.attemptFill r.hole.id) (.fill q o (assumed s r))).trail =
       s.trail ++ [.fill q o b (update b o.value) (assumed s r)] := by
   simp only [apply,freshFill,Bool.false_eq_true,or_false,ordinaryVerdict,ordinaryAudit,and_true]
@@ -7329,7 +7364,7 @@ theorem sameRefusal (s : SavedOn V) (b : TypingBreadcrumb) (omitted : Finset V) 
     simp only [mayJudge,writtenBy,a,t,List.any_append,List.any_cons,List.any_nil,Bool.or_false,closed,List.mem_append,List.mem_singleton,reduceCtorEq,or_false]
     congr 1
   dsimp only
-  refine ⟨rfl,?_,offersEq,?_,(sameTrial c c a t rfl (fun _ _ => Iff.rfl)
+  refine ⟨rfl,?_,offersEq,?_,(sameTrial c c a t rfl rfl (fun _ _ => Iff.rfl)
     (fun r _ => offersEq r) (fun _ _ => Iff.rfl)).1⟩
   · funext i
     simp only [typingBelief,List.reverse_append,List.reverse_cons,List.reverse_nil]
@@ -7765,7 +7800,7 @@ theorem agreement (x : StartInput) (v : V) (q : String) :
   dsimp only
   rw [show click (oneView x v) (fresh x v) (.fit [(patternOn x v,q,.fits)]) = a from fit,show click (oneView x v) a (oneProposal x v q) = b from one,old.2.1,old.2.2.2.2.2.1,click,f.1]
   refine ⟨w,f,rfl,?_,rfl,rfl,?_,?_,?_⟩ <;>
-    simp [b,apply,writeFill,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
+    simp [b,apply,writeFill,canFill,Available,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,prior,
       row,state,a,fresh,start,settled,LifecycleFirstFit.facts,creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,Finset.subset_iff,delivered,update,LifecycleTurn.Examples.instrument] <;> norm_num
 
 theorem resume_run (x : StartInput) (q : String) :

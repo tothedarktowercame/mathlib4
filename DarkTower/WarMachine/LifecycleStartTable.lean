@@ -210,10 +210,14 @@ theorem keeps (c : Counts) (s : SavedOn V) (id : String) (b : ℚ)
 theorem fresh (c : Counts) (s : SavedOn V) (id : String)
     (h : recorded s id = none) : prior c s id = c.start := by simp [prior,h]
 
-theorem atStart (s : SavedOn V) (id : String) :
-    prior seed s id = LifecycleClick.prior s (.attemptFill id) := by
+theorem atStartStored (s : SavedOn V) (id : String) :
+    prior seed s id = LifecycleClick.storedPrior s id := by
   rw [prior,initialValue.2.2]
   rfl
+
+theorem atStart (s : SavedOn V) (id : String) (plain : LifecycleClick.chanceReading s = none) :
+    prior seed s id = LifecycleClick.prior s (.attemptFill id) :=
+  (atStartStored s id).trans (LifecycleClick.priorWithoutReading s id plain).symm
 
 /-- The fields the click already provides for each move. Keep the
 reader below WholeClick so its driver can use the table. -/

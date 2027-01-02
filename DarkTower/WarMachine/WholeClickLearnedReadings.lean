@@ -101,7 +101,8 @@ theorem typingAtStart (s : SavedOn V) (id : String) :
   rw [futureFillAtStart, ← LifecycleTrustChoice.chanceReads, LifecycleTrustChoice.chanceToday]
   rfl
 
-theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V) :
+theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V)
+    (plain : LifecycleClick.chanceReading s = none) :
     chances WholeClickTables.initial.starts WholeClickTables.initial.requests
       LifecycleTrustChoice.initial fits s = SituatedChancesChoice.today fits s := by
   apply Chances.ext
@@ -115,15 +116,16 @@ theorem chancesAtStart (fits : Catalogue V) (s : SavedOn V) :
   · funext i
     exact Subtype.ext (typingAtStart s _)
   · funext i
-    exact WholeClickTables.priorAsToday s i
-  · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s)
+    exact WholeClickTables.priorAsToday s i plain
+  · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s plain)
     exact eq
   · change (LifecycleTrustChoice.wholeChances fits s (learned LifecycleTrustChoice.initial)).review = _
     rw [learnedAtStart, LifecycleTrustChoice.wholeChancesToday]
 
 /-- The joined request column, with the other tables unread, is exactly the
 request unit's supplied-chance record. -/
-theorem requestOnly (requests : LifecycleRequestChoice.Table) (fits : Catalogue V) (s : SavedOn V) :
+theorem requestOnly (requests : LifecycleRequestChoice.Table) (fits : Catalogue V) (s : SavedOn V)
+    (plain : LifecycleClick.chanceReading s = none) :
     chances WholeClickTables.initial.starts requests LifecycleTrustChoice.initial fits s =
       LifecycleRequestChoice.learnedChances fits s requests.counts := by
   apply Chances.ext
@@ -136,8 +138,8 @@ theorem requestOnly (requests : LifecycleRequestChoice.Table) (fits : Catalogue 
   · funext i
     exact Subtype.ext (typingAtStart s _)
   · funext i
-    exact WholeClickTables.priorAsToday s i
-  · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s)
+    exact WholeClickTables.priorAsToday s i plain
+  · have eq := congrArg (fun r : Chances fits => r.question) (LifecycleStartChoice.chancesAtSeed fits s plain)
     exact eq
   · change (LifecycleTrustChoice.wholeChances fits s (learned LifecycleTrustChoice.initial)).review = _
     rw [learnedAtStart, LifecycleTrustChoice.wholeChancesToday]
@@ -151,7 +153,7 @@ theorem questionIgnoresTrust (starts : Table) (requests : LifecycleRequestChoice
   rfl
 
 theorem planAtStart (s : SavedOn V) (v : LifecycleClick.ViewOn V)
-    (patterns : WholeClick.Supply V) (fuel : Option ℕ) :
+    (patterns : WholeClick.Supply V) (fuel : Option ℕ) (plain : LifecycleClick.chanceReading s = none) :
     let read : SituatedChancesChoice.Source V := fun fits =>
       chances WholeClickTables.initial.starts WholeClickTables.initial.requests
         LifecycleTrustChoice.initial fits s
@@ -161,7 +163,7 @@ theorem planAtStart (s : SavedOn V) (v : LifecycleClick.ViewOn V)
   have eq :
       (fun fits : Catalogue V => chances WholeClickTables.initial.starts
         WholeClickTables.initial.requests LifecycleTrustChoice.initial fits s) =
-        (fun fits => SituatedChancesChoice.today fits s) := funext (fun fits => chancesAtStart fits s)
+        (fun fits => SituatedChancesChoice.today fits s) := funext (fun fits => chancesAtStart fits s plain)
   rw [eq]
   exact WholeClick.planAtToday s v patterns fuel
 
@@ -193,7 +195,8 @@ a measured miss. The legacy attempt prior of a separate fresh row is
 still one half. This is a prefix of the existing constructed table case. -/
 theorem firstFailureChangesReading (s : SavedOn V) (id : String)
     (birth : LifecycleStartLearning.recorded s id = some (1/2))
-    (fresh : LifecycleStartChoice.fresh s id = true) :
+    (fresh : LifecycleStartChoice.fresh s id = true)
+    (plain : LifecycleClick.chanceReading s = none) :
     let t := WholeClickTables.atMove WholeClickTables.initial WholeClickTables.Example.trace 3
     WholeClickTables.attemptPrior t.starts s id = 51/110 ∧
       LifecycleClick.prior s (.attemptFill id) = 1/2 := by
@@ -201,7 +204,8 @@ theorem firstFailureChangesReading (s : SavedOn V) (id : String)
   constructor
   · simpa only [WholeClickTables.attemptPrior, LifecycleStartChoice.prior, fresh, if_true,
       WholeClickTables.firstPrior] using WholeClickTables.Example.changes.2.2.2.1
-  · change (LifecycleStartLearning.recorded s id).getD provisional.adequacy = _
+  · rw [LifecycleClick.priorWithoutReading _ _ plain]
+    change (LifecycleStartLearning.recorded s id).getD provisional.adequacy = _
     rw [birth]
     rfl
 

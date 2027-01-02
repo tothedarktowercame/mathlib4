@@ -112,7 +112,7 @@ def pause : WholeClick.Trace :=
 hole comparison. The other mission's store is left alone. -/
 theorem waitReading : pause.moves = [] ∧ pause.wait = some wait ∧
     pause.ending = .returned WholeClick.Example.reason := by
-  rw [pause,WholeClick.drive,WholeClick.Example.failedPlan]
+  rw [pause,WholeClick.driveStepDefault,WholeClick.Example.failedPlan]
   exact ⟨rfl,rfl,rfl⟩
 
 def withWait := {following with
@@ -126,6 +126,7 @@ theorem learned : following.preferences.upper.counts = afterPass.upper.counts �
     following.preferences.lower.seen = afterPass.lower.seen := by
   unfold following WholeClick.carryTo WholeClick.machineAt
   rw [first]
+  dsimp only
   have t := WholeClickDelivered.Example.Measured.twoMoves x LifecycleCostLearning.initial "a" (.whole .low)
   dsimp only at t
   rw [WholeClick.finalPreferences _ _ _ (by simp [WholeClick.ClickRecordOn.closedAt,t.1,WholeClick.plannedLength])]
@@ -427,8 +428,8 @@ theorem auditMiss :
   have facts : t.moves = [m] ∧ t.last.trail = m.after.trail ∧ t.wait = none ∧
       (t.ending = .delivered ∨ t.ending = .lengthReached 1) := by
     unfold t
-    rw [drive,attemptFit]
-    simp only [drive,Option.any_some,Option.elim_some,
+    rw [driveStepDefault,attemptFit]
+    simp only [driveZero,Option.any_some,Option.elim_some,
       show (measure (some (fun _ _ _ => ("trial",.whole .high))) (LifecycleClick.first x q)
         (seen x) (.attemptFill "initial")) = some ⟨"trial",.attemptFill,.whole .high⟩ from rfl,
       LifecycleCostLearning.Receipt.level,Option.isNone_some,Bool.false_eq_true,if_false]
@@ -504,7 +505,7 @@ def written := apply v firstA tryB attempt
 theorem failedPart :
     written = writeFill firstA {child proofReply partB with belief := some (2/3)}
       (.fill partB.statement mismatch (18/19) (2/3)) := by
-  simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,written,tryB,apply,writeFill,attempt,
+  simp [finalTrail,trails.2,trails.1,proposedTrail,endMark,written,tryB,apply,prior,firstACurrent,writeFill,attempt,
     firstFill.1,firstFill.2.2.2,entriesNow,child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,
     canFill,LifecycleHoleRows.Available,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,
     JudgeIndependent,mismatch,evidence,LifecycleTurn.Examples.obs,Part.posterior,reading,update,
@@ -703,12 +704,12 @@ theorem cheapWait :
     costs = LifecycleCostLearning.update LifecycleCostLearning.initial wait ∧
     book = observe initial (some wait) false true (some (none,.low)) ∧
     wait.id ∈ book.lower.seen ∧ waits book = 1 ∧ book.lower.counts = initial.lower.counts ∧
-    reading = ⟨costs.counts,none⟩ := by
+    reading = ⟨costs.counts,none,none⟩ := by
   have fresh : wait.id ∉ initial.lower.seen := by simp [initial,LifecycleGuardedPreference.ready]
   have entry := waitEntry initial wait .low fresh rfl
   have only := waitsOnly [some wait] costs.counts
   have eq : quiet.moves = [] ∧ quiet.wait = some wait ∧ quiet.ending = .returned reason := by
-    rw [quiet,WholeClick.drive,WholeClick.Example.failedPlan]
+    rw [quiet,WholeClick.driveStepDefault,WholeClick.Example.failedPlan]
     exact ⟨rfl,rfl,rfl⟩
   have measured : costs = LifecycleCostLearning.update LifecycleCostLearning.initial wait := by
     simp [costs,WholeClick.TraceOn.costs,WholeClick.TraceOn.receipts,eq.1,eq.2.1,LifecycleCostLearning.carry]
@@ -754,7 +755,7 @@ theorem freshScores :
       (.attemptFill "initial") = 1/2 := by rw [(LifecycleClick.run_two x q).2.1]; rfl
   dsimp only [LifecycleClick.holeScore]
   rw [prior,cheapWait.2.2.2.2.2.2.2.2]
-  exact ⟨scores.1,scores.2.2,WholeClick.Example.attemptFitAtFor x _ _ rfl⟩
+  exact ⟨scores.1,scores.2.2,WholeClick.Example.attemptFitAtFor x _ _ rfl rfl⟩
 
 /-- Prepared return after the two real fit and typing steps. This tests
 the ending readers on the same trace, without assuming a choice to return. -/

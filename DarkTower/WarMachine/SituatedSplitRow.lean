@@ -134,6 +134,7 @@ theorem monotoneWin {x y : ℚ} (le : x ≤ y) (ok : wins x) : wins y :=
 abbrev sharesMatch := LifecycleSplit.sharesMatch s p
 
 theorem below (base : (s.current.getD LifecyclePreferenceTable.startReadout).learned = none)
+    (plain : LifecycleClick.chanceReading s = none)
     (ok : sharesMatch s p) (h : ∀ a ∈ p.parts, ¬ LifecycleClick.liveWins s.current (post a))
     (free : flatPart p) :
     forecast c s p = refused c s p := by
@@ -153,7 +154,7 @@ theorem below (base : (s.current.getD LifecyclePreferenceTable.startReadout).lea
     intro mem
     have win := (sameTest s _).mpr ((SituatedHandOver.offered c s _).mp mem).2
     unfold parent at win
-    rw [← ok.2.1] at win
+    rw [LifecycleClick.priorWithoutReading _ _ plain,← ok.2.1] at win
     obtain ⟨a,rest,eq⟩ := List.exists_cons_of_ne_nil ok.1
     have ah := ok.2.2 a (by simp [eq])
     have restBound : (rest.map LifecycleSplit.Part.share).prod ≤ 1 := by
@@ -750,7 +751,8 @@ theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.r
     ext x; simp [SituatedMissionTrial.wants,perm.mem_iff,same]
   have elig : eligible c fits s = eligible c fits t :=
     funext fun i => funext fun r => propext (SituatedFitRow.eligibility c s t perm same held trail fits i r)
-  have beliefs := SituatedHandOver.permPrior s t perm unique
+  have beliefs := SituatedHandOver.permPrior s t perm
+    (congrArg (fun x => x.bind (·.chances)) cost) unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   have chanceEq : typingChance s = typingChance t := by funext i; simp only [typingChance, SituatedFitRow.requestChance,SituatedHandOver.requestChance,LifecycleClick.typingOrder s t perm trail]
   have tables : SameTable s t := ⟨perm,same,given⟩
@@ -762,9 +764,10 @@ theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.r
       have inside : SameTable (install s p) (install t p) := installSame tables [.inr p]
       simp only [tables.resultEq tables,tables.resultEq inside]
 
+  have stored := SituatedHandOver.permStoredPrior s t perm unique
   have allowedEq : readyEntry s = readyEntry t := by
     funext i
-    cases i <;> simp only [readyEntry,sharesMatch,LifecycleSplit.sharesMatch,beliefs]
+    cases i <;> simp only [readyEntry,sharesMatch,LifecycleSplit.sharesMatch,stored]
   have y : SituatedHandOver.yields fits s = SituatedHandOver.yields fits t := by
     funext i
     simp only [SituatedHandOver.yields,SituatedMissionTrial.credit,LifecycleClick.missing,held,same]

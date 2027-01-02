@@ -60,7 +60,7 @@ theorem firstMoves :
       simp only [secondFour.2.1,TraceOn.lengthEntry]
       exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
     exact final
-  rw [drive,move]
+  rw [driveStepDefault,move]
   simp [answers,step,performed]
 
 def partRow := child proofReply partB
@@ -94,6 +94,11 @@ theorem attempted : afterReport = writeFill follow.saved failed attempt := by
   change apply v follow.saved tryB report = _
   rw [show tryB = .attemptFill partRow.hole.id from rfl,show report = .notDone "B" partB.statement "worker" "cannot produce this part" "work-B" [] from rfl]
   refine h.trans ?_
+  have plain : chanceReading follow.saved = none := by
+    rw [TraceOn.saved,secondFour.2.2.1]
+    simp only [secondFour.2.1,appendPassive,chanceReading]
+    rw [firstACurrent]; rfl
+  rw [priorWithoutReading _ _ plain,storedPrior,found]
   norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,partRow,partB,b,child,proofReply,answer,offeredDraft,fromList,parent,LifecycleStart.row,
     update,provisional,LifecycleTurn.Examples.instrument,evidence,Part.posterior,LifecycleSplit.Example.reading,failed,attempt]
 
@@ -121,7 +126,7 @@ theorem throughStore :
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,TraceOn.lengthEntry]
     exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
-  simp only [drive,performed,move,answers,if_true]
+  simp only [driveStepDefault,performed,move,answers,if_true]
   exact ⟨rfl,congrArg some stepTaken.1⟩
 
 def entry : LifecycleSplit.Entry Bool := ⟨{shut with current := none},proofReply,true,[partA.posterior,partB.posterior],false⟩
@@ -312,7 +317,7 @@ theorem thirdMoves :
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,TraceOn.lengthEntry]
     exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
-  simp only [drive,performed,move,show answers follow.saved v tryB = response by simp [answers],
+  simp only [driveStepDefault,performed,move,show answers follow.saved v tryB = response by simp [answers],
     show (step follow.saved v tryB response).after = afterWrite from stepTaken.1,
     show (SituatedMove.step v follow.saved tryB response).2 = v from rfl,
     show extend ps follow.saved v tryB response = ps from rfl,nextMove,Ending.advance]
@@ -328,7 +333,7 @@ theorem savedAfter :
       simp only [secondFour.2.1,TraceOn.lengthEntry]
       exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
     obtain ⟨n,h,_,_⟩ := writtenNote afterReport "B" 0 diagnosis
-    rw [show t = drive answers 4 follow.saved v ps from rfl,drive,move]
+    rw [show t = drive answers 4 follow.saved v ps from rfl,driveStepDefault,move]
     simp only [List.any_cons,performed,show answers follow.saved v tryB = response by simp [answers]]
     have first : (step follow.saved v tryB response).heldResult = true := by
       unfold MoveOn.heldResult
@@ -487,7 +492,8 @@ theorem unchanged (s : SavedOn Bool) (r : Row) (c : ViewOn Bool) (sup : Supply B
     (q worker reason receipt : String)
     (found : s.mission.rows.find? (fun t => t.hole.id == r.hole.id) = some r)
     (openRow : canFill s r r.hole.id) (typed : r.hole.typing = .typed q) (outstanding : ¬settled s r)
-    (fresh : seenReport s r.hole.id worker receipt = false) :
+    (fresh : seenReport s r.hole.id worker receipt = false)
+    (plain : chanceReading s = none) :
     let b := r.belief.getD provisional.adequacy
     let next := update b .recordedMismatch
     let t := writeFill s {r with belief := some next}
@@ -500,7 +506,8 @@ theorem unchanged (s : SavedOn Bool) (r : Row) (c : ViewOn Bool) (sup : Supply B
     ∀ (m : Finset Action) (a : ↥m), forecast u a = forecast t a ∧
       scoreOn u m a = scoreOn t m a := by
   dsimp only
-  rw [wroteNotDone c s r q worker reason receipt found openRow typed outstanding fresh]
+  rw [wroteNotDone c s r q worker reason receipt found openRow typed outstanding fresh,
+    priorWithoutReading _ _ plain,storedPrior,found]
   exact ⟨rfl,rfl,HEq.rfl,rfl,fun _ _ => ⟨rfl,rfl⟩⟩
 
 theorem operatorReset (s : SavedOn Bool) (n : LifecycleClick.Refuted.Note Bool)

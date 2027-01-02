@@ -599,8 +599,8 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
           by_cases eq : r.hole.id = f.hole.id <;> simp [eq]
         let final := finalVerdict o review
         have before : Stable s.splits s.mission.rows
-            (writeFill s {t with hole := (if final.value = .passingWitness then {t.hole with typing := .filled q} else t.hole), belief := some (update (t.belief.getD provisional.adequacy) final.value)}
-              (.fill q final (t.belief.getD provisional.adequacy) (update (t.belief.getD provisional.adequacy) final.value) ids (auditOf s t o review))).mission.rows := by
+            (writeFill s {t with hole := (if final.value = .passingWitness then {t.hole with typing := .filled q} else t.hole), belief := some (update (prior s (.attemptFill i)) final.value)}
+              (.fill q final (prior s (.attemptFill i)) (update (prior s (.attemptFill i)) final.value) ids (auditOf s t o review))).mission.rows := by
           apply write
           intro r hr q hc
           by_cases eq : r.hole.id = t.hole.id
@@ -642,7 +642,8 @@ theorem preserves (view : ViewOn V) (s : SavedOn V) (a : Action) (v : VerdictOn 
 invalid answer or a missing row. All other action branches use the same
 write with the empty list carried along. -/
 theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i q : String)
-    (o : HoleObservation) (ids : List String) (fresh : seenFill s i q o.artifactRevision = false) :
+    (o : HoleObservation) (ids : List String) (fresh : seenFill s i q o.artifactRevision = false)
+    (plain : chanceReading s = none) :
     apply c s (.attemptFill i) (.fill q o ids) =
       match s.mission.rows.find? (fun r => r.hole.id == i) with
       | none => {s with trail := s.trail ++ [.rejected (.attemptFill i) .wrongRow (.fill q o ids)]}
@@ -656,10 +657,13 @@ theorem withoutSplits (c : ViewOn V) (s : SavedOn V) (empty : s.splits = []) (i 
         else {s with trail := s.trail ++ [.rejected (.attemptFill i)
           (if o.holeId = i then .invalidFill else .wrongRow) (.fill q o ids)]} := by
   simp only [apply,LifecycleSplit.noRepeated _ _ _ empty,fresh,Bool.false_eq_true,or_false,and_false,if_false,ordinaryVerdict,ordinaryAudit,and_true]
-  cases s.mission.rows.find? (fun r => r.hole.id == i) with
+  cases found : s.mission.rows.find? (fun r => r.hole.id == i) with
   | none => rfl
   | some r =>
-    dsimp only
+    have atRow : prior s (.attemptFill i) = r.belief.getD provisional.adequacy := by
+      rw [priorWithoutReading _ _ plain]
+      simp [found]
+    simp only [atRow,Option.elim_none]
     split
     · split
       · exact LifecycleSplit.restoreEmpty _ (by exact empty)
@@ -1708,6 +1712,20 @@ theorem splitReadout (l : Ledger V) (p : Proposal V) :
     rfl
   · rfl
 
+theorem fillReadout (c : ViewOn V) (s : SavedOn V) (i q : String)
+    (o : HoleObservation) (ids : List String) (review : Option FillReview) :
+    (apply c s (.attemptFill i) (.fill q o ids review)).current = s.current := by
+  simp only [apply]
+  split <;> try rfl
+  split <;> try rfl
+  split <;> try rfl
+  split
+  · rw [restoreReadout]
+    rfl
+  · rfl
+
+attribute [local simp] prior
+
 namespace Example
 
 open LifecycleFirstStep (typeG stopG)
@@ -1767,6 +1785,10 @@ def plan : Proposal Bool :=
 @[local simp] theorem wholeNeeds : whole.needs = some [] := rfl
 @[local simp] theorem planNeeds : plan.parent.needs = some [] := rfl
 def openParts := (split initial plan).saved
+
+@[local simp] private theorem openCurrent : openParts.current = none := by
+  rw [openParts,splitReadout]
+  rfl
 
 theorem halfShares : shares (1/2) 2 = [3/4,2/3] := by
   have no : ¬ ∃ q : ℚ, 0 ≤ q ∧ q ^ 2 = 1/2 := by
@@ -2027,7 +2049,7 @@ def newBelief : SavedOn Bool :=
 theorem staleDraft :
     EntryOn.proposals "initial" view.textHash [offeredDraft] ∈ newBelief.trail ∧
     pending writtenView newBelief "initial" = [] := by
-  simp [pending,sharesMatch,prior,newBelief,proposedOnList,refusalOnList.1,offeredDraft,
+  simp [pending,sharesMatch,newBelief,proposedOnList,refusalOnList.1,offeredDraft,
     before,a,b,parent,fromList,LifecycleStart.row,writtenView]
   norm_num
 
@@ -2223,6 +2245,12 @@ def filled (t : Part Bool) : Row :=
   {fill (child plan t) with belief := some (9/10)}
 def firstA := apply library openParts (.attemptFill a.id) (pass a)
 def firstB := apply library openParts (.attemptFill b.id) (pass b)
+@[local simp] private theorem firstACurrent : firstA.current = none := by
+  rw [firstA,pass,fillReadout,openCurrent]
+
+@[local simp] private theorem firstBCurrent : firstB.current = none := by
+  rw [firstB,pass,fillReadout,openCurrent]
+
 @[local simp] theorem firstEntries : firstA.splits = openParts.splits ∧ firstB.splits = openParts.splits :=
   ⟨applySplits _ _ (.attemptFill a.id) (pass a) (by simp [pass,reviewMove]),
     applySplits _ _ (.attemptFill b.id) (pass b) (by simp [pass,reviewMove])⟩
@@ -2477,7 +2505,7 @@ theorem builtBack :
       List.nil_append,List.foldr_cons,List.foldr_nil]
     simp [restoreRows,complete,absent,install,replace,bothBuilt,readyPart,plan,whole,LifecycleStart.row,
       child,filled,fill,a,b,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,
-      settled,Filled,joined,parentNow,belief,prior,goals,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held]
+      settled,Filled,joined,parentNow,belief,goals,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held]
     norm_num
   have deliveredNow : delivered (split initial bothBuilt).saved = true := by
     simp [delivered,eq,settled,filled,fill,whole,LifecycleStart.row,child,a,b,Filled]
@@ -2494,6 +2522,14 @@ theorem refusesRepeated : ¬ accepts initial repeated ∧ (split initial repeate
 
 def partialStart := (split initial (partialPlan .passingWitness)).saved
 def reservedStart := (split initial reservedPlan).saved
+@[local simp] private theorem partialCurrent : partialStart.current = none := by
+  rw [partialStart,splitReadout]
+  rfl
+
+@[local simp] private theorem reservedCurrent : reservedStart.current = none := by
+  rw [reservedStart,splitReadout]
+  rfl
+
 
 theorem partialOpen : ¬ complete (install initial.saved (partialPlan .passingWitness)) (partialPlan .passingWitness) := by
   intro h
@@ -2665,6 +2701,10 @@ theorem once : {true} ∈ ancestralGoals (split start proposal) final.id ∧
   exact noAncestorRepeat ok.1 part hp (by rw [same,eq]; exact mem)
 
 def parts := (split start proposal).saved
+
+@[local simp] private theorem partsReading : parts.current.bind (·.chances) = none := by
+  rw [parts,splitReadout]
+  rfl
 def useLemma := VerdictOn.fill (V := Bool) final.statement
   {evidence .passingWitness with holeId := final.id, artifactRevision := "fill"} ["B"]
 def early := apply library parts (.attemptFill final.id) useLemma
@@ -2749,6 +2789,11 @@ theorem wrote : early = restoreCompleted written := by
   rw [if_neg (fun h => fresh (h.2.resolve_right (by simp [trail]))),row]
   dsimp only
   rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,usable]; exact ⟨rfl,rfl⟩)]
+  have atRow : prior parts (.attemptFill final.id) = 1/2 := by
+    rw [priorWithoutReading _ _ partsReading,storedPrior,row]
+    norm_num [stepRow,child,final,a,proposal,Part.posterior,reading,evidence,
+      update,provisional,LifecycleTurn.Examples.instrument]
+  rw [atRow]
   simp [written,filledStep,stepRow,child,final,a,proposal,fill,Part.posterior,reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
@@ -2845,6 +2890,12 @@ theorem released : finished = restoreRows resolved proposal := by
     have es : resolved.splits = [⟨start.saved,proposal,true,[b.posterior,final.posterior],false⟩] := entries
     simp [restoreCompleted,es]
   rw [← effect]
+  have noReading : chanceReading written = none := partsReading
+  have atRow : prior written (.attemptFill b.id) = 1/2 := by
+    rw [priorWithoutReading _ _ noReading,storedPrior,row]
+    norm_num [lemmaRow,child,b,proposal,Part.posterior,reading,evidence,
+      update,provisional,LifecycleTurn.Examples.instrument]
+  rw [atRow]
   simp [resolved,filledLemma,lemmaRow,child,b,proposal,fill,Part.posterior,reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument]
   norm_num

@@ -841,7 +841,8 @@ theorem holeOrder (t : SavedOn V) (cost : s.current = t.current) (perm : s.missi
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
     holeTies c s = holeTies c t := by
   have menu := SituatedFitRow.sameMenu c s t perm same held trail waiting credit
-  have priors := SituatedHandOver.permPrior s t perm unique
+  have priors := SituatedHandOver.permPrior s t perm
+    (congrArg (fun x => x.bind (·.chances)) cost) unique
   unfold holeTies
   rw [show holeMenu c s = holeMenu c t by simp [holeMenu,menu]]
   simp only [LifecycleClick.holeScore,priors,cost]

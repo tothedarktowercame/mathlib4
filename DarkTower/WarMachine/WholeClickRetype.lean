@@ -214,7 +214,7 @@ theorem initialTyping : typed = state X (.typed Q) (1/2) trail := by
 
 theorem bad : failed = state X (.typed Q) (1/10) diagnoses := by
   rw [failed,initialTyping]
-  simp [finding,view,attempt,LifecycleClick.apply,claim,fail,LifecycleClick.validReview,
+  simp [finding,view,attempt,LifecycleClick.apply,LifecycleClick.prior,claim,fail,LifecycleClick.validReview,
     LifecycleClick.finalVerdict,LifecycleClick.writeFill,state,LifecycleClick.canFill,
     LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
     LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
@@ -317,7 +317,7 @@ theorem lastFill :
       mission := (state X (.filled next) (9/10) []).mission
       trail := rewritten.trail ++ [.fill next pass (1/2) (9/10)]} := by
   rw [endState,directWrite]
-  simp [LifecycleClick.apply,passAnswer,LifecycleRetype.Example.pass,fail,LifecycleClick.writeFill,state,LifecycleClick.canFill,
+  simp [LifecycleClick.apply,LifecycleClick.prior,passAnswer,LifecycleRetype.Example.pass,fail,LifecycleClick.writeFill,state,LifecycleClick.canFill,
       LifecycleHoleRows.Available,row,LifecycleStart.start,LifecycleClick.evidence,
       LifecycleTurn.Examples.obs,LifecycleTurn.JudgeIndependent,provisional,LifecycleSplit.repeatedRevision,
       LifecycleSplit.restoreCompleted,LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,LifecycleClick.update,LifecycleTurn.Examples.instrument,
@@ -585,7 +585,7 @@ theorem shortStart (l : LifecycleFirstFit.Catalogue Unit)
   have kept : (SituatedReplan.decideMove (by decide : 2 ≤ plannedLength) view ready supply 0).record.isSome = true := by
     rw [record];rfl
   rw [store',started,storeAt]
-  simp only [trace,show plannedLength = 4 from rfl,drive,before,compared,SituatedReplan.compare,
+  simp only [trace,show plannedLength = 4 from rfl,driveStepDefault,before,compared,SituatedReplan.compare,
     Option.bind_some,kept,closeStore,saveMoves,List.take_nil,List.foldl_nil,
     List.length_nil,zero_le,if_true,Function.update_self,TraceOn.saved,persisted,LifecycleClick.appendReturn,
     List.any_nil,Option.map_some,List.getLast?_append,List.getLast?_singleton]
@@ -1169,7 +1169,7 @@ theorem transition (n : ℕ) (firstTies nextTies : List (Option Action))
         (SituatedRetyping.byConvention (some w) nextTies).toList ∧
       (trace n).moves.length = 4 := by
     unfold chose at startChoice workChoice changeChoice passChoice
-    simp only [trace,show plannedLength = 4 from rfl,drive,startChoice,workChoice,changeChoice,passChoice,
+    simp only [trace,show plannedLength = 4 from rfl,driveStepDefault,driveZero,Option.map_none,startChoice,workChoice,changeChoice,passChoice,
       performed,step,onlyOld,firstWork,change,lastWork,v,v',
       show reply ready view old = firstAnswer from rfl,show reply failed view fresh = answer from rfl,
       show resultOf ready view old firstAnswer none true = typed from rfl,
@@ -1263,7 +1263,7 @@ theorem noFuel :
   have last : (trace 0).last = ready := by
     have e := firstPlan.2.2.1
     unfold trace at e ⊢
-    rw [show plannedLength = 4 from rfl,drive] at e ⊢
+    rw [show plannedLength = 4 from rfl,driveStepDefault] at e ⊢
     cases t : plan ready view supply (some 0) <;> simp [t] at e ⊢
   simp [firstPlan.2.1,firstPlan.2.2.1,last,TraceOn.saved,saveMoves,persistedEq (LifecycleClick.appendReturn ready (SituatedMove.reasons ready) false) (by rw [fits];rfl)]
 
@@ -1285,7 +1285,7 @@ theorem shortOnFault :
       Bool.false_eq_true,if_false,newCatalogue,Option.map_none]
     rw [(SituatedRetyping.short (by decide : 2 ≤ plannedLength) view failed supply alt 2 low).2]
     rfl
-  rw [drive,stop]
+  rw [driveStepDefault,stop]
   exact ⟨rfl,rfl,saved⟩
 
 namespace Review

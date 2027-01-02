@@ -58,11 +58,12 @@ theorem failedFill (st : WholeClick.StoreOn V) (r : Raw) (id : String) (c : View
     · rfl
     · split
       · rename_i t _ good
+        simp only [good.1.2.2.1]
         simp [writeFill,bad,delivered,Function.comp_def]
         apply Bool.eq_iff_iff.mpr
         simp only [List.all_eq_true]
         refine forall_congr' fun u => imp_congr_ctx Iff.rfl fun hu => ?_
-        let next := update (t.belief.getD LifecycleFirstStep.Defaults.provisional.adequacy) .recordedMismatch
+        let next := update (prior s (.attemptFill t.hole.id)) .recordedMismatch
         let changeRow := fun x : LifecycleHoleRows.Row =>
           if x.hole.id = t.hole.id then {t with belief := some next} else x
         have same (x : LifecycleHoleRows.Row) (hx : x ∈ s.mission.rows) :

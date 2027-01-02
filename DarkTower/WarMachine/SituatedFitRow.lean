@@ -278,7 +278,8 @@ theorem order (cost : s.current = t.current) (given : s.mission.stated.holds = t
     simp [SituatedMissionTrial.wants,perm.mem_iff,same]
   have elig : eligible c fits s = eligible c fits t :=
     funext fun i => funext fun r => propext (eligibility c s t perm same held trail fits i r)
-  have beliefs := SituatedHandOver.permPrior s t perm unique
+  have beliefs := SituatedHandOver.permPrior s t perm
+    (congrArg (fun x => x.bind (·.chances)) cost) unique
   have rates : rate s = rate t := by funext i; simp only [rate, beliefs]
   have good : SituatedMissionTrial.allowed c fits s = SituatedMissionTrial.allowed c fits t := by
     funext a b

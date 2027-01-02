@@ -556,6 +556,21 @@ def canName (r : Row String) (s : SavedOn V) (index : ℕ) (words receipt : Stri
     (s.trail.drop (index+1)).all (stillOpen text.contentHash)) ∧
   !(words.toList.all Char.isWhitespace) ∧ !(receipt.toList.all Char.isWhitespace)
 
+/-- The purpose answer supplies a link. Its reason never resets a belief. -/
+theorem purposeNoRestore (s : SavedOn V) :
+    LifecycleClick.restore s purpose = s ∧ LifecycleClick.restoredIds s purpose = [] := by
+  have blocked (i : String) : LifecycleClick.putsBack purpose i = false := by
+    simp [LifecycleClick.putsBack,LifecycleClick.purpose]
+  have keep (r : LifecycleHoleRows.Row) : LifecycleClick.resetRow s purpose r = r :=
+    LifecycleClick.keptRow _ _ _ (by simp [LifecycleClick.purpose]) (.inr (blocked _))
+  constructor
+  · have mapped : s.mission.rows.map (LifecycleClick.resetRow s purpose) = s.mission.rows := by
+      rw [show LifecycleClick.resetRow s purpose = id from funext keep,List.map_id]
+    simp [LifecycleClick.restore,mapped]
+    cases s with
+    | mk m trail splits current => cases m; rfl
+  · simp [LifecycleClick.restoredIds,blocked]
+
 /-- Keep the existing answer entry and restoration. Only the test for an
 open purpose question differs from the ordinary answer to an ending. -/
 def supplyName (s : SavedOn V) (index : ℕ) (words receipt : String) :=
@@ -819,7 +834,7 @@ theorem ordinaryEnd (reply : WholeClick.ReplyOn V) (n : ℕ) (s : SavedOn V) (v 
     split at h <;> cases h
     exact ⟨rfl,List.prefix_rfl⟩
   | succ n ih =>
-    rw [WholeClick.drive] at h ⊢
+    rw [WholeClick.driveStepDefault] at h ⊢
     cases p : WholeClick.plan s v ps <;> simp only [p] at h ⊢ <;> try contradiction
     cases frame <;> try dsimp only at h ⊢
     case' some =>
@@ -838,7 +853,7 @@ theorem ordinaryLength (reply : WholeClick.ReplyOn V) (s : SavedOn V) (v : ViewO
       ¬ LifecycleClick.Passive e := by
   refine ⟨(ordinaryEnd _ _ _ _ _ _ _ _ _ h).1,?_⟩
   rw [WholeClick.TraceOn.saved,h]
-  rw [show WholeClick.plannedLength = 3+1 from rfl,WholeClick.drive] at h ⊢
+  rw [show WholeClick.plannedLength = 3+1 from rfl,WholeClick.driveStepDefault] at h ⊢
   cases p : WholeClick.plan s v ps <;> simp only [p] at h ⊢ <;> try contradiction
   rename_i a t b
   have ne := (WholeClick.plannedOffered _ _ _ _ _ _ p).1
@@ -971,6 +986,10 @@ def next : ClickInput := {before with saved := Function.update before.saved "b" 
 
 theorem positive : accepts xb (LifecycleClick.resume xb none) view answer := by
   exact ⟨rfl,rfl,rfl,rfl,rfl,by decide +kernel,le_rfl,by decide +kernel,rfl,by decide +kernel,by decide +kernel⟩
+
+theorem savedBClean : savedB.current = none := by
+  simp [savedB,judged,record,act,positive]
+  rfl
 
 theorem namedClick :
     (naming before answer).map Turn.store = some next.saved ∧ next.saved "a" = before.saved "a" ∧
@@ -1173,7 +1192,10 @@ theorem second :
   have id : savedB.mission.entry.id = "b" := (accepted _ _ _ _ positive).2.1
   rw [decide, WholeClickUnnamed.Example.step (ready next) field 1 namedB start
     (LifecycleClick.resume start (some savedB)) no secondField picked lookup
-    (by decide) rfl rfl rfl (by rw [show (ready next).saved namedB.id = some savedB from namedClick.2.2.1]; rfl)
+    (by decide) rfl rfl rfl (by
+      rw [show (ready next).saved namedB.id = some savedB from namedClick.2.2.1]
+      change WholeClick.clearChances (LifecycleClick.resume start (some savedB)) = _
+      exact WholeClick.clearChancesClean _ (by change savedB.current.bind (·.chances) = none; rw [savedBClean]; rfl))
     id]
   simp [show namedB.id = "b" from rfl,ready,next,before,start]
 

@@ -1065,7 +1065,7 @@ theorem otherSaved :
     m₁.after.mission = {initial.mission with rows := [first,filled other]} ∧
     m₁.after.trail = [.fill "Show the other fact"
         {LifecycleClick.evidence .passingWitness with holeId := "other"} (1/2) (9/10)] := by
-  simp [m₁,WholeClick.step,reply,SituatedMove.step,LifecycleClick.apply,LifecycleClick.writeFill,initial,
+  simp [m₁,WholeClick.step,reply,SituatedMove.step,LifecycleClick.apply,LifecycleClick.prior,LifecycleClick.writeFill,initial,
     first,other,row,canFill,Available,LifecycleClick.evidence,LifecycleTurn.JudgeIndependent,
     LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,LifecycleClick.update,
     LifecycleTurn.Examples.instrument,filled,LifecycleHoleContext.fill]
@@ -1102,8 +1102,9 @@ theorem finalSaved :
     (.fill q (LifecycleClick.evidence .passingWitness))).mission = _ ∧
     (LifecycleClick.apply view m₁.after (.attemptFill "initial")
     (.fill q (LifecycleClick.evidence .passingWitness))).trail = _
+  have plain : m₁.after.current = none := by rw [m₁,WholeClick.stepCurrent]; rfl
   rw [otherSaved.2]
-  simp [LifecycleClick.apply,otherSaved.1,splits,otherSaved.2,first,other,row,canFill,Available,LifecycleClick.evidence,
+  simp [LifecycleClick.apply,LifecycleClick.prior,plain,otherSaved.1,splits,otherSaved.2,first,other,row,canFill,Available,LifecycleClick.evidence,
     LifecycleTurn.JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
     waitingNeed,met,settled,assumed,LifecycleHoleContext.fill,Filled,LifecycleClick.writeFill,filled,
     LifecycleClick.update,LifecycleTurn.Examples.instrument]

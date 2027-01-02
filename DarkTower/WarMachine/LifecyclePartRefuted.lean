@@ -410,9 +410,11 @@ theorem sourcesAfter (s : SavedOn V) (p : Proposal V) (v : V)
   exact .inr ⟨r,(List.mem_filter.mp hr).1,by simpa only [Filled,scope,(unchanged _ _ _ stay).1] using f,
     stay,by rw [sameId] at goal; exact goal⟩
 
-theorem priorBack (s : SavedOn V) (p : Proposal V) :
+theorem priorBack (s : SavedOn V) (p : Proposal V)
+    (plain : chanceReading s = none) :
     prior (returned s p) (.attemptFill p.parent.hole.id) = belief ((lower s p).foldr roll s) p := by
-  simp [prior,returned,parentBack]
+  rw [priorWithoutReading (returned s p) _ plain]
+  simp [storedPrior,returned,parentBack]
 
 theorem noSecond (s : SavedOn V) (p : Proposal V) :
     restoreRows (returned s p) p = returned s p := by
@@ -486,7 +488,20 @@ theorem oneLeft (s : SavedOn V) (p : Proposal V) (c : ViewOn V)
     grind [canFill]
 
 
+private theorem priorAtRow (s : SavedOn V) (i : String) (r : Row)
+    (plain : chanceReading s = none)
+    (found : s.mission.rows.find? (fun row => row.hole.id == i) = some r) :
+    prior s (.attemptFill i) = r.belief.getD provisional.adequacy := by
+  rw [priorWithoutReading s i plain,storedPrior,found]
+  rfl
+
+@[local simp] private theorem writeCurrent (s : SavedOn V) (e : Entry V) (o : HoleObservation) :
+    (write s e o).1.current = s.current := by
+  unfold write
+  split <;> rfl
+
 namespace Cases
+attribute [local simp] prior
 open Nested hiding parts written start
 
 def impossible (i : String) : HoleObservation :=
@@ -550,6 +565,13 @@ theorem allowed : accepts start4 outer4 := by
   · norm_num [after,before,outer4,a4,b4,Part.posterior,Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
 def save := (split start4 outer4).saved
 def once := apply view4 save (.attemptFill a4.id) (pass4 a4)
+@[local simp] private theorem saveCurrent : save.current = none := by
+  rw [save,splitReadout]
+  rfl
+
+@[local simp] private theorem onceCurrent : once.current = none := by
+  rw [once,pass4,fillReadout,saveCurrent]
+
 theorem before4 (allowed : accepts start4 outer4) : once.mission.rows = [filled4 outer4 a4 (9/10),child outer4 b4] ∧
     once.mission.wantOf "initial" = {0,1} ∧ once.mission.wantOf "A" = {0,1,2} ∧
     once.mission.wantOf "B" = {3} ∧ once.mission.stated.holds = {2} ∧
@@ -583,6 +605,8 @@ theorem before4 (allowed : accepts start4 outer4) : once.mission.rows = [filled4
     rw [if_neg (fun h => freshPass (h.2.resolve_right (by simp [log]))),row]
     dsimp only
     rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,assumedEmpty _ (child outer4 a4) rfl]; exact ⟨rfl,rfl⟩)]
+    have atRow := priorAtRow save _ _ (by simp) row
+    rw [atRow]
     simp [passEntry,filled4,child,outer4,a4,b4,fill,Part.posterior,Example.reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
@@ -644,7 +668,7 @@ theorem deliveryOnly :
     tauto
   constructor
   · simp [delivered,table,done,parent]
-  · rw [show "initial" = outer4.parent.hole.id from rfl,priorBack,low]
+  · rw [show "initial" = outer4.parent.hole.id from rfl,priorBack once outer4 (by simp),low]
     norm_num [belief,outer4,prior,shape.1,show ("A" == "B") = false from rfl,filled4,fill,child,a4,b4,Part.posterior,Example.reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
 end DeliveryOnly
@@ -695,6 +719,13 @@ theorem allowed4 : accepts start4 outer4 := by
   · norm_num [after,before,outer4,a4,b4,Part.posterior,Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
 def parts := (split start4 outer4).saved
 def once := apply view4 parts (.attemptFill a4.id) (pass4 a4)
+@[local simp] private theorem partsCurrent : parts.current = none := by
+  rw [parts,splitReadout]
+  rfl
+
+@[local simp] private theorem onceCurrent : once.current = none := by
+  rw [once,pass4,fillReadout,partsCurrent]
+
 def routedC := route outer4 c4
 
 @[local simp] theorem partsEntries : parts.splits =
@@ -756,6 +787,9 @@ theorem goalsAfter : once.mission.wantOf root.hole.id = {0,1} ∧ once.mission.w
 
 def afterC := apply view4 once (.attemptFill "C")
   (.fill "C" {evidence .passingWitness with holeId := "C",artifactRevision := "fill"} ["B"])
+@[local simp] private theorem afterCCurrent : afterC.current = none := by
+  rw [afterC,fillReadout,onceCurrent]
+
 def keptC := {routedC with hole := {routedC.hole with typing := .filled "C"},belief := some (9/10)}
 def record : Entry Four := ⟨start4.saved,outer4,true,outer4.parts.map Part.posterior,false⟩
 
@@ -765,13 +799,6 @@ theorem assumedB : assumed once routedC = ["B"] := by
     a4,b4,child,filled4,fill,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,g]
   norm_num [beats,prior,afterFill,List.find?_cons,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,filled4,fill,child,outer4,a4,b4,Part.posterior,Example.reading,evidence,
     update,provisional,LifecycleTurn.Examples.instrument]
-  apply liveHalf
-  have read : once.current = parts.current := by
-    unfold once pass4 apply
-    dsimp only
-    repeat' first | rfl | exact restoreReadout _ | split
-  rw [read,parts,splitReadout]
-  rfl
 
 theorem noC (t : SavedOn Four) (rows : t.mission.rows =
     [filled4 outer4 a4 (9/10),child outer4 b4,keptC]) (ag : t.mission.wantOf "A" = {0,1,2})
@@ -819,6 +846,8 @@ theorem outsideFill : afterC.mission.rows = [filled4 outer4 a4 (9/10),child oute
   have result : afterC = restoreCompleted (writeFill once keptC
       (.fill "C" {evidence .passingWitness with holeId := "C",artifactRevision := "fill"} (1/2) (9/10) ["B"])) := by
     simp only [afterC,apply,f,ok,assumedB,ordinaryVerdict,ordinaryAudit,and_true]
+    have atRow := priorAtRow _ _ _ (by simp) f
+    rw [atRow]
     simp [JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,
       routedC,route,c4,outer4,root,Example.whole,LifecycleStart.row,a4,b4,keptC,update,LifecycleTurn.Examples.instrument]
     norm_num
@@ -914,7 +943,10 @@ theorem withdrawn : let w := write afterC record (impossible "B")
       show (filled4 outer4 a4 (9/10)).hole.id = "A" from rfl]
     simp [Filled,child,b4,keptC,routedC,route,c4,drop,root,Example.whole,LifecycleStart.row]
   · change prior (returned afterC outer4) _ = _
-    rw [prior,results]
+    have plain : chanceReading (returned afterC outer4) = none := by
+      change chanceReading afterC = none
+      simp
+    rw [priorWithoutReading _ _ plain,storedPrior,results]
     rw [parentBack,low]
     norm_num [belief,prior,outsideFill.1,List.find?_cons,show ("A" == "B") = false from rfl,show ("B" == "B") = true from rfl,outer4,a4,b4,child,filled4,fill,root,Example.whole,
       LifecycleStart.row,Part.posterior,Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
@@ -927,6 +959,16 @@ end Counterexample
 def innerEntry : Entry F := ⟨{one.saved with current := none},Nested.inner,true,[x.posterior,y.posterior],false⟩
 def outerEntry : Entry F := ⟨Nested.start.saved,outer,true,[a.posterior,b.posterior],false⟩
 def innerBack := (write two.saved innerEntry (impossible "Y")).1
+@[local simp] private theorem oneCurrent : one.saved.current = none := by
+  rw [one,splitReadout]
+  rfl
+
+@[local simp] private theorem twoCurrent : two.saved.current = none := by
+  rw [Nested.two,splitReadout,oneCurrent]
+
+@[local simp] private theorem innerBackCurrent : innerBack.current = none := by
+  rw [innerBack,writeCurrent,twoCurrent]
+
 
 theorem nested : (write two.saved innerEntry (impossible "Y")).2.reason = none ∧
     innerBack.mission.rows = [parentBack two.saved Nested.inner,child outer b] ∧
@@ -973,7 +1015,7 @@ theorem nested : (write two.saved innerEntry (impossible "Y")).2.reason = none �
     · exact idle ready
     · contradiction
   refine ⟨by rw [write,ok],table,idle,undone,?_,?_⟩
-  · rw [prior,table]
+  · rw [prior,storedPrior,table]
     rw [parentBack,low]
     norm_num [belief,prior,rows,List.find?_cons,show ("X" == "Y") = false from rfl,show ("Y" == "Y") = true from rfl,Nested.inner,outer,plan,child,x,y,a,b,part,Part.posterior,
       Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
@@ -989,6 +1031,11 @@ open Example.LemmaStep
 
 def entry : Entry Bool := ⟨Example.LemmaStep.start.saved,Example.LemmaStep.proposal,true,[Example.b.posterior,final.posterior],false⟩
 def firstDone := apply Example.library Example.LemmaStep.parts (.attemptFill "B") (Example.pass Example.b)
+@[local simp] private theorem lemmaPartsReading :
+    Example.LemmaStep.parts.current.bind (·.chances) = none := by
+  rw [Example.LemmaStep.parts,splitReadout]
+  rfl
+
 
 theorem initialTable : Example.LemmaStep.parts.trail = [] ∧ firstDone.mission.rows = [filledLemma,stepRow] ∧
     firstDone.splits = [entry] ∧ firstDone.trail = [.fill Example.b.statement
@@ -1006,6 +1053,8 @@ theorem initialTable : Example.LemmaStep.parts.trail = [] ∧ firstDone.mission.
     rw [if_neg (fun h => fresh (h.2.resolve_right (by simp [log]))),row]
     dsimp only
     rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,assumedEmpty _ lemmaRow rfl]; exact ⟨rfl,rfl,rfl⟩)]
+    have atRow := priorAtRow _ _ _ lemmaPartsReading row
+    rw [atRow]
     simp [filledLemma,lemmaRow,child,Example.LemmaStep.proposal,Example.b,fill,Part.posterior,Example.reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
@@ -1200,6 +1249,8 @@ theorem beforeB : firstB.mission.rows = [child outer a,keptB] ∧ firstB.splits 
     rw [if_neg (fun h => fresh (h.2.resolve_right (by simp [log]))),row]
     dsimp only
     rw [if_pos (by simp [ok,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,assumedEmpty _ (child outer b) rfl]; exact ⟨rfl,rfl,rfl⟩)]
+    have atRow := priorAtRow _ _ _ (by simp) row
+    rw [atRow]
     simp [keptB,filled,child,outer,plan,a,b,part,fill,Part.posterior,Example.reading,evidence,
       update,provisional,LifecycleTurn.Examples.instrument]
     norm_num
@@ -2123,6 +2174,8 @@ def outer4 := {Nested.outer4 with parent := root, parts := [a4,b4]}
 def c4 := Cases.Counterexample.c4
 def priorStart : SavedOn Four := {Cases.Counterexample.start4.saved with mission :=
   {Cases.Counterexample.start4.saved.mission with rows := [root,c4]}}
+@[local simp] private theorem priorStartCurrent : priorStart.current = none := rfl
+
 def ev := {evidence .passingWitness with holeId := "C",artifactRevision := "fill"}
 def passed := apply view4 priorStart (.attemptFill "C") (.fill "C" ev ["initial"])
 def cDone := {c4 with hole := {c4.hole with typing := .filled "C"},belief := some (9/10)}
@@ -2142,6 +2195,8 @@ theorem initial : passed.mission.rows = [root,cDone] ∧ passed.trail = [.fill "
   rw [pre]
   dsimp only
   rw [if_pos (by simp [ok,asn,ev,JudgeIndependent,evidence,LifecycleTurn.Examples.obs]; exact ⟨rfl,rfl⟩)]
+  have atRow := priorAtRow _ _ _ (by simp) pre
+  rw [atRow]
   simp [writeFill,restoreCompleted,priorStart,Cases.Counterexample.start4,fresh,cDone,c4,Cases.Counterexample.c4,root,Nested.root,Example.whole,LifecycleStart.row,ev,evidence,LifecycleTurn.Examples.obs,LifecycleClick.update,provisional,LifecycleTurn.Examples.instrument]
   norm_num
 theorem allowed4 : accepts start4 outer4 := by
@@ -2417,7 +2472,8 @@ theorem outerLoss : (write two.saved outerEntry (impossible "B")).2.reason = non
       show (child Nested.inner x).hole.id = "X" from rfl,
       show (child Nested.inner y).hole.id = "Y" from rfl,show (child outer b).hole.id = "B" from rfl]
   refine ⟨by rw [write,ok],table,?_,by rw [write,ok];simp [show outerEntry.proposal = outer from rfl,low]⟩
-  rw [prior,table]
+  have plain : chanceReading out = none := by simp [out]
+  rw [priorWithoutReading _ _ plain,storedPrior,table]
   rw [parentBack,low]
   have abs : absent two.saved Nested.inner := by simp [absent,rows,Nested.inner,outer,plan,x,y,a,b,part,child]
   have no : ¬complete two.saved Nested.inner := by

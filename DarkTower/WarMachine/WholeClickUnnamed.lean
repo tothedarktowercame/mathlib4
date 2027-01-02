@@ -726,7 +726,7 @@ theorem unnamed_today (i : ClickInput) (r : Raw) (full : i.fuel = none) (frame :
         (.fitRow "initial") (LifecycleClick.fitReply xb name) = LifecycleClick.fitted xb name := by
       rw [LifecycleClick.fitted,LifecycleClick.click,t.1.1]
     simp only [WholeClick.complete,firstMove,frame,base,book,show WholeClick.plannedLength = 4 from rfl,
-      WholeClick.drive,WholeClick.performed,chosen,naming,if_true,WholeClick.step,SituatedMove.step,eq]
+      WholeClick.driveStepDefault,WholeClick.performed,chosen,naming,if_true,WholeClick.step,SituatedMove.step,eq]
     rfl
   · rw [t.2.1]; exact ⟨rfl,rfl,rfl⟩
 

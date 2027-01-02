@@ -38,6 +38,21 @@ def inner := proposal low 1 [first,inference] "L using L1"
 def draft := inner.draft
 def two := (split ⟨missing⟩ inner 2).saved
 
+@[local simp] private theorem outerCurrent : outerSave.current = none := by
+  rw [outerSave,splitReadout]
+  rfl
+
+@[local simp] private theorem missingCurrent : missing.current = none := by
+  rw [missing,WholeClick.applyCurrent,outerCurrent]
+
+@[local simp] private theorem twoCurrent : two.current = none := by
+  unfold two split
+  dsimp only
+  split
+  · rw [restoreReadout]
+    exact missingCurrent
+  · exact missingCurrent
+
 @[local simp] theorem uncredited (m : LifecyclePlanBoundary.Mission F (SelectionMissionReading.Key String))
     (r : Row) (h : ¬ Filled r) : ¬ LifecyclePlanBoundary.credited m r :=
   fun c => h (LifecyclePlanBoundary.creditFilled _ _ c)
@@ -98,7 +113,7 @@ theorem outerTable : outerSave.mission.rows = [child outer lemmaRow,child outer 
 
 def report := EntryOn.notDone (V := F) "L" "L" "worker" "Need L1" "first" (1/2) (1/10) [] view.textHash
 theorem missed : missing = writeFill outerSave low report := by
-  simp [missing,apply,writeFill,outerTable.1,outerTable.2.1,outerTable.2.2.1,outerTable.2.2.2.1,outerTable.2.2.2.2.1,
+  simp [missing,apply,prior,writeFill,outerTable.1,outerTable.2.1,outerTable.2.2.1,outerTable.2.2.2.1,outerTable.2.2.2.2.1,
     low,report,child,outer,proposal,root,Example.whole,LifecycleStart.row,lemmaRow,result,part,canFill,Available,waitingNeed,
     assumed,met,settled,seenReport,LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,
     Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,view,input]
@@ -207,12 +222,11 @@ theorem liveMenu : SituatedMove.catalogue view refused [] = .inr [] ∧ delivere
   have goal : refused.mission.wantOf = outerSave.mission.wantOf := by rw [budgetRefusal.2.1]; exact afterMiss.2.1
   have facts : refused.mission.stated.holds = ∅ := by rw [budgetRefusal.2.1]; exact afterMiss.2.2.1
   have log : refused.trail = [report,rejection] := by rw [budgetRefusal.2.1,afterMiss.2.2.2.1]; rfl
+  have current : refused.current = none := by
+    unfold refused missing
+    rw [WholeClick.applyCurrent,WholeClick.applyCurrent,outerCurrent]
   have win : ¬beats refused "L" := by
-    rw [beats,prior,rows,show refused.current = none by
-      unfold refused missing; rw [WholeClick.applyCurrent,WholeClick.applyCurrent,outerSave,split,if_pos outerOK]
-      dsimp only
-      rw [WholeClick.restoreCurrent]
-      rfl]
+    rw [beats,priorWithoutReading refused "L" (by simp [current]),storedPrior,rows,current]
     exact losesRetry
   have menu : actions view refused = {.attemptFill "L",.stop} := by
     simp [contextOf,actions,LifecycleClick.menu,settled,rows,goal,facts,outerTable.2.1,outerTable.2.2.1,low,child,outer,proposal,
@@ -302,12 +316,14 @@ theorem worked (s : SavedOn F) (a : Part F) (r : Row)
     (found : s.mission.rows.find? (fun t => t.hole.id == a.id) = some r)
     (work : canFill s r a.id) (statement : r.hole.typing = .typed a.statement)
     (b : r.belief = some a.posterior) (free : assumed s r = [])
-    (fresh : ¬ repeatedRevision s a.id (proofFor a)) (firstTime : seenFill s a.id a.statement "work" = false) :
+    (fresh : ¬ repeatedRevision s a.id (proofFor a)) (firstTime : seenFill s a.id a.statement "work" = false)
+    (plain : chanceReading s = none) :
     passed s a = restoreCompleted (writeFill s (doneRow r) (entry a)) := by
   simp only [passed,apply,found,work,statement,free,firstTime,proofFor,entry,doneRow,ordinaryVerdict,
-    ordinaryAudit,b,Option.getD_some,show (evidence .passingWitness).value = .passingWitness from rfl]
+    ordinaryAudit,priorWithoutReading s a.id plain,storedPrior,b,Option.getD_some,show (evidence .passingWitness).value = .passingWitness from rfl]
   simp [JudgeIndependent,evidence,LifecycleTurn.Examples.obs,provisional,fill,statement,proofFor] at fresh ⊢
-  exact fun h => (fresh h).elim
+  rw [if_neg fresh,b]
+  rfl
 
 def a := child inner first
 def b := child inner inference
@@ -315,6 +331,12 @@ def c := route inner (child outer result)
 def one := passed two first
 def middle := passed one inference
 def finished := passed middle result
+
+@[local simp] private theorem oneCurrent : one.current = none := by
+  rw [one,passed,WholeClick.applyCurrent,twoCurrent]
+
+@[local simp] private theorem middleCurrent : middle.current = none := by
+  rw [middle,passed,WholeClick.applyCurrent,oneCurrent]
 
 theorem firstWork : one = writeFill two (doneRow a) (entry first) := by
   have h : ¬ complete (writeFill two (doneRow a) (entry first)) inner := by
@@ -350,7 +372,7 @@ theorem firstWork : one = writeFill two (doneRow a) (entry first) := by
     obtain ⟨r,hr,eq,_,_⟩ := q lemmaRow (by simp [outer,proposal])
     simp [writeFill,table.1,doneRow,a,child,inner,low,outer,proposal,lemmaRow,result,part,first,inference,route,fill] at hr
     rcases hr with rfl|rfl|rfl <;> contradiction
-  rw [one,worked _ _ a (by rw [table.1]; rfl) _ rfl rfl rfl _ _,restoreCompleted,
+  rw [one,worked _ _ a (by rw [table.1]; rfl) _ rfl rfl rfl _ _ (by simp),restoreCompleted,
     show (writeFill two (doneRow a) (entry first)).splits = _ from table.2.2.2.2.2.2.2]
   · simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,restoreRows,if_neg (not_and_of_not_left _ h),if_neg (not_and_of_not_left _ k)]
   · simp [canFill,Available,waitingNeed,table.1,a,child,inner,low,outer,proposal,lemmaRow,result,part,first,inference]
@@ -433,7 +455,7 @@ theorem restoredL : middle = restoreRows beforeRestore inner := by
       rw [beforeRestore,writeFill,oneRows.1] at old
       simp [doneRow,fill,a,b,c,child,inner,low,outer,proposal,lemmaRow,result,part,first,inference,route] at old
       rcases old with rfl|rfl|rfl <;> first | contradiction | simp [Filled,(joinedFields _ _ _).1] at f
-  rw [middle,worked _ _ b (by rw [oneRows.1]; rfl) needsFirst.1 rfl rfl needsFirst.2 _ _,
+  rw [middle,worked _ _ b (by rw [oneRows.1]; rfl) needsFirst.1 rfl rfl needsFirst.2 _ _ (by simp),
     restoreCompleted,show (writeFill one (doneRow b) (entry inference)).splits = _ from oneRows.2.2.2.1.trans table.2.2.2.2.2.2.2]
   · simp only [List.foldr_cons,List.foldr_nil,activeNew,if_true,show writeFill one (doneRow b) (entry inference) = beforeRestore from rfl]
     rw [restoreRows,if_neg (not_and_of_not_left _ no)]
@@ -478,6 +500,7 @@ theorem lastWork : finished = restoreCompleted (writeFill middle (doneRow (child
   apply worked _ _ _ (by rw [middleRows.1,parentNow,if_pos innerDone.1]; rfl) useLemma.1 rfl rfl useLemma.2
   · simp [repeatedRevision,middleRows.2.2.2.1,table.2.2.2.2.2.2.2,proofFor,inner,outer,proposal,first,inference,lemmaRow,result,part,reading,evidence,LifecycleTurn.Examples.obs]
   · simp [seenFill,middleRows.2.2.2.2,report,entry,first,inference,result,part]
+  · simp
 
 set_option maxHeartbeats 800000 in
 theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.univ ∧
@@ -515,6 +538,10 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
     rw [no]
   have goal : s.mission.wantOf = two.mission.wantOf := middleRows.2.1
   rw [endSave]
+  have noReading : chanceReading (restoreRows s outer) = none := by
+    rw [restoreRows,if_pos ⟨completeNow,absentNow⟩]
+    change chanceReading middle = none
+    simp
   have all : delivered s = true := by
     rw [delivered,rows]
     have x : settled s (doneRow a) := filledDone _ _ (by simp [Filled,doneRow,fill,a,child,first,part])
@@ -559,29 +586,29 @@ theorem deliveredAll : delivered finished = true ∧ finish finished = Finset.un
       simp only [List.map_cons,List.find?_cons,
         (joinedFields s outer (parentNow beforeRestore inner)).1,pid]
       rfl
-    rw [prior,ix]
+    rw [priorWithoutReading _ _ noReading,storedPrior,ix]
     simp only [Option.bind_some,(joinedFields _ _ _).2.2,parentNow,if_pos innerDone.1]
     change belief beforeRestore inner = _
     have rs : beforeRestore.mission.rows = [doneRow a,doneRow b,c] := by rw [beforeRestore,writeFill,oneRows.1]; rfl
     unfold belief
-    change prior beforeRestore (.attemptFill "L1") * (prior beforeRestore (.attemptFill "stepL") * 1) = _
-    rw [prior,prior,rs]
+    change storedPrior beforeRestore "L1" * (storedPrior beforeRestore "stepL" * 1) = _
+    rw [storedPrior,storedPrior,rs]
     rw [show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "L1") = some (doneRow a) from rfl,
       show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "stepL") = some (doneRow b) from rfl]
     norm_num [doneRow,a,b,child,first,inference,part,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
   · have ix : (restoreRows s outer).mission.rows.find? (fun r => r.hole.id == "initial") = some (parentNow s outer) := by
       rw [restoreRows,if_pos ⟨completeNow,absentNow⟩,rows]
       simp [parentId,outer,proposal,root,Example.whole,LifecycleStart.row]
-    rw [prior,ix,parentNow,if_pos completeNow]
+    rw [priorWithoutReading _ _ noReading,storedPrior,ix,parentNow,if_pos completeNow]
     change belief s outer = _
     unfold belief
-    change prior s (.attemptFill "L") * (prior s (.attemptFill "T") * 1) = _
-    rw [prior,prior,rows,parentNow,if_pos innerDone.1]
+    change storedPrior s "L" * (storedPrior s "T" * 1) = _
+    rw [storedPrior,storedPrior,rows,parentNow,if_pos innerDone.1]
     have rs : beforeRestore.mission.rows = [doneRow a,doneRow b,c] := by rw [beforeRestore,writeFill,oneRows.1]; rfl
     change belief beforeRestore inner * ((update result.posterior .passingWitness) * 1) = _
     unfold belief
-    change (prior beforeRestore (.attemptFill "L1") * (prior beforeRestore (.attemptFill "stepL") * 1)) * _ = _
-    rw [prior,prior,rs,show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "L1") = some (doneRow a) from rfl,
+    change (storedPrior beforeRestore "L1" * (storedPrior beforeRestore "stepL" * 1)) * _ = _
+    rw [storedPrior,storedPrior,rs,show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "L1") = some (doneRow a) from rfl,
       show [doneRow a,doneRow b,c].find? (fun r => r.hole.id == "stepL") = some (doneRow b) from rfl]
     norm_num [doneRow,a,b,child,first,inference,result,part,Part.posterior,reading,evidence,update,provisional,LifecycleTurn.Examples.instrument]
 

@@ -16,7 +16,7 @@ noncomputable section
 
 
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none,WholeClickTables.initial⟩
 def laterInput : ClickInputOn Bool :=
   {startInput with saved := store' startInput reply, view := fun _ => afterWriting.2, patterns := fun _ => [narrowPattern,splitPattern]}
 
@@ -43,7 +43,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
     firstTrace.moves.any MoveOn.heldResult = false ∧ firstTrace.planTies = 2 := by
   have v : reply afterWriting.1 afterWriting.2 ask = .proposals [proposed] := by
     simp [reply,ask,wrotePart.2,negative,firstNote]
-  simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+  simp only [firstTrace,driveStepDefault,driveZero,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
     show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,show plan onList view [narrowPattern] = _ from reasoned 0 _,
@@ -110,7 +110,7 @@ theorem nextQuestionAfterWrite : WholeClick.plan rejoined sent.2 [narrowPattern,
 theorem nextFour : nextTrace.moves.map MoveOn.action = [ask,review,tryA,tryB] ∧ nextTrace.last = filledB ∧
     nextTrace.ending = .delivered := by
   have v : oldReply rejoined sent.2 ask = .proposals [offeredDraft] := by simp [oldReply]
-  simp only [nextTrace,drive,performed,nextQuestionAfterWrite,v,show (step rejoined sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
+  simp only [nextTrace,driveStepDefault,driveZero,performed,nextQuestionAfterWrite,v,show (step rejoined sent.2 ask (.proposals [offeredDraft])).after = drafted from rfl,
     show (SituatedMove.step sent.2 rejoined ask (.proposals [offeredDraft])).2 = sent.2 from rfl,
     show extend [narrowPattern,q] rejoined sent.2 ask (.proposals [offeredDraft]) = [narrowPattern,q] from rfl,
     reviewPlan,show oldReply drafted sent.2 review = .review answer from rfl,
@@ -140,6 +140,7 @@ theorem starts : WholeClick.decide startInput =
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
   simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,
       show startInput.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
+  rw [WholeClick.clearChancesClean _ (by rfl)]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]
@@ -180,7 +181,7 @@ theorem firstWorkLeft : firstTrace.left =
         .written "initial" view.textHash [(key splitPattern,"writer")],
         .proposals "initial" view.textHash [proposed]] := by
     unfold firstTrace
-    simp only [drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+    simp only [driveStepDefault,driveZero,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
       show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
       show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
       show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,
@@ -231,6 +232,13 @@ theorem firstWorkLeft : firstTrace.left =
   simp only [List.flatMap_cons,List.flatMap_nil,noFit,written,offered]
   rfl
 
+private theorem endedCurrent : endedSave.current = none := by
+  change afterDrafting.current = none
+  rw [afterDrafting,applyCurrent]
+  change askedOnce.current = none
+  rw [askedOnce,applyCurrent,onList,applyCurrent]
+  rfl
+
 theorem savedFirst : store' startInput reply = Function.update startInput.saved "a" (some endedSave) := by
   rw [store',firstClick]
   have four : firstTrace.moves.length = 4 := by simpa using congrArg List.length firstFour.1
@@ -249,12 +257,7 @@ theorem savedFirst : store' startInput reply = Function.update startInput.saved 
       if firstTrace.moves.isEmpty then startInput.saved else Function.update startInput.saved "a" (some (persisted firstTrace.last)) :=
     savedLast reply 4 listedStart view startInput.saved "a" []
   rw [w]
-  split <;> simp [persistedEq endedSave (show endedSave.current = none by
-    change afterDrafting.current = none
-    rw [afterDrafting,applyCurrent]
-    change askedOnce.current = none
-    rw [askedOnce,applyCurrent,onList,applyCurrent]
-    rfl)]
+  split <;> simp [persistedEq endedSave endedCurrent]
 
 theorem continues : laterInput.fed = freshRaw := by
   have st : laterInput.saved = Function.update startInput.saved "a" (some endedSave) := savedFirst
@@ -376,7 +379,7 @@ theorem failed (n k : ℕ) :
       change apply sent.2 (again n) (.askSplit "initial") (.proposals ds) = _
       rw [apply,h]
       simp [again,List.replicate_succ']
-    rw [drive,asksAgain]
+    rw [driveStepDefault,asksAgain]
     dsimp only [performed]
     simp only [show v (again n) sent.2 ask = .proposals ds from rfl,step',
       show (SituatedMove.step sent.2 (again n) ask (.proposals ds)).2 = sent.2 from rfl,
@@ -505,6 +508,7 @@ theorem ownStore :
       (caseInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [caseInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
     simp only [WholeClick.working,show caseInput.costs.seen = ∅ from rfl,
       show caseInput.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
+    rw [WholeClick.clearChancesClean _ (by rfl)]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (caseInput.text mission.id) _)
       (caseInput.fact mission.id) (caseInput.saved mission.id) (caseInput.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -521,7 +525,7 @@ theorem ownStore :
     simpa [noneLeft,apply,findNone,oneFit,needsWrite] using third
   have firstThree : ((drive askFitter 4 start view []).moves.take 3).map MoveOn.action =
       [.fitRow "initial",.fitRow "initial",.writePattern "initial"] := by
-    simp only [drive,performed,show WholeClick.plan start view [] = _ from first,
+    simp only [driveStepDefault,driveZero,performed,show WholeClick.plan start view [] = _ from first,
       show askFitter start view (.fitRow "initial") = fit from rfl,
       show (step start view (.fitRow "initial") fit).after = held from rfl,
       show (SituatedMove.step view start (.fitRow "initial") fit).2 = view from rfl,
@@ -587,7 +591,7 @@ theorem four :
   have openEnd : delivered askedAgain = false := by
     change delivered refusedOnList = false
     exact (noOffer refusedOnList view rfl clearFit (by simp [needsWrite,refusalOnList.1]) (by simp [refusalOnList.1])).2.1
-  simp only [report,drive,performed,asks,
+  simp only [report,driveStepDefault,driveZero,performed,asks,
     show seek refusedOnList view ask = whyNot from rfl,
     show (step refusedOnList view ask whyNot).after = done from rfl,
     show (SituatedMove.step view refusedOnList ask whyNot).2 = view from rfl,
@@ -715,11 +719,11 @@ theorem nextDecision : WholeClick.decide laterInput =
   rw [if_neg (show ¬ ((laterInput.text mission.id).source ≠ input.text.source ∨
     (laterInput.text mission.id).contentHash ≠ input.text.source.sha256) by
       simp [laterInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-  change (if (resumeOn input true (laterInput.saved "a") (some conditions)).mission.entry.id ≠ "a" then _
-    else DecisionOn.work (run freshRaw) 1 mission input (resumeOn input true (laterInput.saved "a") (some conditions))
-      afterWriting.2 (plan (resumeOn input true (laterInput.saved "a") (some conditions)) afterWriting.2
+  change (if (WholeClick.clearChances (resumeOn input true (laterInput.saved "a") (some conditions))).mission.entry.id ≠ "a" then _
+    else DecisionOn.work (run freshRaw) 1 mission input (WholeClick.clearChances (resumeOn input true (laterInput.saved "a") (some conditions)))
+      afterWriting.2 (plan (WholeClick.clearChances (resumeOn input true (laterInput.saved "a") (some conditions))) afterWriting.2
         [narrowPattern,splitPattern]) _) = _
-  rw [resume,if_neg (not_not.mpr (show endedSave.mission.entry.id = "a" by rw [endedSave,appendPassive,afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.2,negative,firstNote]; rfl)),onResume]
+  rw [resume,WholeClick.clearChancesClean _ (by simp [endedCurrent]),if_neg (not_not.mpr (show endedSave.mission.entry.id = "a" by rw [endedSave,appendPassive,afterDrafting,apply,askReply,if_pos ⟨parent,rfl,readyBatch⟩,wrotePart.2,negative,firstNote]; rfl)),onResume]
   rfl
 
 def follow := drive reply 4 endedSave afterWriting.2 [narrowPattern,splitPattern]
@@ -749,7 +753,7 @@ theorem delayedFit :
   have same : drive fullNext 4 listedStart view [] = firstTrace := by
     have v : reply afterWriting.1 afterWriting.2 ask = .proposals [proposed] := by
       simp [reply,ask,wrotePart.2,negative,firstNote]
-    simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+    simp only [firstTrace,driveStepDefault,driveZero,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
       show fullNext listedStart view (.fitRow "initial") = fit from rfl,
       show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
       show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
@@ -991,12 +995,24 @@ theorem readyParts : installedNew.mission.rows = [child proofReply partA,child p
     same.1,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,
     partA,partB]
 
+@[local simp] private theorem installedCurrent : installedNew.current = none := by
+  rw [installedHere,splitReadout,shut,WholeClick.applyCurrent,requested,WholeClick.applyCurrent]
+  change afterDrafting.current = none
+  rw [afterDrafting,WholeClick.applyCurrent]
+  change (apply view askedOnce (.writePattern "initial") (.supply [.newPattern newDraft])).current = none
+  rw [WholeClick.applyCurrent,askedOnce,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+  simp only [listedStart,resumeOn]
+  split <;> rfl
+
+@[local simp] theorem firstACurrent : firstA.current = none := by
+  rw [firstA,WholeClick.applyCurrent,installedCurrent]
+
 theorem writtenA : firstA = restoreCompleted (writeFill installedNew passedA
     (.fill partA.statement {evidence .passingWitness with holeId := "A",artifactRevision := "fill"}
       (27/28) (243/244) [])) := by
   have trail : installedNew.trail = shut.trail := by
     rw [installedHere,split,if_pos reviewOK,restoreTrail]; rfl
-  simp [trail,trails.2,trails.1,proposedTrail,endMark,firstA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,
+  simp [trail,trails.2,trails.1,proposedTrail,endMark,firstA,tryA,apply,prior,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,
     child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,canFill,Available,proofReply,answer,offeredDraft,
     fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,
     reading,update,provisional,LifecycleTurn.Examples.instrument,repeatedRevision]
@@ -1160,7 +1176,7 @@ theorem secondFour : follow.moves.map MoveOn.action =
   have no : reply requested v (.writePattern "initial") = declineWrite := by
     simp [reply,declineWrite,trails.1,proposedTrail]
   change (drive reply 4 endedSave v ps).moves.map MoveOn.action = _ ∧ (drive reply 4 endedSave v ps).last = _ ∧ (drive reply 4 endedSave v ps).ending = _ ∧ (drive reply 4 endedSave v ps).moves.any MoveOn.typed = _ ∧ (drive reply 4 endedSave v ps).moves.any MoveOn.heldResult = _
-  simp only [drive,performed,show plan endedSave v ps = _ from onResume,show reply endedSave v (.fitRow "initial") = findNone by
+  simp only [driveStepDefault,driveZero,performed,show plan endedSave v ps = _ from onResume,show reply endedSave v (.fitRow "initial") = findNone by
       simp [reply,endedSave,appendPassive,proposedTrail],
     show (step endedSave v (.fitRow "initial") findNone).after = requested from rfl,
     show (SituatedMove.step v endedSave (.fitRow "initial") findNone).2 = v from rfl,
@@ -1195,6 +1211,10 @@ theorem secondFour : follow.moves.map MoveOn.action =
 
 def thirdInput : ClickInputOn Bool := {laterInput with saved := store' laterInput reply}
 
+private theorem followSavedCurrent : follow.saved.current = none := by
+  rw [TraceOn.saved,secondFour.2.2.1]
+  exact SelectionFeasibility.Clicks.WithoutResult.currentDrive _ _ _ _ _ endedCurrent
+
 theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (some follow.saved) := by
   have four : follow.moves.length = 4 := by simpa using congrArg List.length secondFour.1
   unfold thirdInput
@@ -1215,13 +1235,7 @@ theorem savedSecond : thirdInput.saved = Function.update startInput.saved "a" (s
   funext i
   by_cases h : i = "a"
   · subst i
-    have ok : follow.last.current = none := SelectionFeasibility.Clicks.WithoutResult.currentDrive _ _ _ _ _ (by
-      change afterDrafting.current = none
-      rw [afterDrafting,applyCurrent]
-      change askedOnce.current = none
-      rw [askedOnce,applyCurrent,onList,applyCurrent]
-      rfl)
-    simp [persistedEq follow.saved (by rw [TraceOn.saved,secondFour.2.2.1]; exact ok)]
+    simp [persistedEq follow.saved followSavedCurrent]
   · rw [Function.update_of_ne h,Function.update_of_ne h,untouched _ _ _ h]
     simp [laterInput,savedFirst,h]
 
@@ -1313,14 +1327,14 @@ theorem thirdDecision : WholeClick.decide thirdInput =
   rw [if_neg (show ¬ ((thirdInput.text mission.id).source ≠ input.text.source ∨
     (thirdInput.text mission.id).contentHash ≠ input.text.source.sha256) by
       simp [thirdInput,laterInput,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
-  change (if (resumeOn input true (thirdInput.saved "a") (some conditions)).mission.entry.id ≠ "a" then _
-    else DecisionOn.work (run thirdInput.fed) 1 mission input (resumeOn input true (thirdInput.saved "a") (some conditions))
-      v (plan (resumeOn input true (thirdInput.saved "a") (some conditions)) v ps) _) = _
+  change (if (WholeClick.clearChances (resumeOn input true (thirdInput.saved "a") (some conditions))).mission.entry.id ≠ "a" then _
+    else DecisionOn.work (run thirdInput.fed) 1 mission input (WholeClick.clearChances (resumeOn input true (thirdInput.saved "a") (some conditions)))
+      v (plan (WholeClick.clearChances (resumeOn input true (thirdInput.saved "a") (some conditions))) v ps) _) = _
   have final : plan follow.saved v ps = .act tryB [] [] := by
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,TraceOn.lengthEntry]
     exact (lengthPlan _ _ _ _ _ _ _ _).trans choices.2
-  rw [resume,if_neg (not_not.mpr (show follow.saved.mission.entry.id = "a" by
+  rw [resume,WholeClick.clearChancesClean _ (by simp [followSavedCurrent]),if_neg (not_not.mpr (show follow.saved.mission.entry.id = "a" by
     rw [TraceOn.saved,secondFour.2.2.1]
     simp only [secondFour.2.1,appendPassive,writtenA]
     have entry (s : SavedOn Bool) : (restoreCompleted s).mission.entry = s.mission.entry := by
@@ -1378,7 +1392,7 @@ theorem third : WholeClick.click thirdInput reply =
       have work := preamblePassive _ _ h _ (List.mem_append_right installedNew.trail List.mem_cons_self)
       simp [Passive] at work)]
     rfl
-  · simp only [drive,performed,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
+  · simp only [driveStepDefault,driveZero,performed,move,show reply follow.saved v tryB = LifecycleSplit.Example.pass b from rfl,
       show (SituatedMove.step v follow.saved tryB (LifecycleSplit.Example.pass b)).2 = v from rfl,
       show extend ps follow.saved v tryB (LifecycleSplit.Example.pass b) = ps from rfl]
     have stop (n : ℕ) (s : SavedOn Bool) (c : ViewOn Bool) (qs : Supply Bool) (d : delivered s = true) :
@@ -1386,7 +1400,7 @@ theorem third : WholeClick.click thirdInput reply =
           (drive reply n s c qs).last = s := by
       cases n
       · simp [drive,d]
-      · simp [drive,WholeClick.plan,SituatedReplan.compare,SituatedMove.decideMove,d]
+      · simp [driveStepDefault,WholeClick.plan,SituatedReplan.compare,SituatedMove.decideMove,d]
     have h := stop 3 _ v ps done
     change (List.cons _ (drive reply 3 _ v ps).moves).map _ = _ ∧ (drive reply 3 _ v ps).ending.advance = _ ∧ (drive reply 3 _ v ps).last.mission = _
     rw [h.1,h.2.1,h.2.2]
@@ -1444,7 +1458,7 @@ theorem firstWork : trace.moves.map MoveOn.action =
     unfold MoveOn.heldResult
     rw [show (step typed catalog (.attemptFill "initial") report).after = afterReport from rfl,beforeAsk.1]
     rfl
-  simp only [trace,TraceOn.saved,drive,performed,firstChoice,show workerReply listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+  simp only [trace,TraceOn.saved,driveStepDefault,driveZero,performed,firstChoice,show workerReply listedStart catalog (.fitRow "initial") = fitBoth from rfl,
     show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
     show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,supply,typeChoice,
     show workerReply checked catalog (.typeHole "initial" (key both)) = typeBoth from rfl,
@@ -1507,6 +1521,7 @@ theorem startDecision :
       (startCase.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startCase,startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
     simp only [WholeClick.working,show startCase.costs.seen = ∅ from rfl,
       show startCase.preferences.lower.history.isEmpty = true from rfl,true_and,if_true]
+    rw [WholeClick.clearChancesClean _ (by rfl)]
     rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startCase.text mission.id) _)
       (startCase.fact mission.id) (startCase.saved mission.id) (startCase.conditions mission.id)).mission.entry.id ≠
       mission.id from not_not.mpr rfl)]
@@ -1615,7 +1630,7 @@ theorem afterDiagnosis :
       ⟨[step listedStart catalog (.fitRow "initial") fitBoth, step checked catalog (.typeHole "initial" (key both)) typeBoth,
         step typed catalog (.attemptFill "initial") faultReply, step faulty catalog ask .nothing],
         apply catalog faulty ask .nothing,catalog,.lengthReached 4,some .noList,[both],none,none⟩ := by
-    simp only [t,drive,performed,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
+    simp only [t,driveStepDefault,driveZero,performed,firstChoice,show faultRun listedStart catalog (.fitRow "initial") = fitBoth from rfl,
       show (step listedStart catalog (.fitRow "initial") fitBoth).after = checked from rfl,
       show (SituatedMove.step catalog listedStart (.fitRow "initial") fitBoth).2 = catalog from rfl,
       show extend [] listedStart catalog (.fitRow "initial") fitBoth = [both] from rfl,typeChoice,

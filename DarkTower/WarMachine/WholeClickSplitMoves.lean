@@ -1,4 +1,5 @@
 import DarkTower.WarMachine.SituatedSplitOrder
+import DarkTower.WarMachine.WholeClickRuntime
 namespace DarkTower.WarMachine.LifecycleSplit.Example.Refusal
 open LifecycleClick hiding answer
 open LifecycleHole LifecycleHoleRows LifecycleTurn LifecycleFirstStep.Defaults
@@ -27,6 +28,14 @@ theorem wrote : sent.2 = writtenView ∧ sent.1 = {denied with trail := denied.t
   have free := ok.2.2.2.2
   simp [sent,SituatedMove.step,publish,drafts,additions,apply,supplyTrail,copies,free,ok,writtenView]
   rfl
+
+theorem draftedCurrent : drafted.current = none := by
+  rw [drafted,WholeClick.applyCurrent,rejoined,show (appendPassive sent.1 mark).current = sent.1.current from rfl,
+    wrote.2,noFit]
+  change refusedOnList.current = none
+  rw [refusedOnList,WholeClick.applyCurrent,onList,WholeClick.applyCurrent]
+  simp only [listedStart,resumeOn]
+  split <;> rfl
 
 theorem requestAgain : askNow sent.2 sent.1 parent := by
   rw [wrote.1,wrote.2,noFit]
@@ -872,7 +881,7 @@ theorem reviewPlan : WholeClick.plan drafted sent.2 [narrowPattern,q] = .act rev
     rfl
   have ok : SituatedSplitRow.readyEntry drafted (.inr offeredDraft) := by
     change SituatedSplitRow.sharesMatch drafted offeredDraft
-    rw [SituatedSplitRow.sharesMatch,LifecycleSplit.sharesMatch,prior,show drafted.mission.rows = [parent] by rw [afterDraft.1,rowList.1,rowList.2.1]]
+    rw [SituatedSplitRow.sharesMatch,LifecycleSplit.sharesMatch,storedPrior,show drafted.mission.rows = [parent] by rw [afterDraft.1,rowList.1,rowList.2.1]]
     norm_num [offeredDraft,a,b,SituatedSplitRow.parent,before,parent,fromList,LifecycleStart.row]
     simp
   apply picked sent.2 drafted (.inr offeredDraft) _ cat openRow none extra ordinary rfl ok fixed wants facts low
@@ -1059,7 +1068,11 @@ theorem onOffer :
       ⟨rfl,conditions,first,issue,eq,parent.hole.place.reading,rfl,rfl⟩⟩,?_⟩
     simp [namesPresent,rows,row,LifecycleStart.row]
   have p : pending sent.2 resumed "initial" = pending sent.2 drafted "initial" := by
-    have eq (a : Action) : prior resumed a = prior drafted a := refreshPrior moved drafted a
+    have eq (i : String) : storedPrior resumed i = storedPrior drafted i := by
+      have plain : chanceReading drafted = none := by simp [LifecycleSplit.Example.Refusal.draftedCurrent]
+      have movedPlain : chanceReading resumed = none := plain
+      exact (priorWithoutReading resumed i movedPlain).symm.trans
+        ((refreshPrior moved drafted (.attemptFill i)).trans (priorWithoutReading drafted i plain))
     have ids : used ⟨resumed⟩ = used ⟨drafted⟩ := by
       simp [used,Ledger.splits,resumed,refresh,List.map_map,Function.comp_def,(reanchorFields moved _).1]
     rw [pendingDraft]
@@ -1140,6 +1153,13 @@ theorem entriesNow : accepted.splits = [⟨{drafted with current := none},answer
   rw [show (Ledger.mk drafted).splits = [] from noRecord,decide_eq_true validAnswer]
   rfl
 
+@[local simp] private theorem acceptedCurrent : accepted.current = none := by
+  rw [installed,splitReadout]
+  exact LifecycleSplit.Example.Refusal.draftedCurrent
+
+@[local simp] private theorem filledACurrent : filledA.current = none := by
+  rw [filledA,WholeClick.applyCurrent,acceptedCurrent]
+
 def passedA := {LifecycleHoleContext.fill (child answer partA) with belief := some (243/244)}
 
 theorem writtenA : filledA = restoreCompleted (writeFill accepted passedA
@@ -1147,7 +1167,7 @@ theorem writtenA : filledA = restoreCompleted (writeFill accepted passedA
       (27/28) (243/244) [])) := by
   have trail : accepted.trail = drafted.trail := by
     rw [installed,split,if_pos validAnswer,restoreTrail]; rfl
-  simp [filledA,tryA,apply,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,trail,
+  simp [filledA,tryA,apply,prior,writeFill,LifecycleSplit.Example.pass,readyParts.1,entriesNow,trail,
     afterDraft.2,refusalOnList.1,mark,
     child,partA,partB,a,b,passedA,LifecycleHoleContext.fill,canFill,Available,answer,offeredDraft,
     fromList,parent,LifecycleStart.row,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,Part.posterior,
@@ -1362,7 +1382,13 @@ theorem reportOpens : afterReport.mission.rows = [hole] ∧
     have ids : assumed typed {hole with belief := some (1/2)} = [] := assumedEmpty _ _ rfl
     rw [ids] at h
     change afterReport = _ at h
-    rw [h]
+    have read : prior typed (.attemptFill hole.hole.id) = 1/2 := by
+      have plain : chanceReading typed = none := by
+        rw [typedSaved,fitSaved]
+        simp
+      rw [priorWithoutReading typed _ plain,storedPrior,row]
+      simp
+    rw [h,read]
     norm_num [show ObservationValue.recordedMismatch ≠ .passingWitness by decide,hole,parent,LifecycleStart.row,update,provisional,LifecycleTurn.Examples.instrument]
     rfl
   rw [next,typedSaved,fitSaved]
@@ -1401,7 +1427,7 @@ theorem beforeAsk : afterReport.trail =
   rw [assumedEmpty _ _ rfl] at h
   change afterReport = _ at h
   rw [h,typedSaved,fitSaved]
-  simp [writeFill,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,
+  simp [writeFill,prior,listedStart,resumeOn,conditions,JudgedList.issue,JudgedList.goals,LifecycleStart.start,
     show ObservationValue.recordedMismatch ≠ .passingWitness by decide,update,provisional,LifecycleTurn.Examples.instrument,
     hole,parent,LifecycleStart.row,catalog,view,oneView]
   norm_num

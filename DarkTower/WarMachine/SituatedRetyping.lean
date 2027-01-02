@@ -429,9 +429,10 @@ theorem decideAtToday (fuel : ℕ) :
     SituatedPlanFuel.handOverForToday, SituatedMove.reasonsForToday]
   rfl
 
-def write (w : Option Withdrawal) (a : Action) (v : VerdictOn V) :=
+def write (w : Option Withdrawal) (a : Action) (v : VerdictOn V)
+    (attempt : Option (String → ℚ) := none) :=
   match w with
-  | none => (SituatedMove.step c s a v).1
+  | none => (SituatedMove.step c s a v attempt).1
   | some d =>
     match v with
     | .typing _ q .. =>

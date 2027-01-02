@@ -122,25 +122,38 @@ theorem read_filled_iff (earlier l : Ledger V) (n : Fin l.splits.length) (yes : 
     simp only [iff_false_intro h]
     exact iff_false_intro no
 
-theorem product (s : SavedOn V) (e : Entry V) (yes : e.active = true) (fresh : absent s e.proposal) :
+private theorem rollReading (e : Entry V) (s : SavedOn V) :
+    chanceReading (roll e s) = chanceReading s := by
+  unfold roll
+  split <;> try rfl
+  split <;> try rfl
+  unfold restoreRows
+  split <;> rfl
+
+theorem product (s : SavedOn V) (e : Entry V) (yes : e.active = true) (fresh : absent s e.proposal)
+    (plain : chanceReading s = none) :
     prior (roll e s) (.attemptFill e.proposal.parent.hole.id) = belief s e.proposal := by
+  rw [priorWithoutReading _ _ ((rollReading e s).trans plain)]
   have id : (fill e.proposal.parent).hole.id = e.proposal.parent.hole.id := by
     unfold fill
     split <;> rfl
   by_cases h : complete s e.proposal <;>
-    simp only [roll,yes,fresh,if_true,h,if_false,restoreRows,parentNow,prior,List.find?_cons,and_true,
+    simp only [roll,yes,fresh,if_true,h,if_false,restoreRows,parentNow,storedPrior,List.find?_cons,and_true,
       returnHole,returnBelief,id,beq_self_eq_true,Option.bind_some,Option.getD_some]
 
 theorem nestedProduct (s : SavedOn V) (outer inner : Entry V)
     (yes : outer.active = true) (yes' : inner.active = true)
     (a : Part V) (id : a.id = inner.proposal.parent.hole.id)
-    (outside : absent (roll inner s) outer.proposal) (inside : absent s inner.proposal) :
+    (outside : absent (roll inner s) outer.proposal) (inside : absent s inner.proposal)
+    (plain : chanceReading s = none) :
     prior (roll outer (roll inner s)) (.attemptFill outer.proposal.parent.hole.id) =
       belief (roll inner s) outer.proposal ∧
     prior (roll inner s) (.attemptFill a.id) = belief s inner.proposal :=
-  ⟨product _ _ yes outside, id.symm ▸ product s inner yes' inside⟩
+  ⟨product _ _ yes outside ((rollReading inner s).trans plain),
+    id.symm ▸ product s inner yes' inside plain⟩
 
 namespace Nested
+attribute [local simp] prior rollReading
 open Example (ballot)
 abbrev F := Fin 3
 def library : ViewOn F := ⟨"","",[]⟩
@@ -166,6 +179,10 @@ def inner := plan (child outer a) [x,y] {0,1}
 @[local simp] theorem innerNeeds : inner.parent.needs = some [] := rfl
 def one := split start outer
 def two := split one inner
+@[local simp] private theorem twoCurrent : two.saved.current = none := by
+  rw [two,splitReadout,one,splitReadout]
+  rfl
+
 
 theorem ready (l : Ledger F) (p : Proposal F) (ok : Valid l p) (yes : approved p)
     (pass : readings p .passingWitness) (lo : 0 < before p) (hi : before p < 1) : accepts l p :=
@@ -394,6 +411,22 @@ theorem freshWork (l : Ledger F) (t : Part F) :
     (work library l (pass t)).saved = click library l.saved (pass t) := by
   rfl
 
+private theorem workFillReadout (l : Ledger F) (t : Part F) :
+    (work library l (pass t)).saved.current = l.saved.current := by
+  rw [freshWork,click]
+  generalize choose library l.saved = act
+  cases act <;> try rfl
+  rw [pass,fillReadout]
+
+@[local simp] private theorem firstCurrent : firstClick.saved.current = none := by
+  rw [firstClick,workFillReadout,twoCurrent]
+
+@[local simp] private theorem secondCurrent : secondClick.saved.current = none := by
+  rw [secondClick,workFillReadout,firstCurrent]
+
+@[local simp] private theorem endCurrent : endStep.saved.current = none := by
+  rw [endStep,workFillReadout,secondCurrent]
+
 @[local simp] theorem firstRecord : firstClick.saved.splits = two.saved.splits := keepsRecord _ _ (by simp [pass,VerdictOn.plain])
 @[local simp] theorem secondRecord : secondClick.saved.splits = two.saved.splits :=
   (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans firstRecord
@@ -613,9 +646,9 @@ theorem stages :
   have hs₂ : secondClick.splits = two.splits := (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans hs
   have hs₃ : endStep.splits = two.splits := (keepsRecord _ _ (by simp [pass,VerdictOn.plain])).trans hs₂
   simp only [readAll,hs,hs₂,hs₃,es,List.foldr_cons,List.foldr_nil]
-  have outerProduct (s : SavedOn F) (h : absent s outer) :
+  have outerProduct (s : SavedOn F) (h : absent s outer) (plain : chanceReading s = none) :
       prior (roll ⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩ s) (.attemptFill root.hole.id) =
-      belief s outer := product s _ rfl h
+      belief s outer := product s _ rfl h plain
   have blocked : ¬complete two.saved inner := by
     intro h
     obtain ⟨r,hr,id,_,done⟩ := h x (by simp [inner,plan])
@@ -643,9 +676,12 @@ theorem stages :
   have finalOuter : roll ⟨start.saved,outer,true,[a.posterior,b.posterior],false⟩ endStep.saved = endStep.saved := by
     simp [roll,absent,er,outer,plan,fill,root,Example.whole,LifecycleStart.row]
   rw [secondRead,finalInner,finalOuter]
-  rw [outerProduct secondClick.saved (by simp [absent,sr,outer,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
+  rw [outerProduct secondClick.saved
+    (by simp [absent,sr,outer,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])
+    (by simp)]
   rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ firstClick.saved)
-    (by rw [firstRead]; simp [absent,fr,outer,inner,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
+    (by rw [firstRead]; simp [absent,fr,outer,inner,plan,child,fill,filled,x,y,a,b,part,root,Example.whole,LifecycleStart.row])
+    (by rw [rollReading]; simp)]
   rw [firstRead]
   have freshTwo : absent two.saved inner := by simp [absent,rows,child,inner,plan,x,y,a,b,part]
   have twoRead : roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ two.saved =
@@ -653,7 +689,8 @@ theorem stages :
         {inner.parent with belief := some (belief two.saved inner)} :: two.saved.mission.rows}} := by
     rw [roll,if_pos ⟨rfl,freshTwo⟩,if_neg blocked]
   rw [outerProduct (roll ⟨{one.saved with current := none},inner,true,[x.posterior,y.posterior],false⟩ two.saved)
-    (by rw [twoRead]; simp [absent,rows,outer,inner,plan,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row])]
+    (by rw [twoRead]; simp [absent,rows,outer,inner,plan,child,x,y,a,b,part,root,Example.whole,LifecycleStart.row])
+    (by rw [rollReading]; simp)]
   rw [twoRead]
   simp [rows,oneRows,fr,sr,er,fields,delivered,settled,
     LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows,held,Filled,Finset.subset_iff,prior,List.find?_cons,different,belief,before,
@@ -725,6 +762,18 @@ def afterY := apply library afterX (.attemptFill "Y") (pass dependentPart)
 def waitingY := apply library installed (.attemptFill "Y")
   (.fill dependentPart.statement {evidence .passingWitness with holeId := "Y", artifactRevision := "fill"} ["X"])
 def releasedY := apply library waitingY (.attemptFill "X") (pass x)
+
+@[local simp] private theorem installedCurrent : installed.current = none := by
+  rw [installed,splitReadout]
+  change one.saved.current = none
+  rw [one,splitReadout]
+  rfl
+
+@[local simp] private theorem afterXCurrent : afterX.current = none := by
+  rw [afterX,pass,fillReadout,installedCurrent]
+
+@[local simp] private theorem waitingYCurrent : waitingY.current = none := by
+  rw [waitingY,fillReadout,installedCurrent]
 
 @[local simp] theorem installedHistory : installed.trail = [] := by
   rw [installed,split,if_pos dependentOK,restoreTrail]
@@ -923,7 +972,7 @@ theorem stagesWithNeeds :
       prior,List.find?_cons,goalX,goalY,goalB,facts]
     norm_num
     simp only [or_and_right,exists_or]
-    simp [Filled,neg,goalX,goalY,facts,cur,wx]
+    simp [Filled,neg,goalX,goalY,facts,wx]
   have xg : afterX.mission.wantOf = installed.mission.wantOf ∧ afterX.mission.stated = installed.mission.stated :=
     fillFields _ _ _ _ _ _
   have yg : waitingY.mission.wantOf = installed.mission.wantOf ∧ waitingY.mission.stated = installed.mission.stated :=
@@ -946,7 +995,7 @@ theorem stagesWithNeeds :
       prior,List.find?_cons,goalX,goalY,goalB,facts,held,settled,Finset.subset_iff,Filled,
       LifecycleFirstFit.facts,LifecyclePlanBoundary.creditedRows]
     norm_num
-    simp [cur,wx]
+    simp [wx]
   let parent := {fill (child outer a) with belief := some (19683/19886)}
   have yx : afterY.mission.rows = [parent,fx,fy,back dependentPlan bRow] := by
     simp [afterY,apply,writeFill,pass,hx,xr,xg,xe,xs,noReuse,restoreCompleted,es,restoreRows,complete,absent,joined,
@@ -997,7 +1046,7 @@ theorem stagesWithNeeds :
     Example.reading,evidence,update,provisional,LifecycleTurn.Examples.instrument,belief,prior,List.find?_cons,fx,fy,fill,parent,back]
   norm_num
   simp only [or_and_right,exists_or]
-  simp [cur,xCur,yCur,wx,wy,Filled,goalY,goalB,Finset.pair_comm,yn,yc,held,
+  simp [wx,wy,Filled,goalY,goalB,Finset.pair_comm,yn,yc,held,
     Finset.ext_iff,or_and_right,exists_or]
   simp [facts,gA,goalX,or_assoc,or_comm,or_left_comm]
 
@@ -1058,6 +1107,13 @@ theorem allowed4 : accepts start4 outer4 := by
 @[local simp] theorem rowFree : (LifecycleStart.row LifecycleStart.Example.single).needs = some [] := rfl
 def parts := (split start4 outer4).saved
 def once := apply view4 parts (.attemptFill a4.id) (pass4 a4)
+@[local simp] private theorem partsCurrent : parts.current = none := by
+  rw [parts,splitReadout]
+  rfl
+
+@[local simp] private theorem onceCurrent : once.current = none := by
+  rw [once,pass4,fillReadout,partsCurrent]
+
 def routedC := route outer4 c4
 
 @[local simp] theorem partsEntries : parts.splits =
@@ -1140,7 +1196,7 @@ theorem hasParent : ¬ absent both outer4 := by
 theorem fourRows : written.mission.rows =
     [parentNow both outer4, filled4 outer4 a4 (9/10), filled4 outer4 b4 (9/10),routedC] := by
   rw [written,doneRows,parentNow,if_pos allFilled]
-  simp [belief,doneRows,prior,outer4,filled4,child,fill,a4,b4,routedC,route,c4,root,Example.whole,LifecycleStart.row]
+  simp [belief,doneRows,outer4,filled4,child,fill,a4,b4,routedC,route,c4,root,Example.whole,LifecycleStart.row]
   norm_num
 
 theorem result : delivered both = true ∧ delivered written = true ∧
@@ -1221,6 +1277,9 @@ theorem secondChoice : choose view4 once = .attemptFill "B" := by
   · norm_num [prior,List.find?_cons,afterFill,child,filled4,fill,a4,b4,routedC,route,c4]
 
 def firstB := apply view4 parts (.attemptFill b4.id) (pass4 b4)
+@[local simp] private theorem firstBCurrent : firstB.current = none := by
+  rw [firstB,pass4,fillReadout,partsCurrent]
+
 
 @[local simp] theorem bHistory : firstB.trail =
     [.fill b4.statement {evidence .passingWitness with holeId := b4.id, artifactRevision := "fill"}

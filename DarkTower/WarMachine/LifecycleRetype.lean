@@ -169,7 +169,7 @@ theorem priorKept (i : String) :
     induction l with
     | nil => rfl
     | cons r rs ih => simp [List.find?_cons,(fields id r).1,ih]; split <;> rfl
-  simp only [LifecycleClick.prior,withdraw,h]
+  simp only [LifecycleClick.prior,LifecycleClick.chanceReading,LifecycleClick.storedPrior,withdraw,h]
   cases s.mission.rows.find? _ with
   | none => rfl
   | some r => simp [(fields id r).2.2.2.2.2]
@@ -589,13 +589,15 @@ theorem resetHeld (t : SavedOn V) (id : String) : finish (replace t id) = finish
     exact ⟨reset id u,List.mem_map_of_mem hu,(credit u).mpr ok,by rw [(shape u).1]; exact goal⟩
 
 theorem freshAttempt (old : String) (i : ℕ) (ok : candidate c s r p q)
-    (receipt : String) (full : missing s r.hole.id p = ∅) :
+    (receipt : String) (full : missing s r.hole.id p = ∅)
+    (plain : LifecycleClick.chanceReading s = none) :
     let t := retype c s (record r old i p q) (.typing p q receipt .adequate)
     LifecycleClick.prior t (.attemptFill r.hole.id) = 1/2 ∧ finish s ⊆ finish t := by
   dsimp only
   rw [write c s r p q old i ok.1 receipt .adequate ∅ "" (Finset.empty_subset _),
     show (LifecycleClick.typingRead .adequate (∅ ∪ missing s r.hole.id p)).1 = .adequate by
       simp [full,LifecycleClick.typingRead],resetHeld]
+  rw [LifecycleClick.priorWithoutReading _ _ (by exact plain)]
   constructor
   · let row := clear r.hole.id r
     let b := LifecycleFirstFit.breadcrumb row p (fun _ => q) receipt .adequate
@@ -768,6 +770,7 @@ theorem matchesSeen (s : SavedOn V) (id q rev : String) :
 end Keys
 
 namespace Example
+attribute [local simp] LifecycleClick.prior
 open LifecycleClick (state pattern alternative enlarged judge note altNote)
 open LifecycleStart (row)
 
@@ -1370,6 +1373,24 @@ theorem diagnosedAgain :
     rfl
   have seen : LifecycleClick.seenFill first "initial" "Combination" fail.artifactRevision = false := by
     simp [LifecycleClick.seenFill,typedFirst.2.2,supplied.2.2,reopens.2.2.2.2.2.1,beforeB.2.2.2.2,LifecycleSplit.Nested.b,LifecycleSplit.Nested.part]
+  have firstCurrent : first.current = none := by
+    have old : fits.current = none := by
+      change backA.current = none
+      have base : LifecycleSplit.Refuted.Cases.Again.firstB.current = none := by
+        rw [LifecycleSplit.Refuted.Cases.Again.firstB,LifecycleSplit.Nested.pass,LifecycleSplit.fillReadout,
+          LifecycleSplit.Nested.one,LifecycleSplit.splitReadout]
+        rfl
+      unfold backA LifecycleSplit.Refuted.write
+      split <;> exact base
+    unfold first
+    simp only [LifecycleClick.apply]
+    split_ifs <;> exact old
+  have read : LifecycleClick.prior first (.attemptFill "initial") = 9/20 := by
+    rw [LifecycleClick.priorWithoutReading first _ (by simp [LifecycleClick.chanceReading,firstCurrent]),
+      LifecycleClick.storedPrior,rows]
+    change typed.belief.getD provisional.adequacy = _
+    rw [prior]
+    rfl
   unfold bad
   simp only [LifecycleClick.apply,if_neg (show ¬ (fail.holeId = "initial" ∧
     (LifecycleSplit.repeatedRevision first "initial" fail ∨
@@ -1380,7 +1401,7 @@ theorem diagnosedAgain :
   rw [if_pos (by simp [work,LifecycleClick.assumedEmpty,show typed.needs = some [] from rfl,claim,fail,LifecycleClick.validReview,
     LifecycleClick.finalVerdict,LifecycleClick.evidence,LifecycleTurn.Examples.obs,
     LifecycleTurn.JudgeIndependent,provisional]; rfl)]
-  simp [LifecycleClick.finalVerdict,claim,fail,LifecycleClick.evidence,LifecycleClick.writeFill,prior,target,
+  simp [LifecycleClick.finalVerdict,claim,fail,LifecycleClick.evidence,LifecycleClick.writeFill,read,target,
     LifecycleClick.auditOf,LifecycleClick.effectiveReview,LifecycleClick.omittedFault,before,LifecycleClick.update,provisional,LifecycleTurn.Examples.instrument,
     LifecycleTurn.Examples.obs,typedFirst.2.1,typedFirst.1,show typed.hole.id = "initial" from rfl]
   norm_num

@@ -364,7 +364,8 @@ def chooseFrom (best : Finset (Option Action)) (fallback : Action) : Action :=
     (SituatedNextMove.first (SituatedNextMove.ordered c s) (additions best)).getD fallback
 
 def choose : Action :=
-  chooseFrom c s (winners c fits s ch ht) (handOver c fits s ch)
+  if delivered s then .done else
+    chooseFrom c s (winners c fits s ch ht) (handOver c fits s ch)
 
 /-- A nonempty split menu reads the supplied probabilities in its own
 trial, including the review likelihood, before selecting tied moves. -/
@@ -391,7 +392,7 @@ private theorem entryToday (rs : Finset String) :
   cases i <;> rfl
 
 omit [DecidableEq V] in
-private theorem predictionExt {A : Type} {x y : EndPrediction V A Empty}
+theorem predictionExt {A : Type} {x y : EndPrediction V A Empty}
     (h : x.mass = y.mass) : x = y := by
   cases x
   cases y
@@ -483,8 +484,11 @@ theorem asToday (hand : SituatedFitRow.InHand c fits s) :
   have h : handOver c fits s (today fits s) = SituatedNextMove.handOver c s := by
     rw [handOver,t,SituatedNextMove.handOver]
   refine ⟨w,t,h,?_⟩
-  simp only [choose,chooseFrom,additions,w,h,SituatedNextMove.choose,SituatedNextMove.additions]
-  rfl
+  by_cases done : delivered s = true
+  · simp [choose,SituatedNextMove.choose,done]
+  · simp only [choose,chooseFrom,additions,w,h,SituatedNextMove.choose,SituatedNextMove.additions,
+      if_neg done]
+    all_goals rfl
 
 theorem congr (x y : Chances fits)
     (request : ∀ i ∈ s.mission.rows.map (·.hole.id), x.request i = y.request i)

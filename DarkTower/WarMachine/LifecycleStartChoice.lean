@@ -1,7 +1,7 @@
 import DarkTower.WarMachine.SituatedChancesChoice
 import DarkTower.WarMachine.PartRefutedClick
 import DarkTower.WarMachine.LifecycleRetype
-import DarkTower.WarMachine.LifecycleStartTable
+import DarkTower.WarMachine.LifecycleStartChoiceCore
 import DarkTower.WarMachine.SituatedNoReturn
 
 /-!
@@ -26,111 +26,14 @@ open SituatedTypingChoice.Forecast (chance adequateValue passing)
 open scoped Classical
 noncomputable section
 
-/-- Provisional lower bound, ruled by claude-67 in item 112. -/
-def floor : ℚ := 1/5
-
-def start (lower : ℚ) (c : Counts) : ℚ := max lower c.raw
-
-theorem seedStart : start floor seed = 1/2 := by
-  rw [start,LifecycleStartLearning.initialValue.2.1,floor]
-  norm_num
-
-theorem floorBeatsStop (c : Counts) :
-    LifecycleClick.liveWins (some LifecyclePreferenceTable.startReadout) (start floor c) := by
-  rw [LifecycleClick.startWin]
-  exact LifecycleClick.monotoneWin
-    (le_trans (show (1/6 : ℚ) ≤ floor by norm_num [floor]) (le_max_left _ _))
-    ((LifecycleStartLearning.comparison _).mpr LifecycleStartLearning.prices.2.2.2)
-
 variable {V : Type} [Fintype V] [DecidableEq V]
-
-def namesResult (i : String) : EntryOn V → Bool
-  | .fill _ o .. => o.holeId == i
-  | .notDone id .. => id == i
-  | .partRefuted n => n.parent.isSome && n.reading.holeId == i
-  | _ => false
-
-/-- An accepted split supplies beliefs to its children and to its parent
-if the parent comes back. An ended split still records both. -/
-def hasOwnResult (s : SavedOn V) (i : String) : Bool :=
-  s.trail.any (namesResult i) ||
-    s.splits.any (fun e => e.accepted &&
-      (e.proposal.parent.hole.id == i || e.proposal.parts.any (fun p => p.id == i)))
-
-def fresh (s : SavedOn V) (i : String) : Bool :=
-  !hasOwnResult s i && match LifecycleStartLearning.recorded s i with
-  | none => true
-  | some b => b == 1/2
-
-theorem freshAfterRejectedSplit (s : SavedOn V) (e : LifecycleClick.SplitEntry V)
-    (rejected : e.accepted = false) (i : String) :
-    fresh {s with splits := s.splits ++ [e]} i = fresh s i := by
-  simp [fresh,hasOwnResult,LifecycleStartLearning.recorded,List.any_append,rejected]
-
-def prior (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String) : ℚ :=
-  if fresh s i then start lower c else LifecycleClick.prior s (.attemptFill i)
-
-def holeScore (lower : ℚ) (c : Counts) (s : SavedOn V) (m : Finset Action) (a : ↥m) :=
-  let t := s.current.getD LifecyclePreferenceTable.startReadout
-  match a.val with
-  | .attemptFill i => LifecycleCostLearning.score t.costs .attemptFill (prior lower c s i) .attempt t.preference
-  | _ => LifecycleClick.holeScore s m a
-
-def beats (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String) :=
-  LifecycleClick.liveWins s.current (prior lower c s i)
-
-theorem reads (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String)
-    (new : fresh s i = true) (m : Finset Action)
-    (a : ↥m) (ha : a.val = .attemptFill i) :
-    holeScore lower c s m a =
-      let t := s.current.getD LifecyclePreferenceTable.startReadout
-      LifecycleCostLearning.score t.costs .attemptFill (start lower c) .attempt t.preference := by
-  simp [holeScore,prior,ha,new]
-
-theorem beatsComparison (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String)
-    (m : Finset Action) (a b : ↥m) (ha : a.val = .attemptFill i) (hb : b.val = .stop) :
-    beats lower c s i ↔ holeScore lower c s m a < holeScore lower c s m b := by
-  simp only [beats,holeScore,ha,hb,LifecycleClick.holeScore]
-  cases h : s.current with
-  | none => exact (LifecycleCostLearning.startWins _).symm
-  | some _ => exact Iff.rfl
-
-theorem priorAtSeed (s : SavedOn V) (i : String) :
-    prior floor seed s i = LifecycleClick.prior s (.attemptFill i) := by
-  by_cases h : fresh s i = true
-  · rw [prior,if_pos h,seedStart]
-    change (1/2 : ℚ) = (LifecycleStartLearning.recorded s i).getD (1/2)
-    cases e : LifecycleStartLearning.recorded s i with
-    | none => rfl
-    | some b =>
-      have hb : b = 1/2 := by
-        unfold fresh at h
-        rw [e] at h
-        simp only [Bool.and_eq_true_iff,beq_iff_eq] at h
-        exact h.2
-      simp [hb]
-  · simp [prior,h]
-
-theorem asToday (s : SavedOn V) (m : Finset Action) (a : ↥m) :
-    holeScore floor seed s m a = LifecycleClick.holeScore s m a := by
-  cases h : a.val <;> simp [holeScore,LifecycleClick.holeScore,h,priorAtSeed]
 
 /-- The stored quarter is preserved even though both histories are empty. -/
 theorem storedQuarter (lower : ℚ) (c : Counts) :
     let s := SituatedHandOver.Example.mixed (1/4)
     fresh s "other" = false ∧ prior lower c s "other" = 1/4 := by
   have hn : fresh (SituatedHandOver.Example.mixed (1/4)) "other" = false := by decide +kernel
-  exact ⟨hn,by rw [prior,if_neg (by rw [hn]; decide),SituatedHandOver.Example.scalar]⟩
-
-/-- The ordinary plan's fresh addition uses the same fill belief. -/
-def requestChance (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String) : ℝ :=
-  chance 1 (SituatedHandOver.bound (LifecycleClick.typingBelief s i))
-    (if fresh s i then start lower c else provisional.adequacy)
-
-theorem requestAtSeed (s : SavedOn V) (i : String) :
-    requestChance floor seed s i = SituatedHandOver.requestChance s i := by
-  rw [requestChance,seedStart,show provisional.adequacy = (1/2 : ℚ) from rfl,ite_self]
-  rfl
+  exact ⟨hn,by rw [prior,if_neg (by rw [hn]; decide)]; rfl⟩
 
 theorem chanceAtFloor (c : Counts) (s : SavedOn V) (i : String)
     (low : c.raw ≤ floor) (new : fresh s i = true) (half : LifecycleClick.typingBelief s i = 1/2) :
@@ -140,32 +43,6 @@ theorem chanceAtFloor (c : Counts) (s : SavedOn V) (i : String)
 
 section Plan
 
-theorem startBounds (lower : ℚ) (c : Counts) (hi : lower ≤ 1) :
-    0 ≤ start lower c ∧ start lower c ≤ 1 :=
-  ⟨le_trans (LifecycleStartLearning.rawBounds c).1.le (le_max_right _ _),
-    max_le hi (LifecycleStartLearning.rawBounds c).2.le⟩
-
-private theorem chanceBounds (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (s : SavedOn V) (i : String) :
-    0 ≤ requestChance lower c s i ∧ requestChance lower c s i ≤ 1 := by
-  let b := LifecycleClick.typingBelief s i
-  have blo : (0 : ℝ) ≤ SituatedHandOver.bound b := by
-    exact_mod_cast le_max_left (0:ℚ) (min 1 b)
-  have bhi : (SituatedHandOver.bound b : ℝ) ≤ 1 := by
-    exact_mod_cast max_le (by norm_num : (0:ℚ) ≤ 1) (min_le_left 1 b)
-  let fill := if fresh s i then start lower c else provisional.adequacy
-  have within : 0 ≤ fill ∧ fill ≤ 1 := by
-    unfold fill
-    split
-    · exact startBounds lower c hi
-    · norm_num [provisional]
-  have lo : (0 : ℝ) ≤ fill := by exact_mod_cast within.1
-  have up : (fill : ℝ) ≤ 1 := by exact_mod_cast within.2
-  change 0 ≤ chance 1 (SituatedHandOver.bound b) fill ∧
-    chance 1 (SituatedHandOver.bound b) fill ≤ 1
-  rw [chance,adequateValue,passing]
-  norm_num
-  constructor <;> nlinarith [mul_nonneg blo lo, mul_nonneg (sub_nonneg.mpr bhi) (sub_nonneg.mpr up),
-    mul_nonneg blo (sub_nonneg.mpr up)]
 
 def attempts (lower : ℚ) (c : Counts) (v : LifecycleClick.ViewOn V) (s : SavedOn V) :=
   ((LifecycleClick.actions v s).biUnion fun a => match a with
@@ -203,70 +80,32 @@ def namedPlan (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (v : LifecycleClick.
     (.inl (SituatedMissionTrial.trial v fits s (prediction lower c hi v fits s) ht))
 
 theorem namedPlanAtSeed (v : LifecycleClick.ViewOn V) (fits : LifecycleFirstFit.Catalogue V)
-    (s : SavedOn V) {T : ℕ} (ht : 2 ≤ T) :
+    (s : SavedOn V) {T : ℕ} (ht : 2 ≤ T) (plain : LifecycleClick.chanceReading s = none) :
     namedPlan floor seed (by norm_num [floor]) v fits s ht =
       SituatedNextMove.winnersFor fits s ht ∅
         (.inl (SituatedMissionTrial.trial v fits s (SituatedHandOver.forecast v fits s) ht)) := by
   have work : attempts floor seed v s = SituatedHandOver.attempts v s := by
     ext i
-    simp only [attempts,SituatedHandOver.attempts,Finset.mem_filter,beats,LifecycleClick.beats,priorAtSeed]
+    simp only [attempts,SituatedHandOver.attempts,Finset.mem_filter,beats,LifecycleClick.beats,priorAtSeed s _ plain]
     rfl
   have pass : rate floor seed s = SituatedHandOver.rate s := by
     funext i
-    simp [rate,SituatedHandOver.rate,priorAtSeed]
+    simp [rate,SituatedHandOver.rate,priorAtSeed s _ plain]
   have same : prediction floor seed (by norm_num [floor]) v fits s = SituatedHandOver.forecast v fits s := by
     unfold prediction SituatedHandOver.forecast
     simp [work,pass,requestAtSeed]
   simp [namedPlan,same]
 
-/-- The extra question starts with the same adequacy as today. The
-fill component is learned only for a fresh parent. -/
-def questionChance (lower : ℚ) (c : Counts) (s : SavedOn V) (i : String) : ℝ :=
-  if fresh s i then chance 1 provisional.adequacy (start lower c) else SituatedHandOver.added
-
-private theorem questionBounds (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (s : SavedOn V) (i : String) :
-    0 ≤ questionChance lower c s i ∧ questionChance lower c s i ≤ 1 := by
-  unfold questionChance
-  split
-  · have h₀ : (0 : ℝ) ≤ start lower c := by exact_mod_cast (startBounds lower c hi).1
-    have h₁ : (start lower c : ℝ) ≤ 1 := by exact_mod_cast (startBounds lower c hi).2
-    rw [chance,adequateValue,passing]
-    norm_num [provisional]
-    constructor <;> linarith
-  · exact SituatedSplitRow.successBounds (.inl "" : SituatedSplitRow.Candidate V)
-
-/-- Named typings and requests share the same fill component. Proposal
-approval and the reviewer law come from the original comparison. -/
-def chances (lower : ℚ) (c : Counts) (hi : lower ≤ 1) (fits : LifecycleFirstFit.Catalogue V)
-    (s : SavedOn V) : SituatedChancesChoice.Chances fits :=
-  { SituatedChancesChoice.today fits s with
-    request := fun i => ⟨requestChance lower c s i, chanceBounds lower c hi s i⟩
-    typing := fun i => ⟨requestChance lower c s (fits.get i).1.rowId, chanceBounds lower c hi s _⟩
-    fill := prior lower c s
-    question := fun i => ⟨questionChance lower c s i,questionBounds lower c hi s i⟩ }
-
-theorem chancesAtSeed (fits : LifecycleFirstFit.Catalogue V) (s : SavedOn V) :
-    chances floor seed (by norm_num [floor]) fits s = SituatedChancesChoice.today fits s := by
-  apply SituatedChancesChoice.Chances.ext
-  · funext i; exact Subtype.ext (requestAtSeed s i)
-  · funext i; exact Subtype.ext (requestAtSeed s (fits.get i).1.rowId)
-  · exact funext (priorAtSeed s)
-  · funext i
-    apply Subtype.ext
-    change questionChance floor seed s i = SituatedHandOver.added
-    rw [questionChance,seedStart]
-    split <;> rfl
-  · rfl
-
 theorem wholePlanAsToday (v : LifecycleClick.ViewOn V) (fits : LifecycleFirstFit.Catalogue V)
-    (s : SavedOn V) {T : ℕ} (ht : 2 ≤ T) (hand : SituatedFitRow.InHand v fits s) :
+    (s : SavedOn V) {T : ℕ} (ht : 2 ≤ T) (hand : SituatedFitRow.InHand v fits s)
+    (plain : LifecycleClick.chanceReading s = none) :
     let ch := chances floor seed (by norm_num [floor]) fits s
     SituatedChancesChoice.winners v fits s ch ht = SituatedNextMove.winners v fits s ht hand ∧
     SituatedChancesChoice.holeTies v fits s ch = SituatedNextMove.holeTies v s ∧
     SituatedChancesChoice.handOver v fits s ch = SituatedNextMove.handOver v s ∧
     SituatedChancesChoice.choose v fits s ch ht = SituatedNextMove.choose v fits s ht hand := by
   dsimp only
-  rw [chancesAtSeed]
+  rw [chancesAtSeed _ _ plain]
   exact SituatedChancesChoice.asToday v fits s ht hand
 
 end Plan
@@ -274,18 +113,6 @@ end Plan
 section FirstAttempt
 
 open LifecycleStartLearning (Move Receipt Table)
-
-/-- Use the same freshness check for reading and teaching. A move supplies
-an observation only when its first new entry is an accepted fill of that row. -/
-def readFirst (m : Move V) : Option Receipt := do
-  let .attemptFill i := m.action | none
-  let _ ← m.before.mission.rows.find? fun r => r.hole.id == i
-  if !fresh m.before i then none else
-    let .fill _ o .. ← m.after.trail[m.before.trail.length]? | none
-    if o.holeId == i then some ⟨(m.before.mission.entry.id,i),m.receipt,o.value⟩ else none
-
-def replayFirst (t : Table) (moves : List (Move V)) :=
-  LifecycleStartLearning.carry t (moves.filterMap readFirst)
 
 private abbrev firstTyping := LifecycleRetype.Example.firstTyping
 private abbrev firstFailure := LifecycleRetype.Example.failed
@@ -561,32 +388,12 @@ theorem changedScores :
       crossings.2.2.2.1 (by norm_num))
   exact ⟨score,score.trans (floorBeatsStop _)⟩
 
-private theorem menuAttempt (v : LifecycleClick.ViewOn V) (s : SavedOn V) (i : String) :
-    Action.attemptFill i ∈ LifecycleClick.actions v s ↔
-      ∃ r ∈ s.mission.rows, ¬ LifecycleClick.settled s r ∧ LifecycleClick.canFill s r i := by
-  simp only [LifecycleClick.actions,LifecycleClick.menu,Finset.mem_insert,List.mem_toFinset,List.mem_flatMap]
-  simp only [reduceCtorEq,false_or]
-  apply exists_congr
-  intro r
-  by_cases done : LifecycleClick.settled s r
-  · simp [done]
-  by_cases work : LifecycleHoleWork.CanWork s.mission.rows r (.typeHole r.hole.id "")
-  · simp [done,work,LifecycleClick.noAttemptOffer,LifecycleClick.canFill]
-    grind
-  · simp [done,work,LifecycleClick.canFill]
-    grind
-
 section Hole
 
-/-- All typed work offers and stop, with the click's own minimization. -/
-def holeTies (lower : ℚ) (c : Counts) (v : LifecycleClick.ViewOn V) (s : SavedOn V) :=
-  let m := SituatedNextMove.holeMenu v s
-  (Finset.univ.filter fun a : ↥m => ∀ b : ↥m, holeScore lower c s m a ≤
-    holeScore lower c s m b).image Subtype.val
-
-theorem holeAsToday (v : LifecycleClick.ViewOn V) (s : SavedOn V) :
+theorem holeAsToday (v : LifecycleClick.ViewOn V) (s : SavedOn V)
+    (plain : LifecycleClick.chanceReading s = none) :
     holeTies floor seed v s = SituatedNextMove.holeTies v s := by
-  simp [holeTies,SituatedNextMove.holeTies,asToday]
+  simp [holeTies,SituatedNextMove.holeTies,asToday _ _ _ plain]
 
 private theorem soleHole (lower : ℚ) (c : Counts) (v : LifecycleClick.ViewOn V) (s : SavedOn V)
     (a : ↥(SituatedNextMove.holeMenu v s))
@@ -645,7 +452,9 @@ private theorem twoScores (c : Counts) (a : ↥(SituatedNextMove.holeMenu twoVie
   have new : fresh twoOffers "another" = true := by decide +kernel
   rcases h with h | h | h <;> simp [holeScore,LifecycleClick.holeScore,prior,old,new,h,
     seedAttemptScore,seedStopScore,LifecyclePreferenceTable.startReadout,LifecyclePreferenceTable.Readout.preference,
-    show twoOffers.current = none from rfl,show LifecycleClick.prior twoOffers (.attemptFill "other") = 1/4 from rfl]
+    show twoOffers.current = none from rfl]
+  change seedAttemptScore (LifecycleClick.storedPrior twoOffers "other") = seedAttemptScore (4⁻¹)
+  rw [show LifecycleClick.storedPrior twoOffers "other" = 1/4 from rfl,one_div]
 
 private theorem newWins (c : Counts)
     (older : seedAttemptScore (start floor c) < seedAttemptScore (1/4))
@@ -681,7 +490,7 @@ theorem changes :
     SituatedNextMove.holeTies twoView twoOffers = {.attemptFill "another"} ∧
     holeTies floor (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 14)).counts
       twoView twoOffers = {.attemptFill "other"} :=
-  ⟨(holeAsToday _ _).symm.trans (newWins _ todayScores.1 todayScores.2),
+  ⟨(holeAsToday _ _ rfl).symm.trans (newWins _ todayScores.1 todayScores.2),
     oldWins _ changedScores.1 changedScores.2⟩
 
 theorem near :
@@ -758,7 +567,7 @@ private theorem costScores (ids : List String) (n : ℕ)
 private def floorCounts := (LifecycleStartLearning.carry LifecycleStartLearning.initial (misses 20)).counts
 private abbrev alarmView := SituatedMissionTrial.Example.view
 private def alarmSave (ids : List String) : SavedOn (Fin 3) :=
-  {SituatedHandOver.Example.mixed (1/2) with current := some ⟨(after ids).counts,none⟩}
+  {SituatedHandOver.Example.mixed (1/2) with current := some ⟨(after ids).counts,none,none⟩}
 
 set_option maxHeartbeats 600000 in
 private theorem alarmMenu (ids : List String) :
@@ -774,6 +583,10 @@ private theorem alarmMenu (ids : List String) :
   cases a <;> simp [SituatedNextMove.holeMenu,work,
     show Action.stop ∈ LifecycleClick.actions alarmView (alarmSave ids) by simp [LifecycleClick.actions,LifecycleClick.menu]]
 
+private theorem alarmAtFloor : start floor floorCounts = floor := by
+  rw [floorCounts,measuredPrefix 20 (by decide)]
+  exact crossings.2.2.2.2.2
+
 private theorem alarmScore (ids : List String) (a : ↥(SituatedNextMove.holeMenu alarmView (alarmSave ids))) :
     holeScore floor floorCounts (alarmSave ids) _ a =
       if a.val = .attemptFill "other" then
@@ -784,22 +597,125 @@ private theorem alarmScore (ids : List String) (a : ↥(SituatedNextMove.holeMen
   have f : fresh (alarmSave ids) "other" = true := by
     change fresh (SituatedHandOver.Example.mixed (1/2)) "other" = true
     decide +kernel
-  have atFloor : start floor floorCounts = floor := by
-    rw [floorCounts,measuredPrefix 20 (by decide)]
-    exact crossings.2.2.2.2.2
   rcases h with h | h
-  · rw [reads floor floorCounts _ _ f _ _ h,atFloor,if_pos h]
+  · rw [reads floor floorCounts _ _ f _ _ h,alarmAtFloor,if_pos h]
     rfl
   · simp only [holeScore,h,LifecycleClick.holeScore,reduceCtorEq,ite_false]
     rfl
+
+private theorem alarmComparison :
+    LifecycleClick.liveWins (alarmSave ["one"]).current floor ∧
+      LifecycleCostLearning.score (after ["one","two"]).counts .stop provisional.adequacy .returnToOperator <
+        LifecycleCostLearning.score (after ["one","two"]).counts .attemptFill floor .attempt := by
+  have h₁ := costScores ["one"] 1 (by intro k; cases k <;> decide)
+  have h₂ := costScores ["one","two"] 2 (by intro k; cases k <;> decide)
+  change LifecycleCostLearning.score (after ["one"]).counts .attemptFill floor .attempt <
+      LifecycleCostLearning.score (after ["one"]).counts .stop provisional.adequacy .returnToOperator ∧ _
+  rw [h₁.1,h₁.2,h₂.1,h₂.2,EReal.coe_lt_coe_iff,EReal.coe_lt_coe_iff]
+  norm_num
+  constructor
+  · linarith [floorMargin.2,Real.log_two_lt_d9]
+  · linarith [floorMargin.1,Real.log_two_gt_d9]
+
+private def borrower : LifecycleHoleRows.Row :=
+  let r := SituatedHandOver.Example.typedRow (1/2)
+  {r with hole := {r.hole with id := "later"}, needs := some ["other"]}
+
+private def borrowerSave (ids : List String) : SavedOn (Fin 3) :=
+  let s := alarmSave ids
+  {s with mission := {s.mission with rows := [SituatedHandOver.Example.typedRow (1/2),borrower]}}
+
+private def borrowerReading (s : SavedOn (Fin 3)) : LifecyclePreferenceTable.ChanceReadout :=
+  let ch := chances floor floorCounts (by norm_num [floor]) [] s
+  ⟨floor,⟨1,by norm_num⟩,⟨_,rfl⟩,ch.fill,ch.request,ch.question⟩
+
+private def borrowerWorking (ids : List String) : SavedOn (Fin 3) :=
+  let s := borrowerSave ids
+  {s with current := some {s.current.getD LifecyclePreferenceTable.startReadout with
+    chances := some (borrowerReading s)}}
+
+private theorem borrowerPrior (ids : List String) :
+    LifecycleClick.prior (borrowerWorking ids) (.attemptFill "other") = floor := by
+  rw [LifecycleClick.priorWithReading _ _ (borrowerReading (borrowerSave ids)) rfl]
+  change prior floor floorCounts (borrowerSave ids) "other" = floor
+  have freshRow : fresh (borrowerSave ids) "other" = true := by
+    change fresh (borrowerSave []) "other" = true
+    decide +kernel
+  rw [prior,if_pos freshRow,alarmAtFloor]
+
+private theorem borrowerOffer (s : SavedOn (Fin 3))
+    (rows : s.mission.rows = [SituatedHandOver.Example.typedRow (1/2),borrower])
+    (m : ¬ LifecycleClick.met s "other")
+    (openRow : ¬ LifecycleClick.settled s borrower) :
+    LifecycleClick.Action.attemptFill "later" ∈ LifecycleClick.actions alarmView s ↔
+      LifecycleClick.beats s "other" := by
+  have lends : "other" ∈ LifecycleClick.assumed s borrower ↔
+      LifecycleClick.beats s "other" := by
+    simp [LifecycleClick.assumed,borrower,SituatedHandOver.Example.typedRow,
+      LifecycleFirstFit.Example.other,LifecycleStart.row,rows,m,LifecycleHoleContext.Filled]
+  have ready : ¬ LifecycleClick.waitingNeed s borrower ↔ LifecycleClick.beats s "other" := by
+    change ¬ (∃ i ∈ (["other"] : List String), ¬ LifecycleClick.met s i ∧
+      i ∉ LifecycleClick.assumed s borrower) ↔ _
+    simp [m,lends]
+  rw [menuAttempt]
+  constructor
+  · rintro ⟨r,listed,_,work⟩
+    rw [rows,List.mem_cons,List.mem_singleton] at listed
+    rcases listed with rfl | rfl
+    · exact ((show "later" ≠ "other" by decide) work.2.2.1).elim
+    · exact ready.mp work.2.2.2.2
+  · intro h
+    have listed : borrower ∈ s.mission.rows := by simp [rows]
+    exact ⟨borrower,listed,openRow,⟨⟨listed,rfl⟩,by decide,rfl,⟨"Jobs clash.",rfl⟩,ready.mpr h⟩⟩
+
+private theorem borrowerMenu (s : SavedOn (Fin 3))
+    (mission : s.mission = (borrowerSave []).mission) :
+    Action.attemptFill "later" ∈ LifecycleClick.actions alarmView s ↔
+      LifecycleClick.beats s "other" := by
+  apply borrowerOffer s (congrArg (·.rows) mission)
+  · simp [LifecycleClick.met,LifecycleClick.settled,mission,borrowerSave,alarmSave,
+      SituatedHandOver.Example.mixed,borrower,SituatedHandOver.Example.typedRow,
+      LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.other,LifecycleFirstFit.Example.mission,
+      LifecycleFirstFit.Example.ctx0,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff]
+  · simp [LifecycleClick.settled,mission,borrowerSave,alarmSave,
+      SituatedHandOver.Example.mixed,borrower,SituatedHandOver.Example.typedRow,
+      LifecycleFirstFit.Example.two,LifecycleFirstFit.Example.other,LifecycleFirstFit.Example.mission,
+      LifecycleFirstFit.Example.ctx0,LifecycleStart.row,LifecycleFirstFit.facts,
+      LifecyclePlanBoundary.creditedRows,LifecycleHoleContext.held,LifecycleHoleContext.Filled,
+      Finset.subset_iff]
+    intro h
+    have done := LifecyclePlanBoundary.creditFilled _ _ h
+    simp [LifecycleHoleContext.Filled] at done
+
+private theorem borrowerBeats (ids : List String) :
+    LifecycleClick.beats (borrowerWorking ids) "other" ↔
+      LifecycleClick.liveWins (alarmSave ids).current floor := by
+  rw [LifecycleClick.beats,borrowerPrior]; rfl
+
+/-- With one high receipt the learned first attempt still supports the later
+row. Two high receipts remove that offer only under the learned reading. -/
+theorem borrowedAtFloor :
+    Action.attemptFill "later" ∈ LifecycleClick.actions alarmView (borrowerWorking ["one"]) ∧
+    Action.attemptFill "later" ∉ LifecycleClick.actions alarmView (borrowerWorking ["one","two"]) ∧
+    Action.attemptFill "later" ∈ LifecycleClick.actions alarmView (borrowerSave ["one","two"]) := by
+  refine ⟨?_,?_,?_⟩
+  · apply (borrowerMenu (borrowerWorking ["one"]) rfl).mpr
+    exact (borrowerBeats ["one"]).mpr alarmComparison.1
+  · intro h
+    have allowed := (borrowerMenu (borrowerWorking ["one","two"]) rfl).mp h
+    have win := (borrowerBeats ["one","two"]).mp allowed
+    exact (not_lt_of_gt alarmComparison.2) win
+  · apply (borrowerMenu (borrowerSave ["one","two"]) rfl).mpr
+    change LifecycleClick.liveWins (alarmSave ["one","two"]).current (1/2)
+    exact LifecycleClick.liveHalf (alarmSave ["one","two"]).current rfl
 
 /-- At the learned floor, the full hole menu contains one fresh row and
 stop. The second distinct high receipt makes stop the sole winner. -/
 theorem alarm :
     holeTies floor floorCounts alarmView (alarmSave ["one"]) = {.attemptFill "other"} ∧
     holeTies floor floorCounts alarmView (alarmSave ["one","two"]) = {.stop} := by
-  have h₁ := costScores ["one"] 1 (by intro k; cases k <;> decide)
-  have h₂ := costScores ["one","two"] 2 (by intro k; cases k <;> decide)
   constructor
   · let a : ↥(SituatedNextMove.holeMenu alarmView (alarmSave ["one"])) :=
       ⟨.attemptFill "other",by rw [alarmMenu]; simp⟩
@@ -810,12 +726,8 @@ theorem alarm :
     rcases h with h | h
     · exact (ne (Subtype.ext h)).elim
     · have ha : a.val = .attemptFill "other" := rfl
-      have strict : LifecycleCostLearning.score (after ["one"]).counts .attemptFill floor .attempt <
-          LifecycleCostLearning.score (after ["one"]).counts .stop provisional.adequacy .returnToOperator := by
-        rw [h₁.1,h₁.2,EReal.coe_lt_coe_iff]
-        norm_num
-        linarith [floorMargin.2,Real.log_two_lt_d9]
-      simpa only [alarmScore,ha,h,reduceCtorEq,ite_false,ite_true] using strict
+      simpa only [alarmScore,ha,h,reduceCtorEq,ite_false,ite_true] using (show LifecycleCostLearning.score (after ["one"]).counts .attemptFill floor .attempt <
+        LifecycleCostLearning.score (after ["one"]).counts .stop provisional.adequacy .returnToOperator from alarmComparison.1)
   · let a : ↥(SituatedNextMove.holeMenu alarmView (alarmSave ["one","two"])) :=
       ⟨.stop,by rw [alarmMenu]; simp⟩
     apply soleHole floor floorCounts alarmView (alarmSave ["one","two"]) a
@@ -824,13 +736,7 @@ theorem alarm :
     simp only [Finset.mem_insert,Finset.mem_singleton] at h
     rcases h with h | h
     · have ha : a.val = .stop := rfl
-      have strict : LifecycleCostLearning.score (after ["one","two"]).counts .stop
-          provisional.adequacy .returnToOperator <
-          LifecycleCostLearning.score (after ["one","two"]).counts .attemptFill floor .attempt := by
-        rw [h₂.1,h₂.2,EReal.coe_lt_coe_iff]
-        norm_num
-        linarith [floorMargin.1,Real.log_two_gt_d9]
-      simpa only [alarmScore,ha,h,reduceCtorEq,ite_false,ite_true] using strict
+      simpa only [alarmScore,ha,h,reduceCtorEq,ite_false,ite_true] using alarmComparison.2
     · exact (ne (Subtype.ext h)).elim
 
 end Alarm
@@ -941,7 +847,7 @@ private theorem planAttempts (c : Counts) : attempts floor c planView planSave =
 
 private theorem planRate (c : Counts) : rate floor c planSave "other" = 1/2 := by
   have f : fresh planSave "other" = false := by decide +kernel
-  rw [rate,prior,if_neg (by rw [f]; decide),show LifecycleClick.prior planSave (.attemptFill "other") = 1/2 from rfl]
+  rw [rate,prior,if_neg (by rw [f]; decide),show LifecycleClick.storedPrior planSave "other" = 1/2 from rfl]
   norm_num [passing,SituatedHandOver.bound]
 
 private abbrev qPlan (c : Counts) := prediction floor c (by norm_num [floor]) planView oneFit planSave

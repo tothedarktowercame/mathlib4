@@ -85,21 +85,32 @@ theorem selectionPositive (b : Book) (x : EndingClass) : 0 < (selectionC b 0).ma
 theorem positive (b : Book) (x : EndingClass) : 0 < (upperC b 0).mass () x :=
   (normalized selection b.upper.counts).1 x
 
+/-- The rates read for the next move. The reviewer is fixed for this
+unit, so its projected probability is the current instrument's value. -/
+structure ChanceReadout where
+  start : ℚ
+  cover : {p : ℚ // 0 ≤ p ∧ p ≤ 1}
+  reviewer : {p : ℚ // p = LifecycleFirstStep.Defaults.provisional.instrument.reliability.probability}
+  attempt : String → ℚ
+  typing : String → {p : ℝ // 0 ≤ p ∧ p ≤ 1}
+  question : String → {p : ℝ // 0 ≤ p ∧ p ≤ 1}
+
 /-- The working copy carries a projection only. Neither the two
 machine tables nor their histories belong to a saved mission. -/
 structure Readout where
   costs : LifecycleCostLearning.Counts
   learned : Option (LifecyclePreferenceLearning.Counts (Learned B)) := none
+  chances : Option ChanceReadout := none
 
 def project (costs : LifecycleCostLearning.Counts) (b : Book) : Readout :=
-  ⟨costs,if b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) then none else some b.lower.counts⟩
+  ⟨costs,if b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) then none else some b.lower.counts,none⟩
 
 def Readout.preference (t : Readout) :=
   match t.learned with
   | none => LifecycleFirstStep.Defaults.provisional.preference
   | some c => LifecyclePreferenceLearning.hole (weights B c)
 
-def startReadout : Readout := ⟨LifecycleCostLearning.seed,none⟩
+def startReadout : Readout := ⟨LifecycleCostLearning.seed,none,none⟩
 
 theorem startingReadout (c : LifecycleCostLearning.Counts) :
     (project c initial).preference = lowerC initial :=
@@ -111,7 +122,7 @@ theorem presentReadout (c : LifecycleCostLearning.Counts) (b : Book)
   simp [project,h,Readout.preference,lowerC]
 
 theorem initialReadout (c : LifecycleCostLearning.Counts) :
-    project c initial = ⟨c,none⟩ := rfl
+    project c initial = ⟨c,none,none⟩ := rfl
 
 theorem moveKeepsUpper (b : Book) (r : Option Receipt) (a w : Bool) (x : Option SliceObservation) :
     (observe b r a w x).upper = b.upper := by
@@ -227,7 +238,7 @@ theorem waitsOnly (rs : List (Option Receipt)) (costs : LifecycleCostLearning.Co
     b.lower.counts = initial.lower.counts ∧
     b.lower.history.all (fun e => e.2.1.1 != some .passingWitness) = true ∧
     lowerC b = LifecycleFirstStep.Defaults.provisional.preference ∧
-    project costs b = ⟨costs,none⟩ := by
+    project costs b = ⟨costs,none,none⟩ := by
   induction rs using List.reverseRecOn with
   | nil => exact ⟨rfl,rfl,start.2,rfl⟩
   | append_singleton rs r ih =>

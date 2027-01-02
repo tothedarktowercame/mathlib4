@@ -37,7 +37,7 @@ def duplicateFit : EntryOn Bool := .rejected (.fitRow "initial") .refusedBefore
 def retry := apply view asked (.fitRow "initial") fit
 def again := apply view retry (.fitRow "initial") fit
 def startInput : ClickInputOn Bool :=
-  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
+  ⟨freshRaw,fun _ => input.text,fun _ => none,fun _ => view,fun _ => true,fun _ => some conditions,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none,WholeClickTables.initial⟩
 def reply : ReplyOn Bool := fun _ _ m => match m with
   | .fitRow _ => fit
   | .askSplit _ => .proposals [draft]
@@ -542,7 +542,7 @@ theorem nextFit (t : SavedOn Bool) (ps : Supply Bool)
       simp only [reviewedName,splitLog]
       rcases log with e|e <;> simp [e,duplicateFit]
     have matchShares : sharesMatch t draft ↔ sharesMatch asked draft := by
-      simp only [sharesMatch,prior,same]
+      simp only [sharesMatch,storedPrior,same]
     rw [onReview.2.2.2.2] at log old
     rcases log with e|e <;> rw [e] <;> simp [duplicateFit,used,mentioned,Ledger.splits,
       same,splitLog,onReview.2.2.2.2,onReview.2.2.2.1,draft,Proposal.draft,proposal,lem,last,a,b,
@@ -628,6 +628,7 @@ theorem starts : WholeClick.decide startInput =
     (startInput.text mission.id).contentHash ≠ input.text.source.sha256) by simp [startInput,input,LifecycleStart.Example.single,LifecycleStart.Example.text])]
   simp only [WholeClick.working,show startInput.costs.seen = ∅ from rfl,
     show startInput.preferences.lower.history.isEmpty = true from rfl, true_and, if_true]
+  rw [WholeClick.clearChancesClean _ (by rfl)]
   rw [if_neg (show ¬ (resumeOn (LifecycleStart.fromRow mission (startInput.text mission.id) _)
     (startInput.fact mission.id) (startInput.saved mission.id) (startInput.conditions mission.id)).mission.entry.id ≠
     mission.id from not_not.mpr rfl)]
@@ -676,7 +677,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
     nextFit _ _ rfl (.inl rfl) rfl rfl
   have second : plan retry view [narrowPattern,narrowPattern] = .act (.fitRow "initial") [] [] :=
     nextFit _ _ (by rw [retrySave]) (.inr (by rw [retrySave])) (by rw [retrySave]) (by rw [retrySave])
-  simp only [firstTrace,drive,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
+  simp only [firstTrace,driveStepDefault,driveZero,performed,initialMove,show reply listedStart view (.fitRow "initial") = fit from rfl,
     show (step listedStart view (.fitRow "initial") fit).after = onList from rfl,
     show (SituatedMove.step view listedStart (.fitRow "initial") fit).2 = view from rfl,
     show extend [] listedStart view (.fitRow "initial") fit = [narrowPattern] from rfl,
@@ -696,7 +697,7 @@ theorem firstFour : firstTrace.moves.map MoveOn.action =
   have openDraft : pending view again "initial" = [draft] := by
     have q := savedDraft.2
     rw [againSave]
-    simp [pending,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at q ⊢
+    simp [pending,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at q ⊢
     exact q
   have noType : Action.typeHole "initial" (key narrowPattern) ∉ actions view again := by
     have h := onlyFit again [] (by rw [againSave,savedDraft.1,firstNote])
@@ -753,7 +754,7 @@ theorem remains : delivered endedSave = false ∧ pending view endedSave "initia
     exact (onlyFit asked [narrowPattern] (by rw [savedDraft.1,firstNote]) (.inr (.inl (by rw [savedDraft.1])))).2.1
   · have h := savedDraft.2
     rw [endedSave,againSave]
-    simp [pending,appendPassive,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,prior,endMark,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at h ⊢
+    simp [pending,appendPassive,onReview.2.2.2.2,onReview.2.2.2.1,reviewedName,duplicateFit,sharesMatch,endMark,used,mentioned,Ledger.splits,draft,Proposal.draft,proposal,lem,last,a,b,narrowPattern,patternOn,note,citation] at h ⊢
     exact h
   · have h := SelectionFeasibility.empty again (by simp [againSave,onReview.2.2.2.2,duplicateFit,SelectionFeasibility.observation])
     change SelectionFeasibility.chance (SelectionFeasibility.read endedSave) = _

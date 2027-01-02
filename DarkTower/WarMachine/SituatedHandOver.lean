@@ -529,11 +529,10 @@ theorem different (t : SavedOn V) (i : String) (h : p.phase = .justHanded)
   have ne : x ≠ x ∪ s.mission.wantOf i :=
     fun e => missing (e.symm ▸ Finset.subset_union_right)
   simp [mix,ne,rate,passing,diff]
-theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
-    (unique : (s.mission.rows.map (·.hole.id)).Nodup) : prior s = prior t := by
-  funext a
-  cases a <;> try rfl
-  rename_i i
+theorem permStoredPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) :
+    LifecycleClick.storedPrior s = LifecycleClick.storedPrior t := by
+  funext i
   let f := fun (r : LifecycleHoleRows.Row) => r.hole.id == i
   have find : s.mission.rows.find? f = t.mission.rows.find? f := by
     cases a : s.mission.rows.find? f <;> cases b : t.mission.rows.find? f
@@ -548,7 +547,15 @@ theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
       have ha := beq_iff_eq.mp (List.find?_some (p := f) a)
       have hb := beq_iff_eq.mp (List.find?_some (p := f) b)
       exact ha.trans hb.symm
-  simp only [prior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+  simp only [LifecycleClick.storedPrior,show (fun r : LifecycleHoleRows.Row => r.hole.id == i) = f from rfl,find]
+
+theorem permPrior (t : SavedOn V) (perm : s.mission.rows.Perm t.mission.rows)
+    (reading : LifecycleClick.chanceReading s = LifecycleClick.chanceReading t)
+    (unique : (s.mission.rows.map (·.hole.id)).Nodup) : prior s = prior t := by
+  have stored := permStoredPrior s t perm unique
+  funext a
+  cases a <;> simp only [prior,reading,stored]
+
 
 theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.rows.Perm t.mission.rows)
     (same : s.mission.wantOf = t.mission.wantOf) (held : LifecycleClick.finish s = LifecycleClick.finish t)
@@ -558,7 +565,7 @@ theorem order (t : SavedOn V) (cost : s.current = t.current) (perm : s.mission.r
     (waiting : ∀ r ∈ s.mission.rows, LifecycleClick.waits s r ↔ LifecycleClick.waits t r)
     (credit : ∀ r ∈ s.mission.rows, LifecyclePlanBoundary.credited s.mission r ↔ LifecyclePlanBoundary.credited t.mission r) :
     (forecast c fits s).mass p x z = (forecast c fits t).mass p x z := by
-  have beliefs := permPrior s t perm unique
+  have beliefs := permPrior s t perm (congrArg (fun x => x.bind (·.chances)) cost) unique
   unfold LifecycleClick.waits LifecycleClick.settled at waiting
   have ids : attempts c s = attempts c t := by
     ext i

@@ -411,13 +411,22 @@ theorem ordinary (s : SavedOn F) (r : Row) (i : String)
     (id : r.hole.id = i) (typed : r.hole.typing = .typed i)
     (found : s.mission.rows.find? (fun v => v.hole.id == i) = some r)
     (ok : canFill s r i) (empty : assumed s r = [])
-    (fresh : ¬repeatedRevision s i (obs i) ∧ ¬seenFill s i i (obs i).artifactRevision) :
+    (fresh : ¬repeatedRevision s i (obs i) ∧ ¬seenFill s i i (obs i).artifactRevision)
+    (plain : chanceReading s = none) :
     pass s i = restoreCompleted (writeFill s (result r i) (entry r i)) := by
   simp only [pass,apply,ordinaryVerdict,ordinaryAudit,and_true]
   rw [if_neg (fun h => (h.2.elim fresh.1 fresh.2)),found]
   dsimp only
   rw [if_pos (by simp [ok,typed,obs,JudgeIndependent,evidence,LifecycleTurn.Examples.obs,empty,provisional])]
+  rw [priorWithoutReading s i plain,storedPrior,found]
   simp [obs,result,entry,id,evidence,LifecycleTurn.Examples.obs]
+
+private theorem afterWriteCurrent : afterWrite.current = none := by
+  have old : three.saved.current = none := by
+    rw [three,splitReadout,two,splitReadout,one,splitReadout]
+    rfl
+  simp only [afterWrite,retire,mark,write]
+  split <;> exact old
 
 def firstPass := pass afterWrite "X"
 def next := writeFill afterWrite (result X' "X") (entry X' "X")
@@ -440,6 +449,7 @@ theorem firstWork : firstPass = restoreCompleted next := by
   · simp [assumed,readyA]
   · simp [repeatedRevision,seenFill,afterRows.2.1,afterRows.2.2.1,first,second,third,outer,inner,other,
       plan,part,a,b,t,u,x,y,log,obs,Example.reading,evidence,LifecycleTurn.Examples.obs]
+  · simp [chanceReading,afterWriteCurrent]
 theorem nextRows : next.mission.rows = [A,T,DX,Y'] ∧ next.splits = afterWrite.splits ∧
     next.mission.wantOf = three.saved.mission.wantOf ∧ next.mission.stated = three.saved.mission.stated := by
   simp [next,writeFill,afterRows.1,afterRows.2.2.2.1,afterRows.2.2.2.2,DX,
@@ -485,6 +495,8 @@ theorem lastWork : final = restoreCompleted last := by
   · simp [repeatedRevision,seenFill,firstRows,afterRows.2.1,next,writeFill,
       afterRows.2.2.1,entry,show X'.hole.id = "X" from rfl,first,second,third,outer,inner,other,
       plan,part,a,b,t,u,x,y,log,obs,Example.reading,evidence,LifecycleTurn.Examples.obs]
+  · rw [firstRows]
+    simp [chanceReading,next,writeFill,afterWriteCurrent]
 
 theorem lastRows : last.mission.rows = [A,T,DX,DY] ∧
     last.splits = [first,{second with ended := true},third] ∧

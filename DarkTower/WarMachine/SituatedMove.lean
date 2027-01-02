@@ -481,8 +481,8 @@ theorem returned (ds : List (String × List Cause)) (h : decideMove c s ps ht = 
         explained c s ht hand stop r openRow,fun d hd => (trueWhy _ _ _).mp hd⟩
     · contradiction
 
-def step (a : Action) (v : VerdictOn V) : SavedOn V × ViewOn V :=
-  (LifecycleClick.apply c s a v,
+def step (a : Action) (v : VerdictOn V) (attempt : Option (String → ℚ) := none) : SavedOn V × ViewOn V :=
+  (LifecycleClick.apply c s a v attempt,
     LifecycleClick.publish c s a v)
 
 theorem sameStep (a : Action) (v : VerdictOn V) (eq : a = LifecycleClick.choose c s) :
@@ -655,7 +655,8 @@ theorem passed : decideMove (v x) (second x q) (supplied x) ht = .heldAlready :=
 
 def bad := LifecycleClick.click (v x) (LifecycleClick.first x q) (.fill q (evidence .recordedMismatch))
 
-theorem lowPlanAt (current : Option LifecyclePreferenceTable.Readout) (worse : LifecycleCostLearning.score (current.getD LifecyclePreferenceTable.startReadout).costs .stop
+theorem lowPlanAt (current : Option LifecyclePreferenceTable.Readout)
+    (plain : current.bind (·.chances) = none) (worse : LifecycleCostLearning.score (current.getD LifecyclePreferenceTable.startReadout).costs .stop
        LifecycleFirstStep.Defaults.provisional.adequacy .returnToOperator (current.getD LifecyclePreferenceTable.startReadout).preference <
       LifecycleCostLearning.score (current.getD LifecyclePreferenceTable.startReadout).costs .attemptFill (1/10) .attempt (current.getD LifecyclePreferenceTable.startReadout).preference) (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Unit))
     (clear : given ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) (row x) = [])
@@ -669,6 +670,8 @@ theorem lowPlanAt (current : Option LifecyclePreferenceTable.Readout) (worse : L
       CanWork,canFill,LifecycleHoleRows.Available]
     exact Finset.pair_comm _ _
   have low : LifecycleClick.prior ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) (.attemptFill "initial") = 1/10 := by
+    rw [LifecycleClick.priorWithoutReading
+      ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) _ plain]
     rfl
   have stop : ¬ beats ({LifecycleClick.state x (.typed q) (1/10) trail with current := current}) "initial" := by
     rw [beats,LifecycleClick.beats,low]
@@ -721,7 +724,7 @@ theorem lowPlan (trail : List LifecycleClick.Entry) (ps : List (FittedPattern Un
       ¬ LifecycleClick.reported (v x) (LifecycleClick.state x (.typed q) (1/10) trail) r) :
     decideMove (v x) (LifecycleClick.state x (.typed q) (1/10) trail) ps ht =
       .returned [("initial",[.notBetter])] := by
-  exact lowPlanAt x q ht none (LifecycleCostLearning.Example.retryBelow LifecycleCostLearning.initial rfl) trail ps clear quiet
+  exact lowPlanAt x q ht none rfl (LifecycleCostLearning.Example.retryBelow LifecycleCostLearning.initial rfl) trail ps clear quiet
 
 theorem failed : decideMove (v x) (bad x q) (supplied x) ht =
     .returned [("initial",[.notBetter])] := by

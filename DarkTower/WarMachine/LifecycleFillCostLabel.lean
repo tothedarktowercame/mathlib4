@@ -41,7 +41,7 @@ theorem Same.append (h : Same s t) {a b : EntryOn V} (e : clean a = clean b) :
   ⟨h.mission,h.splits,h.current,by simp [h.trail,e]⟩
 theorem Same.prior (h : Same s t) : prior s = prior t := by
   funext a
-  cases a <;> simp only [LifecycleClick.prior,h.mission]
+  cases a <;> simp only [LifecycleClick.prior,chanceReading,storedPrior,h.mission,h.current]
 theorem Same.score (h : Same s t) (m : Finset Action) (a : ↥m) :
     holeScore s m a = holeScore t m a := by
   simp only [holeScore,h.current,h.prior]
@@ -57,7 +57,7 @@ theorem Same.needs (h : Same s t) (r : LifecycleHoleRows.Row) :
     split_ifs <;> rfl
 theorem Same.restored (h : Same s t) (p : Proposal V) : Same (restoreRows s p) (restoreRows t p) := by
   have j : joined s p = joined t p := by funext r; simp [joined,canRejoin,h.mission]
-  simp only [restoreRows,complete,absent,settled,h.mission,parentNow,belief,h.prior,h.needs,j]
+  simp only [restoreRows,complete,absent,settled,h.mission,parentNow,belief,storedPrior,h.needs,j]
   split_ifs <;> constructor <;> simp [h.mission,h.current,h.splits,h.trail]
 theorem Same.restore (h : Same s t) : Same (restoreCompleted s) (restoreCompleted t) := by
   unfold restoreCompleted
@@ -293,13 +293,13 @@ theorem Same.recorded (h : Same s t) (i : String) (index : ℕ) (o : HoleObserva
         rw [List.foldr_cons,List.foldr_cons]
         generalize es.foldr roll s = u at *
         generalize es.foldr roll t = v at *
-        simp only [roll,absent,complete,settled,ih.mission,belief,ih.prior]
+        simp only [roll,absent,complete,settled,ih.mission,belief,storedPrior]
         split_ifs
         · exact ih.restored _
         · exact ⟨rfl,ih.splits,ih.current,ih.trail⟩
         · exact ih
     have b : belief ((lower s p).foldr roll s) p = belief ((lower t p).foldr roll t) p := by
-      rw [lowerEq]; simp only [belief,(rollEq _).prior]
+      rw [lowerEq]; simp only [belief,storedPrior,(rollEq _).mission]
     simp only [parentBack,b,h.needs]
   have div (p : Proposal V) : division s p = division t p := by simp only [division,lowerEq]
   have keep (p : Proposal V) : retained s p = retained t p := by funext r; simp only [retained,div,goneEq]
@@ -487,7 +487,7 @@ theorem afterSplit (l : Ledger V) (p : Proposal V) (n : ℕ) (ok : accepts l p n
       (a : u.splits = l.splits ++ [new q]) (d : v.splits = l.splits ++ [new p]) (z : Proposal V) :
       (restoreRows u z).mission = (restoreRows v z).mission := by
     have j : joined u z = joined v z := by funext r; simp [joined,canRejoin,m]
-    simp only [restoreRows,complete,absent,settled,m,parentNow,belief,prior,backEq u v m a d,j]
+    simp only [restoreRows,complete,absent,settled,m,parentNow,belief,storedPrior,backEq u v m a d,j]
     split <;> first | exact m | rfl
   have equal (es : List (SplitEntry V)) :
       let x := run q (es ++ [new q]); let y := run p (es ++ [new p])
@@ -528,7 +528,7 @@ theorem stepCost (c : ViewOn V) (s : SavedOn V) (i : String) (v w : ReplyOn V)
     let y := drive w 1 s c ps f tab
     x.receipts = y.receipts ∧ x.costs tab = y.costs tab := by
   dsimp only
-  rw [drive,drive,pick]
+  rw [driveStepDefault,driveStepDefault,pick]
   cases f with
   | none => exact ⟨rfl,rfl⟩
   | some frame =>
@@ -574,7 +574,7 @@ theorem sample (m : Measurement) :
   have eq := fill (seen x) s "initial" q (evidence .passingWitness) [] none .high .low
   have ready : plan s (seen x) [pattern x] = .act (.attemptFill "initial") [] [] :=
     attemptFitAtFor x _ _ (by simp [LifecyclePreferenceTable.project,b₂,beforeAttempt,beforeFit,
-      LifecyclePreferenceTable.observe,LifecyclePreferenceTable.initial,LifecycleGuardedPreference.ready,Receipt.level])
+      LifecyclePreferenceTable.observe,LifecyclePreferenceTable.initial,LifecycleGuardedPreference.ready,Receipt.level]) rfl
   let c := seen x
   let f := label "a" m
   let p := [pattern x]
@@ -620,7 +620,7 @@ theorem sample (m : Measurement) :
   have last (j : CostBucket) : drive (v j) 2 s c p (some f) (two initial "a") b₂ =
       ⟨[m₃ j],if r.level.isNone then (m₃ j).after else final j,c,
         (match m with | .whole _ => .delivered | _ => .unmeasured m),some .noList,p,none,none⟩ := by
-    rw [drive,ready]
+    rw [driveStepDefault,ready]
     dsimp only
     rw [show measure (some f) s c a = some r from rfl]
     cases m <;> simp only [r,Option.any_some,Option.elim_some,Receipt.level,Option.isNone_some,Option.isNone_none,
@@ -636,17 +636,17 @@ theorem sample (m : Measurement) :
             (second x q).mission := by
           unfold s afterReceipt
           rw [(run_two x q).2.1,(run_two x q).2.2.2.2.2.1]
-          simp [apply,state,LifecycleStart.row,canFill,LifecycleHoleRows.Available,
+          simp [apply,prior,state,LifecycleStart.row,canFill,LifecycleHoleRows.Available,
             writeFill,evidence,JudgeIndependent,LifecycleFirstStep.Defaults.provisional,LifecycleTurn.Examples.obs,
             LifecycleClick.update,repeatedRevision,seenFill]
-          norm_num [LifecycleTurn.Examples.instrument]
+          norm_num [LifecycleTurn.Examples.instrument,LifecyclePreferenceTable.project]
         have same : (apply (seen x) s (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission := h.mission.trans pass
         simp [step,SituatedMove.step,delivered,settled,show (apply (seen x) s (.attemptFill "initial") (.fill q (level (evidence .passingWitness) j))).mission = (second x q).mission from same] at good ⊢
         exact good
       let w := drive (v j) 1 (final j) c p (some f) (LifecycleCostLearning.update (two initial "a") r) ((m₃ j).learn b₂)
       change {w with moves := m₃ j :: w.moves, ending := w.ending.advance} = _
       unfold w
-      rw [drive,show plan (final j) c p = .heldAlready from done j _]
+      rw [driveStepDefault,show plan (final j) c p = .heldAlready from done j _]
       rfl
     all_goals rfl
   rw [last .low,last .high]

@@ -47,7 +47,7 @@ theorem sameDecision (book : i.preferences = j.preferences) (fuel : i.fuel = j.f
             exact q
           · cases i.conditions row.id <;> cases j.conditions row.id <;> simp [LifecycleClick.resumeOn,b]
       rw [← text,← view,← patterns]
-      simp only [working,costs,book,fuel]
+      simp only [openingPlanOff,working,costs,book,fuel]
       by_cases empty : row.kind = .set []
       · simp [empty]
       · simp only [dif_neg empty,start (LifecycleStart.fromRow row (i.text row.id) empty) rfl]
@@ -64,7 +64,7 @@ theorem sameClick (book : i.preferences = j.preferences) (fuel : i.fuel = j.fuel
     | noMission | error => rfl
     | work r t row x s c a ps =>
       have e := chosen_is_layer1 i h
-      simp only [complete,issue t row (e.1 ▸ e.2.1) e.2.2.1]
+      simp only [complete,activeTablesOff,issue t row (e.1 ▸ e.2.1) e.2.2.1]
   exact ⟨eq,by rw [store',store',eq,saved]⟩
 
 theorem selectedFact (book : i.preferences = j.preferences) (fuel : i.fuel = j.fuel) (costs : i.costs = j.costs) (frame : i.frame = j.frame) (raw : i.raw = j.raw) (text : i.text = j.text)
@@ -127,7 +127,7 @@ theorem fallback (i : ClickInputOn V)
     | some l =>
       have same := congrArg LifecycleTurn.MissionReading.contentHash reading
       cases i.saved row.id <;> simp [LifecycleClick.resumeOn,same,bad t row h k absent l e,j]
-  refine ⟨eq, fun reply => ⟨?_,?_,by rw [click,eq]⟩⟩
+  refine ⟨eq, fun reply => ⟨?_,?_,by rw [click,eq,activeTablesOff]⟩⟩
   · unfold store' click
     rw [← eq]
     cases decide i <;> rfl
@@ -303,11 +303,11 @@ theorem deliveredFrom (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : ViewOn 
   induction n generalizing s c ps with
   | zero => exact LifecycleClick.deliveredDue s ((bounded reply 0 s c ps).2.1.mp done) x owed
   | succ n ih =>
-    rw [drive] at done ⊢
+    rw [driveStepDefault] at done ⊢
     cases e : plan s c ps with
     | heldAlready =>
-      have d := (bounded reply (n+1) s c ps).2.1.mp (by rw [drive,e])
-      rw [drive,e] at d
+      have d := (bounded reply (n+1) s c ps).2.1.mp (by rw [driveStepDefault,e])
+      rw [driveStepDefault,e] at d
       exact LifecycleClick.deliveredDue s d x owed
     | missingPattern | returned => rw [e] at done; contradiction
     | act a p h =>
@@ -524,7 +524,7 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
   | zero => intro ps; exact none s c single
   | succ n ih =>
     intro ps
-    rw [drive]
+    rw [driveStepDefault]
     split <;> try exact none s c single
     rename_i a p h _
     let v := reply s c a
@@ -536,7 +536,7 @@ theorem noSplitWithoutList (reply : ReplyOn V) (n : ℕ) (s : SavedOn V) (c : Vi
         induction m generalizing u w supply with
         | zero => exact h
         | succ m ih =>
-          rw [drive]
+          rw [driveStepDefault]
           split <;> try exact h
           exact ih _ _ _ (typedStep _ _ _ _ (ordinary _ _ _) h)
       exact never _ _ (rest _ _ _ _ (typedStep _ _ _ _ (ordinary _ _ _) all))
@@ -624,7 +624,7 @@ def other := LifecycleClick.fresh (LifecycleStart.fromRow b (i₁.text "b") (by 
 
 def distinct : ClickInputOn (Fin 3) :=
   ⟨raw, i₁.text, fun id => if id = "b" then some other else none,
-    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none⟩
+    fun _ => ⟨"", x.text.contentHash, []⟩, fun id => if id = "a" then 0 else if id = "b" then 1 else 2,fun _ => none,fun _ => [],LifecycleCostLearning.initial,none,LifecyclePreferenceTable.initial,none,none,WholeClickTables.initial⟩
 
 def common := {distinct with fact := fun _ => 0}
 
@@ -980,7 +980,7 @@ theorem splitReady :
   have chosen : plan start view [] = .act (.fitRow "initial") [] [] :=
     (WholeClick.chosen_is_layer1 input first).2.2.2.2.2.1.symm
   dsimp only
-  simp only [drive,performed,chosen,
+  simp only [driveStepDefault,driveZero,performed,chosen,
     show answer refusal start view (.fitRow "initial") = fit from rfl,
     show (step start view (.fitRow "initial") fit).after = fitted from rfl,
     show (SituatedMove.step view start (.fitRow "initial") fit).2 = view from rfl,
@@ -1050,7 +1050,7 @@ theorem counterexample :
   dsimp only
   refine ⟨?_,?_,?_,congrArg SavedOn.trail eq,Bool.eq_false_iff.mpr no,?_,?_,?_⟩
   · rw [click,first,complete]; rfl
-  · simp only [plannedLength,drive,performed,chosen,
+  · simp only [plannedLength,driveStepDefault,driveZero,performed,chosen,
       show answer adequate start view (.fitRow "initial") = fit from rfl,
       show (step start view (.fitRow "initial") fit).after = fitted from rfl,
       show (SituatedMove.step view start (.fitRow "initial") fit).2 = view from rfl,
